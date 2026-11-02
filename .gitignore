@@ -1,0 +1,41 @@
+# ---- Android ----
+*.iml
+.gradle/
+local.properties
+.idea/
+.DS_Store
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+
+# ---- 模型权重 / 大文件（勿入库） ----
+*.pt
+*.pth
+*.onnx
+*.tflite
+*.bin
+ml/weights/
+assets/large/
+
+# ---- 数据与隐私（真实成交/卖家信息一律不入库） ----
+data/raw/
+data/private/
+*.db
+*.sqlite
+
+# ---- 编辑器 / 系统 ----
+.vscode/
+Thumbs.db
+desktop.ini
