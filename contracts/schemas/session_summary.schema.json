@@ -5,11 +5,19 @@
   "description": "getSessionSummary(sessionId) 的返回：未确认条数 + 每条一句话标题。首屏只认这个结构。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["session_id", "state", "unconfirmed_count", "items"],
+  "required": ["session_id", "state", "unconfirmed_count", "has_more", "items"],
   "properties": {
     "session_id": { "type": "string", "pattern": "^ses_[0-9]{8}_[a-z0-9]+$" },
     "state": { "enum": ["EMPTY", "READY"], "description": "LOADING / ERROR 由 A 的界面状态机表达，不放在返回里" },
-    "unconfirmed_count": { "type": "integer", "minimum": 0 },
+    "unconfirmed_count": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "待确认总数（只数 status=PENDING）；>10 条时 items 只放前 3 条，has_more=true"
+    },
+    "has_more": {
+      "type": "boolean",
+      "description": "items 是否被折叠过；true 时 unconfirmed_count > items.length"
+    },
     "items": {
       "type": "array",
       "items": {

@@ -1,6 +1,6 @@
 # engine · D 的接口层
 
-把字节变成判断：落盘、算哈希、去重、组装 View、调模型、严格子串校验、比对出确认点，最后给 A 四个只读函数。
+把字节变成判断：落盘、算哈希、去重、组装 View、调模型、严格子串校验、比对出确认点，最后按 `EngineApi` 给 A 九个函数（全部包在 `EngineResult` 里）。
 
 **只传数据，不传行为。** D 不调 C 的方法，A 不读 D 的文件。
 
@@ -22,22 +22,28 @@ engine/src/main/kotlin/com/emptor/engine/
   store/     MaterialStore.kt     material 表、sha256、去重、seq、会话
   analyze/   ModelClient.kt       模型调用 + JSON Schema 校验 + 重试一次
   verify/    CitationValidator.kt 引用校验器（不许出现模型调用）
-  api/       EngineApi.kt         四个只读函数 + ConfirmPoint
+  api/       EngineApi.kt          A 侧接口 + ConfirmPoint + EngineResult
 ```
 
 数据表（Room，单数小写）：`material` / `point` / `finding` / `user_event` / `export_pkg`，外加一张 `dup_counter` 计数表。字段以 `contracts/schemas/` 与《项目约定》4.1 为准。
 
-## 四个函数
+## A 侧接口（全部包在 `EngineResult<T>` 里）
 
 ```kotlin
-getSessionSummary(sessionId): SessionSummary   // 未确认条数 + 每条一句话
-getPointDetail(pointId): ConfirmPoint          // 结论 + 三条以内出处
-getAnchorImage(materialId, box): AnchorImage   // 图路径 + 要高亮的矩形
-submitMaterials(sessionId, uris): String       // 返回 jobId
+createSession(title): String                                  // 用户点「新建会话」才调
+setScreenRead(sessionId, enabled)                             // 读屏开关，默认关
+getMaterials(sessionId): List<MaterialInfo>                   // 按 seq 升序
+getSessionSummary(sessionId): SessionSummary                  // 未确认条数 + 前几条
+getPointDetail(pointId): ConfirmPoint                         // 结论 + 三条以内出处
+getAnchorImage(materialId, box?): AnchorImage                 // 图路径 + 矩形（TEXT 无坐标）
+submitMaterials(sessionId, items: List<SubmitItem>): String   // 立刻回 jobId，解析异步
+recordAction(pointId, action): ConfirmPoint                   // 确认 / 跳过 / 误报 / 补充
+getJobStatus(jobId): JobStatus                                // QUEUED / RUNNING / DONE / FAILED
 ```
 
+- 返回壳只有两种：`EngineResult.Ok(data)` 与 `EngineResult.Err(code, message)`；A 不接异常。
 - 状态只有四个：`LOADING / EMPTY / ERROR / READY`；`LOADING` 与 `ERROR` 是 A 的界面状态，不放进返回体。
-- A 唯一能写的地方是 `submitMaterials`，写进去的仍是 CaptureBundle。
+- `SubmitItem{kind, uri?, text?, trigger}`：粘贴给 `text`，选图/分享给 `uri`；**D 负责落盘与哈希**，复用 C 的 writer。
 - 放在 `api/EngineApi.kt` 的类型就是 A 能看到的全部；改这里等于改接口④，要通知 A。
 
 ## 落盘与哈希（照《技术框架》S1 / S3）
@@ -62,13 +68,13 @@ submitMaterials(sessionId, uris): String       // 返回 jobId
 
 ## 错误码
 
-`E_SESSION_MISSING` / `E_TOO_LARGE` / `E_HASH_MISMATCH` / `E_TRUNCATED` / `E_MASK_INCOMPLETE` / `E_QUOTE_MISS` / `E_SCHEMA_INVALID`，抛在哪一步见 `contracts/README.md`。
+`E_SESSION_MISSING` / `E_TOO_LARGE` / `E_HASH_MISMATCH` / `E_TRUNCATED` / `E_MASK_INCOMPLETE` / `E_QUOTE_MISS` / `E_SCHEMA_INVALID` / `E_NOT_FOUND` / `E_NO_IMAGE` / `E_INVALID_ACTION`，抛在哪一步见 `contracts/README.md`。
 
 ## 首日任务（半天）
 
 1. 读 `contracts/README.md` 与三份 fixture，跑 `python tools\check_contracts.py`。
 2. 实现 `MaterialStore.ingest`：读 `contracts/fixtures/used-camera/materials/*.bundle.json`，落 3 行内存对象，`sha256` 用文件真实字节算一遍。
-3. 实现 `EngineApi` 四个函数先返回 fixture 内存对象（不接数据库也能让 A 开工）。
+3. 实现 `EngineApi` 的读函数先返回 fixture 内存对象（不接数据库也能让 A 开工）；`submitMaterials` 先只做落盘与 job 状态机。
 4. 与 A 对齐四态：空会话返回 `EMPTY`，异常返回 `ERROR`，正常返回 `READY`。
 
 ## 不做

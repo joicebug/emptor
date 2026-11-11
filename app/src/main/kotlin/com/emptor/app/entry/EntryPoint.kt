@@ -1,21 +1,24 @@
 package com.emptor.app.entry
 
+import com.emptor.engine.api.SubmitItem
+
 /**
  * 三个送料入口：分享 / 选图 / 粘贴。
- * 这里只负责「拿到 URI 或文本」，落盘与元数据由 C 的 CaptureBundleWriter 做；
- * 写库前必须先把 session_id 从 D 拿到（拿不到报 E_SESSION_MISSING，不许自己新建）。
+ * 这里只负责把「用户选了什么」包成 [SubmitItem] 交给 D 的 submitMaterials；
+ * 落盘、算 sha256、去重、定 seq 全在 D（复用 C 的 CaptureBundleWriter）。
+ * session_id 必须由 createSession 拿到；拿不到就走 ERROR 态，不许自己新建会话。
  */
 object EntryPoint {
 
-    fun onShare(uris: List<String>) {
-        TODO("A：接 ACTION_SEND；多张图按顺序逐个提交")
-    }
+    fun shareItems(uris: List<String>): List<SubmitItem> =
+        uris.map { SubmitItem(kind = "IMAGE", uri = it, trigger = "USER_SHARE") }
 
-    fun onPickImages(uris: List<String>) {
-        TODO("A：系统选图器；部分照片授权时降级提示")
-    }
+    fun pickedItems(uris: List<String>): List<SubmitItem> =
+        uris.map { SubmitItem(kind = "IMAGE", uri = it, trigger = "USER_CAPTURE") }
 
-    fun onPaste(text: String) {
-        TODO("A：剪贴板文本 → 交给 C 落成 .txt")
-    }
+    /** 粘贴是 TEXT 材料，没有坐标；落成 .txt 由 D 做，A 不写文件。 */
+    fun pasteItem(text: String): SubmitItem =
+        SubmitItem(kind = "TEXT", text = text.trim(), trigger = "USER_PASTE")
+
+    // TODO(A)：拿到 items 后调 submitMaterials(sessionId, items) → jobId → getJobStatus 轮询
 }

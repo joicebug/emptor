@@ -13,6 +13,7 @@
     "risk",
     "severity",
     "suggestion",
+    "status",
     "anchors"
   ],
   "properties": {
@@ -27,9 +28,15 @@
       "minLength": 1,
       "description": "可直接发送的问法；不许出现违禁措辞（卖假货/诈骗/欺诈等）"
     },
+    "status": {
+      "enum": ["PENDING", "CONFIRMED", "SKIPPED", "FALSE_POSITIVE", "SUPPLEMENTED"],
+      "description": "用户动作；只有 PENDING 计入未确认条数。A 不能自己改，写入走 D 的 recordAction",
+      "default": "PENDING"
+    },
     "anchors": {
       "type": "array",
       "minItems": 1,
+      "maxItems": 3,
       "items": { "$ref": "#/$defs/anchor" }
     }
   },

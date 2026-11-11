@@ -8,10 +8,19 @@
 
 | 页面 | 数据 | 要点 |
 |---|---|---|
-| 首屏 | `getSessionSummary(sessionId)` | 未确认条数 + 每条一句话 + 可直接发送的问法；> 10 条分组折叠，默认展开前 3 条 |
+| 首屏 | `getSessionSummary(sessionId)` | 未确认条数 + 每条一句话 + 可直接发送的问法；`has_more=true` 时显示「查看全部 N 条」，默认只展开前 3 条 |
 | 详情 | `getPointDetail(pointId)` | 结论 + 三条以内出处；每条出处可点回原文 |
-| 原文高亮 | `getAnchorImage(materialId, box)` | 2 秒内看到高亮框；TEXT 材料没有坐标，按 quote 字符串定位 |
-| 送料入口 | `submitMaterials(sessionId, uris)` | 分享 / 选图 / 粘贴三条路径，交给 C 落成 CaptureBundle |
+| 原文高亮 | `getAnchorImage(materialId, box?)` | 2 秒内看到高亮框；TEXT 材料没有坐标，按 quote 字符串定位，`rect` 为 null |
+| 送料入口 | `submitMaterials(sessionId, items)` | 分享 / 选图 / 粘贴三条路径都塞进 `SubmitItem{kind, uri?, text?, trigger}`；落盘是 D 的事 |
+| 确认动作 | `recordAction(pointId, action)` | 确认 / 跳过 / 误报 / 补充；调完用返回的 `ConfirmPoint` 刷新，A 不自己改状态 |
+
+## 错误怎么接
+
+所有接口返回 `EngineResult<T>`：`Ok(data)` 直接用，`Err(code, message)` 切到 `ERROR` 态。
+
+- `E_NOT_FOUND` → 「这条记录不在了」＋ 返回首屏；`E_NO_IMAGE` → 「这是纯文本材料」；`E_TOO_LARGE` → 「这张图太大，换一张或压缩后重试」。
+- 送料后先看 `jobId`，用 `getJobStatus` 轮询：`RUNNING` 显示进度，`FAILED` 按 `error` 给重试。
+- 不把 `code` 直接甩给用户；文案归 A，措辞红线见 `docs/plan/项目约定.docx` §8。
 
 ## 四个状态，不许自创第五个
 
@@ -54,6 +63,6 @@ app/src/main/kotlin/com/emptor/app/
 
 | 依赖 | 谁给 | 什么时候 |
 |---|---|---|
-| 四个函数与状态枚举 | D（`engine/api/EngineApi.kt`） | 首日先给内存版 |
+| 九个接口与状态枚举 | D（`engine/api/EngineApi.kt`） | 首日先给内存版 |
 | 高亮底图 | D（`getAnchorImage`）/ fixture | 已有占位图 |
-| 送料后的落盘 | C + D | 第一周内 |
+| 送料后的落盘 | D（复用 C 的 writer） | 第一周内 |

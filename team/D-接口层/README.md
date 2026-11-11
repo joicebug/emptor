@@ -11,7 +11,7 @@
 ## 你交什么
 
 1. **material 表与 View**：三份 fixture 能进能出；sha256、去重、seq、状态机。
-2. **四个函数**：`getSessionSummary` / `getPointDetail` / `getAnchorImage` / `submitMaterials`。
+2. **A 侧接口**：`createSession` / `setScreenRead` / `getMaterials` / `getSessionSummary` / `getPointDetail` / `getAnchorImage` / `submitMaterials` / `recordAction` / `getJobStatus`，一律返回 `EngineResult<T>`。
 3. **ConfirmPoint[]**：由 findings 做减法得到，每条至少一个锚点。
 4. **四个接口的格式**：`contracts/schemas/` + fixture；改一次通知下游一次。
 5. **校验脚本**：`tools/check_contracts.py`，任何人改契约都能自检。
@@ -34,7 +34,7 @@
 
 - 拿三份 fixture 跑完整链路，产出 `confirm_points.json` 里的三条（或等价）。
 - 把某条 quote 改一个字，校验器必须整条丢掉并计数，不许降级使用。
-- A 调用四个函数不需要读文件、不需要数据库权限。
+- A 只调接口，不读文件、不要数据库权限。
 - 任何人改 `contracts/` 后跑 `python tools\check_contracts.py` 都能得到明确结论。
 
 ## 坑

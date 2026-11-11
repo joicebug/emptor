@@ -20,6 +20,10 @@
       "description": "原图高；TEXT 材料固定 0"
     },
     "extractor_version": { "type": "string", "minLength": 1 },
+    "page_kind": {
+      "enum": ["PRODUCT", "CHAT", "PAYMENT", "OTHER"],
+      "description": "可选：D 从 CaptureBundle 带过来，供 B 判 page_kind；缺省时模型自己猜（不推荐）"
+    },
     "items": {
       "type": "array",
       "minItems": 0,

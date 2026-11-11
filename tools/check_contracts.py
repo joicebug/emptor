@@ -103,6 +103,11 @@ def main() -> int:
         need(v["material_id"] == mid, f"{mid}: View 的 material_id 与文件名不一致")
         need(mid in bundles, f"{mid}: View 找不到对应材料")
         b = bundles[mid]
+        if "page_kind" in v:
+            need(
+                b.get("page_kind") == v["page_kind"],
+                f"{mid}: View.page_kind={v['page_kind']} 与材料 {b.get('page_kind')} 不一致",
+            )
         if v["kind"] == "TEXT":
             need(all(item["box"] is None for item in v["items"]), f"{mid}: TEXT 的 item 不应有坐标")
         else:
@@ -151,12 +156,36 @@ def main() -> int:
             if mid in views:
                 need(in_view(views[mid], ref["quote"]), f"{fd['finding_id']}/refs[{j}]: quote 核不上 {ref['quote']!r}")
 
+    cp_status = {cp["point_id"]: cp["status"] for cp in cps}
+    pending_by_session: dict[str, int] = {}
+    for cp in cps:
+        if cp["status"] == "PENDING":
+            pending_by_session[cp["session_id"]] = pending_by_session.get(cp["session_id"], 0) + 1
+
     # ---- 摘要 ----
     for summary in summaries:
         validate(summary, "session_summary.schema.json", summary["session_id"])
-        need(summary["unconfirmed_count"] == len(summary["items"]), f"{summary['session_id']}: 条数与 items 不一致")
+        pending = pending_by_session.get(summary["session_id"], 0)
+        need(
+            summary["unconfirmed_count"] == pending,
+            f"{summary['session_id']}: unconfirmed_count={summary['unconfirmed_count']} 与 PENDING 数 {pending} 不一致",
+        )
+        if summary["has_more"]:
+            need(
+                summary["unconfirmed_count"] > len(summary["items"]),
+                f"{summary['session_id']}: has_more=true 但 items 没被折叠",
+            )
+        else:
+            need(
+                summary["unconfirmed_count"] == len(summary["items"]),
+                f"{summary['session_id']}: has_more=false 时 items 应等于总数",
+            )
         for item in summary["items"]:
             need(item["point_id"] in cp_ids, f"{summary['session_id']}: 摘要引用了不存在的确认点 {item['point_id']}")
+            need(
+                cp_status.get(item["point_id"]) == "PENDING",
+                f"{summary['session_id']}: 摘要里混进了非 PENDING 的 {item['point_id']}",
+            )
 
     # ---- 措辞（违禁词） ----
     if BANNED.exists():

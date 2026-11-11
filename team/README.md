@@ -5,7 +5,7 @@
 | 代号 | 一句话 | 工作区 | 交给谁 |
 |---|---|---|---|
 | **C** | 把屏幕变成字节 | `collect/` | 文件（CaptureBundle）→ D |
-| **D** | 把字节变成判断 | `engine/`、`contracts/`、`tools/` | 结构（View / ConfirmPoint / 四个函数）→ B、A |
+| **D** | 把字节变成判断 | `engine/`、`contracts/`、`tools/` | 结构（View / ConfirmPoint / EngineApi）→ B、A |
 | **B** | 决定判断依据什么 | `prompts/` | 文件（三份提示词 + 规则 + 话术）→ D |
 | **A** | 把判断变成能看懂的东西 | `app/` | 页面与文案 → 用户 |
 
@@ -24,7 +24,7 @@
 | A → D | 同 ①，走 `submitMaterials` | D | A |
 | D → B | View | D | D 先看 View 缺不缺字段 |
 | B → D | 三份提示词 + point JSON 输出 | schema 归 D | B 先看 quote 命中率 |
-| D → A | ConfirmPoint + 四个函数 | D | D 先看返回结构，A 再看渲染 |
+| D → A | ConfirmPoint + EngineApi | D | D 先看返回结构，A 再看渲染 |
 
 ## 三条共同规矩
 

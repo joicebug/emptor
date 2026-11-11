@@ -12,7 +12,7 @@
 | ① | CaptureBundle | C → D（A 送料同格式） | `.json` 节点树 ＋ `.png`，或 `.txt`；元数据随文件走 | D | D |
 | ② | View | D → B（模型输入） | `items[{text, box, align, depth, vid}]` | D | B、D |
 | ③ | point JSON | B → D（模型输出） | `points[{dim, state, value_raw, quote, box}]` | schema 由 D 定，内容由 B 填 | D |
-| ④ | ConfirmPoint | D → A | 结论 ＋ 锚点 ＋ 风险等级 | D | A |
+| ④ | ConfirmPoint | D → A | 结论 ＋ 锚点 ＋ 风险等级 ＋ 状态 | D | A |
 
 `finding` 是 D 内部结构（不跨区），放在这里只是为了让校验脚本能一起验。
 
@@ -21,24 +21,32 @@
 | 文件 | 对应 | 说明 |
 |---|---|---|
 | `schemas/capture_bundle.schema.json` | ① | C 给 8 个必填字段；`sha256 / raw_bytes / width / height / seq / state` 由 D 补；可选 `file_created_at`、`screenshot_path`（节点树材料的截图，见 P10） |
-| `schemas/view.schema.json` | ② | `kind=TEXT` 时 `box` 恒为 null（P1） |
-| `schemas/points.schema.json` | ③ | 点 `state=MISSING` 时 `quote`、`box` 必须为 null |
-| `schemas/confirm_point.schema.json` | ④ | `anchors` 至少 1 条，`quote` 必须逐字可核 |
-| `schemas/session_summary.schema.json` | ④ | `getSessionSummary` 的返回 |
+| `schemas/view.schema.json` | ② | `kind=TEXT` 时 `box` 恒为 null（P1）；可选 `page_kind`，由 D 从 ① 带过来，省得模型自己猜 |
+| `schemas/points.schema.json` | ③ | 点 `state=MISSING` 时 `quote`、`box` 必须为 null；其余 `value_raw` 不许为空；`unreadable[].box` 允许 null（TEXT） |
+| `schemas/confirm_point.schema.json` | ④ | `anchors` 1–3 条，`quote` 必须逐字可核；`status` 必填 |
+| `schemas/session_summary.schema.json` | ④ | `getSessionSummary` 的返回；`has_more` 表示首屏是否被折叠 |
 | `schemas/finding.schema.json` | D 内部 | 比对结论，`refs` 支持材料与网页两种出处 |
 
-## 3. 四个只读函数（A 唯一能碰的接口）
+## 3. A 侧接口（`engine/.../api/EngineApi.kt`）
 
 | 函数 | 入参 | 返回 | 用在哪 |
 |---|---|---|---|
-| `getSessionSummary(sessionId)` | 会话 ID | `SessionSummary`：未确认条数 ＋ 每条一句话标题 | 首屏 |
+| `createSession(title)` | 会话标题 | `sessionId` | 首屏「新建会话」 |
+| `setScreenRead(sessionId, enabled)` | 会话 ID ＋ 开关 | `Unit` | 读屏开关（默认关，每会话显式打开） |
+| `getMaterials(sessionId)` | 会话 ID | `List<MaterialInfo>` | 材料列表 |
+| `getSessionSummary(sessionId)` | 会话 ID | `SessionSummary`：未确认条数 ＋ 每条一句话标题 ＋ `has_more` | 首屏 |
 | `getPointDetail(pointId)` | 确认点 ID | `ConfirmPoint` 全文 | 详情页 |
-| `getAnchorImage(materialId, box)` | 材料 ID ＋ 框 | 图片路径 ＋ 要高亮的矩形 | 点开原文 |
-| `submitMaterials(sessionId, uris)` | 会话 ID ＋ 文件 URI | `jobId` | 用户送料 |
+| `getAnchorImage(materialId, box?)` | 材料 ID ＋ 框（可空） | `AnchorImage(imagePath, rect?)` | 点开原文 |
+| `submitMaterials(sessionId, items)` | 会话 ID ＋ `List<SubmitItem>` | `jobId`（立刻返回，解析异步） | 用户送料 |
+| `recordAction(pointId, action)` | 确认点 ID ＋ 动作 | 更新后的 `ConfirmPoint` | 确认 / 跳过 / 误报 / 补充 |
+| `getJobStatus(jobId)` | job ID | `JobStatus{state, error?}` | 送料进度 |
 
+- 全部返回 `EngineResult<T>`：`Ok(data)` 或 `Err(code, message)`；A 不接异常、不做 try/catch 兜底。
+- `SubmitItem{kind, uri?, text?, trigger}`：粘贴走 `text`，选图/分享走 `uri`，两者必居其一；**落盘、sha256、去重全在 D**，A 不写文件。
+- `box=null` 表示要整张图；TEXT 材料没有图，D 回 `E_NO_IMAGE`。
 - 状态枚举只有四个：`LOADING / EMPTY / ERROR / READY`，A 不许自编第五个。
-- A 不直接读数据库、不触发分析、不修改任何 `confirmpoint` 字段。
-- A 唯一能写的地方是 `submitMaterials`，写进去的仍是 ① 的 CaptureBundle。
+- `has_more=true`：首屏被折叠（>10 条只给前 3 条），A 显示「查看全部 N 条」。
+- A 不直接读数据库、不触发分析、不改结论字段；唯一写入口是 `submitMaterials` 与 `recordAction`。
 
 ## 4. 四条共用格式约定
 
@@ -61,7 +69,8 @@
 | `finding.type` | `CONTRADICTION` / `ABSENCE` / `DEVIATION` / `MISMATCH` |
 | `finding.state` | `ACTIVE` / `SUPERSEDED` / `EXCLUDED` |
 | `risk` / `impact` | `USAGE` / `MONEY` / `REFUND` / `PRIVACY` |
-| 用户动作 | `CONFIRMED` / `SKIPPED` / `FALSE_POSITIVE` / `SUPPLEMENTED` |
+| 确认点 `status` | `PENDING` / `CONFIRMED` / `SKIPPED` / `FALSE_POSITIVE` / `SUPPLEMENTED`（只有 `PENDING` 计入未确认条数） |
+| job `state` | `QUEUED` / `RUNNING` / `DONE` / `FAILED` |
 | 界面状态 | `LOADING` / `EMPTY` / `ERROR` / `READY` |
 | `evidence_ring` | `R1` 谁 / `R2` 买什么 / `R3` 答应什么 / `R4` 付多少 / `R5` 怎么交付 / `R6` 哪里不对 / `R7` 怎么交涉 / `R8` 依据是什么 |
 
@@ -76,6 +85,9 @@
 | `E_MASK_INCOMPLETE` | L3 字段遮盖未完成，禁止上传 | 上传前 |
 | `E_QUOTE_MISS` | `quote` 在 View 里核不上 | 校验时，计入丢弃率 |
 | `E_SCHEMA_INVALID` | 模型输出不合 ③ 的结构 | 解析时，重试一次后丢弃 |
+| `E_NOT_FOUND` | 会话 / 确认点 / 材料不存在 | 查询时，回给 A 显示 ERROR 态 |
+| `E_NO_IMAGE` | 对 TEXT 材料要图，或图片已删 | `getAnchorImage` |
+| `E_INVALID_ACTION` | 动作不在枚举内，或该点已关闭 | `recordAction` |
 
 ## 7. fixture（并行的前提）
 
@@ -114,7 +126,9 @@
 
 - 所有 JSON 能被对应 schema 校验通过；
 - `View.material_id`、`points.material_id`、`confirm_point.anchors[].material_id`、`finding.refs[].material_id` 都能在 `materials/` 里找到；
-- 每个 `quote` 是该材料 View 某个 `item.text` 的严格子串（归一化后）；
+- `quote` 是该材料 View 某个 `item.text` 的严格子串（归一化后）；
+- `View.page_kind` 若填了，必须与材料的 `page_kind` 一致；
 - 每个 `box` 在 0–100、面积 > 0；`kind=TEXT` 的 box 必须为 null；
-- `summary.unconfirmed_count` 与 `items` 等长，且 `point_id` 都能在 `confirm_points.json` 里找到；
-- `severity / risk` 与对应 ConfirmPoint 一致。
+- `summary.unconfirmed_count` 等于对应会话 `status=PENDING` 的条数；`has_more=true` 时必须大于 `items` 长度，否则必须相等；
+- 摘要里的 `point_id` 都能在 `confirm_points.json` 找到，且状态为 `PENDING`；
+- `anchors` 不超过 3 条，`severity / risk` 与对应 ConfirmPoint 一致。

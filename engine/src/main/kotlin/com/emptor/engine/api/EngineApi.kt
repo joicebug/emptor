@@ -2,8 +2,31 @@ package com.emptor.engine.api
 
 /**
  * 接口④：D → A 的全部可见面。改这里的任何签名 = 改接口④，当天通知 A。
- * 骨架版，首日补实现；字段与 contracts/schemas/confirm_point.schema.json 一一对应。
+ * 字段与 contracts/schemas/{confirm_point,session_summary}.schema.json 一一对应。
+ *
+ * 约定：
+ * - A 只认 [EngineResult]：成功拿 data，失败拿 code/message，不抛异常过来。
+ * - A 不读 D 的文件、不碰数据库、不自己算风险等级。
+ * - 所有 id（session_id / point_id / material_id）都是 D 生成的字符串，A 只透传。
  */
+
+/** 统一返回壳。错误码见 contracts/README.md §错误码。 */
+sealed class EngineResult<out T> {
+    data class Ok<T>(val data: T) : EngineResult<T>()
+    data class Err(val code: String, val message: String) : EngineResult<Nothing>()
+}
+
+/**
+ * 送料项（接口①的入口形态）。
+ * A 只负责给来源，落盘、算 sha256、去重、定 seq 全由 D 做；C 的采集器走的是同一条落盘路径。
+ */
+data class SubmitItem(
+    val kind: String,          // IMAGE / TEXT（目前只这两类；A11Y_TREE 只由 C 采集产生）
+    val uri: String? = null,   // 选图 / 系统分享进来的 content:// 或 file://
+    val text: String? = null,  // 粘贴的纯文本
+    val trigger: String = "USER_SHARE", // USER_SHARE / USER_PASTE / USER_CAPTURE
+)
+
 data class Anchor(
     val materialId: String,
     val box: List<Double>?, // TEXT 材料为 null（docs/plan/待决问题.md P1）
@@ -14,11 +37,12 @@ data class ConfirmPoint(
     val pointId: String,
     val sessionId: String,
     val title: String,
-    val dim: String,      // WHO / WHAT / COND / UNTIL / MONEY / BASIS
-    val risk: String,     // USAGE / MONEY / REFUND / PRIVACY
-    val severity: Int,    // 1 提示 / 2 建议问 / 3 必须问
+    val dim: String,       // WHO / WHAT / COND / UNTIL / MONEY / BASIS
+    val risk: String,      // USAGE / MONEY / REFUND / PRIVACY
+    val severity: Int,     // 1 提示 / 2 建议问 / 3 必须问
     val suggestion: String,
-    val anchors: List<Anchor>,
+    val status: String,    // PENDING / CONFIRMED / SKIPPED / FALSE_POSITIVE / SUPPLEMENTED
+    val anchors: List<Anchor>, // 1..3 条
 )
 
 data class SummaryItem(
@@ -34,17 +58,65 @@ enum class SummaryState { EMPTY, READY }
 data class SessionSummary(
     val sessionId: String,
     val state: SummaryState,
-    val unconfirmedCount: Int,
+    val unconfirmedCount: Int, // 只数 status=PENDING
+    val hasMore: Boolean,      // >10 条时 items 只放前 3 条
     val items: List<SummaryItem>,
 )
 
-data class AnchorImage(val imagePath: String, val rect: List<Double>)
+/** TEXT 材料没有坐标：rect 为 null，A 只渲染正文。 */
+data class AnchorImage(val imagePath: String, val rect: List<Double>?)
+
+data class MaterialInfo(
+    val materialId: String,
+    val kind: String,        // IMAGE / TEXT / A11Y_TREE
+    val pageKind: String?,   // PRODUCT / CHAT / PAYMENT / OTHER，未知为 null
+    val capturedAt: Long,    // 毫秒
+    val seq: Int,
+    val state: String,       // STAGING / PROMOTED / DELETED
+)
+
+enum class JobState { QUEUED, RUNNING, DONE, FAILED }
+
+data class JobStatus(
+    val jobId: String,
+    val state: JobState,
+    val error: String? = null, // FAILED 时给 code，A 只做兜底展示
+)
 
 interface EngineApi {
-    fun getSessionSummary(sessionId: String): SessionSummary
-    fun getPointDetail(pointId: String): ConfirmPoint
-    fun getAnchorImage(materialId: String, box: List<Double>): AnchorImage
 
-    /** A 唯一能写的地方；写进去的仍是 CaptureBundle（接口①）。 */
-    suspend fun submitMaterials(sessionId: String, uris: List<String>): String
+    // ---- 会话 ----
+
+    /** 用户点「新建会话」才调；返回 session_id。不做自动建会话。 */
+    fun createSession(title: String): EngineResult<String>
+
+    /** 读屏是独立开关，默认关；每次进入会话都要显式打开（项目约定 §2.3）。 */
+    fun setScreenRead(sessionId: String, enabled: Boolean): EngineResult<Unit>
+
+    /** 会话已收材料，按 seq 升序。 */
+    fun getMaterials(sessionId: String): EngineResult<List<MaterialInfo>>
+
+    // ---- 读 ----
+
+    fun getSessionSummary(sessionId: String): EngineResult<SessionSummary>
+
+    fun getPointDetail(pointId: String): EngineResult<ConfirmPoint>
+
+    /** box 为 null 时返回整张图（TEXT 材料直接报 E_NO_IMAGE）。 */
+    fun getAnchorImage(materialId: String, box: List<Double>?): EngineResult<AnchorImage>
+
+    // ---- 写 ----
+
+    /**
+     * A 唯一能写的地方：送料。
+     * 立刻返回 jobId，解析进度用 [getJobStatus] 轮询；D 内部仍生成 CaptureBundle（接口①）。
+     */
+    suspend fun submitMaterials(sessionId: String, items: List<SubmitItem>): EngineResult<String>
+
+    /** 用户对确认点的动作（确认 / 跳过 / 误报 / 补充）。A 只传动作，不传内容结论。 */
+    fun recordAction(pointId: String, action: String): EngineResult<ConfirmPoint>
+
+    // ---- job ----
+
+    fun getJobStatus(jobId: String): EngineResult<JobStatus>
 }

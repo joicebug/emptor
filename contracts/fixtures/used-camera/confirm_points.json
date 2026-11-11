@@ -10,6 +10,7 @@
       "risk": "MONEY",
       "severity": 3,
       "suggestion": "前面说 4500 包邮，后面又说运费到付，到底是哪一种？",
+      "status": "PENDING",
       "anchors": [
         {
           "material_id": "mt_0001",
@@ -31,6 +32,7 @@
       "risk": "REFUND",
       "severity": 3,
       "suggestion": "保修是走官方还是店保？没有发票还能保吗？",
+      "status": "PENDING",
       "anchors": [
         {
           "material_id": "mt_0003",
@@ -52,6 +54,7 @@
       "risk": "USAGE",
       "severity": 1,
       "suggestion": "付款后多久发货？发什么快递？",
+      "status": "PENDING",
       "anchors": [
         {
           "material_id": "mt_0001",

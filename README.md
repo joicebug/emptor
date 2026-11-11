@@ -45,7 +45,7 @@
 | 目录 | 归谁 | 放什么 | 其他区 |
 |---|---|---|---|
 | `contracts/` | **D** | 四个接口的 JSON Schema、演示 fixture、契约说明 | 只读 |
-| `engine/` | **D** | 落盘 / 哈希 / 去重 / View 组装 / 调模型 / 严格子串校验 / 比对 / 四个函数 | 只读 |
+| `engine/` | **D** | 落盘 / 哈希 / 去重 / View 组装 / 调模型 / 严格子串校验 / 比对 / A 侧接口 | 只读 |
 | `app/` | **A** | Compose 界面：首屏、详情、原文高亮、三个送料入口 | 只读 |
 | `collect/` | **C** | 读屏、截图、剪贴板 → CaptureBundle | 只读 |
 | `prompts/` | **B** | 三份提示词、六类判定条件、违禁词、可发送话术 | 只读 |
@@ -62,9 +62,9 @@
 | ① | CaptureBundle | C → D（A 送料也走这条） | `.json` 节点树 / `.png` / `.txt` ＋ 元数据 | D |
 | ② | View | D 内部产物，B 的输入 | `items[{text, box, align, depth, vid}]` | D |
 | ③ | point JSON | B → D（模型输出） | `points[{dim, state, value_raw, quote, box}]` | schema 由 D 定，内容由 B 填 |
-| ④ | ConfirmPoint | D → A | 结论 ＋ 锚点 ＋ 风险等级，配四个只读函数 | D |
+| ④ | ConfirmPoint | D → A | 结论 ＋ 锚点 ＋ 风险等级 ＋ 状态，配 A 侧九个接口 | D |
 
-A 只有四个函数可调：`getSessionSummary` / `getPointDetail` / `getAnchorImage` / `submitMaterials`。A 不读数据库、不触发分析、不自己编状态。
+A 只能通过 `EngineApi` 的九个函数拿数据、送料、改状态，返回值统一是 `EngineResult`。A 不读数据库、不触发分析、不自己编状态。
 
 ## 5. 五分钟开工
 

@@ -21,7 +21,10 @@
         "additionalProperties": false,
         "required": ["box", "why"],
         "properties": {
-          "box": { "$ref": "#/$defs/box" },
+          "box": {
+            "anyOf": [{ "$ref": "#/$defs/box" }, { "type": "null" }],
+            "description": "TEXT 材料没有坐标，报不可读时写 null"
+          },
           "why": { "type": "string", "minLength": 1 }
         }
       },
@@ -66,7 +69,8 @@
           },
           "else": {
             "properties": {
-              "quote": { "type": "string", "minLength": 1 }
+              "quote": { "type": "string", "minLength": 1 },
+              "value_raw": { "type": "string", "minLength": 1 }
             }
           }
         }

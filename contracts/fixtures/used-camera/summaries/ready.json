@@ -2,6 +2,7 @@
   "session_id": "ses_20261111_a1",
   "state": "READY",
   "unconfirmed_count": 3,
+  "has_more": false,
   "items": [
     {
       "point_id": "cp_0001",

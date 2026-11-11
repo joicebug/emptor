@@ -23,6 +23,7 @@
 - 粘贴文本落成 `.txt`，不留在库里。
 - 单文件 > 20 MB 拒绝（`E_TOO_LARGE`）。
 - 拿不到 `session_id` 就报 `E_SESSION_MISSING`，**不许自己新建会话**（会话归 D）。
+- A 的选图 / 粘贴也走同一个 `CaptureBundleWriter`，由 **D** 调（接口④的 `submitMaterials`）；writer 要同时吃 URI 与纯文本两种输入。
 
 ## 脱敏在采集之后、上传之前
 
