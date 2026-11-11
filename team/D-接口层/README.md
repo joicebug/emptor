@@ -1,0 +1,52 @@
+# D · 接口层工作区
+
+> 你负责：把字节变成判断。落盘、哈希、去重、View、调模型、校验、比对、确认点；外加四个接口的格式与校验脚本。
+
+## 工作区
+
+- 可写：`engine/`、`contracts/`、`tools/`、`docs/plan/`
+- 只读：`app/`、`collect/`、`prompts/`
+- 入口文档：`engine/README.md`、`contracts/README.md`
+
+## 你交什么
+
+1. **material 表与 View**：三份 fixture 能进能出；sha256、去重、seq、状态机。
+2. **四个函数**：`getSessionSummary` / `getPointDetail` / `getAnchorImage` / `submitMaterials`。
+3. **ConfirmPoint[]**：由 findings 做减法得到，每条至少一个锚点。
+4. **四个接口的格式**：`contracts/schemas/` + fixture；改一次通知下游一次。
+5. **校验脚本**：`tools/check_contracts.py`，任何人改契约都能自检。
+
+## 首日（半天，三件事按顺序）
+
+1. 初始化 Android 工程（`docs/plan/工程初始化.md`）：`:app`、`:collect`、`:engine`、`:contracts-kotlin`，包名与模块名照文档，不要把包名写错。
+2. 实现 `MaterialStore.ingest` 与 `EngineApi` 内存版：读 `contracts/fixtures/used-camera/`，让 A 当天能接上真接口。
+3. 补 `allowlist.txt`（2–3 个官方域名）与 `prompts/` 的加载约定，交给 B。
+
+## 第一周
+
+- 落盘 + sha256 + 同会话去重 + 20 MB 上限（`E_TOO_LARGE` / `E_HASH_MISMATCH`）。
+- View 组装：TEXT / A11Y_TREE / IMAGE 三条路径，`width/height` 必须落库。
+- 模型调用：JSON Schema 强约束、失败重试一次、`E_SCHEMA_INVALID`。
+- 严格子串校验器 + 丢弃计数（`rejected_ref`）。
+- 材料内比对：矛盾 / 缺席先跑通（外部查证第二周）。
+
+## 验收
+
+- 拿三份 fixture 跑完整链路，产出 `confirm_points.json` 里的三条（或等价）。
+- 把某条 quote 改一个字，校验器必须整条丢掉并计数，不许降级使用。
+- A 调用四个函数不需要读文件、不需要数据库权限。
+- 任何人改 `contracts/` 后跑 `python tools\check_contracts.py` 都能得到明确结论。
+
+## 坑
+
+- **校验器里不许调模型**：用模型校验模型等于没有校验。
+- **不准做模糊匹配**：「包邮」和「不包邮」只差一个字，编辑距离会把结论判反。
+- **跨会话不判重**：索引不要加 UNIQUE，否则第二笔交易的材料会被挡掉。
+- 时间拆三个字段，排序一律用 `seq`，不要依赖设备时钟。
+- 改接口④的字段 = 让 A 停下重来：提前一周说，不许当天改当天通知。
+
+## 不做
+
+- 不写提示词（B 的），不写界面（A 的），不实现采集（C 的）。
+- 不替用户决定「这条重要不重要」之外的事：不写话术，不做法律定性。
+- 不把模型输出直接当结论；所有结论必须过校验器。
