@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0",
+  "material_id": "mt_0001",
+  "page_kind": "CHAT",
+  "points": [
+    {
+      "dim": "WHAT",
+      "state": "VALUE",
+      "value_raw": "A7M3 机身",
+      "quote": "A7M3 机身",
+      "box": [10.0, 8.0, 40.0, 11.0]
+    },
+    {
+      "dim": "MONEY",
+      "state": "VALUE",
+      "value_raw": "4500",
+      "quote": "4500包邮的",
+      "box": [50.0, 63.5, 70.0, 67.2]
+    },
+    {
+      "dim": "COND",
+      "state": "VALUE",
+      "value_raw": "七天可退",
+      "quote": "七天可退",
+      "box": [76.0, 63.5, 96.0, 67.2]
+    },
+    {
+      "dim": "BASIS",
+      "state": "VALUE",
+      "value_raw": "原装",
+      "quote": "原装，带两电一充",
+      "box": [50.0, 75.0, 96.0, 78.5]
+    },
+    {
+      "dim": "UNTIL",
+      "state": "MISSING",
+      "value_raw": null,
+      "quote": null,
+      "box": null
+    }
+  ],
+  "unreadable": []
+}

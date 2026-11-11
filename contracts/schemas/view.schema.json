@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emptor.dev/schemas/view.schema.json",
+  "title": "View",
+  "description": "接口②：D 把三种形态统一成的可引用文本视图，也是 B 调提示词时唯一的输入。下游只认 View，不再看原文件。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["material_id", "kind", "width", "height", "extractor_version", "items"],
+  "properties": {
+    "material_id": { "type": "string", "pattern": "^mt_[0-9]{4}$" },
+    "kind": { "enum": ["IMAGE", "TEXT", "A11Y_TREE"] },
+    "width": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "原图宽；TEXT 材料固定 0"
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "原图高；TEXT 材料固定 0"
+    },
+    "extractor_version": { "type": "string", "minLength": 1 },
+    "items": {
+      "type": "array",
+      "minItems": 0,
+      "items": { "$ref": "#/$defs/item" }
+    }
+  },
+  "$defs": {
+    "box": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": { "type": "number", "minimum": 0, "maximum": 100 },
+      "description": "百分比坐标 x1,y1,x2,y2，两位小数，原点左上"
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "box", "align", "depth", "vid"],
+      "properties": {
+        "text": { "type": "string", "minLength": 1, "description": "材料原文，不改写；校验器拿它核 quote" },
+        "box": {
+          "anyOf": [{ "$ref": "#/$defs/box" }, { "type": "null" }],
+          "description": "kind=TEXT 时恒为 null（见 docs/plan/待决问题.md P1）"
+        },
+        "align": { "enum": ["LEFT", "RIGHT", "CENTER"], "description": "聊天里谁说的，只能靠这个" },
+        "depth": { "type": "integer", "minimum": 0 },
+        "vid": { "type": "string", "description": "viewIdResourceName，可空串" }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "TEXT" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "items": {
+            "items": {
+              "properties": { "box": { "type": "null" } },
+              "required": ["box"]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "kind": { "enum": ["IMAGE", "A11Y_TREE"] } },
+        "required": ["kind"]
+      },
+      "then": {
+        "properties": {
+          "items": {
+            "items": {
+              "properties": { "box": { "$ref": "#/$defs/box" } },
+              "required": ["box"]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

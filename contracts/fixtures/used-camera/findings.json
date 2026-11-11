@@ -1,0 +1,93 @@
+{
+  "session_id": "ses_20261111_a1",
+  "version": 1,
+  "note": "D 内部结构：比对后的结论，带出处集合；ConfirmPoint 是它对画像做减法后的结果",
+  "findings": [
+    {
+      "finding_id": "fd_0001",
+      "session_id": "ses_20261111_a1",
+      "version": 1,
+      "type": "CONTRADICTION",
+      "statement": "聊天里说 4500 包邮，另一份材料里说运费到付，两处对不上",
+      "impact": "MONEY",
+      "state": "ACTIVE",
+      "refs": [
+        {
+          "kind": "material",
+          "material_id": "mt_0001",
+          "quote": "4500包邮的",
+          "box": [50.0, 63.5, 70.0, 67.2]
+        },
+        {
+          "kind": "material",
+          "material_id": "mt_0003",
+          "quote": "运费到付",
+          "box": null
+        }
+      ]
+    },
+    {
+      "finding_id": "fd_0002",
+      "session_id": "ses_20261111_a1",
+      "version": 1,
+      "type": "ABSENCE",
+      "statement": "商品页写明无发票，聊天里的保修承诺缺少可核验的依据",
+      "impact": "REFUND",
+      "state": "ACTIVE",
+      "refs": [
+        {
+          "kind": "material",
+          "material_id": "mt_0002",
+          "quote": "无发票",
+          "box": [30.0, 56.0, 50.0, 60.0]
+        },
+        {
+          "kind": "material",
+          "material_id": "mt_0003",
+          "quote": "保修剩三个月",
+          "box": null
+        }
+      ]
+    },
+    {
+      "finding_id": "fd_0003",
+      "session_id": "ses_20261111_a1",
+      "version": 1,
+      "type": "ABSENCE",
+      "statement": "三份材料都没有约定发货时间",
+      "impact": "USAGE",
+      "state": "ACTIVE",
+      "refs": [
+        {
+          "kind": "material",
+          "material_id": "mt_0001",
+          "quote": "4500包邮的，七天可退",
+          "box": [50.0, 63.5, 96.0, 67.2]
+        }
+      ]
+    },
+    {
+      "finding_id": "fd_0004",
+      "session_id": "ses_20261111_a1",
+      "version": 1,
+      "type": "DEVIATION",
+      "statement": "快门数只有聊天里的口头数字，商品页参数区未标注",
+      "impact": "USAGE",
+      "state": "ACTIVE",
+      "refs": [
+        {
+          "kind": "material",
+          "material_id": "mt_0001",
+          "quote": "快门数大概 1.2 万",
+          "box": [50.0, 80.0, 96.0, 83.5]
+        },
+        {
+          "kind": "material",
+          "material_id": "mt_0002",
+          "quote": "成色：99新 快门数：未标注",
+          "box": [6.0, 40.0, 60.0, 44.0]
+        }
+      ]
+    }
+  ]
+}

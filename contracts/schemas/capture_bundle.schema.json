@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emptor.dev/schemas/capture_bundle.schema.json",
+  "title": "CaptureBundle",
+  "description": "接口①：C → D 的一份原始材料。一条材料 = 一个 .json（节点树）＋ 一个 .png，或一个 .txt；元数据随文件走。A 前端送料格式完全相同。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "session_id",
+    "source_app",
+    "captured_at",
+    "source_kind",
+    "trigger",
+    "raw_path",
+    "masked"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "material_id": {
+      "type": "string",
+      "pattern": "^mt_[0-9]{4}$",
+      "description": "由 D 入库时分配；C 不填。fixture 里是入库后的状态。"
+    },
+    "session_id": {
+      "type": "string",
+      "pattern": "^ses_[0-9]{8}_[a-z0-9]+$",
+      "description": "不允许缺失；拿不到就报 E_SESSION_MISSING，C 不得自己新建会话。"
+    },
+    "source_app": { "type": "string", "minLength": 1, "description": "来源应用包名" },
+    "captured_at": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "毫秒时间戳；采集时刻，不是页面内时间"
+    },
+    "file_created_at": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "可选：文件自身时间（EXIF / MediaStore DATE_ADDED），拿不到不填"
+    },
+    "source_kind": { "enum": ["IMAGE", "TEXT", "A11Y_TREE"] },
+    "trigger": {
+      "enum": ["USER_SHARE", "USER_CAPTURE", "USER_PASTE", "AUTO_OBSERVE", "AUTO_CAPTURE"]
+    },
+    "raw_path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "私有目录内相对路径，形如 materials/<session_id>/<material_id>.png"
+    },
+    "screenshot_path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "可选：节点树材料同时保存的截图，供 A 高亮（getAnchorImage）；IMAGE 材料不填，页面高亮直接用 raw_path。"
+    },
+    "masked": {
+      "enum": [0, 1],
+      "description": "是否经过遮盖；L3 字段未遮盖禁止上传（E_MASK_INCOMPLETE）"
+    },
+    "page_kind": { "enum": ["PRODUCT", "CHAT", "PAYMENT", "OTHER"] },
+    "evidence_ring": { "enum": ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"] },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "D 计算；8 KB 分块流式喂 MessageDigest"
+    },
+    "raw_bytes": { "type": "integer", "minimum": 0 },
+    "width": { "type": "integer", "minimum": 0, "description": "图片原始宽，百分比坐标靠它还原" },
+    "height": { "type": "integer", "minimum": 0 },
+    "seq": { "type": "integer", "minimum": 1, "description": "同会话内单调递增，时间线排序键" },
+    "state": { "enum": ["STAGING", "PROMOTED", "DELETED"] },
+    "truncated": {
+      "type": "boolean",
+      "description": "节点树超过 5000 节点 / 60 层时写 true（E_TRUNCATED）"
+    }
+  }
+}

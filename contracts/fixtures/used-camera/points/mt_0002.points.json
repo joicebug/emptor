@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "material_id": "mt_0002",
+  "page_kind": "PRODUCT",
+  "points": [
+    {
+      "dim": "WHAT",
+      "state": "VALUE",
+      "value_raw": "索尼 A7M3 全画幅微单 机身",
+      "quote": "索尼 A7M3 全画幅微单 机身",
+      "box": [5.0, 10.0, 95.0, 14.0]
+    },
+    {
+      "dim": "MONEY",
+      "state": "VALUE",
+      "value_raw": "4500",
+      "quote": "¥4500",
+      "box": [61.2, 22.4, 78.0, 26.1]
+    },
+    {
+      "dim": "BASIS",
+      "state": "VALUE",
+      "value_raw": "支持验货宝",
+      "quote": "支持验货宝",
+      "box": [6.0, 48.0, 40.0, 52.0]
+    },
+    {
+      "dim": "BASIS",
+      "state": "VALUE",
+      "value_raw": "无发票",
+      "quote": "无发票",
+      "box": [30.0, 56.0, 50.0, 60.0]
+    },
+    {
+      "dim": "UNTIL",
+      "state": "MISSING",
+      "value_raw": null,
+      "quote": null,
+      "box": null
+    }
+  ],
+  "unreadable": [
+    {
+      "box": [6.0, 60.0, 60.0, 63.5],
+      "why": "底部规格参数区反光，整行不可读"
+    }
+  ]
+}

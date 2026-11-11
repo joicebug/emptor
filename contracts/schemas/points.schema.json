@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emptor.dev/schemas/points.schema.json",
+  "title": "PointsDoc",
+  "description": "接口③：B 的提示词让模型吐出的结构，D 解析并校验。多一个字段不要，少一个字段 D 会丢。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "material_id", "page_kind", "points", "unreadable"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "material_id": { "type": "string", "pattern": "^mt_[0-9]{4}$" },
+    "page_kind": { "enum": ["PRODUCT", "CHAT", "PAYMENT", "OTHER"] },
+    "points": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/point" }
+    },
+    "unreadable": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["box", "why"],
+        "properties": {
+          "box": { "$ref": "#/$defs/box" },
+          "why": { "type": "string", "minLength": 1 }
+        }
+      },
+      "description": "看不清的区域必须走这里，不许硬编一个值"
+    }
+  },
+  "$defs": {
+    "box": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": { "type": "number", "minimum": 0, "maximum": 100 }
+    },
+    "point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dim", "state", "value_raw", "quote", "box"],
+      "properties": {
+        "dim": { "enum": ["WHO", "WHAT", "COND", "UNTIL", "MONEY", "BASIS"] },
+        "state": { "enum": ["VALUE", "NONE", "MISSING", "UNVERIFIABLE"] },
+        "value_raw": {
+          "anyOf": [{ "type": "string" }, { "type": "null" }],
+          "description": "原话，不做换算：写「七天」，不写 7"
+        },
+        "quote": {
+          "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+          "description": "必须逐字来自 View.items[].text；D 做严格子串核对，核不上即丢"
+        },
+        "box": {
+          "anyOf": [{ "$ref": "#/$defs/box" }, { "type": "null" }],
+          "description": "与 quote 指向同一处；TEXT 材料与 MISSING 点为 null"
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "state": { "const": "MISSING" } }, "required": ["state"] },
+          "then": {
+            "properties": {
+              "quote": { "type": "null" },
+              "box": { "type": "null" }
+            }
+          },
+          "else": {
+            "properties": {
+              "quote": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

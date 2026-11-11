@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0",
+  "material_id": "mt_0003",
+  "page_kind": "CHAT",
+  "points": [
+    {
+      "dim": "COND",
+      "state": "VALUE",
+      "value_raw": "运费到付",
+      "quote": "运费到付",
+      "box": null
+    },
+    {
+      "dim": "BASIS",
+      "state": "VALUE",
+      "value_raw": "验货宝走平台",
+      "quote": "验货宝走平台",
+      "box": null
+    },
+    {
+      "dim": "COND",
+      "state": "VALUE",
+      "value_raw": "保修剩三个月",
+      "quote": "保修剩三个月",
+      "box": null
+    }
+  ],
+  "unreadable": []
+}

@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emptor.dev/schemas/finding.schema.json",
+  "title": "Finding",
+  "description": "D 内部结构（不跨区）：比对后的结论，带出处集合。前端不直接读它，只读由它减法得到的 ConfirmPoint。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["finding_id", "session_id", "version", "type", "statement", "impact", "state", "refs"],
+  "properties": {
+    "finding_id": { "type": "string", "pattern": "^fd_[0-9]{4}$" },
+    "session_id": { "type": "string", "pattern": "^ses_[0-9]{8}_[a-z0-9]+$" },
+    "version": { "type": "integer", "minimum": 1 },
+    "type": { "enum": ["CONTRADICTION", "ABSENCE", "DEVIATION", "MISMATCH"] },
+    "statement": {
+      "type": "string",
+      "minLength": 1,
+      "description": "只陈述对不上，不滑到定性：写「未出现在官方授权名单中」，不写「卖假货」"
+    },
+    "impact": { "enum": ["USAGE", "MONEY", "REFUND", "PRIVACY"] },
+    "state": { "enum": ["ACTIVE", "SUPERSEDED", "EXCLUDED"] },
+    "carried_from": { "type": "string", "pattern": "^fd_[0-9]{4}$" },
+    "refs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "oneOf": [
+          { "$ref": "#/$defs/refMaterial" },
+          { "$ref": "#/$defs/refWeb" }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "box": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": { "type": "number", "minimum": 0, "maximum": 100 }
+    },
+    "refMaterial": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "material_id", "quote", "box"],
+      "properties": {
+        "kind": { "const": "material" },
+        "material_id": { "type": "string", "pattern": "^mt_[0-9]{4}$" },
+        "quote": { "type": "string", "minLength": 1 },
+        "box": { "anyOf": [{ "$ref": "#/$defs/box" }, { "type": "null" }] }
+      }
+    },
+    "refWeb": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "url", "fetched_at", "snapshot_sha256", "quote"],
+      "properties": {
+        "kind": { "const": "web" },
+        "url": { "type": "string", "pattern": "^https://" },
+        "fetched_at": { "type": "integer", "minimum": 0 },
+        "snapshot_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "quote": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

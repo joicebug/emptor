@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emptor.dev/schemas/confirm_point.schema.json",
+  "title": "ConfirmPoint",
+  "description": "接口④：D → A 的唯一内容结构。A 只读不改，没有锚点就没法高亮，也就点不回原文。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "point_id",
+    "session_id",
+    "title",
+    "dim",
+    "risk",
+    "severity",
+    "suggestion",
+    "anchors"
+  ],
+  "properties": {
+    "point_id": { "type": "string", "pattern": "^cp_[0-9]{4}$" },
+    "session_id": { "type": "string", "pattern": "^ses_[0-9]{8}_[a-z0-9]+$" },
+    "title": { "type": "string", "minLength": 1, "maxLength": 40, "description": "一句话标题，首屏直接用" },
+    "dim": { "enum": ["WHO", "WHAT", "COND", "UNTIL", "MONEY", "BASIS"] },
+    "risk": { "enum": ["USAGE", "MONEY", "REFUND", "PRIVACY"], "description": "影响等级" },
+    "severity": { "type": "integer", "minimum": 1, "maximum": 3, "description": "1 提示 / 2 建议问 / 3 必须问" },
+    "suggestion": {
+      "type": "string",
+      "minLength": 1,
+      "description": "可直接发送的问法；不许出现违禁措辞（卖假货/诈骗/欺诈等）"
+    },
+    "anchors": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/anchor" }
+    }
+  },
+  "$defs": {
+    "box": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": { "type": "number", "minimum": 0, "maximum": 100 }
+    },
+    "anchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["material_id", "box", "quote"],
+      "properties": {
+        "material_id": { "type": "string", "pattern": "^mt_[0-9]{4}$" },
+        "box": {
+          "anyOf": [{ "$ref": "#/$defs/box" }, { "type": "null" }],
+          "description": "TEXT 材料为 null；其余必须给"
+        },
+        "quote": { "type": "string", "minLength": 1, "description": "必须是该材料 View 里逐字存在的连续片段" }
+      }
+    }
+  }
+}

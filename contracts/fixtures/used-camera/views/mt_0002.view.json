@@ -1,0 +1,44 @@
+{
+  "material_id": "mt_0002",
+  "kind": "IMAGE",
+  "width": 1080,
+  "height": 2400,
+  "extractor_version": "ocr-1.0",
+  "items": [
+    {
+      "text": "索尼 A7M3 全画幅微单 机身",
+      "box": [5.0, 10.0, 95.0, 14.0],
+      "align": "LEFT",
+      "depth": 1,
+      "vid": ""
+    },
+    {
+      "text": "¥4500",
+      "box": [61.2, 22.4, 78.0, 26.1],
+      "align": "LEFT",
+      "depth": 3,
+      "vid": "price_tv"
+    },
+    {
+      "text": "成色：99新 快门数：未标注",
+      "box": [6.0, 40.0, 60.0, 44.0],
+      "align": "LEFT",
+      "depth": 2,
+      "vid": ""
+    },
+    {
+      "text": "支持验货宝",
+      "box": [6.0, 48.0, 40.0, 52.0],
+      "align": "LEFT",
+      "depth": 2,
+      "vid": ""
+    },
+    {
+      "text": "个人闲置 无发票",
+      "box": [6.0, 56.0, 50.0, 60.0],
+      "align": "LEFT",
+      "depth": 2,
+      "vid": ""
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "session_id": "ses_20261111_a1",
+  "note": "D → A 的确认点：由 findings 做减法得到，只保留用户下单前真该问的",
+  "confirm_points": [
+    {
+      "point_id": "cp_0001",
+      "session_id": "ses_20261111_a1",
+      "title": "包邮和运费到付两种说法对不上",
+      "dim": "MONEY",
+      "risk": "MONEY",
+      "severity": 3,
+      "suggestion": "前面说 4500 包邮，后面又说运费到付，到底是哪一种？",
+      "anchors": [
+        {
+          "material_id": "mt_0001",
+          "box": [50.0, 63.5, 70.0, 67.2],
+          "quote": "4500包邮的"
+        },
+        {
+          "material_id": "mt_0003",
+          "box": null,
+          "quote": "运费到付"
+        }
+      ]
+    },
+    {
+      "point_id": "cp_0002",
+      "session_id": "ses_20261111_a1",
+      "title": "保修只剩口头说法，商品页写无发票",
+      "dim": "BASIS",
+      "risk": "REFUND",
+      "severity": 3,
+      "suggestion": "保修是走官方还是店保？没有发票还能保吗？",
+      "anchors": [
+        {
+          "material_id": "mt_0003",
+          "box": null,
+          "quote": "保修剩三个月"
+        },
+        {
+          "material_id": "mt_0002",
+          "box": [30.0, 56.0, 50.0, 60.0],
+          "quote": "无发票"
+        }
+      ]
+    },
+    {
+      "point_id": "cp_0003",
+      "session_id": "ses_20261111_a1",
+      "title": "发货时间没有约定",
+      "dim": "UNTIL",
+      "risk": "USAGE",
+      "severity": 1,
+      "suggestion": "付款后多久发货？发什么快递？",
+      "anchors": [
+        {
+          "material_id": "mt_0001",
+          "box": [50.0, 63.5, 96.0, 67.2],
+          "quote": "4500包邮的，七天可退"
+        }
+      ]
+    }
+  ]
+}

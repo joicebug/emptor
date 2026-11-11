@@ -1,0 +1,16 @@
+{
+  "material_id": "mt_0003",
+  "kind": "TEXT",
+  "width": 0,
+  "height": 0,
+  "extractor_version": "text-1.0",
+  "items": [
+    {
+      "text": "运费到付，验货宝走平台，保修剩三个月。",
+      "box": null,
+      "align": "LEFT",
+      "depth": 0,
+      "vid": ""
+    }
+  ]
+}

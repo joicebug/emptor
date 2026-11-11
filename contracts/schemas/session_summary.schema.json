@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emptor.dev/schemas/session_summary.schema.json",
+  "title": "SessionSummary",
+  "description": "getSessionSummary(sessionId) 的返回：未确认条数 + 每条一句话标题。首屏只认这个结构。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["session_id", "state", "unconfirmed_count", "items"],
+  "properties": {
+    "session_id": { "type": "string", "pattern": "^ses_[0-9]{8}_[a-z0-9]+$" },
+    "state": { "enum": ["EMPTY", "READY"], "description": "LOADING / ERROR 由 A 的界面状态机表达，不放在返回里" },
+    "unconfirmed_count": { "type": "integer", "minimum": 0 },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["point_id", "title", "risk", "severity"],
+        "properties": {
+          "point_id": { "type": "string", "pattern": "^cp_[0-9]{4}$" },
+          "title": { "type": "string", "minLength": 1, "maxLength": 40 },
+          "risk": { "enum": ["USAGE", "MONEY", "REFUND", "PRIVACY"] },
+          "severity": { "type": "integer", "minimum": 1, "maximum": 3 },
+          "suggestion": {
+            "type": "string",
+            "description": "可选：首屏直接给问法（见 docs/plan/待决问题.md P6）"
+          }
+        }
+      }
+    }
+  }
+}

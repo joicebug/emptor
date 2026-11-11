@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "material_id": "mt_0002",
+  "session_id": "ses_20261111_a1",
+  "source_app": "com.taobao.idlefish",
+  "captured_at": 1762821000000,
+  "source_kind": "IMAGE",
+  "trigger": "USER_CAPTURE",
+  "raw_path": "images/mt_0002.png",
+  "masked": 0,
+  "page_kind": "PRODUCT",
+  "evidence_ring": "R2",
+  "sha256": "b2c3d4e5b2c3d4e5b2c3d4e5b2c3d4e5b2c3d4e5b2c3d4e5b2c3d4e5b2c3d4e5",
+  "raw_bytes": 126904,
+  "width": 1080,
+  "height": 2400,
+  "seq": 2,
+  "state": "PROMOTED",
+  "truncated": false
+}

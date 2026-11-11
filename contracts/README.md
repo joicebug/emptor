@@ -1,0 +1,120 @@
+# 契约（四个接口）
+
+四个区之间**只**传这四样东西。格式只在这里写一遍，别处不再另立；改了这里等于改四个人的活。
+
+- 效力：`docs/plan/项目约定.docx` §4 是文字版，本目录是机器可校验版；两者冲突以 docx 为准，并把差异记到 `docs/plan/待决问题.md`。
+- 机器校验：`python tools/check_contracts.py`（在仓库根目录跑），必须输出 `OK: 契约与 fixture 自洽`。
+
+## 1. 四个接口
+
+| # | 接口 | 方向 | 形态 | 格式谁定 | 谁读 |
+|---|---|---|---|---|---|
+| ① | CaptureBundle | C → D（A 送料同格式） | `.json` 节点树 ＋ `.png`，或 `.txt`；元数据随文件走 | D | D |
+| ② | View | D → B（模型输入） | `items[{text, box, align, depth, vid}]` | D | B、D |
+| ③ | point JSON | B → D（模型输出） | `points[{dim, state, value_raw, quote, box}]` | schema 由 D 定，内容由 B 填 | D |
+| ④ | ConfirmPoint | D → A | 结论 ＋ 锚点 ＋ 风险等级 | D | A |
+
+`finding` 是 D 内部结构（不跨区），放在这里只是为了让校验脚本能一起验。
+
+## 2. schema 清单
+
+| 文件 | 对应 | 说明 |
+|---|---|---|
+| `schemas/capture_bundle.schema.json` | ① | C 给 8 个必填字段；`sha256 / raw_bytes / width / height / seq / state` 由 D 补；可选 `file_created_at`、`screenshot_path`（节点树材料的截图，见 P10） |
+| `schemas/view.schema.json` | ② | `kind=TEXT` 时 `box` 恒为 null（P1） |
+| `schemas/points.schema.json` | ③ | 点 `state=MISSING` 时 `quote`、`box` 必须为 null |
+| `schemas/confirm_point.schema.json` | ④ | `anchors` 至少 1 条，`quote` 必须逐字可核 |
+| `schemas/session_summary.schema.json` | ④ | `getSessionSummary` 的返回 |
+| `schemas/finding.schema.json` | D 内部 | 比对结论，`refs` 支持材料与网页两种出处 |
+
+## 3. 四个只读函数（A 唯一能碰的接口）
+
+| 函数 | 入参 | 返回 | 用在哪 |
+|---|---|---|---|
+| `getSessionSummary(sessionId)` | 会话 ID | `SessionSummary`：未确认条数 ＋ 每条一句话标题 | 首屏 |
+| `getPointDetail(pointId)` | 确认点 ID | `ConfirmPoint` 全文 | 详情页 |
+| `getAnchorImage(materialId, box)` | 材料 ID ＋ 框 | 图片路径 ＋ 要高亮的矩形 | 点开原文 |
+| `submitMaterials(sessionId, uris)` | 会话 ID ＋ 文件 URI | `jobId` | 用户送料 |
+
+- 状态枚举只有四个：`LOADING / EMPTY / ERROR / READY`，A 不许自编第五个。
+- A 不直接读数据库、不触发分析、不修改任何 `confirmpoint` 字段。
+- A 唯一能写的地方是 `submitMaterials`，写进去的仍是 ① 的 CaptureBundle。
+
+## 4. 四条共用格式约定
+
+1. **时间**：一律毫秒时间戳（整数），不用字符串、不用本地时间。
+2. **缺失**：显式写 `MISSING`，禁止空串；`null` 只表示「这里没有坐标 / 没有原话」，不表示「有值但不知道」。
+3. **坐标**：百分比，`[x1, y1, x2, y2]`，两位小数，原点左上，依据原图宽高换算（`normalized = px / width * 100`）。
+4. **引用**：`material_id + box + quote` 三件套；`quote` 必须逐字来自 `View.items[].text`，归一化只允许「去空白、全半角统一」，之后**严格子串**命中，不做编辑距离。
+
+## 5. 枚举（不许自创）
+
+| 字段 | 取值 |
+|---|---|
+| `source_kind` / `View.kind` | `IMAGE` / `TEXT` / `A11Y_TREE` |
+| `trigger` | `USER_SHARE` / `USER_CAPTURE` / `USER_PASTE` / `AUTO_OBSERVE` / `AUTO_CAPTURE` |
+| `page_kind` | `PRODUCT` / `CHAT` / `PAYMENT` / `OTHER` |
+| `material.state` | `STAGING` / `PROMOTED` / `DELETED` |
+| `dim` | `WHO` / `WHAT` / `COND` / `UNTIL` / `MONEY` / `BASIS` |
+| 点形态 `state` | `VALUE` / `NONE` / `MISSING` / `UNVERIFIABLE` |
+| `align` | `LEFT` / `RIGHT` / `CENTER` |
+| `finding.type` | `CONTRADICTION` / `ABSENCE` / `DEVIATION` / `MISMATCH` |
+| `finding.state` | `ACTIVE` / `SUPERSEDED` / `EXCLUDED` |
+| `risk` / `impact` | `USAGE` / `MONEY` / `REFUND` / `PRIVACY` |
+| 用户动作 | `CONFIRMED` / `SKIPPED` / `FALSE_POSITIVE` / `SUPPLEMENTED` |
+| 界面状态 | `LOADING` / `EMPTY` / `ERROR` / `READY` |
+| `evidence_ring` | `R1` 谁 / `R2` 买什么 / `R3` 答应什么 / `R4` 付多少 / `R5` 怎么交付 / `R6` 哪里不对 / `R7` 怎么交涉 / `R8` 依据是什么 |
+
+## 6. 错误码
+
+| 错误码 | 含义 | 在哪一步抛 |
+|---|---|---|
+| `E_SESSION_MISSING` | 没有会话，或 `session_id` 为空 | 入库前 |
+| `E_TOO_LARGE` | 单文件超过 20 MB | 落盘前 |
+| `E_HASH_MISMATCH` | 写盘后重算 sha256 与记录不一致 | 落盘后 |
+| `E_TRUNCATED` | 节点树超限，已截断并写 `truncated: true` | 序列化时 |
+| `E_MASK_INCOMPLETE` | L3 字段遮盖未完成，禁止上传 | 上传前 |
+| `E_QUOTE_MISS` | `quote` 在 View 里核不上 | 校验时，计入丢弃率 |
+| `E_SCHEMA_INVALID` | 模型输出不合 ③ 的结构 | 解析时，重试一次后丢弃 |
+
+## 7. fixture（并行的前提）
+
+`fixtures/used-camera/` 是一组完整演示数据：二手相机、个人卖家、三份材料（聊天树 / 商品页截图 / 卖家文字）。
+
+| 文件 | 给谁用 |
+|---|---|
+| `session.json` | D、A：会话元数据 |
+| `materials/*.bundle.json` | C：照这个写；D：读这个 |
+| `views/*.view.json` | B：三份 View 样本，调提示词用 |
+| `points/*.points.json` | B：期望输出的形状；D：解析与校验 |
+| `findings.json` / `confirm_points.json` | D：比对与减法；A：详情页 |
+| `summaries/ready.json`、`empty.json` | A：首屏两种状态 |
+| `images/*.png`、`texts/*.txt` | A：`getAnchorImage` 与高亮 |
+
+规矩：
+
+- fixture **定版后不许随手改**；要改先改 schema，再改 fixture，再跑校验。
+- fixture 里的 `sha256` 是形状占位，不是真实文件哈希；真实哈希由 D 在入库时算。
+- 图片是脚本生成的占位图（`tools/make_fixture_images.py`），只为验证坐标与高亮，不是真实截图。
+
+## 8. 改契约的流程
+
+1. 改 schema（必要时升 `schema_version`）→ 2. 改 fixture → 3. 跑 `python tools/check_contracts.py` → 4. 当天通知下游：
+
+| 改了什么 | 通知谁 |
+|---|---|
+| CaptureBundle | D |
+| View | B（提示词吃的就是它） |
+| point JSON | B 与 D |
+| ConfirmPoint | A |
+
+破坏性改动（删字段、改字段名、改枚举取值、改坐标基准、改必填性）**提前一周**说；加可选字段、加错误码、改文案当天说即可。
+
+## 9. 校验脚本查什么
+
+- 所有 JSON 能被对应 schema 校验通过；
+- `View.material_id`、`points.material_id`、`confirm_point.anchors[].material_id`、`finding.refs[].material_id` 都能在 `materials/` 里找到；
+- 每个 `quote` 是该材料 View 某个 `item.text` 的严格子串（归一化后）；
+- 每个 `box` 在 0–100、面积 > 0；`kind=TEXT` 的 box 必须为 null；
+- `summary.unconfirmed_count` 与 `items` 等长，且 `point_id` 都能在 `confirm_points.json` 里找到；
+- `severity / risk` 与对应 ConfirmPoint 一致。

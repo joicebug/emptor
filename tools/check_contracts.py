@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""契约自检：schema 通过 + fixture 交叉一致。
+
+用法:
+    python tools/check_contracts.py
+
+不依赖 App、不联网。任何一处失败都以非零码退出，方便以后接 CI。
+"""
+from __future__ import annotations
+
+import json
+import sys
+import unicodedata
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+
+ROOT = Path(__file__).resolve().parents[1]
+CONTRACTS = ROOT / "contracts"
+SCHEMAS = CONTRACTS / "schemas"
+FIX = CONTRACTS / "fixtures" / "used-camera"
+BANNED = ROOT / "prompts" / "rules" / "banned_words.txt"
+
+checks = 0
+errors: list[str] = []
+
+
+def load(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def norm(text: str) -> str:
+    """只允许两种归一化：去空白、全半角统一（项目约定 §5.5）。"""
+    return "".join(unicodedata.normalize("NFKC", text).split())
+
+
+def need(cond: bool, msg: str) -> None:
+    global checks
+    checks += 1
+    if not cond:
+        errors.append(msg)
+
+
+def validate(obj: dict, schema_name: str, label: str) -> None:
+    schema = load(SCHEMAS / schema_name)
+    validator = Draft202012Validator(schema)
+    for err in validator.iter_errors(obj):
+        where = "/".join(str(p) for p in err.absolute_path) or "<root>"
+        errors.append(f"{label} [{schema_name}] {where}: {err.message}")
+    global checks
+    checks += 1
+
+
+def box_ok(box) -> bool:
+    if box is None:
+        return True
+    if not isinstance(box, list) or len(box) != 4:
+        return False
+    if not all(isinstance(v, (int, float)) and 0 <= v <= 100 for v in box):
+        return False
+    return box[0] < box[2] and box[1] < box[3]
+
+
+def in_view(view: dict, quote: str | None) -> bool:
+    if not quote:
+        return False
+    q = norm(quote)
+    return any(q and q in norm(item["text"]) for item in view["items"])
+
+
+def main() -> int:
+    session = load(FIX / "session.json")
+    sid = session["session_id"]
+
+    bundles = {p.name.split(".")[0]: load(p) for p in sorted((FIX / "materials").glob("*.bundle.json"))}
+    views = {p.name.split(".")[0]: load(p) for p in sorted((FIX / "views").glob("*.view.json"))}
+    points = {p.name.split(".")[0]: load(p) for p in sorted((FIX / "points").glob("*.points.json"))}
+    cps = load(FIX / "confirm_points.json")["confirm_points"]
+    findings = load(FIX / "findings.json")["findings"]
+    summaries = [load(p) for p in sorted((FIX / "summaries").glob("*.json"))]
+
+    need(len(bundles) == 3, f"期望 3 份 CaptureBundle，实际 {len(bundles)}")
+    need(len(views) == 3, f"期望 3 份 View，实际 {len(views)}")
+    need(len(points) == 3, f"期望 3 份 point JSON，实际 {len(points)}")
+
+    # ---- ① CaptureBundle ----
+    seqs: dict[str, list[int]] = {}
+    for mid, b in bundles.items():
+        validate(b, "capture_bundle.schema.json", mid)
+        need(b["session_id"] == sid, f"{mid}: session_id 与会话不一致")
+        seqs.setdefault(b["session_id"], []).append(b["seq"])
+        raw = FIX / b["raw_path"]
+        if b["source_kind"] in ("IMAGE", "TEXT"):
+            need(raw.exists(), f"{mid}: raw_path 不存在 {b['raw_path']}")
+        if "screenshot_path" in b:
+            need((FIX / b["screenshot_path"]).exists(), f"{mid}: screenshot_path 不存在 {b['screenshot_path']}")
+    for s, values in seqs.items():
+        need(len(values) == len(set(values)), f"{s}: seq 有重复 {values}")
+
+    # ---- ② View ----
+    for mid, v in views.items():
+        validate(v, "view.schema.json", mid)
+        need(v["material_id"] == mid, f"{mid}: View 的 material_id 与文件名不一致")
+        need(mid in bundles, f"{mid}: View 找不到对应材料")
+        b = bundles[mid]
+        if v["kind"] == "TEXT":
+            need(all(item["box"] is None for item in v["items"]), f"{mid}: TEXT 的 item 不应有坐标")
+        else:
+            need(v["width"] == b.get("width") and v["height"] == b.get("height"), f"{mid}: View 宽高与材料不一致")
+
+    # ---- ③ point JSON ----
+    for mid, pj in points.items():
+        validate(pj, "points.schema.json", mid)
+        need(pj["material_id"] == mid, f"{mid}: points 的 material_id 与文件名不一致")
+        view = views.get(mid)
+        need(view is not None, f"{mid}: points 找不到对应 View")
+        if view is None:
+            continue
+        for i, point in enumerate(pj["points"]):
+            if point["state"] == "MISSING":
+                continue
+            need(in_view(view, point["quote"]), f"{mid}/points[{i}]: quote 不是 View 的严格子串：{point['quote']!r}")
+            need(box_ok(point["box"]), f"{mid}/points[{i}]: box 非法 {point['box']}")
+            # TEXT 材料没有图，box 允许为 null（docs/plan/待决问题.md P1）；其余必须给
+            need(
+                point["box"] is not None or view["kind"] == "TEXT",
+                f"{mid}/points[{i}]: 非 MISSING 的点必须有 box",
+            )
+
+    # ---- ④ ConfirmPoint ----
+    cp_ids = set()
+    for cp in cps:
+        validate(cp, "confirm_point.schema.json", cp["point_id"])
+        need(cp["session_id"] == sid, f"{cp['point_id']}: session_id 与会话不一致")
+        cp_ids.add(cp["point_id"])
+        for j, anchor in enumerate(cp["anchors"]):
+            mid = anchor["material_id"]
+            need(mid in views, f"{cp['point_id']}/anchors[{j}]: 材料 {mid} 没有 View")
+            if mid in views:
+                need(in_view(views[mid], anchor["quote"]), f"{cp['point_id']}/anchors[{j}]: quote 核不上 {anchor['quote']!r}")
+            need(box_ok(anchor["box"]), f"{cp['point_id']}/anchors[{j}]: box 非法 {anchor['box']}")
+
+    # ---- finding（D 内部） ----
+    for fd in findings:
+        validate(fd, "finding.schema.json", fd["finding_id"])
+        for j, ref in enumerate(fd["refs"]):
+            if ref["kind"] != "material":
+                continue
+            mid = ref["material_id"]
+            need(mid in views, f"{fd['finding_id']}/refs[{j}]: 材料 {mid} 没有 View")
+            if mid in views:
+                need(in_view(views[mid], ref["quote"]), f"{fd['finding_id']}/refs[{j}]: quote 核不上 {ref['quote']!r}")
+
+    # ---- 摘要 ----
+    for summary in summaries:
+        validate(summary, "session_summary.schema.json", summary["session_id"])
+        need(summary["unconfirmed_count"] == len(summary["items"]), f"{summary['session_id']}: 条数与 items 不一致")
+        for item in summary["items"]:
+            need(item["point_id"] in cp_ids, f"{summary['session_id']}: 摘要引用了不存在的确认点 {item['point_id']}")
+
+    # ---- 措辞（违禁词） ----
+    if BANNED.exists():
+        banned = [ln.strip() for ln in BANNED.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
+        texts = [fd["statement"] for fd in findings] + [cp["title"] for cp in cps] + [cp["suggestion"] for cp in cps]
+        for text in texts:
+            for word in banned:
+                need(word not in text, f"措辞命中违禁词「{word}」：{text}")
+
+    if errors:
+        print(f"FAIL: {len(errors)} 处不一致（共 {checks} 项检查）", file=sys.stderr)
+        for e in errors:
+            print("  - " + e, file=sys.stderr)
+        return 1
+
+    print(f"OK: 契约与 fixture 自洽（{checks} 项检查）")
+    print(f"   材料 {len(bundles)} 份 / View {len(views)} 份 / 点 {sum(len(p['points']) for p in points.values())} 条 / 确认点 {len(cps)} 条")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
