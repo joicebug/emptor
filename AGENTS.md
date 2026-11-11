@@ -57,7 +57,7 @@ fixture 是四个人的共同底稿：**先改 fixture，再改代码**。
 
 ## 6. 代码约定
 
-- 分支：`main` ← `dev` ← `feat/<主题>`；不直接推 `main`
+- 分支：`main` ← `dev` ← `feat/<主题>`；队长可直接推 `main`（2026-11-11 队长授权），其余人走 `feat` → `dev`，不直接推 `main`
 - 提交：`feat|fix|docs|refactor|test: 一句话做了什么`（中文可）
 - Kotlin：包名 `com.emptor.{app,collect,engine}`，UI 用 Compose；`minSdk 29`
 - Python：3.11+，类型标注，标准库优先；`tools/` 下不引第三方依赖（jsonschema 除外）
