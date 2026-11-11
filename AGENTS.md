@@ -1,0 +1,86 @@
+# AGENTS.md · emptor（交易有据）
+
+项目级工作约定，对本仓库内所有人和 AI 协作生效；与用户当面指令冲突时，以当面指令为准。
+
+## 1. 这是什么
+
+买前核验与决策助手：用户导入商品介绍、聊天截图、报价单，系统核出矛盾 / 缺席 / 偏差，输出「还有哪几件事没确认」与可直接发送的问法。
+
+- 定位与红线：`docs/plan/项目约定.docx`（**效力最高**）
+- 四段职责与接口：`docs/plan/分工.docx`
+- 逐步技术选型：`docs/plan/技术框架_按流程展开_v3.docx`
+- 阅读顺序与冲突裁决：`docs/plan/README.md`
+
+## 2. 先读什么（省 token 顺序）
+
+1. 本文件
+2. `README.md` §2 数据流、§3 目录地图
+3. `contracts/README.md`（改字段必读）
+4. `team/<你的代号>/README.md`
+5. 需要实现细节时再翻 `docs/plan/技术框架_按流程展开_v3.docx` 的对应步骤
+
+**不要**开局通读三份 docx，尤其不要通读技术框架全文。
+
+## 3. 四个区与目录权限
+
+| 代号 | 角色 | 可写 | 只读 |
+|---|---|---|---|
+| A | 前端 | `app/` | `contracts/`、`engine/` 对外接口 |
+| B | 提示词 | `prompts/` | `contracts/` 的 View 与 point schema |
+| C | 采集 | `collect/` | `contracts/` |
+| D | 接口层 | `engine/`、`contracts/`、`tools/`、`docs/plan/` | `app/`、`collect/`、`prompts/` |
+
+- 跨区改动：先在群里说，再动别人的目录。
+- 公共文件（`README.md`、`AGENTS.md`、`team/README.md`）谁都能改，只做追加或与本区相关的修订。
+
+## 4. 硬边界（违反即返工）
+
+1. **只通过 `contracts/` 交接**：C→D 用 CaptureBundle，D→B 用 View，B→D 用 point JSON，D→A 用 ConfirmPoint。不许私下拉字段。
+2. **只传数据，不传行为**：D 不调 C 的方法，A 不读 D 的文件。
+3. **B 只出线索，D 出结论**：`CONTRADICTION` 只能由 engine 在程序校验后产出；模型输出只是线索，进 `points` / `findings` 前必须过校验器。
+4. **规则层给结论，模型层给线索**：金额、日期、型号、条款这类可复算的，不许交给模型。
+5. **每条结论必须能指回原文**：`quote` 必须是某个 `item.text` 的严格子串（仅允许去空白、全半角统一）；找不到出处就丢弃并计数。
+6. **不对整笔交易下安全结论**，不做法律定性，不做「鉴伪」。
+
+## 5. 契约变更流程
+
+改 `contracts/` 任何文件：
+
+1. 升 `schema_version`（破坏性变更才升大版本）
+2. 同步改 `contracts/fixtures/used-camera/` 下的样例
+3. 跑 `python tools/check_contracts.py`，必须输出 `OK: 契约与 fixture 自洽`
+4. 当天在 `docs/plan/待决问题.md` 或提交描述里写「改了哪个字段、为什么、谁受影响」
+
+fixture 是四个人的共同底稿：**先改 fixture，再改代码**。
+
+破坏性改动（删字段、改字段名、改枚举、改坐标基准、改必填性）提前一周说，不允许当天改当天通知。
+
+## 6. 代码约定
+
+- 分支：`main` ← `dev` ← `feat/<主题>`；不直接推 `main`
+- 提交：`feat|fix|docs|refactor|test: 一句话做了什么`（中文可）
+- Kotlin：包名 `com.emptor.{app,collect,engine}`，UI 用 Compose；`minSdk 29`
+- Python：3.11+，类型标注，标准库优先；`tools/` 下不引第三方依赖（jsonschema 除外）
+- 文件编码：UTF-8 无 BOM；换行 LF
+- 不提交：模型权重、真实用户截图、`local.properties`、任何密钥
+
+## 7. 文档与匿名
+
+- 评审匿名：代码、注释、文档、提交信息、包名中不出现学校、指导教师、成员真实姓名；统一用 A/B/C/D。
+- 提交 docx 前清掉作者与「最后修改者」（`docs/plan/待决问题.md` 有清单）。
+- 措辞红线：「可检测篡改」不写「不可篡改」；「可作为与对方核对同一份材料的依据」不写「具备司法效力」；不对第三方定性。
+
+## 8. 本机环境
+
+- Python：`F:\dsh\data\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe`（含 `jsonschema`、`Pillow`）
+- Shell：PowerShell；本机**没有** `python3` / `rg` / `go` / `cargo` / `make` / `docker`
+- Windows 上 git 把进度写到 stderr，不要用退出码判断成败，用 `git log` / `git status` 核实
+- 本机没有 Android SDK，Android 工程只写代码不在此构建
+
+## 9. 自检清单（提交前）
+
+- [ ] `python tools/check_contracts.py` 通过
+- [ ] 新增字段已进 schema 与 fixture
+- [ ] 没有把结论写在采集或前端代码里
+- [ ] 文档里没有真实姓名与学校
+- [ ] 没有把「证据包」写成对外主卖点

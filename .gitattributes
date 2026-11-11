@@ -1,0 +1,11 @@
+* text=auto eol=lf
+
+*.kt text
+*.kts text
+*.py text
+*.md text
+*.json text
+*.txt text
+*.docx binary
+*.png binary
+*.jpg binary
