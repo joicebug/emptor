@@ -30,10 +30,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,6 +47,9 @@ import com.emptor.app.entry.TemporaryTextMaterial
 import com.emptor.app.ui.components.MonoPill
 import com.emptor.app.ui.navigation.BottomDock
 import com.emptor.app.ui.navigation.MainTab
+import com.emptor.app.ui.navigation.captureBackdrop
+import com.emptor.app.ui.navigation.liquidGlassSupported
+import com.emptor.app.ui.navigation.trackRootPosition
 import com.emptor.app.ui.theme.EmptorTheme
 import com.emptor.app.ui.theme.Mono
 
@@ -92,6 +99,12 @@ fun DecisionApp(viewModel: DecisionViewModel) {
     }
 
     EmptorTheme {
+        // 背景层：把顶栏以下、Dock 身后的真实画面录下来交给玻璃折射。
+        // 低版本没有 RenderEffect，录制纯属浪费，因此只在支持折射时才启用。
+        val glassActive = remember { liquidGlassSupported }
+        val backdropLayer = rememberGraphicsLayer()
+        var contentOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Mono.Paper,
@@ -101,10 +114,25 @@ fun DecisionApp(viewModel: DecisionViewModel) {
                 BottomDock(
                     selected = state.tab,
                     onSelect = viewModel::selectTab,
+                    backdrop = if (glassActive) backdropLayer else null,
+                    backdropOriginInRoot = contentOriginInRoot,
                 )
             },
         ) { scaffoldPadding ->
-            Box(modifier = Modifier.fillMaxSize().padding(scaffoldPadding)) {
+            // 只避开顶栏：内容要一直铺到屏幕底部、从 Dock 下面穿过去，
+            // 玻璃才有东西可折射；底部余量由各页自己的滚动留白负责。
+            //
+            // 顺序有讲究：`background` 必须排在 `captureBackdrop` **之后**（即更靠内），
+            // 否则纸面底色由外层节点先画、不进录制内容，玻璃采样到的是透明像素，
+            // 整条 Dock 会变成近黑的一块（踩过）。
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = scaffoldPadding.calculateTopPadding())
+                    .trackRootPosition { contentOriginInRoot = it }
+                    .captureBackdrop(if (glassActive) backdropLayer else null)
+                    .background(Mono.Paper),
+            ) {
                 when {
                     state.tab == MainTab.MATERIALS -> {
                         MaterialInputSection(

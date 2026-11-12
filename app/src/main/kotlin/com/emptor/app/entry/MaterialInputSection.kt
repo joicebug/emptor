@@ -39,7 +39,7 @@ fun MaterialInputSection(
     Column(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 20.dp),
+            .padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(15.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {

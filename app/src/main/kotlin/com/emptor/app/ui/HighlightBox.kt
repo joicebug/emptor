@@ -47,7 +47,7 @@ import kotlinx.coroutines.withContext
 fun HighlightBox(anchor: Anchor, state: DataState<AnchorImage>) {
     Column(
         modifier = Modifier.verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 14.dp),
+            .padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {

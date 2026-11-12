@@ -71,7 +71,9 @@ fun HomeScreen(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 30.dp),
+        // 底部留出 Dock 的高度：内容虽然从玻璃下面穿过（折射需要），
+        // 但最后一项必须能滚到 Dock 之上，否则会被玻璃永久压住。
+        contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {

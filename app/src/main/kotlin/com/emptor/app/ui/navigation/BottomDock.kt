@@ -6,8 +6,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -22,12 +22,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,16 +36,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -63,30 +66,44 @@ enum class MainTab(val label: String) {
 fun dockTabForPosition(position: Float): MainTab =
     MainTab.entries[position.roundToInt().coerceIn(0, MainTab.entries.lastIndex)]
 
+private val DockHeight = 58.dp
+private val DockCorner = 29.dp
+private val GlassBlur = 16.dp
+
 /**
- * Glass 2.0: a compact, solid-black rail carrying one optically layered clear lens.
+ * Apple Liquid Glass 风格的常驻 Dock（A 端自研 Compose 近似）。
  *
- * A black, featureless rail cannot produce meaningful background-image refraction;
- * instead we use a low-opacity transparent core, a directional Fresnel rim,
- * localized specular highlights, and subtle magnification of the glyph under
- * the lens. This is an original Compose approximation, not Apple's native material.
+ * 材质分三层（自下而上）：
+ * 1. **真实背景模糊**：内容树把 Dock 身后那一屏真实像素录进 [GraphicsLayer]，
+ *    这里把该切片平移对齐后挂高斯模糊（[liquidGlassPane]）——页面滚动、切页时
+ *    透过玻璃看到的画面会跟着真实变化，不是静态贴图；
+ * 2. **磨砂罩色与玻璃边缘**：一层暖白半透明罩色保证图标可读，再加外描边、
+ *    顶部扫光、内圈厚度，做出玻璃片的立体感；
+ * 3. **图标文字与镜片**：选中项背后是会跟随手指的松绿镜片。
+ *    图标必须画在玻璃片**外面**，否则会被 RenderEffect 一起模糊。
  *
- * Drawing has no blur, RenderEffect, bitmap capture, or continuously running loops.
- * The moving light is redrawn only while dragging, with transitions on tab changes.
+ * 低版本（API < 31 无 RenderEffect）自动退化为纯罩色，不崩、不丢交互。
  */
 @Composable
-fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit) {
+fun BottomDock(
+    selected: MainTab,
+    onSelect: (MainTab) -> Unit,
+    backdrop: GraphicsLayer? = null,
+    backdropOriginInRoot: Offset = Offset.Zero,
+    modifier: Modifier = Modifier,
+) {
     var dragging by remember { mutableStateOf(false) }
     var dragPosition by remember { mutableFloatStateOf(selected.ordinal.toFloat()) }
     var fingerLight by remember { mutableFloatStateOf(.28f) }
     var dragDirection by remember { mutableFloatStateOf(0f) }
+    var paneOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     val interactions = MainTab.entries.map { tab ->
         remember(tab) { MutableInteractionSource() }
     }
-    // Read every pressed-state source on every composition; avoid short-circuiting
-    // composable state collectors when one tab is being pressed.
+    // 每个按下状态都要读到；避免某个 tab 按下时短路其它收集。
     val pressedStates = interactions.map { source -> source.collectIsPressedAsState().value }
     val tabPressed = pressedStates.any { it }
+    val density = LocalDensity.current
 
     val lensPosition by animateFloatAsState(
         targetValue = if (dragging) dragPosition else selected.ordinal.toFloat(),
@@ -97,7 +114,7 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit) {
         label = "lens-position",
     )
     val lensElasticity by animateFloatAsState(
-        // Simple taps also compress the lens; drags stretch it farther.
+        // 轻点也会压一下镜片；拖动拉伸更明显。
         targetValue = if (dragging) 1f else if (tabPressed) .55f else 0f,
         animationSpec = spring(dampingRatio = .67f, stiffness = Spring.StiffnessMedium),
         label = "lens-elasticity",
@@ -115,236 +132,261 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit) {
     val visibleTab = if (dragging) dockTabForPosition(dragPosition) else selected
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(start = 18.dp, end = 18.dp, top = 3.dp, bottom = 4.dp),
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().height(56.dp),
-            shape = RoundedCornerShape(30.dp),
-            color = Mono.PineDeep,
-            border = BorderStroke(1.dp, Mono.PineDeep),
-            shadowElevation = 5.dp,
-            tonalElevation = 0.dp,
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(DockHeight)
+                .onGloballyPositioned { paneOriginInRoot = it.positionInRoot() },
         ) {
-            BoxWithConstraints(Modifier.fillMaxSize().padding(4.dp)) {
-                val itemWidth = maxWidth / MainTab.entries.size
-                val itemWidthPx = with(LocalDensity.current) { itemWidth.toPx() }
+            val itemWidth = maxWidth / MainTab.entries.size
+            val itemWidthPx = with(density) { itemWidth.toPx() }
 
-                // Small visual capsule nested inside the 48dp touch rail.
+            // ⓪ 投影：玻璃浮在内容之上，没有投影就会和浅色页面糊成一片，
+            // 看不出是「一块悬着的玻璃」。画在玻璃片下面，被玻璃盖住内部只露外圈。
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .shadow(
+                        elevation = 14.dp,
+                        shape = RoundedCornerShape(DockCorner),
+                        clip = false,
+                        ambientColor = Mono.PineDeep,
+                        spotColor = Mono.Black.copy(alpha = .30f),
+                    ),
+            )
+
+            // ① 真·背景模糊片：录进的背景切片 → 高斯模糊。
+            if (backdrop != null) {
                 Box(
                     modifier = Modifier
-                        .width(itemWidth)
-                        .fillMaxHeight()
-                        .graphicsLayer {
-                            translationX = lensPosition * itemWidthPx
-                            scaleX = 1f + lensElasticity * .085f
-                            scaleY = 1f - lensElasticity * .035f
-                            rotationZ = edgeDirection * .38f
-                            shape = RoundedCornerShape(percent = 50)
-                            clip = true
-                        }
-                        .drawWithCache {
-                            val rx = size.height / 2f
-                            val outer = CornerRadius(rx, rx)
-                            val dp = density
-                            val inside = 2.2f * dp
-                            val insetRadius = CornerRadius(
-                                (size.height - inside * 2f) / 2f,
-                                (size.height - inside * 2f) / 2f,
-                            )
-
-                            // Low-opacity core: unlike a flat gray pill, the dark rail
-                            // remains visible through the middle of the clear lens.
-                            val core = Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = .16f),
-                                    Color.White.copy(alpha = .045f),
-                                    Color.White.copy(alpha = .065f),
-                                    Color.White.copy(alpha = .15f),
-                                ),
-                            )
-                            val fresnelRim = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = .89f),
-                                    Color.White.copy(alpha = .43f),
-                                    Color.White.copy(alpha = .11f),
-                                    Color.White.copy(alpha = .50f),
-                                ),
-                                start = Offset(0f, 0f),
-                                end = Offset(size.width, size.height * 1.32f),
-                            )
-                            val innerRim = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = .35f),
-                                    Color.White.copy(alpha = .055f),
-                                    Color.White.copy(alpha = .10f),
-                                    Color.White.copy(alpha = .27f),
-                                ),
-                            )
-
-                            onDrawBehind {
-                                drawRoundRect(brush = core, cornerRadius = outer)
-
-                                // A narrow shade within the bottom contour gives thickness,
-                                // while the top contour has a stronger Fresnel reflection.
-                                drawRoundRect(
-                                    brush = fresnelRim,
-                                    cornerRadius = outer,
-                                    style = Stroke(width = 1.3f * dp),
-                                )
-                                drawRoundRect(
-                                    brush = innerRim,
-                                    topLeft = Offset(inside, inside),
-                                    size = Size(
-                                        size.width - 2f * inside,
-                                        size.height - 2f * inside,
-                                    ),
-                                    cornerRadius = insetRadius,
-                                    style = Stroke(width = .85f * dp),
-                                )
-
-                                // Moving local specular spot; constrained to clipped glass.
-                                val lightCenter = Offset(
-                                    size.width * highlightX,
-                                    size.height * (.04f - edgeDirection * .035f),
-                                )
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        colors = listOf(
-                                            Color.White.copy(alpha = .38f),
-                                            Color.White.copy(alpha = .11f),
-                                            Color.Transparent,
-                                        ),
-                                        center = lightCenter,
-                                        radius = size.width * .53f,
-                                    ),
-                                    center = lightCenter,
-                                    radius = size.width * .53f,
-                                )
-
-                                // Curved, asymmetric glass reflections; light shifts to the
-                                // leading edge as the finger drags left/right.
-                                val dx = edgeDirection * size.width * .045f
-                                val topGlint = Path().apply {
-                                    moveTo(size.width * .14f + dx, size.height * .25f)
-                                    cubicTo(
-                                        size.width * .26f + dx, size.height * .075f,
-                                        size.width * .56f + dx, size.height * .075f,
-                                        size.width * .68f + dx, size.height * .14f,
-                                    )
-                                }
-                                drawPath(
-                                    path = topGlint,
-                                    brush = Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color.White.copy(alpha = .12f),
-                                            Color.White.copy(alpha = .82f),
-                                            Color.White.copy(alpha = .02f),
-                                        ),
-                                    ),
-                                    style = Stroke(width = 1.65f * dp, cap = StrokeCap.Round),
-                                )
-
-                                val bottomGlint = Path().apply {
-                                    moveTo(size.width * .65f - dx, size.height * .89f)
-                                    cubicTo(
-                                        size.width * .78f - dx, size.height * .95f,
-                                        size.width * .88f - dx, size.height * .79f,
-                                        size.width * .90f - dx, size.height * .66f,
-                                    )
-                                }
-                                drawPath(
-                                    path = bottomGlint,
-                                    color = Color.White.copy(alpha = .31f),
-                                    style = Stroke(width = 1.1f * dp, cap = StrokeCap.Round),
-                                )
-                            }
-                        },
-                )
-
-                // The pointer detector is over the whole dock. Individual tabs remain
-                // native selectable controls for taps, semantics and accessibility.
-                Row(
-                    modifier = Modifier
                         .fillMaxSize()
-                        .selectableGroup()
-                        .pointerInput(itemWidthPx) {
-                            detectHorizontalDragGestures(
-                                onDragStart = { start ->
-                                    dragPosition = lensPosition
-                                    fingerLight = ((start.x - lensPosition * itemWidthPx) /
-                                        itemWidthPx).coerceIn(.13f, .87f)
-                                    dragDirection = 0f
-                                    dragging = true
-                                },
-                                onHorizontalDrag = { change, delta ->
-                                    dragPosition = (dragPosition + delta / itemWidthPx)
-                                        .coerceIn(0f, MainTab.entries.lastIndex.toFloat())
-                                    fingerLight = ((change.position.x -
-                                        dragPosition * itemWidthPx) / itemWidthPx)
-                                        .coerceIn(.13f, .87f)
-                                    dragDirection = when {
-                                        delta > .05f -> 1f
-                                        delta < -.05f -> -1f
-                                        else -> 0f
-                                    }
-                                    change.consume()
-                                },
-                                onDragEnd = {
-                                    onSelect(dockTabForPosition(dragPosition))
-                                    dragging = false
-                                },
-                                onDragCancel = { dragging = false },
-                            )
-                        },
-                ) {
-                    MainTab.entries.forEach { tab ->
-                        val active = visibleTab == tab
-                        val interaction = interactions[tab.ordinal]
-                        val tint by animateColorAsState(
-                            targetValue = if (active) Color.White else Mono.Mint.copy(alpha = .62f),
-                            animationSpec = tween(durationMillis = 135),
-                            label = "glass-${tab.name}-tint",
+                        .liquidGlassPane(
+                            backdrop = backdrop,
+                            backdropOriginInRoot = backdropOriginInRoot,
+                            paneOriginInRoot = paneOriginInRoot,
+                            blurRadiusPx = with(density) { GlassBlur.toPx() },
+                            shape = RoundedCornerShape(DockCorner),
+                        ),
+                )
+            } else {
+                // 没有背景层时（预览/异常/低版本）退化为纯罩色，保证可读。
+                Box(Modifier.fillMaxSize())
+            }
+
+            // ② 磨砂罩色 + 玻璃边缘：糊过的画面偏亮，仍需一层暖白把文字压稳。
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val radius = CornerRadius(DockCorner.toPx(), DockCorner.toPx())
+                        val dp = this.density
+                        val inner = 1.4f * dp
+                        val innerRadius = CornerRadius(
+                            DockCorner.toPx() - inner,
+                            DockCorner.toPx() - inner,
                         )
-                        val opticalMagnification by animateFloatAsState(
-                            targetValue = if (active) 1.055f else 1f,
-                            animationSpec = spring(
-                                dampingRatio = .8f,
-                                stiffness = Spring.StiffnessMedium,
+                        // 磨砂罩色：暖白为主 + 一丝松绿，让玻璃在浅色纸面上仍有「材质感」。
+                        // 压太重会看不见背后内容（变成白板），压太轻则整条 Dock 消失在纸面里（踩过）。
+                        val frost = Brush.verticalGradient(
+                            colors = listOf(
+                                Mono.White.copy(alpha = .34f).compositeOver(Mono.Mint.copy(alpha = .10f)),
+                                Mono.White.copy(alpha = .48f).compositeOver(Mono.Mint.copy(alpha = .06f)),
                             ),
-                            label = "glass-${tab.name}-lensing",
                         )
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .selectable(
-                                    selected = active,
-                                    interactionSource = interaction,
-                                    indication = null,
-                                    role = Role.Tab,
-                                    onClick = { if (tab != selected) onSelect(tab) },
-                                )
-                                .graphicsLayer {
-                                    scaleX = opticalMagnification
-                                    scaleY = opticalMagnification
-                                },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            DockGlyph(tab, tint)
-                            Text(
-                                tab.label,
-                                modifier = Modifier.padding(start = 7.dp),
-                                color = tint,
-                                style = MaterialTheme.typography.labelLarge,
+                        // 顶部扫光：玻璃上沿的一层薄亮。
+                        val topSheen = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = .34f),
+                                Color.White.copy(alpha = .06f),
+                                Color.Transparent,
+                            ),
+                            endY = size.height * .58f,
+                        )
+                        // 内圈高光：左上来光、右下留暗，形成厚度。
+                        val innerRim = Brush.linearGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = .85f),
+                                Color.White.copy(alpha = .20f),
+                                Color.White.copy(alpha = .10f),
+                                Color.White.copy(alpha = .55f),
+                            ),
+                            start = Offset(0f, 0f),
+                            end = Offset(size.width, size.height * 1.25f),
+                        )
+                        // 外描边：玻璃与背景的界线，必须够细才像玻璃而不是描边框。
+                        val outerRim = Brush.linearGradient(
+                            colors = listOf(
+                                Mono.White.copy(alpha = .95f),
+                                Mono.White.copy(alpha = .35f),
+                                Mono.Black.copy(alpha = .06f),
+                                Mono.White.copy(alpha = .70f),
+                            ),
+                            start = Offset(0f, 0f),
+                            end = Offset(size.width, size.height * 1.3f),
+                        )
+                        val lensWidth = size.width / MainTab.entries.size
+                        val lensHeight = size.height - 10f * dp
+                        val lensRadius = CornerRadius(lensHeight / 2f, lensHeight / 2f)
+
+                        onDrawBehind {
+                            drawRoundRect(brush = frost, cornerRadius = radius)
+                            drawRoundRect(brush = topSheen, cornerRadius = radius)
+                            drawRoundRect(
+                                brush = outerRim,
+                                cornerRadius = radius,
+                                style = Stroke(width = 1.1f * dp),
+                            )
+                            drawRoundRect(
+                                brush = innerRim,
+                                topLeft = Offset(inner, inner),
+                                size = Size(
+                                    size.width - 2f * inner,
+                                    size.height - 2f * inner,
+                                ),
+                                cornerRadius = innerRadius,
+                                style = Stroke(width = .9f * dp),
+                            )
+
+                            // 镜片：选中项背后的松绿胶囊，跟随手指滑动。
+                            val lensLeft = lensPosition * lensWidth + 5f * dp
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Mono.HeroTop.copy(alpha = .94f),
+                                        Mono.PineDeep.copy(alpha = .94f),
+                                    ),
+                                ),
+                                topLeft = Offset(lensLeft, 5f * dp),
+                                size = Size(lensWidth - 10f * dp, lensHeight),
+                                cornerRadius = lensRadius,
+                            )
+                            // 镜片自己的上沿高光与跟随手指的镜面点。
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = .30f),
+                                        Color.Transparent,
+                                    ),
+                                    endY = lensHeight * .55f,
+                                ),
+                                topLeft = Offset(lensLeft, 5f * dp),
+                                size = Size(lensWidth - 10f * dp, lensHeight),
+                                cornerRadius = lensRadius,
+                            )
+                            val specular = Offset(
+                                lensLeft + (lensWidth - 10f * dp) * highlightX,
+                                5f * dp + lensHeight * .26f,
+                            )
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = .32f),
+                                        Color.Transparent,
+                                    ),
+                                    center = specular,
+                                    radius = lensWidth * .30f,
+                                ),
+                                center = specular,
+                                radius = lensWidth * .30f,
                             )
                         }
+                    },
+            )
+
+            // ③ 图标与文字：必须在玻璃片之外，才不会被一起模糊。
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    // 拖动交给这一层（tab 的父节点）：Compose 先给子节点派发事件，
+                    // 所以轻点仍然进各 tab 的 selectable，横向拖动则被这里的
+                    // detectHorizontalDragGestures 接住。若另起一个铺满 Dock 的兄弟层
+                    // 做手势，它会成为最上层命中节点，把轻点整个吞掉（踩过）。
+                    .pointerInput(itemWidthPx) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { start ->
+                                dragPosition = lensPosition
+                                fingerLight = ((start.x - lensPosition * itemWidthPx) /
+                                    itemWidthPx).coerceIn(.13f, .87f)
+                                dragDirection = 0f
+                                dragging = true
+                            },
+                            onHorizontalDrag = { change, delta ->
+                                dragPosition = (dragPosition + delta / itemWidthPx)
+                                    .coerceIn(0f, MainTab.entries.lastIndex.toFloat())
+                                fingerLight = ((change.position.x -
+                                    dragPosition * itemWidthPx) / itemWidthPx)
+                                    .coerceIn(.13f, .87f)
+                                dragDirection = when {
+                                    delta > .05f -> 1f
+                                    delta < -.05f -> -1f
+                                    else -> 0f
+                                }
+                                change.consume()
+                            },
+                            onDragEnd = {
+                                onSelect(dockTabForPosition(dragPosition))
+                                dragging = false
+                            },
+                            onDragCancel = { dragging = false },
+                        )
+                    }
+                    .selectableGroup()
+                    .graphicsLayer {
+                        scaleX = 1f + lensElasticity * .04f
+                        scaleY = 1f - lensElasticity * .02f
+                    },
+            ) {
+                MainTab.entries.forEach { tab ->
+                    val active = visibleTab == tab
+                    val interaction = interactions[tab.ordinal]
+                    // 选中项落在松绿镜片上 → 白字；未选中 → 暖墨字。
+                    val tint by animateColorAsState(
+                        targetValue = if (active) Color.White else Mono.BlackSoft.copy(alpha = .62f),
+                        animationSpec = tween(durationMillis = 135),
+                        label = "glass-${tab.name}-tint",
+                    )
+                    val opticalMagnification by animateFloatAsState(
+                        targetValue = if (active) 1.06f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = .8f,
+                            stiffness = Spring.StiffnessMedium,
+                        ),
+                        label = "glass-${tab.name}-lensing",
+                    )
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .selectable(
+                                selected = active,
+                                interactionSource = interaction,
+                                indication = null,
+                                role = Role.Tab,
+                                onClick = { if (tab != selected) onSelect(tab) },
+                            )
+                            .graphicsLayer {
+                                scaleX = opticalMagnification
+                                scaleY = opticalMagnification
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        DockGlyph(tab, tint)
+                        Text(
+                            tab.label,
+                            modifier = Modifier.padding(start = 7.dp),
+                            color = tint,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
                     }
                 }
             }
+
         }
     }
 }

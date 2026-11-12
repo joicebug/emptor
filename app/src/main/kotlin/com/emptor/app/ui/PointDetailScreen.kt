@@ -52,7 +52,7 @@ fun PointDetailScreen(
         UiStatus.READY -> {
             val point = detail.value ?: return
             LazyColumn(
-                contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 28.dp),
+                contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(15.dp),
             ) {
                 item {
