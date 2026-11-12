@@ -268,9 +268,9 @@ fun BottomDock(
 
                             // 选中项按钮的投影：白底浮在磨砂玻璃面上，全靠投影分层次。
                             drawRoundRect(
-                                color = Mono.PineDeep.copy(alpha = .18f),
-                                topLeft = Offset(lensLeft + 1.2f * dp, 8.2f * dp),
-                                size = Size(lensWidth - 10f * dp, lensHeight + 2.2f * dp),
+                                color = Mono.Black.copy(alpha = .22f),
+                                topLeft = Offset(lensLeft + 1.4f * dp, 8.6f * dp),
+                                size = Size(lensWidth - 10f * dp, lensHeight + 2.8f * dp),
                                 cornerRadius = lensRadius,
                             )
                             // 选中项：纯白圆角矩形按钮（用户指定）。
@@ -279,14 +279,6 @@ fun BottomDock(
                                 topLeft = Offset(lensLeft, 5f * dp),
                                 size = Size(lensWidth - 10f * dp, lensHeight),
                                 cornerRadius = lensRadius,
-                            )
-                            // 极浅一圈描边：白底贴着浅色磨砂面，没有描边会糊在一起。
-                            drawRoundRect(
-                                color = Mono.Pine.copy(alpha = .10f),
-                                topLeft = Offset(lensLeft, 5f * dp),
-                                size = Size(lensWidth - 10f * dp, lensHeight),
-                                cornerRadius = lensRadius,
-                                style = Stroke(width = 1f * dp),
                             )
                         }
                     },
@@ -338,9 +330,10 @@ fun BottomDock(
                 MainTab.entries.forEach { tab ->
                     val active = visibleTab == tab
                     val interaction = interactions[tab.ordinal]
-                    // 选中项落在松绿镜片上 → 白字；未选中 → 暖墨字。
+                    // 选中项：纯白按钮上只有黑白两色（用户指定不要彩色）——
+                    // 图标文字用暖墨实色，比未选中更深更重，靠形状+深浅区分状态。
                     val tint by animateColorAsState(
-                        targetValue = if (active) Mono.Pine else Mono.BlackSoft.copy(alpha = .62f),
+                        targetValue = if (active) Mono.Black else Mono.BlackSoft.copy(alpha = .62f),
                         animationSpec = tween(durationMillis = 135),
                         label = "glass-${tab.name}-tint",
                     )
@@ -370,7 +363,7 @@ fun BottomDock(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                     ) {
-                        DockGlyph(tab, tint)
+                        DockGlyph(tab, tint, active)
                         Text(
                             tab.label,
                             modifier = Modifier.padding(start = 7.dp),
@@ -385,8 +378,12 @@ fun BottomDock(
     }
 }
 
+/**
+ * Dock 图标：未选中是细线描边款，选中换成实心填充款——
+ * 用户要求选中后图标本身也要变化，不只是换色。
+ */
 @Composable
-private fun DockGlyph(tab: MainTab, tint: Color) {
+private fun DockGlyph(tab: MainTab, tint: Color, active: Boolean) {
     Canvas(Modifier.size(19.dp)) {
         val s = size.minDimension
         fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
@@ -407,34 +404,82 @@ private fun DockGlyph(tab: MainTab, tint: Color) {
                     lineTo(.15f * s, .88f * s)
                     close()
                 }
-                drawPath(path, tint, style = Stroke(2.dp.toPx()))
-                line(.41f, .88f, .41f, .61f)
-                line(.41f, .61f, .59f, .61f)
-                line(.59f, .61f, .59f, .88f)
+                if (active) {
+                    // 选中：实心屋顶，门用白色抠空（按钮底是纯白，直接画 Color.White）。
+                    drawPath(path, tint)
+                    val door = Path().apply {
+                        moveTo(.40f * s, .88f * s)
+                        lineTo(.40f * s, .60f * s)
+                        lineTo(.60f * s, .60f * s)
+                        lineTo(.60f * s, .88f * s)
+                        close()
+                    }
+                    drawPath(door, Color.White)
+                } else {
+                    drawPath(path, tint, style = Stroke(2.dp.toPx()))
+                    line(.41f, .88f, .41f, .61f)
+                    line(.41f, .61f, .59f, .61f)
+                    line(.59f, .61f, .59f, .88f)
+                }
             }
             MainTab.MATERIALS -> {
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(.16f * s, .16f * s),
-                    size = Size(.68f * s, .68f * s),
-                    cornerRadius = CornerRadius(.15f * s),
-                    style = Stroke(2.dp.toPx()),
-                )
-                line(.50f, .33f, .50f, .67f)
-                line(.33f, .50f, .67f, .50f)
+                if (active) {
+                    // 选中：实心卡片，加号用白色抠空。
+                    drawRoundRect(
+                        color = tint,
+                        topLeft = Offset(.16f * s, .16f * s),
+                        size = Size(.68f * s, .68f * s),
+                        cornerRadius = CornerRadius(.15f * s),
+                    )
+                    drawLine(
+                        color = Color.White,
+                        start = Offset(.50f * s, .33f * s),
+                        end = Offset(.50f * s, .67f * s),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                    drawLine(
+                        color = Color.White,
+                        start = Offset(.33f * s, .50f * s),
+                        end = Offset(.67f * s, .50f * s),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                } else {
+                    drawRoundRect(
+                        color = tint,
+                        topLeft = Offset(.16f * s, .16f * s),
+                        size = Size(.68f * s, .68f * s),
+                        cornerRadius = CornerRadius(.15f * s),
+                        style = Stroke(2.dp.toPx()),
+                    )
+                    line(.50f, .33f, .50f, .67f)
+                    line(.33f, .50f, .67f, .50f)
+                }
             }
             MainTab.SESSION -> {
-                drawCircle(
-                    color = tint,
-                    radius = s * .17f,
-                    center = Offset(s * .5f, s * .32f),
-                    style = Stroke(2.dp.toPx()),
-                )
-                val path = Path().apply {
-                    moveTo(.22f * s, .83f * s)
-                    cubicTo(.22f * s, .55f * s, .78f * s, .55f * s, .78f * s, .83f * s)
+                if (active) {
+                    // 选中：实心头像（圆头 + 实心肩身）。
+                    drawCircle(color = tint, radius = s * .17f, center = Offset(s * .5f, s * .32f))
+                    val body = Path().apply {
+                        moveTo(.22f * s, .85f * s)
+                        cubicTo(.22f * s, .55f * s, .78f * s, .55f * s, .78f * s, .85f * s)
+                        close()
+                    }
+                    drawPath(body, tint)
+                } else {
+                    drawCircle(
+                        color = tint,
+                        radius = s * .17f,
+                        center = Offset(s * .5f, s * .32f),
+                        style = Stroke(2.dp.toPx()),
+                    )
+                    val path = Path().apply {
+                        moveTo(.22f * s, .83f * s)
+                        cubicTo(.22f * s, .55f * s, .78f * s, .55f * s, .78f * s, .83f * s)
+                    }
+                    drawPath(path, tint, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
                 }
-                drawPath(path, tint, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
             }
         }
     }
