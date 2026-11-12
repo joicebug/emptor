@@ -19,7 +19,7 @@
 ## 首日（半天，按顺序）
 
 1. 初始化 Android 工程（`docs/plan/工程初始化.md`）：`:app`、`:collect`、`:engine`、`:contracts-kotlin`，包名与模块名照文档。**先只建骨架**（wrapper ＋ 四个 `build.gradle.kts` ＋ 三个 Manifest ＋ 占位 Activity），跑通 §8 前两条再往下做。
-2. 骨架通过后：实现 `MaterialStore.ingest` 与 `EngineApi` 内存版，读 `contracts/fixtures/used-camera/`，让 A 当天能接上真接口；落盘自己实现，不调 C 的类。— ✅ 圈① 已在 `d-engine` 实现（`EngineApiImpl` 前五个方法 + `JobStore` + 9 个纯 JVM 单测），构建与装机待 A 的机器验
+2. 骨架通过后：实现 `MaterialStore.ingest` 与 `EngineApi` 内存版，读 `contracts/fixtures/used-camera/`，让 A 当天能接上真接口；落盘自己实现，不调 C 的类。— ✅ 圈① 已在 `d-engine` 实现（`EngineApiImpl` 前五个方法 + `JobStore` + 9 个纯 JVM 单测），单测 2026-11-12 23:27 本机跑通 9/9；装机验收待 A 的机器
 3. 补 `allowlist.txt`（2–3 个官方域名）与 `prompts/` 的加载约定，交给 B。
 
 > 首日不接 Room / KSP（第二步随 `MaterialStore` 一起接，见 `docs/plan/待决问题.md` P15）。

@@ -82,7 +82,7 @@ fixture 是四个人的共同底稿：**先改 fixture，再改代码**。
 - Python：`F:\dsh\data\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe`（含 `jsonschema`、`Pillow`）
 - Shell：PowerShell；本机**没有** `python3` / `rg` / `go` / `cargo` / `make` / `docker`
 - Windows 上 git 把进度写到 stderr，不要用退出码判断成败，用 `git log` / `git status` 核实
-- 本机没有 Android SDK，Android 工程只写代码不在此构建
+- 本机（2026-11-12 起）已装 JDK 17 ＋ Android SDK ＋ Gradle 8.9 到 `F:\dsh\toolchain`（ASCII junction），`:engine` 单测可在本机跑：环境变量与命令见 `docs/plan/工程初始化.md` §7。**整包 `assembleDebug` 仍在有 Studio 的机器上做**；仓库路径含中文时 Gradle 单测会 `ClassNotFoundException`，需从 `F:\dsh\build\emptor` 这类 ASCII junction 进去跑（§9 有坑表）
 
 ## 9. 自检清单（提交前）
 

@@ -32,7 +32,7 @@ engine/src/test/kotlin/com/emptor/engine/store/MaterialStoreTest.kt   纯 JVM �
 
 ## 圈① 进度（2026-11-12，代码在 `d-engine`）
 
-已通（本机未构建）：
+**2026-11-12 23:27 实测**：`:engine:testDebugUnitTest` 9 例全过（JDK 17 ＋ AGP 8.7.3 ＋ Gradle 8.9，跑法见 `docs/plan/工程初始化.md` §7）。首次真编译还揪出两个从未被编译暴露的错：`ModelClient` 的 KDoc 里 `prompts/*.md` 触发 Kotlin 嵌套块注释、`MaterialStore` 漏声明 `indexFile`。整包 `assembleDebug` 仍未在本机跑过。
 
 | 能力 | 实现 | 验收点 |
 |---|---|---|
