@@ -57,6 +57,11 @@ fixture 是四个人的共同底稿：**先改 fixture，再改代码**。
 
 ## 6. 代码约定
 
+- **分两条路，别混**（2026-11-12 队长指令）：
+  - **D 的代码只推 `d-engine` 分支**（仓库里就是全小写的 `d-engine`，即队长口中的 D-engine）。`engine/`、`contracts-kotlin/`、`tools/` 下的代码改完 → `git switch d-engine` → 提交 → `git push origin d-engine`。**不许把代码推到 `main`**。
+  - **只有纯文档改动直接推 `main`**：`docs/`、`*.md`、`docs/plan/*.docx` 这类不碰代码的改动，提交后 `git push origin main`。
+  - 代码与文档混在同一个提交里时，**整条提交跟代码走 `d-engine`**；文档改动等代码合入后再单独提一次 `main`（`docs: ...` 提交），别让 `main` 出现实现代码。
+  - 其余人仍走上一条的 `feat/<主题>` → PR；`main` 只收文档直推与已合入的 PR。
 - 分支：`main` 只收 PR（2026-11-12 全员 PR 决议，`dev` 已废弃）。所有人——包括队长——从 `feat/<主题>` 起，`git push -u origin feat/<主题>` 后开 PR，队长 review 后 Merge；队长急事可在 GitHub ruleset 的 bypass 里直推 `main`，其余人不许绕过
 - 开 PR 三步：`git switch -c feat/<主题>` → 改完提交 → `git push -u origin feat/<主题>`，然后 GitHub 网页点「Compare & pull request」，描述写清「改了什么、为什么」
 - 动 `contracts/`、`docs/plan/*.docx`、`prompts/` 的 PR：描述里必须写「改了哪个字段/规则、为什么、谁受影响」，并贴 `python tools/check_contracts.py` 的 `OK` 输出
