@@ -80,6 +80,7 @@
 - 虚拟设备资源由原先 **4 vCPU / 2 GB** 调整为 **6 vCPU / 4 GB**（此 Mac 为 14 逻辑核心、24 GB 内存）；已重启确认 Android 报告 6 核约 4GB。GPU 仍由 Apple M4 Pro 加速，显示保持 Pixel 7 原生 1080 × 2400 / 420 dpi。曾短暂试验 720 × 1600，但并未改善滑动，因此已经恢复原生分辨率。
 - 可用 `bash app/scripts/start-fast-avd.sh` 启动模拟器，脚本也显式指定 `-gpu host`。已有模拟器运行时不会重复启动。AVD 配置有修改前的备份保存在 Git 忽略的 `emptor/.tooling/`。
 - 液态 Dock 点击切换采用 spring 弹性过渡，手指拖动时直接跟手，松开后 spring 吸附到最近栏目；玻璃高光使用 `drawWithCache`，位移/形变使用 `graphicsLayer`；背景模糊由 `RenderEffect` 交给 GPU 一次完成，不是逐帧 AGSL 折射。
+- **背景录制节流与边界回弹（v0.4.3，2026-11-12）**：内容树每帧录一次全屏 `GraphicsLayer` 是 Dock 最大开销，不加控制时惯性滚动和**边界回弹动画**会因此一卡一卡。现规则：① `captureBackdrop` 内做 **80ms 最小录制间隔**节流（玻璃只有 58dp 高且压着高斯模糊，肉眼看不出切片晚了 80ms）；② 静止判定不用「每帧 cancel+launch delay 协程」（回弹期几十次/秒的协程分配本身就是卡顿源），改为**一个常驻轮询**（24ms 比对最后一次滚动时间戳），静止 **320ms**（盖过 200–400ms 的回弹动画）才恢复录制。修复后回弹段实测帧间隔 p50=p90=p99=max=16ms；停下后玻璃恢复实时跟随（同点最大差 192）。
 - `DecisionViewModel` 忽略重复选择已激活的根页面；材料提交放到 `Dispatchers.IO`，避免 D 的未来实现阻塞主线程。
 - `HomeScreen` 复用 `LazyListState`，切换 Dock 后保留滚动位置，下一会话重置到顶部；列表按下标渲染，避免反复 `indexOf`。
 - `HighlightBox` 在 IO 线程降采样解码图片，使用 16MB LRU 缓存预览；缓存 key 包含图片修改时间/长度以避免路径复用后显示旧内容。
