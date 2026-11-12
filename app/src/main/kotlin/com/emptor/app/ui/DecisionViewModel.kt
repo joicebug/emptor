@@ -3,6 +3,8 @@ package com.emptor.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.emptor.app.data.PointAction
+import com.emptor.app.data.PointFeedbackStore
 import com.emptor.app.ui.navigation.MainTab
 import com.emptor.engine.api.Anchor
 import com.emptor.engine.api.AnchorImage
@@ -36,11 +38,14 @@ data class DecisionUiState(
     val anchor: Anchor? = null,
     val image: DataState<AnchorImage> = DataState(),
     val submission: DataState<String>? = null,
+    /** S13：本会话内用户对确认点的处置（CONFIRMED / SKIPPED / REJECTED），仅界面回显用。 */
+    val feedback: Map<String, PointAction> = emptyMap(),
 )
 
 class DecisionViewModel(
     private val engine: EngineApi,
     initialSessionId: String? = null,
+    private val feedback: PointFeedbackStore? = null,
 ) : ViewModel() {
     private val state = MutableStateFlow(DecisionUiState(sessionId = initialSessionId))
     val ui = state.asStateFlow()
@@ -211,6 +216,17 @@ class DecisionViewModel(
         }
     }
 
+    /**
+     * S13：用户对一条确认点做出处置。A 只追加行为记录（喂画像的代理信号），
+     * 不改 ConfirmPoint、不写证据链；存储失败不能让界面崩，静默吞掉。
+     */
+    fun recordFeedback(pointId: String, dim: String, action: PointAction) {
+        val sessionId = state.value.sessionId ?: return
+        if (state.value.feedback[pointId] == action) return
+        runCatching { feedback?.append(sessionId, pointId, dim, action) }
+        state.value = state.value.copy(feedback = state.value.feedback + (pointId to action))
+    }
+
     fun showInputError(message: String) {
         state.value = state.value.copy(
             submission = DataState(UiStatus.ERROR, message = message),
@@ -221,11 +237,12 @@ class DecisionViewModel(
         fun factory(
             engine: EngineApi,
             initialSessionId: String? = null,
+            feedback: PointFeedbackStore? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass.isAssignableFrom(DecisionViewModel::class.java))
-                return DecisionViewModel(engine, initialSessionId) as T
+                return DecisionViewModel(engine, initialSessionId, feedback) as T
             }
         }
     }

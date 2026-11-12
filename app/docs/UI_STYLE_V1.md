@@ -1,4 +1,4 @@
-# Emptor A · UI 主题 v0.4（纸墨与松绿 · 暖米纸面＋松绿渐变 Hero＋Liquid Glass Dock）
+# Emptor A · UI 主题 v0.4.3（纸墨与松绿 · 纯白页面＋松绿渐变 Hero＋Liquid Glass Dock）
 
 > 2026-11-11 第一版；2026-11-12 按用户反馈「界面太乱，要高级 ins 感，适当丰富色彩」升级为 v0.4。
 > **此文件只约束 A 的视觉和导航**；不会改 `EngineApi` 或队员 B/C/D 的数据协议。未来品牌字体、插画和动效可按设计要求迭代。
@@ -7,14 +7,14 @@
 
 | 属性 | 当前值 | Kotlin 来源 |
 |---|---|---|
-| 页面背景 | 暖米纸面 `#F7F5F0` | `ui/theme/EmptorTheme.kt` · `Mono.Paper` |
+| 页面背景 | **纯白 `#FFFFFF`**（用户指定，v0.4.3）；卡片层次全部由描边＋投影承担 | `ui/theme/EmptorTheme.kt` · `Mono.Paper` |
 | 主文案 | 暖墨色 `#201D19` | `Mono.Black` |
 | 主色 / 主按钮 / 选中态 | 深松绿 `#20503F` | `Mono.Pine` |
 | Hero 渐变 | `#2A5A48 → #122E26` | `Mono.HeroTop / HeroBottom` |
 | 深色区域辅助文字 | 薄荷绿 `#C7DBD0` | `Mono.Mint` |
 | 次要文字 | 暖灰 `#8C857A` | `Mono.Muted` |
-| 细描边 | 米色边 `#EAE5DC` | `Mono.Border` |
-| 次要表面 | 浅米 `#F2EFE8` | `Mono.Subtle` |
+| 细描边 | 浅米灰边 `#E9E7E1` | `Mono.Border` |
+| 次要表面 | 极浅米灰 `#F3F1EC` | `Mono.Subtle` |
 | 语义点缀 | 陶土 `#BE5B41` / 琥珀 `#A87B2A` / 石板蓝 `#4E6E92` / 梅紫 `#77599E` | `Mono.Clay / Amber / Slate / Plum` |
 | 标准卡片圆角 | 24dp（白卡＋柔和墨色投影 `PaperCard`） | `ui/components/MonoComponents.kt` |
 | 控件圆角 | 15dp | `ui/components/MonoComponents.kt` |

@@ -19,6 +19,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.emptor.app.data.PointAction
 import com.emptor.app.ui.components.CardShape
 import com.emptor.app.ui.components.PaperCard
 import com.emptor.app.ui.components.ToneChip
@@ -42,8 +44,10 @@ import com.emptor.engine.api.ConfirmPoint
 @Composable
 fun PointDetailScreen(
     detail: DataState<ConfirmPoint>,
+    action: PointAction?,
     onOpenAnchor: (Anchor) -> Unit,
     onCopySuggestion: (String) -> Unit,
+    onRecordAction: (PointAction) -> Unit,
 ) {
     when (detail.status) {
         UiStatus.LOADING -> DetailMessage("正在获取确认点…", "正在读取本条结论和出处。")
@@ -107,6 +111,7 @@ fun PointDetailScreen(
                         }
                     }
                 }
+                item { FeedbackRow(action = action, onRecord = onRecordAction) }
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
@@ -175,6 +180,57 @@ fun PointDetailScreen(
                 }
             }
         }
+    }
+}
+
+/**
+ * S13 处置行：确认 / 跳过 / 误报。这是给画像的行为信号（跳过也是信号），
+ * 不构成任何结论；点选只追加行为记录，证据链仍由 D 维护。
+ */
+@Composable
+private fun FeedbackRow(action: PointAction?, onRecord: (PointAction) -> Unit) {
+    PaperCard(modifier = Modifier.fillMaxWidth(), contentPadding = 16.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(Modifier.size(6.dp).background(Mono.Pine, CircleShape))
+            Text("这一条对你有用吗", style = MaterialTheme.typography.labelMedium, color = Mono.Pine)
+        }
+        Text(
+            action?.let {
+                when (it) {
+                    PointAction.CONFIRMED -> "已标记为「就这么回事」，之后同类问题会少打扰你。"
+                    PointAction.SKIPPED -> "已跳过。跳过也会被记下来，用于调整以后的展示。"
+                    PointAction.REJECTED -> "已标记为误报。该条只作排除，不会当作结论使用。"
+                }
+            } ?: "选一个就好，只影响你以后看到什么，不改变任何结论。",
+            style = MaterialTheme.typography.bodySmall,
+            color = Mono.Muted,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FeedbackButton("就这么回事", PointAction.CONFIRMED, action, onRecord)
+            FeedbackButton("跳过", PointAction.SKIPPED, action, onRecord)
+            FeedbackButton("误报", PointAction.REJECTED, action, onRecord)
+        }
+    }
+}
+
+@Composable
+private fun FeedbackButton(
+    label: String,
+    value: PointAction,
+    selected: PointAction?,
+    onRecord: (PointAction) -> Unit,
+) {
+    val active = selected == value
+    TextButton(
+        onClick = { onRecord(value) },
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.textButtonColors(
+            containerColor = if (active) Mono.Pine.copy(alpha = .10f) else Mono.Subtle,
+            contentColor = if (active) Mono.Pine else Mono.Muted,
+        ),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
     }
 }
 

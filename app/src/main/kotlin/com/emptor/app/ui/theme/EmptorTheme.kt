@@ -17,13 +17,16 @@ import androidx.compose.ui.unit.sp
  */
 object Mono {
     val White = Color(0xFFFFFFFF)
-    /** 页面底色：暖米白纸面，替代纯白，减少「工具感」。 */
-    val Paper = Color(0xFFF7F5F0)
+    /** 页面底色：纯白（用户指定）。卡片层次全部由描边与投影承担。 */
+    val Paper = Color(0xFFFFFFFF)
     val Black = Color(0xFF201D19)
     val BlackSoft = Color(0xFF2A2622)
     val Muted = Color(0xFF8C857A)
-    val Border = Color(0xFFEAE5DC)
-    val Subtle = Color(0xFFF2EFE8)
+    val Border = Color(0xFFE9E7E1)
+    val Subtle = Color(0xFFF3F1EC)
+    /** Dock 磨砂罩色两端：纯白页面上，玻璃要比页面暗一档才读得出来（v0.4.3）。 */
+    val FrostTop = Color(0xFFF1F0EB)
+    val FrostBottom = Color(0xFFEBEAE4)
     val Disabled = Color(0xFFBDB6AA)
 
     /** 主色：深松绿，用于品牌、主按钮、选中态。 */

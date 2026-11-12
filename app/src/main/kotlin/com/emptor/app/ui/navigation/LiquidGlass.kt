@@ -3,7 +3,17 @@ package com.emptor.app.ui.navigation
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
@@ -47,16 +57,55 @@ internal val liquidGlassSupported: Boolean
  * 把这一层的内容录进 [layer]，作为 Dock 的「背后真实画面」。
  *
  * Dock 必须是本 Modifier 的兄弟节点且排在后面，否则会自己折射自己。
+ *
+ * [active] 为 false 时**跳过录制**，只照常画内容：整棵内容树录进 GraphicsLayer
+ * 等于每帧多一遍离屏绘制，页面滚动时这是最大的额外开销。滚动中让玻璃保持
+ * 上一次录到的画面（玻璃只有 58dp 高，肉眼看不出滞后），停下来再恢复录制。
+ * 判定放在 draw 阶段读状态，不用 Boolean 改 Modifier 链，避免整棵内容树重组。
  */
-fun Modifier.captureBackdrop(layer: GraphicsLayer?): Modifier = composed {
+fun Modifier.captureBackdrop(
+    layer: GraphicsLayer?,
+    active: () -> Boolean = { true },
+): Modifier = composed {
     if (layer == null) return@composed this
     drawWithContent {
-        layer.record(this, layoutDirection, size.toIntSize()) {
-            this@drawWithContent.drawContent()
+        if (active()) {
+            layer.record(this, layoutDirection, size.toIntSize()) {
+                this@drawWithContent.drawContent()
+            }
+            drawLayer(layer)
+        } else {
+            drawContent()
         }
-        drawLayer(layer)
     }
 }
+
+/**
+ * 滚动期间暂停背景录制的开关。页面一动就关掉录制，停下约 90ms 再打开。
+ * 判定值只在 draw 阶段读，不参与 Modifier 链，因此切换不会让内容树重组。
+ */
+@Composable
+internal fun rememberScrollAwareCapture(): Pair<() -> Boolean, NestedScrollConnection> {
+    val capturing = remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    var resumeJob by remember { mutableStateOf<Job?>(null) }
+    val connection = remember(scope) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (capturing.value) capturing.value = false
+                resumeJob?.cancel()
+                resumeJob = scope.launch {
+                    delay(RECORD_RESUME_DELAY_MS)
+                    capturing.value = true
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    return { capturing.value } to connection
+}
+
+private const val RECORD_RESUME_DELAY_MS = 90L
 
 /** 记录节点在 root 坐标系的位置，用于把背景层对齐到玻璃自己的局部坐标。 */
 fun Modifier.trackRootPosition(onChange: (Offset) -> Unit): Modifier =

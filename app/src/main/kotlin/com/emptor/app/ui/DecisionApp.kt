@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -49,6 +50,7 @@ import com.emptor.app.ui.navigation.BottomDock
 import com.emptor.app.ui.navigation.MainTab
 import com.emptor.app.ui.navigation.captureBackdrop
 import com.emptor.app.ui.navigation.liquidGlassSupported
+import com.emptor.app.ui.navigation.rememberScrollAwareCapture
 import com.emptor.app.ui.navigation.trackRootPosition
 import com.emptor.app.ui.theme.EmptorTheme
 import com.emptor.app.ui.theme.Mono
@@ -104,6 +106,9 @@ fun DecisionApp(viewModel: DecisionViewModel) {
         val glassActive = remember { liquidGlassSupported }
         val backdropLayer = rememberGraphicsLayer()
         var contentOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+        // 滚动中暂停背景录制（每帧整屏录 GraphicsLayer 是滚动态最大的一笔额外开销），
+        // 停下 90ms 再恢复；玻璃只有 58dp 高，短暂沿用旧画面看不出来。
+        val (capturing, scrollCapture) = rememberScrollAwareCapture()
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -128,9 +133,10 @@ fun DecisionApp(viewModel: DecisionViewModel) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .nestedScroll(scrollCapture)
                     .padding(top = scaffoldPadding.calculateTopPadding())
                     .trackRootPosition { contentOriginInRoot = it }
-                    .captureBackdrop(if (glassActive) backdropLayer else null)
+                    .captureBackdrop(if (glassActive) backdropLayer else null, capturing)
                     .background(Mono.Paper),
             ) {
                 when {
@@ -167,8 +173,16 @@ fun DecisionApp(viewModel: DecisionViewModel) {
                             Box(Modifier.weight(1f)) {
                                 PointDetailScreen(
                                     detail = state.detail,
+                                    action = state.pointId?.let { state.feedback[it] },
                                     onOpenAnchor = viewModel::openAnchor,
                                     onCopySuggestion = onCopy,
+                                    onRecordAction = { action ->
+                                        state.pointId?.let { id ->
+                                            state.detail.value?.let { point ->
+                                                viewModel.recordFeedback(id, point.dim, action)
+                                            }
+                                        }
+                                    },
                                 )
                             }
                         }

@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
+import com.emptor.app.data.PointFeedbackStore
 import com.emptor.app.entry.EntryPoint
 import com.emptor.app.entry.IncomingShare
 import com.emptor.app.entry.TemporaryTextMaterial
@@ -21,7 +22,11 @@ import com.emptor.app.ui.navigation.MainTab
 class MainActivity : ComponentActivity() {
     private val engine by lazy { FixtureEngineApi(applicationContext) }
     private val viewModel: DecisionViewModel by viewModels {
-        DecisionViewModel.factory(engine, FixtureEngineApi.READY_SESSION)
+        DecisionViewModel.factory(
+            engine = engine,
+            initialSessionId = FixtureEngineApi.READY_SESSION,
+            feedback = PointFeedbackStore(applicationContext),
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
