@@ -1,64 +1,60 @@
 package com.emptor.app
 
-import com.emptor.app.ui.DecisionViewModel
+import com.emptor.app.domain.ActiveSession
+import com.emptor.app.domain.FeatureEvents
+import com.emptor.app.fixture.AwaitingEngineApi
+import com.emptor.app.ui.DesignPage
 import com.emptor.app.ui.UiStatus
+import com.emptor.app.ui.decision.DecisionViewModel
+import com.emptor.app.ui.materials.MaterialsViewModel
+import com.emptor.app.ui.navigation.AppNavigator
+import com.emptor.app.ui.navigation.AppPage
 import com.emptor.app.ui.navigation.MainTab
 import com.emptor.app.ui.navigation.dockTabForPosition
-import com.emptor.engine.api.AnchorImage
-import com.emptor.engine.api.ConfirmPoint
-import com.emptor.engine.api.EngineApi
-import com.emptor.engine.api.SessionSummary
-import com.emptor.engine.api.SummaryItem
-import com.emptor.engine.api.SummaryState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
+import com.emptor.app.ui.session.SessionViewModel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class DecisionNavigationTest {
-    private val engine = object : EngineApi {
-        override fun getSessionSummary(sessionId: String) = SessionSummary(
-            sessionId,
-            SummaryState.READY,
-            1,
-            listOf(SummaryItem("p_1", "材料中的一个待确认点", "MONEY", 1, "请问这点怎么确认？")),
-        )
+    @Test
+    fun designModeHasNoFakeSessionOrMaterials() {
+        val active = ActiveSession()
+        val events = FeatureEvents()
+        val engine = AwaitingEngineApi()
+        val decision = DecisionViewModel(engine, active, events)
+        val materials = MaterialsViewModel(engine, active, events)
+        val session = SessionViewModel(engine, active)
 
-        override fun getPointDetail(pointId: String) = ConfirmPoint(
-            pointId = "p_1",
-            sessionId = "s_1",
-            title = "材料中的一个待确认点",
-            dim = "COND",
-            risk = "MONEY",
-            severity = 1,
-            suggestion = "请问这点怎么确认？",
-            anchors = listOf(com.emptor.engine.api.Anchor("m_1", listOf(10.0,10.0,30.0,20.0), "原文")),
-        )
+        assertNull(active.id.value)
+        assertEquals(UiStatus.EMPTY, decision.ui.value.summary.status)
+        assertEquals(UiStatus.EMPTY, materials.ui.value.materials.status)
+        assertNull(session.ui.value.sessionId)
 
-        override fun getAnchorImage(materialId: String, box: List<Double>) =
-            AnchorImage("/tmp/m_1.png", box)
-
-        override suspend fun submitMaterials(sessionId: String, uris: List<String>) =
-            error("Not connected")
+        materials.submitText("实际文字")
+        assertEquals(UiStatus.ERROR, materials.ui.value.submission?.status)
+        // Error from Materials must not change Decision or the active session.
+        assertEquals(UiStatus.EMPTY, decision.ui.value.summary.status)
+        assertNull(active.id.value)
     }
 
     @Test
-    fun dockTabsAreOnlyUiNavigationNotBusinessResultStates() {
+    fun allDesignSubpagesHaveOwnersAndStableRoutes() {
         assertEquals(
-            listOf("DECISIONS", "MATERIALS", "SESSION"),
-            MainTab.entries.map { it.name },
+            setOf("CATALOG", "POINT_DETAIL", "IMAGE_ANCHOR", "TEXT_ANCHOR",
+                "MATERIAL_IMAGE", "MATERIAL_TEXT", "JOB_STATUS", "SCREEN_PERMISSION",
+                "EMPTY_STATE", "ERROR_STATE", "SESSION_RECOVERY"),
+            DesignPage.entries.map { it.name }.toSet(),
         )
-        assertEquals(
-            listOf("LOADING", "EMPTY", "ERROR", "READY"),
-            UiStatus.entries.map { it.name },
-        )
+        assertTrue(DesignPage.entries.all { it.responsibility.contains("由") })
+    }
+
+    @Test
+    fun dockTabsAreNavigationNotBusinessStates() {
+        assertEquals(listOf("DECISIONS", "MATERIALS", "SESSION"), MainTab.entries.map { it.name })
+        assertEquals(listOf("LOADING", "EMPTY", "ERROR", "READY"), UiStatus.entries.map { it.name })
     }
 
     @Test
@@ -72,32 +68,52 @@ class DecisionNavigationTest {
     }
 
     @Test
-    fun tabSwitchClearsChildPageWithoutInventingDataState() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        try {
-            // Only test synchronous UI navigation here. EngineApi load runs on Dispatchers.IO
-            // and is covered by actual Pixel 7 emulator smoke tests, not mocked JVM Looper.
-            val viewModel = DecisionViewModel(engine)
-            assertEquals(UiStatus.EMPTY, viewModel.ui.value.summary.status)
-            viewModel.openPoint("p_1")
-            assertEquals("p_1", viewModel.ui.value.pointId)
+    fun navigationIsIndependentFromSessionAndFeatureStates() {
+        val active = ActiveSession()
+        active.activate("ses_actual_from_D")
+        val nav = AppNavigator()
+        assertEquals(MainTab.DECISIONS, nav.tab)
+        assertFalse(nav.canGoBack)
 
-            viewModel.selectTab(MainTab.MATERIALS)
-            assertEquals(MainTab.MATERIALS, viewModel.ui.value.tab)
-            assertNull(viewModel.ui.value.pointId)
-            assertEquals(UiStatus.EMPTY, viewModel.ui.value.summary.status)
+        nav.openDesign(DesignPage.CATALOG)
+        nav.openDesign(DesignPage.POINT_DETAIL)
+        nav.openDesign(DesignPage.IMAGE_ANCHOR)
+        assertEquals(AppPage.Design(DesignPage.IMAGE_ANCHOR), nav.page)
+        assertTrue(nav.back())
+        assertEquals(AppPage.Design(DesignPage.POINT_DETAIL), nav.page)
+        nav.selectTab(MainTab.MATERIALS)
+        assertEquals(MainTab.MATERIALS, nav.tab)
+        assertEquals(AppPage.Root, nav.page)
+        nav.selectTab(MainTab.SESSION)
+        nav.selectTab(MainTab.DECISIONS)
+        assertEquals(AppPage.Root, nav.page)
+        assertEquals("ses_actual_from_D", active.id.value)
+    }
 
-            viewModel.selectTab(MainTab.SESSION)
-            assertEquals(MainTab.SESSION, viewModel.ui.value.tab)
-            viewModel.selectTab(MainTab.DECISIONS)
-            assertEquals(MainTab.DECISIONS, viewModel.ui.value.tab)
-            assertEquals(UiStatus.EMPTY, viewModel.ui.value.summary.status)
+    @Test
+    fun decisionAndMaterialsOwnDifferentChildRoutes() {
+        val nav = AppNavigator()
+        nav.openPoint("cp_from_D")
+        assertEquals(AppPage.Point("cp_from_D"), nav.page)
+        nav.openEvidence()
+        assertEquals(AppPage.Evidence, nav.page)
+        nav.back()
+        assertEquals(AppPage.Point("cp_from_D"), nav.page)
+        nav.back()
+        assertEquals(AppPage.Root, nav.page)
 
-            val stableRoot = viewModel.ui.value
-            viewModel.selectTab(MainTab.DECISIONS)
-            assertSame("Root reselect should not trigger a new state or recomposition", stableRoot, viewModel.ui.value)
-        } finally {
-            Dispatchers.resetMain()
-        }
+        nav.openMaterial("mt_01")
+        assertEquals(MainTab.MATERIALS, nav.tab)
+        assertEquals(AppPage.Material("mt_01"), nav.page)
+        nav.back()
+        assertEquals(MainTab.MATERIALS, nav.tab)
+        assertEquals(AppPage.Root, nav.page)
+
+        nav.openSessionPermissions()
+        assertEquals(MainTab.SESSION, nav.tab)
+        assertEquals(AppPage.SessionPermissions, nav.page)
+        nav.back()
+        assertEquals(MainTab.SESSION, nav.tab)
+        assertEquals(AppPage.Root, nav.page)
     }
 }

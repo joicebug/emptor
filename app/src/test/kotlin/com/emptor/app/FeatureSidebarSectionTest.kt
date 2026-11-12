@@ -1,0 +1,77 @@
+package com.emptor.app
+
+import androidx.lifecycle.ViewModelStore
+import com.emptor.app.domain.ActiveSession
+import com.emptor.app.domain.FeatureEvents
+import com.emptor.app.fixture.AwaitingEngineApi
+import com.emptor.app.ui.decision.DecisionSection
+import com.emptor.app.ui.decision.DecisionViewModel
+import com.emptor.app.ui.materials.MaterialsSection
+import com.emptor.app.ui.materials.MaterialsViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Internal left navigation cannot mutate the other feature or the active session. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class FeatureSidebarSectionTest {
+    @Test
+    fun eachFeatureSelectsOnlyItsOwnSubpage() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val viewModelStore = ViewModelStore()
+        try {
+            val active = ActiveSession()
+            val events = FeatureEvents()
+            val api = AwaitingEngineApi()
+            val decisions = DecisionViewModel(api, active, events)
+            val materials = MaterialsViewModel(api, active, events)
+            viewModelStore.put("decision", decisions)
+            viewModelStore.put("materials", materials)
+            assertEquals(DecisionSection.OVERVIEW, decisions.ui.value.selectedSection)
+            assertEquals(MaterialsSection.ADD, materials.ui.value.selectedSection)
+
+            decisions.selectSection(DecisionSection.EVIDENCE)
+            assertEquals(DecisionSection.EVIDENCE, decisions.ui.value.selectedSection)
+            assertEquals(MaterialsSection.ADD, materials.ui.value.selectedSection)
+
+            materials.selectSection(MaterialsSection.TEXT)
+            assertEquals(MaterialsSection.TEXT, materials.ui.value.selectedSection)
+            assertEquals(DecisionSection.EVIDENCE, decisions.ui.value.selectedSection)
+
+            active.activate("test-session")
+            assertEquals(DecisionSection.EVIDENCE, decisions.ui.value.selectedSection)
+            assertEquals(MaterialsSection.TEXT, materials.ui.value.selectedSection)
+            assertEquals("test-session", active.id.value)
+
+            decisions.selectSection(DecisionSection.FEEDBACK)
+            materials.selectSection(MaterialsSection.TASKS)
+            assertEquals(DecisionSection.FEEDBACK, decisions.ui.value.selectedSection)
+            assertEquals(MaterialsSection.TASKS, materials.ui.value.selectedSection)
+        } finally {
+            // Cancel both infinite StateFlow subscriptions before restoring Main.
+            viewModelStore.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun eachSidebarHasFourDistinctFunctionalDestinations() {
+        assertEquals(4, DecisionSection.entries.size)
+        assertEquals(4, MaterialsSection.entries.size)
+        assertEquals(
+            DecisionSection.entries.size,
+            DecisionSection.entries.map { it.navItem().id }.distinct().size,
+        )
+        assertEquals(
+            MaterialsSection.entries.size,
+            MaterialsSection.entries.map { it.navItem().id }.distinct().size,
+        )
+        assertTrue(DecisionSection.entries.all { it.label.isNotBlank() && it.hint.isNotBlank() })
+        assertTrue(MaterialsSection.entries.all { it.label.isNotBlank() && it.hint.isNotBlank() })
+    }
+}

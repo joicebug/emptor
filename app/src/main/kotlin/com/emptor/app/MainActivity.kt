@@ -6,27 +6,34 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
-import com.emptor.app.data.PointFeedbackStore
+import com.emptor.app.domain.PrivateRecoveryJournal
 import com.emptor.app.entry.EntryPoint
 import com.emptor.app.entry.IncomingShare
-import com.emptor.app.entry.TemporaryTextMaterial
-import com.emptor.app.fixture.FixtureEngineApi
+import com.emptor.app.fixture.AwaitingEngineApi
+import com.emptor.app.ui.AppScopeViewModel
 import com.emptor.app.ui.DecisionApp
-import com.emptor.app.ui.DecisionViewModel
+import com.emptor.app.ui.decision.DecisionViewModel
+import com.emptor.app.ui.materials.MaterialsViewModel
 import com.emptor.app.ui.navigation.MainTab
+import com.emptor.app.ui.session.SessionViewModel
 
 /**
- * A 的 Android 宿主，业务数据只取自 EngineApi。
- * 现在绑定 A 的 FixtureEngineApi；D 提供正式实现后换掉注入即可。
+ * Android composition root. Inject one EngineApi and narrow shared contracts
+ * (session ID + typed events). All domain logic lives in its own feature ViewModel.
  */
 class MainActivity : ComponentActivity() {
-    private val engine by lazy { FixtureEngineApi(applicationContext) }
-    private val viewModel: DecisionViewModel by viewModels {
-        DecisionViewModel.factory(
-            engine = engine,
-            initialSessionId = FixtureEngineApi.READY_SESSION,
-            feedback = PointFeedbackStore(applicationContext),
-        )
+    private val engine by lazy { AwaitingEngineApi() }
+    private val recoveryJournal by lazy { PrivateRecoveryJournal(applicationContext) }
+    private val appScope: AppScopeViewModel by viewModels()
+
+    private val decisionViewModel: DecisionViewModel by viewModels {
+        DecisionViewModel.factory(engine, appScope.activeSession, appScope.events)
+    }
+    private val materialsViewModel: MaterialsViewModel by viewModels {
+        MaterialsViewModel.factory(engine, appScope.activeSession, appScope.events, recoveryJournal)
+    }
+    private val sessionViewModel: SessionViewModel by viewModels {
+        SessionViewModel.factory(engine, appScope.activeSession, recoveryJournal)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,7 +42,10 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightStatusBars = true
             isAppearanceLightNavigationBars = true
         }
-        setContent { DecisionApp(viewModel) }
+        setContent {
+            DecisionApp(appScope.navigator, appScope.activeSession, decisionViewModel,
+                materialsViewModel, sessionViewModel)
+        }
         if (savedInstanceState == null) handleIncoming(intent)
     }
 
@@ -45,18 +55,15 @@ class MainActivity : ComponentActivity() {
         handleIncoming(intent)
     }
 
+    /** System sharing targets Materials. It cannot change Decision or Session internals. */
     private fun handleIncoming(intent: Intent?) {
         val incoming = EntryPoint.parse(intent) ?: return
-        viewModel.selectTab(MainTab.MATERIALS)
+        appScope.navigator.selectTab(MainTab.MATERIALS)
         when (incoming) {
             is IncomingShare.UriFiles ->
-                viewModel.submitMaterials(incoming.uris.map { it.toString() })
-            is IncomingShare.PlainText -> try {
-                val uri = TemporaryTextMaterial(this).createUri(incoming.text)
-                viewModel.submitMaterials(listOf(uri.toString()))
-            } catch (failure: Exception) {
-                viewModel.showInputError(failure.message ?: "无法提交文本")
-            }
+                materialsViewModel.submitImages(incoming.uris.map { it.toString() }, "USER_SHARE")
+            is IncomingShare.PlainText ->
+                materialsViewModel.submitText(incoming.text, "USER_SHARE")
         }
     }
 }

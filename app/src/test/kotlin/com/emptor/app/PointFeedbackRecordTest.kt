@@ -28,13 +28,13 @@ class PointFeedbackRecordTest {
             sessionId = "ses\n3",
             targetId = "cp_0003",
             targetKind = "CONFIRM_POINT",
-            dim = "REFUND",
-            action = "REJECTED",
+            dim = "BASIS",
+            action = "FALSE_POSITIVE",
             at = 1L,
         )
         val back = PointFeedbackRecord.fromJsonLine(record.toJsonLine())
         assertEquals("ev \"2\"", back.eventId)
         assertEquals("ses\n3", back.sessionId)
-        assertEquals("REJECTED", back.action)
+        assertEquals("FALSE_POSITIVE", back.action)
     }
 }

@@ -1,5 +1,6 @@
 package com.emptor.app
 
+import com.emptor.app.data.PointAction
 import com.emptor.app.ui.UiStatus
 import com.emptor.engine.api.EngineApi
 import com.emptor.engine.api.SummaryState
@@ -7,32 +8,27 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** 与 GitHub origin/main v0.4 的九方法契约保持一致。 */
 class EngineApiContractTest {
     @Test
-    fun onlyFourFrozenEngineMethods() {
+    fun nineFrozenEngineMethods() {
         assertEquals(
-            setOf(
-                "getSessionSummary",
-                "getPointDetail",
-                "getAnchorImage",
-                "submitMaterials",
-            ),
+            setOf("createSession", "setScreenRead", "getMaterials", "getSessionSummary",
+                "getPointDetail", "getAnchorImage", "submitMaterials", "recordAction", "getJobStatus"),
             EngineApi::class.java.declaredMethods.map { it.name }.toSet(),
         )
     }
 
     @Test
-    fun uiAndSummaryStatesFollowContracts() {
-        assertEquals(
-            listOf("LOADING", "EMPTY", "ERROR", "READY"),
-            UiStatus.entries.map { it.name },
-        )
+    fun uiStatesAreNotBusinessOrJobStates() {
+        assertEquals(listOf("LOADING", "EMPTY", "ERROR", "READY"), UiStatus.entries.map { it.name })
         assertEquals(listOf("EMPTY", "READY"), SummaryState.entries.map { it.name })
+        assertEquals(setOf("CONFIRMED", "SKIPPED", "FALSE_POSITIVE", "SUPPLEMENTED"),
+            PointAction.entries.map { it.name }.toSet())
     }
 
     @Test
-    fun textAnchorsMayHaveNullBoxInCurrentFixture() {
-        // §5.1 三元组与仓库 P1 的 TEXT/null 冲突仍由 D 裁决，A 不改协议。
+    fun textAnchorsHaveNullBox() {
         val anchor = com.emptor.engine.api.Anchor("mt_0003", null, "运费到付")
         assertTrue(anchor.box == null)
     }

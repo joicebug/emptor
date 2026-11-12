@@ -16,7 +16,7 @@ import java.util.UUID
  * 记录形状照《技术框架》S13 的 user_event 字段：
  * {event_id, session_id, target_id, target_kind, dim, action, at}。
  */
-enum class PointAction { CONFIRMED, SKIPPED, REJECTED }
+enum class PointAction { CONFIRMED, SKIPPED, FALSE_POSITIVE, SUPPLEMENTED }
 
 class PointFeedbackStore(context: Context) {
 
