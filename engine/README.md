@@ -43,7 +43,7 @@ getJobStatus(jobId): JobStatus                                // QUEUED / RUNNIN
 
 - 返回壳只有两种：`EngineResult.Ok(data)` 与 `EngineResult.Err(code, message)`；A 不接异常。
 - 状态只有四个：`LOADING / EMPTY / ERROR / READY`；`LOADING` 与 `ERROR` 是 A 的界面状态，不放进返回体。
-- `SubmitItem{kind, uri?, text?, trigger}`：粘贴给 `text`，选图/分享给 `uri`；**D 负责落盘与哈希**，复用 C 的 writer。
+- `SubmitItem{kind, uri?, text?, trigger}`：粘贴给 `text`，选图/分享给 `uri`；**D 负责落盘与哈希**，落盘由 D 自己实现（不调 C 的类），产出的 CaptureBundle 与 C 同格式。
 - 放在 `api/EngineApi.kt` 的类型就是 A 能看到的全部；改这里等于改接口④，要通知 A。
 
 ## 落盘与哈希（照《技术框架》S1 / S3）
@@ -72,10 +72,13 @@ getJobStatus(jobId): JobStatus                                // QUEUED / RUNNIN
 
 ## 首日任务（半天）
 
-1. 读 `contracts/README.md` 与三份 fixture，跑 `python tools\check_contracts.py`。
-2. 实现 `MaterialStore.ingest`：读 `contracts/fixtures/used-camera/materials/*.bundle.json`，落 3 行内存对象，`sha256` 用文件真实字节算一遍。
-3. 实现 `EngineApi` 的读函数先返回 fixture 内存对象（不接数据库也能让 A 开工）；`submitMaterials` 先只做落盘与 job 状态机。
-4. 与 A 对齐四态：空会话返回 `EMPTY`，异常返回 `ERROR`，正常返回 `READY`。
+1. **先建骨架**（`docs/plan/工程初始化.md`）：四模块 ＋ wrapper ＋ 三个 Manifest ＋ 占位 Activity，跑通 §8 前两条（构建在装了 Studio 的机器上跑，本机只写）。
+2. 读 `contracts/README.md` 与三份 fixture，跑 `python tools\check_contracts.py`。
+3. 实现 `MaterialStore.ingest`：读 `contracts/fixtures/used-camera/materials/*.bundle.json`，落 3 行内存对象，`sha256` 用文件真实字节算一遍。
+4. 实现 `EngineApi` 的读函数先返回 fixture 内存对象（不接数据库也能让 A 开工）；`submitMaterials` 先只做落盘与 job 状态机。
+5. 与 A 对齐四态：空会话返回 `EMPTY`，异常返回 `ERROR`，正常返回 `READY`。
+
+> 房间（Room）/ KSP 首日不接：第二步随 `MaterialStore` 一起接，见 `docs/plan/待决问题.md` P15。
 
 ## 不做
 

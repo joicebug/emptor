@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 首日留空。AccessibilityService / FileProvider / accessibility_service_config.xml 由 C 在第二、三天补，
+     归属见 docs/plan/工程初始化.md §8 第 4 条。 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" />

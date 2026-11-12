@@ -5,7 +5,8 @@ import com.emptor.engine.api.SubmitItem
 /**
  * 三个送料入口：分享 / 选图 / 粘贴。
  * 这里只负责把「用户选了什么」包成 [SubmitItem] 交给 D 的 submitMaterials；
- * 落盘、算 sha256、去重、定 seq 全在 D（复用 C 的 CaptureBundleWriter）。
+ * 落盘、算 sha256、去重、定 seq 全在 D（D 自己实现，不调 C 的类；产出的
+ * CaptureBundle 与 C 采集侧同格式，由 contracts/schemas/capture_bundle.schema.json 约束）。
  * session_id 必须由 createSession 拿到；拿不到就走 ERROR 态，不许自己新建会话。
  */
 object EntryPoint {

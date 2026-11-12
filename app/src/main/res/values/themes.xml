@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- UI 全在 Compose 里，这里只给启动窗口一个无 ActionBar 的平台主题，避免引入 material 依赖 -->
+    <style name="Theme.Emptor" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

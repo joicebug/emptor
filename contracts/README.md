@@ -42,7 +42,7 @@
 | `getJobStatus(jobId)` | job ID | `JobStatus{state, error?}` | 送料进度 |
 
 - 全部返回 `EngineResult<T>`：`Ok(data)` 或 `Err(code, message)`；A 不接异常、不做 try/catch 兜底。
-- `SubmitItem{kind, uri?, text?, trigger}`：粘贴走 `text`，选图/分享走 `uri`，两者必居其一；**落盘、sha256、去重全在 D**，A 不写文件。
+- `SubmitItem{kind, uri?, text?, trigger}`：粘贴走 `text`，选图/分享走 `uri`，两者必居其一；**落盘、sha256、去重全在 D**（D 自己实现，不调 C 的类），A 不写文件。
 - `box=null` 表示要整张图；TEXT 材料没有图，D 回 `E_NO_IMAGE`。
 - 状态枚举只有四个：`LOADING / EMPTY / ERROR / READY`，A 不许自编第五个。
 - `has_more=true`：首屏被折叠（>10 条只给前 3 条），A 显示「查看全部 N 条」。

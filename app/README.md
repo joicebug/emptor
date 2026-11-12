@@ -37,7 +37,7 @@ app/src/main/kotlin/com/emptor/app/
   entry/ EntryPoint.kt   分享 / 选图 / 粘贴三条入口
 ```
 
-界面用 Jetpack Compose，`minSdk 29`；列表用 `LazyColumn`。构建文件由 D 首日统一初始化（`docs/plan/工程初始化.md`）。
+界面用 Jetpack Compose，`minSdk 29`；列表用 `LazyColumn`。四模块骨架（含 `:app` 的 `build.gradle.kts`、Manifest、`MainActivity` / `ShareReceiverActivity` 占位）已由 D 建好，见 `docs/plan/工程初始化.md`；本机没有 SDK，构建与装机在你这边跑（§8 第 1–3 条归 A）。
 
 ## 首日任务（半天）
 
@@ -65,4 +65,4 @@ app/src/main/kotlin/com/emptor/app/
 |---|---|---|
 | 九个接口与状态枚举 | D（`engine/api/EngineApi.kt`） | 首日先给内存版 |
 | 高亮底图 | D（`getAnchorImage`）/ fixture | 已有占位图 |
-| 送料后的落盘 | D（复用 C 的 writer） | 第一周内 |
+| 送料后的落盘 | D（自己实现，不调 C 的类） | 第一周内 |

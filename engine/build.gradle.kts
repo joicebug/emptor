@@ -1,0 +1,31 @@
+plugins {
+    id("com.android.library")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.emptor.engine"
+    compileSdk = 35
+    defaultConfig {
+        minSdk = 29
+        // AGP 8 默认关闭 BuildConfig（见下面 buildFeatures）
+        buildConfigField("String", "PROMPT_DIR", "\"prompts\"")
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    // AGP 8 默认关闭 BuildConfig，不写这行 buildConfigField 不会生成
+    buildFeatures { buildConfig = true }
+
+    // 必须是 rootProject.file("prompts")：相对模块目录解析会指到仓库上一层，prompts 进不了 APK
+    sourceSets.getByName("main").assets.srcDir(rootProject.file("prompts"))
+}
+
+dependencies {
+    // api 而不是 implementation：A 要能看到 contracts-kotlin 的数据类
+    api(project(":contracts-kotlin"))
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+}

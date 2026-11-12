@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 首日留空：engine 是纯逻辑模块，不声明组件；`prompts/` 通过 assets 合入（见 build.gradle.kts）。 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" />

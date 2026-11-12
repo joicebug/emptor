@@ -22,6 +22,7 @@ B 只交文件，不写代码，不参与运行时。D 在调模型前加载这�
 ## 版本与交接
 
 - 文件名不变，版本写在文件头第一行：`> 版本 v0.2 · 2026-11-20 · 改了什么`。
+- **D 怎么加载**：`:engine` 把仓库根的 `prompts/` 挂进 APK 的 assets（`rootProject.file("prompts")`，见 `docs/plan/工程初始化.md` §5），运行时用 `BuildConfig.PROMPT_DIR`（值为 `prompts`）打开 `extract.md` / `verify.md` / `confirm_points.md`。所以**文件名与相对路径不能改**，改了要当天通知 D。
 - 改提示词要同步更新 `contracts/fixtures/used-camera/points/*.points.json` 里的**期望输出**（那是 B 的测试样本），并跑 `python tools/check_contracts.py`。
 - 交接给 D 的方式：提交到 `main`，在群里说一句「extract.md 到 v0.2，输出结构未变」。
 

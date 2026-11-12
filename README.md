@@ -5,7 +5,7 @@
 用户把商品页、聊天记录、报价单丢进来，系统核出**矛盾 / 缺席 / 偏差**，告诉他「这笔交易还有哪几件事没确认」，并给出一句可以直接发出去的话。
 
 > 参赛：第二十届全国大学生软件创新大赛 · 赛题 2「AI 融入日常 · 消费选择与生活决策」
-> 本仓库：v0.4 契约基线（2026-11-12）。四个接口已冻结，四个人可以从第一天并行开工。
+> 本仓库：v0.5 工程基线（2026-11-12）。四个接口已冻结（schema v1.0），四模块骨架已建，四个人可以从第一天并行开工。
 
 ## 1. 先把定位钉死
 
@@ -45,6 +45,7 @@
 | 目录 | 归谁 | 放什么 | 其他区 |
 |---|---|---|---|
 | `contracts/` | **D** | 四个接口的 JSON Schema、演示 fixture、契约说明 | 只读 |
+| `contracts-kotlin/` | **D** | 四个接口的 Kotlin 数据类（`:app` / `:collect` / `:engine` 共用的唯一代码区，纯 JVM） | 只读 |
 | `engine/` | **D** | 落盘 / 哈希 / 去重 / View 组装 / 调模型 / 严格子串校验 / 比对 / A 侧接口 | 只读 |
 | `app/` | **A** | Compose 界面：首屏、详情、原文高亮、三个送料入口 | 只读 |
 | `collect/` | **C** | 读屏、截图、剪贴板 → CaptureBundle | 只读 |
@@ -53,7 +54,7 @@
 | `docs/plan/` | 全员可读 | 三份方案文档 + 阅读索引 + 待决问题 | 只读 |
 | `team/<代号>/` | 各自 | 个人工作区说明、首日任务、验收标准 | 只读 |
 
-代码目录目前只有包骨架，**没有 Gradle 构建文件**：首日由 D 统一初始化，模块名与包名在 [docs/plan/工程初始化.md](docs/plan/工程初始化.md) 里定死。
+四模块骨架（`settings.gradle.kts` ＋ 四个模块 ＋ wrapper）已由 D 建好，模块名、包名与版本基线在 [docs/plan/工程初始化.md](docs/plan/工程初始化.md) 里定死。本机没有 Android SDK，**尚未在本机构建**；第一次 `assembleDebug` 与装机验收由有 Studio 的机器按 §8 执行。
 
 ## 4. 四个接口（一句话版）
 
@@ -95,7 +96,7 @@ python tools\check_contracts.py
 | 层 | 选型 | 约束 |
 |---|---|---|
 | 端侧 | Kotlin + Jetpack Compose | minSdk 29（`MediaStore.OWNER_PACKAGE_NAME` 要 Android 10） |
-| 存储 | Room（SQLite）＋ App 私有目录 | 五张表 ＋ 一张计数表；不出端 |
+| 存储 | Room（SQLite）＋ App 私有目录 | 五张表 ＋ 一张计数表；不出端；**第二步才接入**（首日不接 KSP） |
 | 指纹 | SHA-256（8 KB 流式）＋ pHash | 只证明「可检测篡改」，不写「不可篡改」 |
 | 网络 | OkHttp 4.x | HTTPS，30s 超时，失败重试 1 次 |
 | 解析 | Jsoup | 只查白名单域名 |
@@ -118,5 +119,6 @@ python tools\check_contracts.py
 | 四个接口契约 | ✅ schema ＋ fixture 已冻结（v1.0） |
 | 演示 fixture | ✅ 三份材料 + 3 个确认点（二手相机场景） |
 | 提示词 | 🟡 只有骨架与 TODO，B 接手 |
-| Android 工程 | 🟡 未初始化，首日按 `docs/plan/工程初始化.md` 建 |
+| Android 工程 | 🟡 四模块骨架已建（含 wrapper），未在本机构建；首次构建见 `docs/plan/工程初始化.md` §8 |
+| 契约层数据类 | 🟡 `contracts-kotlin` 已建空模块，四接口数据类第二步迁入（`待决问题.md` P14） |
 | 校验脚本 | ✅ `python tools/check_contracts.py` 输出 `OK` |

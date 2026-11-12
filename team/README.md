@@ -5,7 +5,7 @@
 | 代号 | 一句话 | 工作区 | 交给谁 |
 |---|---|---|---|
 | **C** | 把屏幕变成字节 | `collect/` | 文件（CaptureBundle）→ D |
-| **D** | 把字节变成判断 | `engine/`、`contracts/`、`tools/` | 结构（View / ConfirmPoint / EngineApi）→ B、A |
+| **D** | 把字节变成判断 | `engine/`、`contracts/`、`contracts-kotlin/`、`tools/` | 结构（View / ConfirmPoint / EngineApi）→ B、A |
 | **B** | 决定判断依据什么 | `prompts/` | 文件（三份提示词 + 规则 + 话术）→ D |
 | **A** | 把判断变成能看懂的东西 | `app/` | 页面与文案 → 用户 |
 
@@ -21,7 +21,7 @@
 | 从 → 到 | 交什么 | 谁定格式 | 坏了谁先查 |
 |---|---|---|---|
 | C → D | CaptureBundle 文件 + 元数据 | D | C 先看字段齐不齐，D 再看落盘 |
-| A → D | 同 ①，走 `submitMaterials` | D | A |
+| A → D | 同 ①，走 `submitMaterials`（D 自己写盘，不调 C 的 writer） | D | A |
 | D → B | View | D | D 先看 View 缺不缺字段 |
 | B → D | 三份提示词 + point JSON 输出 | schema 归 D | B 先看 quote 命中率 |
 | D → A | ConfirmPoint + EngineApi | D | D 先看返回结构，A 再看渲染 |

@@ -38,6 +38,7 @@
 
 ## 坑
 
+- **文件名与相对路径不能改**：`:engine` 把仓库根 `prompts/` 挂进 APK 的 assets（`rootProject.file("prompts")`），运行时按 `BuildConfig.PROMPT_DIR` 打开 `extract.md` / `verify.md` / `confirm_points.md`；改名或换目录要当天通知 D。
 - **不许改输出结构**：字段由 `points.schema.json` 定死；想加字段找 D 改 schema，不要私下加。
 - **不许做换算**：写「七天」不写 `7`，写「4500」不写 `¥4500.00`。
 - **不建品类规则库**：可以给品类术语表（措辞层面），不许写「数码类必须有哪些参数」。

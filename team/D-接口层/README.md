@@ -16,11 +16,13 @@
 4. **四个接口的格式**：`contracts/schemas/` + fixture；改一次通知下游一次。
 5. **校验脚本**：`tools/check_contracts.py`，任何人改契约都能自检。
 
-## 首日（半天，三件事按顺序）
+## 首日（半天，按顺序）
 
-1. 初始化 Android 工程（`docs/plan/工程初始化.md`）：`:app`、`:collect`、`:engine`、`:contracts-kotlin`，包名与模块名照文档，不要把包名写错。
-2. 实现 `MaterialStore.ingest` 与 `EngineApi` 内存版：读 `contracts/fixtures/used-camera/`，让 A 当天能接上真接口。
+1. 初始化 Android 工程（`docs/plan/工程初始化.md`）：`:app`、`:collect`、`:engine`、`:contracts-kotlin`，包名与模块名照文档。**先只建骨架**（wrapper ＋ 四个 `build.gradle.kts` ＋ 三个 Manifest ＋ 占位 Activity），跑通 §8 前两条再往下做。
+2. 骨架通过后：实现 `MaterialStore.ingest` 与 `EngineApi` 内存版，读 `contracts/fixtures/used-camera/`，让 A 当天能接上真接口；落盘自己实现，不调 C 的类。
 3. 补 `allowlist.txt`（2–3 个官方域名）与 `prompts/` 的加载约定，交给 B。
+
+> 首日不接 Room / KSP（第二步随 `MaterialStore` 一起接，见 `docs/plan/待决问题.md` P15）。
 
 ## 第一周
 
