@@ -1,0 +1,112 @@
+package com.emptor.app.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/**
+ * 统一可点击层级。
+ * 只有带右箭头的列表行可跳转；无箭头的说明面板永远不响应点击。
+ * 页面只用一个强调色、标准按钮、统一列表分割线，而不是每个模块一个色块。
+ */
+@Composable
+fun CalmSection(title: String, detail: String? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+            color = EditPalette.Ink,
+        )
+        if (detail != null) {
+            Text(detail, fontSize = 11.sp, color = EditPalette.Subtext)
+        }
+    }
+}
+
+@Composable
+fun CalmRow(
+    title: String,
+    supporting: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leading: String = "↗",
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .heightIn(min = 72.dp)
+            .padding(vertical = 13.dp, horizontal = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .background(EditPalette.Cream, RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(leading, color = EditPalette.Forest, fontSize = 17.sp)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                color = EditPalette.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(supporting, fontSize = 12.sp, lineHeight = 17.sp,
+                color = EditPalette.Subtext, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        Text("›", fontSize = 27.sp, color = EditPalette.Subtext)
+    }
+    CalmDivider()
+}
+
+@Composable
+fun CalmDivider() {
+    Box(Modifier.fillMaxWidth().padding(start = 50.dp).background(EditPalette.Outline).heightIn(min = .7.dp))
+}
+
+@Composable
+fun CalmNote(
+    title: String,
+    supporting: String,
+    modifier: Modifier = Modifier,
+    content: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    Column(
+        modifier.fillMaxWidth().background(EditPalette.Cream, RoundedCornerShape(18.dp))
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Text(title, color = EditPalette.Ink,
+            fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(supporting, color = EditPalette.Subtext,
+            fontSize = 12.sp, lineHeight = 19.sp)
+        content?.invoke(this)
+    }
+}
+
+@Composable
+fun CalmMeta(text: String) {
+    Text(text, fontSize = 11.sp, lineHeight = 17.sp, color = EditPalette.Subtext)
+}

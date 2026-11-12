@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">emptor · 交易有据</string>
-    <string name="share_label">核一核</string>
+    <string name="app_name">交易有据</string>
 </resources>

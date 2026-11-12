@@ -1,0 +1,282 @@
+package com.emptor.app.ui.materials
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.emptor.app.domain.ActiveSession
+import com.emptor.app.domain.RecoveryJournal
+import com.emptor.app.domain.MemoryRecoveryJournal
+import com.emptor.app.domain.PendingJobRef
+import com.emptor.app.domain.FeatureEvent
+import com.emptor.app.domain.FeatureEvents
+import com.emptor.app.ui.DataState
+import com.emptor.app.ui.UiStatus
+import com.emptor.app.ui.userFacingMessage
+import com.emptor.engine.api.AnchorImage
+import com.emptor.engine.api.EngineApi
+import com.emptor.engine.api.EngineResult
+import com.emptor.engine.api.JobState
+import com.emptor.engine.api.JobStatus
+import com.emptor.engine.api.MaterialInfo
+import com.emptor.engine.api.SubmitItem
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Materials alone owns loading, preview, submission and job polling. */
+data class MaterialsUiState(
+    val selectedSection: MaterialsSection = MaterialsSection.ADD,
+    val materials: DataState<List<MaterialInfo>> = DataState(UiStatus.EMPTY),
+    val previewMaterial: MaterialInfo? = null,
+    val image: DataState<AnchorImage> = DataState(UiStatus.EMPTY),
+    val submission: DataState<String>? = null,
+    val job: DataState<JobStatus>? = null,
+    val recoverableJob: PendingJobRef? = null,
+    val recoveryNotice: String? = null,
+)
+
+class MaterialsViewModel(
+    private val engine: EngineApi,
+    private val activeSession: ActiveSession,
+    private val events: FeatureEvents,
+    private val journal: RecoveryJournal = MemoryRecoveryJournal(),
+) : ViewModel() {
+    private val mutableUi = MutableStateFlow(MaterialsUiState())
+    val ui = mutableUi.asStateFlow()
+
+    private var materialsJob: Job? = null
+    private var imageJob: Job? = null
+    private var submitJob: Job? = null
+    private var pollingJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            activeSession.id.collectLatest { sessionId ->
+                materialsJob?.cancel()
+                imageJob?.cancel()
+                submitJob?.cancel()
+                pollingJob?.cancel()
+                mutableUi.value = MaterialsUiState(
+                    selectedSection = mutableUi.value.selectedSection,
+                    recoverableJob = journal.pendingJob()
+                        ?.takeIf { it.sessionId == sessionId },
+                )
+                if (!sessionId.isNullOrBlank()) refreshMaterials()
+            }
+        }
+    }
+
+    fun selectSection(section: MaterialsSection) {
+        mutableUi.value = mutableUi.value.copy(selectedSection = section)
+    }
+
+    fun refreshMaterials() {
+        val sessionId = activeSession.id.value ?: return
+        materialsJob?.cancel()
+        mutableUi.value = mutableUi.value.copy(materials = DataState())
+        materialsJob = viewModelScope.launch {
+            when (val result = withContext(Dispatchers.IO) { engine.getMaterials(sessionId) }) {
+                is EngineResult.Ok -> if (activeSession.id.value == sessionId) {
+                    mutableUi.value = mutableUi.value.copy(materials = DataState(
+                        if (result.data.isEmpty()) UiStatus.EMPTY else UiStatus.READY,
+                        result.data,
+                    ))
+                }
+                is EngineResult.Err -> if (activeSession.id.value == sessionId) {
+                    mutableUi.value = mutableUi.value.copy(
+                        materials = DataState(UiStatus.ERROR, message = result.userFacingMessage()),
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadMaterialImage(material: MaterialInfo) {
+        imageJob?.cancel()
+        mutableUi.value = mutableUi.value.copy(
+            previewMaterial = material, image = DataState(),
+        )
+        if (material.kind == "TEXT") {
+            mutableUi.value = mutableUi.value.copy(
+                image = DataState(UiStatus.EMPTY, message = "纯文字材料没有图片"),
+            )
+            return
+        }
+        imageJob = viewModelScope.launch {
+            when (val result = withContext(Dispatchers.IO) {
+                engine.getAnchorImage(material.materialId, null)
+            }) {
+                is EngineResult.Ok -> if (mutableUi.value.previewMaterial?.materialId == material.materialId) {
+                    mutableUi.value = mutableUi.value.copy(image = DataState(UiStatus.READY, result.data))
+                }
+                is EngineResult.Err -> if (mutableUi.value.previewMaterial?.materialId == material.materialId) {
+                    mutableUi.value = mutableUi.value.copy(
+                        image = DataState(UiStatus.ERROR, message = result.userFacingMessage()),
+                    )
+                }
+            }
+        }
+    }
+
+    fun submitImages(uris: List<String>, trigger: String = "USER_SHARE") {
+        submitItems(uris.map { SubmitItem(kind = "IMAGE", uri = it, trigger = trigger) })
+    }
+
+    fun submitText(text: String, trigger: String = "USER_PASTE") {
+        if (text.isBlank()) {
+            mutableUi.value = mutableUi.value.copy(
+                submission = DataState(UiStatus.ERROR, message = "请先粘贴文字"),
+            )
+            return
+        }
+        submitItems(listOf(SubmitItem(kind = "TEXT", text = text, trigger = trigger)))
+    }
+
+    private fun submitItems(items: List<SubmitItem>) {
+        val sessionId = activeSession.id.value
+        if (sessionId.isNullOrBlank()) {
+            mutableUi.value = mutableUi.value.copy(
+                submission = DataState(UiStatus.ERROR, message = "请先创建交易会话"),
+            )
+            return
+        }
+        if (items.isEmpty()) return
+        submitJob?.cancel()
+        pollingJob?.cancel()
+        mutableUi.value = mutableUi.value.copy(submission = DataState(), job = null)
+        submitJob = viewModelScope.launch {
+            when (val result = withContext(Dispatchers.IO) {
+                engine.submitMaterials(sessionId, items)
+            }) {
+                is EngineResult.Ok -> if (activeSession.id.value == sessionId) {
+                    if (result.data.isBlank()) {
+                        mutableUi.value = mutableUi.value.copy(
+                            submission = DataState(
+                                UiStatus.ERROR,
+                                message = "提交未返回任务编号，请核对材料是否被受理。",
+                            ),
+                        )
+                        return@launch
+                    }
+                    val pending = PendingJobRef(sessionId, result.data)
+                    journal.savePendingJob(pending)
+                    mutableUi.value = mutableUi.value.copy(
+                        submission = DataState(UiStatus.READY, result.data),
+                        recoverableJob = pending,
+                        recoveryNotice = null,
+                    )
+                    pollJob(sessionId, result.data)
+                }
+                is EngineResult.Err -> if (activeSession.id.value == sessionId) {
+                    mutableUi.value = mutableUi.value.copy(
+                        submission = DataState(UiStatus.ERROR, message = result.userFacingMessage()),
+                    )
+                }
+            }
+        }
+    }
+
+    fun retryPendingJob() {
+        val job = journal.pendingJob()
+        if (job == null || job.sessionId != activeSession.id.value) {
+            mutableUi.value = mutableUi.value.copy(
+                recoveryNotice = "请先恢复对应的交易会话，才能继续查询任务。",
+            )
+            return
+        }
+        pollJob(job.sessionId, job.jobId)
+    }
+
+    fun dismissPendingJob() {
+        val pending = mutableUi.value.recoverableJob ?: return
+        journal.clearPendingJob(pending.jobId)
+        mutableUi.value = mutableUi.value.copy(
+            recoverableJob = null,
+            recoveryNotice = "已清除本机任务记录，不会取消后台任务。",
+        )
+    }
+
+    private fun pollJob(sessionId: String, jobId: String) {
+        pollingJob?.cancel()
+        mutableUi.value = mutableUi.value.copy(
+            job = DataState(),
+            recoveryNotice = null,
+        )
+        pollingJob = viewModelScope.launch {
+            repeat(90) {
+                if (activeSession.id.value != sessionId) return@launch
+                when (val result = withContext(Dispatchers.IO) { engine.getJobStatus(jobId) }) {
+                    is EngineResult.Err -> {
+                        mutableUi.value = mutableUi.value.copy(
+                            job = DataState(UiStatus.ERROR, message = result.userFacingMessage()),
+                        )
+                        return@launch
+                    }
+                    is EngineResult.Ok -> {
+                        if (activeSession.id.value != sessionId) return@launch
+                        if (result.data.jobId != jobId) {
+                            mutableUi.value = mutableUi.value.copy(
+                                job = DataState(
+                                    UiStatus.ERROR,
+                                    message = "任务编号不一致，请稍后重新查询。",
+                                ),
+                            )
+                            return@launch
+                        }
+                        val errorMessage = result.data.error?.let {
+                            EngineResult.Err(it, "").userFacingMessage()
+                        }
+                        mutableUi.value = mutableUi.value.copy(
+                            job = DataState(UiStatus.READY, result.data, errorMessage),
+                        )
+                        when (result.data.state) {
+                            JobState.DONE -> {
+                                journal.clearPendingJob(jobId)
+                                mutableUi.value = mutableUi.value.copy(recoverableJob = null)
+                                refreshMaterials()
+                                events.publish(FeatureEvent.MaterialsProcessed(sessionId))
+                                return@launch
+                            }
+                            JobState.FAILED -> {
+                                journal.clearPendingJob(jobId)
+                                mutableUi.value = mutableUi.value.copy(recoverableJob = null)
+                                return@launch
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+                delay(2_000)
+            }
+            mutableUi.value = mutableUi.value.copy(
+                job = DataState(UiStatus.ERROR, message = "任务查询超时，请稍后刷新"),
+            )
+        }
+    }
+
+    fun showInputError(message: String) {
+        mutableUi.value = mutableUi.value.copy(
+            submission = DataState(UiStatus.ERROR, message = message),
+        )
+    }
+
+    companion object {
+        fun factory(
+            engine: EngineApi,
+            activeSession: ActiveSession,
+            events: FeatureEvents,
+            journal: RecoveryJournal = MemoryRecoveryJournal(),
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                require(modelClass.isAssignableFrom(MaterialsViewModel::class.java))
+                return MaterialsViewModel(engine, activeSession, events, journal) as T
+            }
+        }
+    }
+}

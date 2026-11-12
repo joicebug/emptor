@@ -1,26 +1,127 @@
 # app · A 的工作区
 
+> **本机正式开发目录**：`/Users/hans/Desktop/软件创新大赛/emptor/app/`。已从 GitHub 克隆；旧原型的前端功能已经迁入本模块，所有本机开发工具和源码现统一在 `emptor/` 下。迁移与编译说明见 [LOCAL_DEVELOPMENT.md](LOCAL_DEVELOPMENT.md)、[docs/README.md](docs/README.md)。
+
+
 把判断变成能看懂的东西：首屏「还有 N 件事没确认」、详情页、点开原文高亮，以及用户选图 / 分享 / 粘贴的入口。
 
-**A 只读不改。** 不直接读数据库，不触发分析，不自己编状态。
+## 当前交互（v1.6 取消常驻左侧栏）
+
+- **页面全宽展示**：决策和材料的常驻 66dp 侧栏已经取消，页面不再被左侧导航挤占；顶部仅保留一个菜单按钮和当前模块/子功能的轻量标识。
+- **导航仍然可用**：点击左上角菜单或从左侧激活区域向右滑动可展开 ChatGPT 手机版风格抽屉；在抽屉中左滑、点遮罩、关闭按钮或系统返回可收起。
+- **不影响业务**：四个决策子功能和四个材料子功能保留，各自状态不丢失。全局 Dock、Liquid Glass、Logo 下拉手势和 EngineApi 保持不变。
+- **验证**：运行 `python3 app/.local-debug/check_drawer_no_rail.py` 检查全宽展示、菜单开关、双向拖动、子功能跳转及 Dock。
+
+## 上一版（v1.5 左侧抽屉跟手滑动）
+
+- **从左侧栏向右拖动**，浅色抽屉会根据手指位移实时跟进；在抽屉内**向左拖动**，逐步收起。松手按滑动距离和速度一次性回弹吸附，不会在拖动时启动追随动画。
+- **ChatGPT 移动端式简洁导航**：接近全宽的柔和米白色侧栏、单列功能入口、轻灰选中态、右侧露出内容及随展开程度变化的背景遮罩。点击「菜单」可打开，点击遮罩、关闭按钮或 Android 返回键可关闭。
+- **手势互不抢占**：只识别左侧栏或抽屉内开始的**横向**手势；屏幕内容垂直滑动、顶部继续下拉 Logo、底部 Dock 的源码和动效保持不变。Android 仍保留系统边缘返回手势，请从可见的窄侧栏内横滑打开抽屉。
+- **验证**：`FeatureDrawerGestureTest` 检查跟手位移、边界/速度阈值、触发区域；`app/.local-debug/check_drawer_swipes.py` 在 Pixel 7 模拟器验证左右滑动、遮罩、系统返回、竖向手势与模块切换。
+
+## 上一版（v1.4 决策/材料左侧子模块导航）
+
+- **左侧功能栏**：决策分「总览 / 清单 / 依据 / 处理」，材料分「添加 / 文字 / 清单 / 进度」。默认显示窄图标栏和短名称；点击「菜单」可以展开完整功能介绍。选择后右侧只呈现对应功能，不再把所有模块堆成一张长页面。
+- **功能真实可达**：清单可进入确认点详情/原文；材料清单可进入材料详情；选择图片、粘贴/文字提交后可在「进度」查看真实 D 返回状态与恢复入口。没有会话时仍可查看各子模块的结构，但需要接口的操作不可伪造完成。
+- **功能隔离**：选中的子模块由决策或材料各自的 ViewModel 保存，切换 Dock 不丢失选择；共用 `FeatureSidebar` 只处理导航视图，不持有业务数据。
+- **保持原样**：Liquid Glass Dock、下拉 Logo、正式 EngineApi 九方法签名以及 Debug 设计工作台不变。
+- **详见**：[左侧子模块导航说明](docs/LEFT_SIDEBAR_NAVIGATION_V1.md)。
+
+## 上一版（v1.3 错误状态、反馈与任务恢复）
+
+- **错误文案与处理办法**：`ui/UiErrorText.kt` 逐项覆盖 `origin/main` v0.4 的公开错误码，对文件过大、隐私遮盖不完整、引用不匹配等给出可执行的下一步；不直接展示 D 的内部错误内容。
+- **确认点反馈闭环**：`CONFIRMED / SKIPPED / FALSE_POSITIVE / SUPPLEMENTED` 全部可通过正式 `recordAction` 提交，误报和已补充有二次确认，提交期间禁止重复点击，只有收到 D 的 `EngineResult.Ok<ConfirmPoint>` 后才更新状态。补充材料上传和“已补充”反馈是用户明确执行的两步动作。
+- **会话/任务恢复界面**：`domain/RecoveryJournal.kt` 仅保留 D 返回的本机 sessionId 和最近一个待查询 jobId（App 私有存储）；会话页可手动载入上次编号，材料页可手动继续查询任务状态。存储的 ID 本身不代表恢复成功；是否 DONE/FAILED 仍以 `getJobStatus` 为准；忽略本机记录不取消后台。
+- **设计工作台仍独立**：`TaskRecoverySection` 与正式材料页复用；可预览待恢复、查询失败及 QUEUED/RUNNING/DONE/FAILED，另增加“会话恢复”页面。无真实接口数据时绝不造会话或任务。
+- **待 D 确认的接口**：TEXT 全文及 quote 定位、`hasMore` 剩余确认点、正式九方法模块同步、`SUPPLEMENTED` 语义和历史任务恢复能力。见 [D → A 对接清单](docs/D_INTERFACE_HANDOFF_20261112.md)。
+- **本地验收**：单元测试、Lint、193 项 schema/fixture 检查、`check_feature_boundaries.py` 及模拟器页面导航回归。
+
+## 上一版（v1.2 正式用户页面与设计工作台隔离）
+
+- **A 负责所有 UI**：决策、材料、会话、读屏与权限、错误状态均保留真实页面，不再用“由某组负责”占位代替正式界面。
+- **正式用户路径**：无会话、无材料、无确认点等显示完整用户空态；API 未接入时不伪造成功状态，错误统一转换为用户友好说明。
+- **独立设计工作台**：仅 Debug 版在「会话 → 页面设计工作台」提供入口，九个设计子页面可进入；详情、材料、权限预览直接复用正式组件，可切换加载、空态、失败、正常状态，所有样例仅保存在预览局部状态。
+- **彻底降低导航耦合**：DecisionRoute、MaterialsRoute、SessionRoute 仅接收自身屏幕与导航回调；AppNavigator 只持有页面类型或 ID，不再存储材料及原文业务对象。模块边界可运行 `python3 app/scripts/check_feature_boundaries.py` 验证。
+- **不改 Dock/Logo**：继续使用原 Liquid Glass Dock 与顶部下拉 Logo，不修改 D/C/B 代码。
+- **详见**：[用户与设计模式、模块架构及验收](docs/USER_DESIGN_MODES_V1.md)。
+
+## 上一版交互修复（v1.1 顶部 Logo 跟手优化）
+
+- **拖动阶段不再重启弹簧**：用户滚动到顶部后继续下拉，按未被列表消费的手势位移直接更新 Logo 和内容图层；不对每一次拖动做 `animateFloatAsState`。
+- **松手后单次回弹**：释放时仅执行一次 `Animatable` 弹簧；反方向滑动按距离逐渐收起，避免微小反向位移突然清零。
+- **避免无关重组**：只在 `graphicsLayer` 中读取位移与透明度，内容区域不因每帧的 Logo 偏移重复组合；切换页面立即复位，Dock 文件与透明 Logo 资源不变。
+- **验证**：`PullLogoStateTest.kt` 覆盖越界触发、反向手势、释放与换页清零；Pixel 7 模拟器检查拉出 / 回弹 / 正常隐藏。实机流畅度仍受设备刷新率与实时玻璃模糊性能影响。
+
+## 上一版架构（v1.0 页面独立、按功能分组）
+
+- **决策模块**：ui/decision/ 只负责清单、确认点、问法与原文，独立 DecisionViewModel。
+- **材料模块**：ui/materials/ 只负责截图、文字、提交、材料预览和任务进度，独立 MaterialsViewModel。
+- **会话模块**：ui/session/ 只负责创建会话、读屏与权限，独立 SessionViewModel。
+- **轻量导航与共享契约**：AppNavigator 只保留 Dock/页面栈，ActiveSession 只共享当前会话 ID；材料 DONE 通过 FeatureEvents 通知决策刷新，各模块不互相调用 ViewModel。
+- **共享图片渲染不共享业务逻辑**：decision/EvidenceScreen 与 materials/MaterialPreviewScreen 各自负责自己的业务与图片请求，仅共用 components/OriginalImageState。
+- **不改视觉与真实 API**：到顶继续下拉 Logo、Liquid Glass Dock、正式九方法 EngineApi 定义与无测试数据状态保持，设计目录及所有子页面仍可进入。
+- **详见**：[页面独立架构与模块边界](docs/FEATURE_ISOLATION_V1.md)。
+
+## 上一版交互（v0.9 顶部下拉显示 Logo）
+
+- **正常隐藏**：移除固定 `Scaffold.topBar` 品牌栏，顶部不再占位，也不显示“交易有据”名称或“设计中”标记。
+- **到顶继续下拉**：页面滚动到起点后额外向下拉，才渐显用户选定的透明购物袋放大镜 Logo；页面内容随手指轻移，松手回弹后隐藏；中途正常滚动不会触发。
+- **全页面复用**：决策、材料、会话及滚动子页面共用 `PullToRevealLogo.kt` 的嵌套滚动逻辑；Logo 资源依旧为 `res/drawable-nodpi/emptor_logo.webp`，不改变 Dock 原有 Liquid Glass 样式和交互。
+- **测试**：可在 Pixel 7 模拟器中持续下拉检查显示与释放复位，附有 `PullLogoStateTest.kt` 对触发、限幅、反向滚动和释放的单元测试。
+
+## 上一版 UI（v0.8 清晰导航 · 主流列表式交互）
+
+- **交互重排**：原先满屏独立彩色卡片改为统一中性色信息面板、标准列表导航行（带 › 箭头）及明确的主操作按钮；保留 INS 风格标题与留白。真实数据下的决策清单、详情、原文也同步统一。
+- **设计入口收纳**：九个子页面集中到“页面目录”，首页不再展示全部开发期入口；材料、会话仍可访问目录。
+- **无测试结果**：保持 AwaitingEngineApi，不自动展示 Fixture，不伪造订单、会话、确认点或处理任务。
+- **Logo/Dock 保留**：品牌顶部固定居中，Liquid Glass Dock 源码与行为未变。
+- **设计依据及路由说明**：见 [docs/UX_CLARITY_V2.md](docs/UX_CLARITY_V2.md)。
+
+## 上一版 UI（v0.7 协作占位与完整设计入口）
+
+- **移除测试展示**：`MainActivity` 不再自动注入 Fixture 病例或测试 sessionId；默认注入 `AwaitingEngineApi`，由 D/C 未接通的接口返回明确“由对应组负责添加”提示，禁止假任务、假判断。
+- **保留可编辑页面**：决策首页含 9 个子页面设计路由（确认详情、图片和文本原文、图片和文本材料预览、任务进度、读屏权限、空态、错误态），材料页与会话页也提供直达入口；所有设计预览均标记“非实际业务结果”。
+- **品牌和 Dock 无变动**：固定居中购物袋 Logo 及原有 Liquid Glass Dock 样式、滑动与切换逻辑全部保留。
+- **完整路由与分工**：见 [docs/A_FRONTEND_COMPLETENESS.md](docs/A_FRONTEND_COMPLETENESS.md)。正式 API 接入后，真实业务仍通过原有 ViewModel 和 EngineApi 访问。
+
+## 上一版 UI（v0.6 INS Editorial 改版 · Dock 原样保留）
+
+- **视觉**：Instagram 式杂志编辑排版：衬线标题、奶油黄/丁香紫/暖桃/薄荷绿拼贴、不对称双栏、混合字号与照片墙式材料卡。顶栏使用用户提供的透明购物袋放大镜 Logo，图标及「交易有据」在屏幕顶部正中固定显示（`res/drawable-nodpi/emptor_logo.webp`）；页面重排但没有改动 `navigation/BottomDock.kt` 或 `navigation/LiquidGlass.kt`，原有 Liquid Glass 外观、拖动与实时背景采样保留。
+- **真正联动**：决策 → 详情 → 原文；详情反馈调用 D 的 `recordAction` 后刷新待确认清单；材料列表调用 `getMaterials` 且可看整图；材料/会话/决策支持跨模块快速跳转；提交后通过 `getJobStatus` 追踪任务（在正式 D 可用时）。
+- **最新接口目标**：按 GitHub `origin/main`（2026-11-12）《项目约定》v0.4 的 **九方法 EngineApi**，统一 `EngineResult`，材料改 `SubmitItem`，确认点带 `status`，摘要带 `hasMore`。当前工作分支 D 文件尚未同步，上述新类型的本机调试镜像放在忽略目录 `app/.local-debug/engine-api/`，不修改 D 的源码或契约。
+- **演示边界**：`FixtureEngineApi` 只对仓库二手相机 Fixture 做内存反馈/演示会话；真实材料上传和读屏必须等 D/C 接入，Demo 明确回 `E_NOT_CONNECTED`，不伪造上传任务或授权。正式工程整合时必须使用 D 的最新 `engine/api/EngineApi.kt`。
+- **设计及交互说明**：见 [docs/INS_EDITORIAL_V1.md](docs/INS_EDITORIAL_V1.md)。
+- **交付完整度核查**：见 [docs/A_FRONTEND_COMPLETENESS.md](docs/A_FRONTEND_COMPLETENESS.md)；页面原型已能演示，但正式 D/C 对接、读屏、真实提交和任务进度尚未端到端验收。
+
+## 上一版 UI（v0.5 页面流程调整 · 沿用 v0.4 Liquid Glass Dock）
+
+- **决策优先**：首屏先显示 D 返回的第一条确认点与可复制问法（未提供可选 suggestion 时只开放详情，不在 A 补写）；后续清单维持原顺序，超过 10 条默认总计显示前三条。空态、错误态、加载态分开；支持主动刷新摘要。
+- **材料输入**：按选图、剪贴板文字、系统分享三条入口重排；显式展示当前会话，只有正式 submitMaterials 返回任务号才提示“已受理”，不误称分析完成。
+- **会话与详情**：会话开关按文档只做待接入入口，演示 Fixture 另列；详情先展示建议问法和最多三条原文依据，再呈现本地反馈操作。反馈动作只使用文档枚举。
+- **Dock 不变**：保留原有 BottomDock/LiquidGlass 文件、背景采样与动画，不改视觉 Token；只重排 Dock 内部各页面内容。
+
+## 原有 UI 规范（v0.4 · 纸墨与松绿 ＋ Liquid Glass Dock）
+
+- **页面纯白 `#FFFFFF`**（v0.4.3 用户指定），暖墨色主文字，卡片层次由描边与投影承担；深松绿 `#20503F` 为主色，Hero／话术／引用／主入口统一用松绿渐变卡，白卡＋柔和投影分组。severity 与 risk 各有固定展示色（陶土／琥珀／石板蓝／梅紫），**颜色只是枚举的展示映射**，数值、顺序、文案全部来自 D。所有视觉 Token 在 `ui/theme/EmptorTheme.kt`，UI 规范详见 [docs/UI_STYLE_V1.md](docs/UI_STYLE_V1.md)。
+- **降噪**：撤下 `POINT / 01`、`CURRENT SESSION`、`MATERIALS / 02`、`SOURCE 0n` 等英文装饰标签与多数分隔线，改为中文小徽章＋彩色圆点；每屏只保留一条必要脚注。
+- **底部三栏 Dock 常驻**：`决策 / 材料 / 会话`，从详情和原文高亮页也可直接切换。Dock 与玻璃材质在 `ui/navigation/BottomDock.kt`、`ui/navigation/LiquidGlass.kt`；**真·背景模糊的液态玻璃**——内容树把 Dock 身后那一屏真实像素录进 `GraphicsLayer`，Dock 把该切片对齐后挂 `RenderEffect` 高斯模糊，再叠磨砂罩色、玻璃边缘与**选中项的纯白圆角矩形按钮**（松绿图标文字 + 浅描边 + 独立投影）；页面滚动、切页时透过去的画面会跟着真实变化（API 31+，低版本退化为纯磨砂罩色）。支持**点击弹性切换、左右拖动跟手并就近吸附、触下轻压缩回弹**；外壳 58dp 圆角矩形。它是自研 Compose 近似，不引第三方库、不使用 Apple 素材，也不声称是 Apple 原生折射材质。
+- **性能优化**：Mac Pixel 7 模拟器已切换为 Apple M4 Pro 硬件 GPU，并由 4 核/2GB 调到 **6 核/4GB**；GPU/CPU/RAM 配置已持久化，保持原生 1080×2400 清晰度。以后可用 `bash app/scripts/start-fast-avd.sh` 启动。图片采用后台降采样＋16MB 缓存，列表保留滚动状态，D 的材料提交在 IO 线程。测量条件和帧数据记录在 [`docs/UI_STYLE_V1.md`](docs/UI_STYLE_V1.md)。
+- **决策**：确认数量、待确认清单、可复制问法、详情与原文定位；**材料**：选图、粘贴与系统分享；**会话**：演示会话、读屏和新建会话入口预留。
+- `LOADING/EMPTY/ERROR/READY` 仍是唯一的业务数据显示状态；`MainTab` 仅为纯前端导航，不是新协议枚举。
+- Pixel 7 / Android 15 已实测 Dock 常驻、三栏切换、详情/原文、Fixture 空态和错误态。正式 D/C 未连接的控制位禁用，不制造假结果。
+
+**A 只读 D 的判断，不改结论。** 用户动作通过 `recordAction` 回给 D；材料通过 `submitMaterials` 交 D 入库。会话与读屏仅使用 `createSession` / `setScreenRead`，不直接读数据库、不启动推理或编造业务状态。
 
 ## 页面
 
 | 页面 | 数据 | 要点 |
 |---|---|---|
-| 首屏 | `getSessionSummary(sessionId)` | 未确认条数 + 每条一句话 + 可直接发送的问法；`has_more=true` 时显示「查看全部 N 条」，默认只展开前 3 条 |
-| 详情 | `getPointDetail(pointId)` | 结论 + 三条以内出处；每条出处可点回原文 |
-| 原文高亮 | `getAnchorImage(materialId, box?)` | 2 秒内看到高亮框；TEXT 材料没有坐标，按 quote 字符串定位，`rect` 为 null |
-| 送料入口 | `submitMaterials(sessionId, items)` | 分享 / 选图 / 粘贴三条路径都塞进 `SubmitItem{kind, uri?, text?, trigger}`；落盘是 D 的事 |
-| 确认动作 | `recordAction(pointId, action)` | 确认 / 跳过 / 误报 / 补充；调完用返回的 `ConfirmPoint` 刷新，A 不自己改状态 |
-
-## 错误怎么接
-
-所有接口返回 `EngineResult<T>`：`Ok(data)` 直接用，`Err(code, message)` 切到 `ERROR` 态。
-
-- `E_NOT_FOUND` → 「这条记录不在了」＋ 返回首屏；`E_NO_IMAGE` → 「这是纯文本材料」；`E_TOO_LARGE` → 「这张图太大，换一张或压缩后重试」。
-- 送料后先看 `jobId`，用 `getJobStatus` 轮询：`RUNNING` 显示进度，`FAILED` 按 `error` 给重试。
-- 不把 `code` 直接甩给用户；文案归 A，措辞红线见 `docs/plan/项目约定.docx` §8。
+| 决策首页 | `getSessionSummary(sessionId)` | 仅显示 D 给出的待确认顺序；`hasMore=true` 只显示返回的前三条，不虚构后续 |
+| 确认点详情与动作 | `getPointDetail(pointId)`、`recordAction(pointId, action)` | 可复制问法、最多三条出处，用户动作后同步刷新摘要 |
+| 原文定位与材料预览 | `getAnchorImage(materialId, box?)` | 有图时百分比高亮；TEXT 以 quote 文字定位；材料预览传 `box=null` |
+| 材料墙 | `getMaterials(sessionId)` | 显示当前会话材料与类型，点开有图材料可看完整截图 |
+| 送料与进度 | `submitMaterials(sessionId, items)`、`getJobStatus(jobId)` | 图片 URI、分享或纯文本 SubmitItem；受理后轮询 QUEUED/RUNNING/DONE/FAILED |
+| 会话与读屏 | `createSession(title)`、`setScreenRead(sessionId, enabled)` | 会话由 D 生成；读屏默认关，无 C 服务时返回可见错误 |
 
 ## 四个状态，不许自创第五个
 
@@ -33,18 +134,31 @@
 
 ```text
 app/src/main/kotlin/com/emptor/app/
-  ui/    HomeScreen.kt  PointDetailScreen.kt  HighlightBox.kt
-  entry/ EntryPoint.kt   分享 / 选图 / 粘贴三条入口
+  MainActivity.kt        Compose 宿主
+  ShareReceiverActivity.kt   系统分享入口
+  ui/    DecisionApp.kt  AppScopeViewModel.kt  UiState.kt
+         decision/ DecisionViewModel.kt  DecisionRoute.kt  HomeScreen.kt
+                   PointDetailScreen.kt  EvidenceScreen.kt  DecisionPreviewItems.kt
+         materials/ MaterialsViewModel.kt  MaterialsRoute.kt  MaterialInputSection.kt
+                    MaterialPreviewScreen.kt  MaterialsPreviewItems.kt
+         session/ SessionViewModel.kt  SessionRoute.kt  SessionControls.kt  SessionPreviewItems.kt
+         design/ DesignPreviewScreen.kt  CatalogItems.kt  DesignRoute.kt
+         navigation/ AppNavigator.kt  BottomDock.kt  LiquidGlass.kt
+         components/ OriginalImageState.kt  BackRow.kt  ClarityComponents.kt
+         PullToRevealLogo.kt
+  domain/ ActiveSession.kt  FeatureEvents.kt
+  entry/ EntryPoint.kt  TemporaryTextMaterial.kt
+  fixture/ AwaitingEngineApi.kt  FixtureEngineApi.kt (仅测试)
 ```
 
-界面用 Jetpack Compose，`minSdk 29`；列表用 `LazyColumn`。四模块骨架（含 `:app` 的 `build.gradle.kts`、Manifest、`MainActivity` / `ShareReceiverActivity` 占位）已由 D 建好，见 `docs/plan/工程初始化.md`；本机没有 SDK，构建与装机在你这边跑（§8 第 1–3 条归 A）。
+界面用 Jetpack Compose，`minSdk 29`；列表用 `LazyColumn`。D 已把正式四模块 Gradle 根工程建好（`:app` 的 `build.gradle.kts`、Manifest、`MainActivity` / `ShareReceiverActivity`），见 `docs/plan/工程初始化.md`；A 另有 `app/.local-debug/` 的本机私有调试构建（Git 忽略），脚本见 [docs/README.md](docs/README.md)。本机没有 Android SDK，装机验收在 A 的机器上跑（§8 第 1–3 条归 A）。
 
-## 首日任务（半天）
+## 已完成的 A 本地功能骨架
 
-1. 读 `contracts/fixtures/used-camera/summaries/ready.json` 与 `empty.json`，把首屏画出来（**不接 D 也能画**）。
-2. 画详情页与高亮：用 `confirm_points.json` 的三条 + `images/mt_0001.png`、`images/mt_0002.png` 验框位。
-3. 三个入口先写空实现，把「用户选了什么」交给 `submitMaterials` 的形状定下来。
-4. 与 D 对齐四态与空态文案。
+1. 已用官方二手相机 Fixture（3 条确认点）实现首页、详情和原图高亮；错误态/空态在 A 的 Fixture 中可切换。
+2. 选图、系统分享、粘贴和直接输入文字均转换为 v0.4 `SubmitItem`；D 未接入时报错，不伪造 jobId。
+3. 新建演示会话通过 FixtureEngineApi 的 `createSession` 返回 ID；读屏通过正式 `setScreenRead` 请求，未接 C 时明确报错。材料墙来自 `getMaterials`，确认点动作通过 `recordAction` 更新 Fixture 内存状态。
+4. 包名 `com.emptor.app`，旧原型接口模型没有迁移为另一套正式接口。
 
 ## 验收
 
@@ -63,6 +177,6 @@ app/src/main/kotlin/com/emptor/app/
 
 | 依赖 | 谁给 | 什么时候 |
 |---|---|---|
-| 九个接口与状态枚举 | D（`engine/api/EngineApi.kt`） | 首日先给内存版 |
+| 九个函数与状态枚举 | D（GitHub main `engine/api/EngineApi.kt`） | v0.4 已定义；本地调试用忽略目录编译镜像 |
 | 高亮底图 | D（`getAnchorImage`）/ fixture | 已有占位图 |
 | 送料后的落盘 | D（自己实现，不调 C 的类） | 第一周内 |
