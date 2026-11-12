@@ -47,6 +47,10 @@ class MaterialStore(
     private val sessionExists: (String) -> Boolean = { true },
 ) {
 
+    /** 索引快照；第二步换 Room 后这里整块删掉，公开签名不动。 */
+    private val indexFile: File
+        get() = File(materialsDir, "index.json")
+
     /** 8 KB 缓冲流式喂 MessageDigest，一遍读完成两件事；不许 readAllBytes()。 */
     fun sha256(file: File): String {
         if (!file.isFile) {

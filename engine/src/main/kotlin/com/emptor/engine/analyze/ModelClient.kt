@@ -2,7 +2,7 @@ package com.emptor.engine.analyze
 
 /**
  * 模型输出只是线索：解析后必须再过 SchemaValidator 与 CitationValidator。
- * 提示词由 B 提供（prompts/*.md），这里只负责调用与结构校验。
+ * 提示词由 B 提供（`prompts/` 下的 `extract.md`、`verify.md` 等），这里只负责调用与结构校验。
  */
 interface ModelClient {
 
