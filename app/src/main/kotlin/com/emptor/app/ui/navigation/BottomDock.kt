@@ -67,7 +67,8 @@ fun dockTabForPosition(position: Float): MainTab =
     MainTab.entries[position.roundToInt().coerceIn(0, MainTab.entries.lastIndex)]
 
 private val DockHeight = 58.dp
-private val DockCorner = 29.dp
+// 容器是圆角矩形（用户定的形状），不是两端全圆的胶囊。
+private val DockCorner = 20.dp
 private val GlassBlur = 16.dp
 
 /**
@@ -79,8 +80,9 @@ private val GlassBlur = 16.dp
  *    透过玻璃看到的画面会跟着真实变化，不是静态贴图；
  * 2. **磨砂罩色与玻璃边缘**：一层暖白半透明罩色保证图标可读，再加外描边、
  *    顶部扫光、内圈厚度，做出玻璃片的立体感；
- * 3. **图标文字与镜片**：选中项背后是会跟随手指的松绿镜片。
- *    图标必须画在玻璃片**外面**，否则会被 RenderEffect 一起模糊。
+ * 3. **图标文字与选中按钮**：选中项背后是会跟随手指滑动的纯白圆角矩形按钮
+ *    （拖动时沿拖动方向轻微拉长回弹）。图标必须画在玻璃片**外面**，
+ *    否则会被 RenderEffect 一起模糊。
  *
  * 低版本（API < 31 无 RenderEffect）自动退化为纯罩色，不崩、不丢交互。
  */
@@ -239,8 +241,9 @@ fun BottomDock(
                         // 镜片随拖动方向拉长、垂直方向压扁；不跟手就只是贴纸。
                         val lensWidth = lensBaseW * (1f + lensSquish * .09f)
                         val lensHeight = (size.height - 10f * dp) * (1f - lensSquish * .05f)
-                        val lensRadius = CornerRadius(lensHeight / 2f, lensHeight / 2f)
-                        // 镜片：选中项背后的松绿胶囊，跟随手指滑动；形变时围绕中心缩放。
+                        // 圆角矩形按钮（用户定的形状），不再用全圆胶囊。
+                        val lensRadius = CornerRadius(15f * dp, 15f * dp)
+                        // 选中按钮位置：跟随手指滑动；形变时围绕中心缩放。
                         val lensLeft = lensPosition * lensBaseW +
                             (lensBaseW - lensWidth) / 2f + 5f * dp
 
@@ -263,68 +266,27 @@ fun BottomDock(
                                 style = Stroke(width = .9f * dp),
                             )
 
-                            // 水滴投影：镜片是浮在玻璃面上的另一层，独立投影画在罩色之上、
-                            // 镜片之下，镜片才有「悬在玻璃上」的厚度。
+                            // 选中项按钮的投影：白底浮在磨砂玻璃面上，全靠投影分层次。
                             drawRoundRect(
-                                color = Mono.PineDeep.copy(alpha = .22f),
-                                topLeft = Offset(lensLeft + 1.4f * dp, 8f * dp),
-                                size = Size(lensWidth - 10f * dp, lensHeight + 2.6f * dp),
+                                color = Mono.PineDeep.copy(alpha = .18f),
+                                topLeft = Offset(lensLeft + 1.2f * dp, 8.2f * dp),
+                                size = Size(lensWidth - 10f * dp, lensHeight + 2.2f * dp),
                                 cornerRadius = lensRadius,
                             )
+                            // 选中项：纯白圆角矩形按钮（用户指定）。
                             drawRoundRect(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        Mono.HeroTop.copy(alpha = .94f),
-                                        Mono.PineDeep.copy(alpha = .94f),
-                                    ),
-                                ),
+                                color = Color.White,
                                 topLeft = Offset(lensLeft, 5f * dp),
                                 size = Size(lensWidth - 10f * dp, lensHeight),
                                 cornerRadius = lensRadius,
                             )
-                            // 镜片自己的上沿高光与跟随手指的镜面点。
+                            // 极浅一圈描边：白底贴着浅色磨砂面，没有描边会糊在一起。
                             drawRoundRect(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = .30f),
-                                        Color.Transparent,
-                                    ),
-                                    endY = lensHeight * .55f,
-                                ),
+                                color = Mono.Pine.copy(alpha = .10f),
                                 topLeft = Offset(lensLeft, 5f * dp),
                                 size = Size(lensWidth - 10f * dp, lensHeight),
                                 cornerRadius = lensRadius,
-                            )
-                            val specular = Offset(
-                                lensLeft + (lensWidth - 10f * dp) * highlightX,
-                                5f * dp + lensHeight * .26f,
-                            )
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = .32f),
-                                        Color.Transparent,
-                                    ),
-                                    center = specular,
-                                    radius = lensWidth * .30f,
-                                ),
-                                center = specular,
-                                radius = lensWidth * .30f,
-                            )
-                            // 折射亮边：上缘受光亮边 + 下缘聚光亮线，水滴材质的标志
-                            // （AGSL 真折射撤掉后，用绘制层近似边缘聚光）。
-                            drawRoundRect(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = .55f),
-                                        Color.Transparent,
-                                        Color.White.copy(alpha = .26f),
-                                    ),
-                                ),
-                                topLeft = Offset(lensLeft, 5f * dp),
-                                size = Size(lensWidth - 10f * dp, lensHeight),
-                                cornerRadius = lensRadius,
-                                style = Stroke(width = 1.2f * dp),
+                                style = Stroke(width = 1f * dp),
                             )
                         }
                     },
@@ -378,7 +340,7 @@ fun BottomDock(
                     val interaction = interactions[tab.ordinal]
                     // 选中项落在松绿镜片上 → 白字；未选中 → 暖墨字。
                     val tint by animateColorAsState(
-                        targetValue = if (active) Color.White else Mono.BlackSoft.copy(alpha = .62f),
+                        targetValue = if (active) Mono.Pine else Mono.BlackSoft.copy(alpha = .62f),
                         animationSpec = tween(durationMillis = 135),
                         label = "glass-${tab.name}-tint",
                     )
