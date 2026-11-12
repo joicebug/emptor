@@ -19,11 +19,17 @@
 
 ```text
 engine/src/main/kotlin/com/emptor/engine/
-  store/     MaterialStore.kt     material 表、sha256、去重、seq、会话
+  store/     MaterialStore.kt     material 表、sha256、去重、seq、落盘
+             SessionStore.kt      会话表、读屏开关（材料必须挂在已有会话下）
+             BundleMeta.kt        接口① 的内部数据类 + 枚举
+             BundleJson.kt        CaptureBundle 读写的结构校验
+             EngineFailure.kt     十个错误码，引擎内部只抛这一个异常
   analyze/   ModelClient.kt       模型调用 + JSON Schema 校验 + 重试一次
   verify/    CitationValidator.kt 引用校验器（不许出现模型调用）
   api/       EngineApi.kt          A 侧接口 + ConfirmPoint + EngineResult
 ```
+
+`view/`（②）与 `compare/`（⑤）还没建目录，按《项目约定》的六步顺序往后做。
 
 数据表（Room，单数小写）：`material` / `point` / `finding` / `user_event` / `export_pkg`，外加一张 `dup_counter` 计数表。字段以 `contracts/schemas/` 与《项目约定》4.1 为准。
 
@@ -48,11 +54,14 @@ getJobStatus(jobId): JobStatus                                // QUEUED / RUNNIN
 
 ## 落盘与哈希（照《技术框架》S1 / S3）
 
-- 路径：`filesDir/materials/<session_id>/<material_id>.<ext>`；按会话分目录，删除与导出以会话为单位。
-- 哈希：`InputStream` 8 KB 缓冲 + `MessageDigest("SHA-256")` 同步喂，一遍读完成两件事；不许 `readAllBytes()`。
-- 去重：同会话 `sha256` 命中即丢；pHash 汉明距离 ≤ 8 标 `near_dup_of`；**跨会话不判重**，索引不加 UNIQUE。
+- 路径：`filesDir/materials/<session_id>/<material_id>.<ext>`，元数据是同目录的 `<material_id>.bundle.json`；按会话分目录，删除与导出以会话为单位。
+- 哈希：`InputStream` 8 KB 缓冲 + `MessageDigest("SHA-256")` 同步喂，一遍读完成两件事（算哈希 + 拷字节）；不许 `readAllBytes()`。
+- 去重：同会话 `sha256` 命中即丢——`ingest` **不报错**，返回已存在的那条 `Material`，字节不落第二份；pHash 汉明距离 ≤ 8 标 `near_dup_of`（第二步）；**跨会话不判重**，索引不加 UNIQUE。
 - 单文件 20 MB 以上拒绝（`E_TOO_LARGE`）；`content://` 必须复制字节，绝不存 URI。
 - 时间：`captured_at` 存采集时刻；`file_created_at` 有就存；排序一律用 `seq`，不依赖设备时钟。
+- 会话：材料只能挂在 `SessionStore.create` 建出来的会话下，`session_id` 不认识就报 `E_SESSION_MISSING`，材料侧**不许顺手建会话**。
+- `raw_path` 解析两条都支持：先当私有根相对路径找（入库后的状态），找不到再当 bundle 文件所在目录的相对路径（C 还没入库时）。入库后统一改写成 `materials/<session_id>/<material_id>.<ext>`。
+- 索引：`filesDir/index.json`（材料）与 `filesDir/sessions.json`（会话）先当 JSON 快照用，第二步原位换 Room，`MaterialStore` / `SessionStore` 的公开签名不变。
 
 ## 校验器（verify/，不允许出现模型）
 
@@ -72,11 +81,11 @@ getJobStatus(jobId): JobStatus                                // QUEUED / RUNNIN
 
 ## 首日任务（半天）
 
-1. **先建骨架**（`docs/plan/工程初始化.md`）：四模块 ＋ wrapper ＋ 三个 Manifest ＋ 占位 Activity，跑通 §8 前两条（构建在装了 Studio 的机器上跑，本机只写）。
-2. 读 `contracts/README.md` 与三份 fixture，跑 `python tools\check_contracts.py`。
-3. 实现 `MaterialStore.ingest`：读 `contracts/fixtures/used-camera/materials/*.bundle.json`，落 3 行内存对象，`sha256` 用文件真实字节算一遍。
-4. 实现 `EngineApi` 的读函数先返回 fixture 内存对象（不接数据库也能让 A 开工）；`submitMaterials` 先只做落盘与 job 状态机。
-5. 与 A 对齐四态：空会话返回 `EMPTY`，异常返回 `ERROR`，正常返回 `READY`。
+1. ✅ **先建骨架**（`docs/plan/工程初始化.md`）：四模块 ＋ wrapper ＋ 三个 Manifest ＋ 占位 Activity，跑通 §8 前两条（构建在装了 Studio 的机器上跑，本机只写）。
+2. ✅ 读 `contracts/README.md` 与三份 fixture，跑 `python tools\check_contracts.py`。
+3. ✅ **接口① 落盘**（2026-11-12）：`MaterialStore` 的 `sha256` / `findDuplicate` / `ingest` 三个 TODO 全部实现，另加 `stageText` / `stageImage` 给 A 的送料路径；`SessionStore` 提供 `createSession` / `setScreenRead` 的落点。C 的 bundle 与 A 的字节走同一个 `register`，规则只有一套。
+4. ⬜ `EngineApi` 的读函数先返回落盘层对象（不接数据库也能让 A 开工）；`submitMaterials` 先只做落盘与 job 状态机。
+5. ⬜ 与 A 对齐四态：空会话返回 `EMPTY`，异常返回 `ERROR`，正常返回 `READY`。
 
 > 房间（Room）/ KSP 首日不接：第二步随 `MaterialStore` 一起接，见 `docs/plan/待决问题.md` P15。
 
