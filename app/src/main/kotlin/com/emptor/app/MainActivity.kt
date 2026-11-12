@@ -1,0 +1,69 @@
+package com.emptor.app
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.core.view.WindowCompat
+import com.emptor.app.domain.PrivateRecoveryJournal
+import com.emptor.app.entry.EntryPoint
+import com.emptor.app.entry.IncomingShare
+import com.emptor.app.fixture.AwaitingEngineApi
+import com.emptor.app.ui.AppScopeViewModel
+import com.emptor.app.ui.DecisionApp
+import com.emptor.app.ui.decision.DecisionViewModel
+import com.emptor.app.ui.materials.MaterialsViewModel
+import com.emptor.app.ui.navigation.MainTab
+import com.emptor.app.ui.session.SessionViewModel
+
+/**
+ * Android composition root. Inject one EngineApi and narrow shared contracts
+ * (session ID + typed events). All domain logic lives in its own feature ViewModel.
+ */
+class MainActivity : ComponentActivity() {
+    private val engine by lazy { AwaitingEngineApi() }
+    private val recoveryJournal by lazy { PrivateRecoveryJournal(applicationContext) }
+    private val appScope: AppScopeViewModel by viewModels()
+
+    private val decisionViewModel: DecisionViewModel by viewModels {
+        DecisionViewModel.factory(engine, appScope.activeSession, appScope.events)
+    }
+    private val materialsViewModel: MaterialsViewModel by viewModels {
+        MaterialsViewModel.factory(engine, appScope.activeSession, appScope.events, recoveryJournal)
+    }
+    private val sessionViewModel: SessionViewModel by viewModels {
+        SessionViewModel.factory(engine, appScope.activeSession, recoveryJournal)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
+        setContent {
+            DecisionApp(appScope.navigator, appScope.activeSession, decisionViewModel,
+                materialsViewModel, sessionViewModel)
+        }
+        if (savedInstanceState == null) handleIncoming(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncoming(intent)
+    }
+
+    /** System sharing targets Materials. It cannot change Decision or Session internals. */
+    private fun handleIncoming(intent: Intent?) {
+        val incoming = EntryPoint.parse(intent) ?: return
+        appScope.navigator.selectTab(MainTab.MATERIALS)
+        when (incoming) {
+            is IncomingShare.UriFiles ->
+                materialsViewModel.submitImages(incoming.uris.map { it.toString() }, "USER_SHARE")
+            is IncomingShare.PlainText ->
+                materialsViewModel.submitText(incoming.text, "USER_SHARE")
+        }
+    }
+}
