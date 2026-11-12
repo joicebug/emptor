@@ -57,7 +57,9 @@ fixture 是四个人的共同底稿：**先改 fixture，再改代码**。
 
 ## 6. 代码约定
 
-- 分支：`main` ← `dev` ← `feat/<主题>`；队长可直接推 `main`（2026-11-11 队长授权），其余人走 `feat` → `dev`，不直接推 `main`
+- 分支：`main` 只收 PR（2026-11-12 全员 PR 决议，`dev` 已废弃）。所有人——包括队长——从 `feat/<主题>` 起，`git push -u origin feat/<主题>` 后开 PR，队长 review 后 Merge；队长急事可在 GitHub ruleset 的 bypass 里直推 `main`，其余人不许绕过
+- 开 PR 三步：`git switch -c feat/<主题>` → 改完提交 → `git push -u origin feat/<主题>`，然后 GitHub 网页点「Compare & pull request」，描述写清「改了什么、为什么」
+- 动 `contracts/`、`docs/plan/*.docx`、`prompts/` 的 PR：描述里必须写「改了哪个字段/规则、为什么、谁受影响」，并贴 `python tools/check_contracts.py` 的 `OK` 输出
 - 提交：`feat|fix|docs|refactor|test: 一句话做了什么`（中文可）
 - Kotlin：包名 `com.emptor.{app,collect,engine}`，UI 用 Compose；`minSdk 29`
 - Python：3.11+，类型标注，标准库优先；`tools/` 下不引第三方依赖（jsonschema 除外）

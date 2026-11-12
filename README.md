@@ -107,9 +107,10 @@ python tools\check_contracts.py
 
 ## 8. 分支与提交
 
-- `main`（可运行）← `dev`（集成）← `feat/<主题>`；不直接推 `main`。
+- `main` 只收 PR：所有人（含队长）从 `feat/<主题>` 起，push 后开 PR，队长 review 后 Merge；`dev` 已废弃。队长急事可在 GitHub ruleset 的 bypass 里直推。
+- 流程：`git switch -c feat/<主题>` → 提交 → `git push -u origin feat/<主题>` → GitHub 点「Compare & pull request」→ 队长 Merge。
 - 提交信息：`feat|fix|docs|refactor|test: 一句话做了什么`。
-- 动 `contracts/` 的提交必须单独一个 PR，并在描述里写「影响 A/B/C 哪一方」。
+- 动 `contracts/` 的提交必须单独一个 PR，并在描述里写「影响 A/B/C 哪一方」；合并前 `python tools/check_contracts.py` 必须 OK。
 
 ## 9. 当前状态
 
