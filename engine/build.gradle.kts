@@ -28,4 +28,9 @@ dependencies {
     api(project(":contracts-kotlin"))
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    testImplementation("junit:junit:4.13.2")
+    // JVM 单测里 android.jar 的 org.json 是桩（调用即抛 "not mocked"），这里用真实实现顶上
+    testImplementation("org.json:json:20240303")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
 }

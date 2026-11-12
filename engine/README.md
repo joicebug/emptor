@@ -19,11 +19,30 @@
 
 ```text
 engine/src/main/kotlin/com/emptor/engine/
-  store/     MaterialStore.kt     material 表、sha256、去重、seq、会话
+  api/       EngineApi.kt          A 侧接口 + ConfirmPoint + EngineResult
+  EngineException.kt               错误码常量 + 内部异常（边界转 EngineResult.Err）
+  InMemoryEngineApi.kt             第一步实现：createSession / submitMaterials / getMaterials / job
+  store/     MaterialStore.kt      material 行、sha256、去重、seq、promote
+             CaptureBundle.kt      接口① 的解析与序列化（与 C 同一份结构）
   analyze/   ModelClient.kt       模型调用 + JSON Schema 校验 + 重试一次
   verify/    CitationValidator.kt 引用校验器（不许出现模型调用）
-  api/       EngineApi.kt          A 侧接口 + ConfirmPoint + EngineResult
+engine/src/test/kotlin/com/emptor/engine/store/MaterialStoreTest.kt   纯 JVM 单测
 ```
+
+## ① ingest 进度（2026-11-12）
+
+已通（内存版，本机未构建）：
+
+| 能力 | 实现 | 验收点 |
+|---|---|---|
+| sha256 | 8 KB 流式 `MessageDigest`，禁 `readAllBytes` | 单测用 `"abc"` 公开向量 |
+| 落盘 | `materials/<session_id>/<material_id>.<ext>`，元数据同目录 `<material_id>.bundle.json` | 单测断言文件与 bundle 都在 |
+| 去重 | 同会话 sha256 命中返回已有材料；跨会话不判重 | 两个单测分别覆盖 |
+| seq | 按会话各自从 1 递增 | 单测覆盖 1,2,3 |
+| 错误码 | 会话缺失 / 超 20 MB / 哈希不符 / 文件不存在 / 复制不完整 | 单测覆盖前三个 |
+| A 送料 | `InMemoryEngineApi.submitMaterials` 生成同格式 CaptureBundle 再入库 | 未接 Android 运行时，待装机验 |
+
+未做：Room 索引（P15）、View 组装、pHash 近似去重、`E_MASK_INCOMPLETE`（遮盖判定属于 ② 之后）。
 
 数据表（Room，单数小写）：`material` / `point` / `finding` / `user_event` / `export_pkg`，外加一张 `dup_counter` 计数表。字段以 `contracts/schemas/` 与《项目约定》4.1 为准。
 
@@ -72,11 +91,11 @@ getJobStatus(jobId): JobStatus                                // QUEUED / RUNNIN
 
 ## 首日任务（半天）
 
-1. **先建骨架**（`docs/plan/工程初始化.md`）：四模块 ＋ wrapper ＋ 三个 Manifest ＋ 占位 Activity，跑通 §8 前两条（构建在装了 Studio 的机器上跑，本机只写）。
-2. 读 `contracts/README.md` 与三份 fixture，跑 `python tools\check_contracts.py`。
-3. 实现 `MaterialStore.ingest`：读 `contracts/fixtures/used-camera/materials/*.bundle.json`，落 3 行内存对象，`sha256` 用文件真实字节算一遍。
-4. 实现 `EngineApi` 的读函数先返回 fixture 内存对象（不接数据库也能让 A 开工）；`submitMaterials` 先只做落盘与 job 状态机。
-5. 与 A 对齐四态：空会话返回 `EMPTY`，异常返回 `ERROR`，正常返回 `READY`。
+1. **先建骨架**（`docs/plan/工程初始化.md`）：四模块 ＋ wrapper ＋ 三个 Manifest ＋ 占位 Activity，跑通 §8 前两条（构建在装了 Studio 的机器上跑，本机只写）。— ✅ 2026-11-12 已建
+2. 读 `contracts/README.md` 与三份 fixture，跑 `python tools\check_contracts.py`。— ✅ 201 项通过
+3. 实现 `MaterialStore.ingest`：读 `contracts/fixtures/used-camera/materials/*.bundle.json`，落 3 行内存对象，`sha256` 用文件真实字节算一遍。— ✅ 已实现并有单测（fixture 回放待装机验）
+4. 实现 `EngineApi` 的读函数先返回 fixture 内存对象（不接数据库也能让 A 开工）；`submitMaterials` 先只做落盘与 job 状态机。— ✅ 内存版已实现（`InMemoryEngineApi`）
+5. 与 A 对齐四态：空会话返回 `EMPTY`，异常返回 `ERROR`，正常返回 `READY`。— ⏳ ⑥ 未实现，`getSessionSummary` 目前恒 `EMPTY`，待和 A 确认空态文案
 
 > 房间（Room）/ KSP 首日不接：第二步随 `MaterialStore` 一起接，见 `docs/plan/待决问题.md` P15。
 

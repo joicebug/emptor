@@ -103,6 +103,8 @@
 | `summaries/ready.json`、`empty.json` | A：首屏两种状态 |
 | `images/*.png`、`texts/*.txt` | A：`getAnchorImage` 与高亮 |
 
+> `raw_path` 的写法有两种，别混：**运行期**一律是 `materials/<session_id>/<material_id>.<ext>`（相对 `filesDir/emptor/`，见 `docs/plan/待决问题.md` P18）；**fixture 里**是相对 `fixtures/used-camera/` 的路径（`texts/mt_0003.txt`、`images/mt_0001.png`），因为 fixture 是回放数据、没有会话目录。schema 只约束「非空字符串」，两者都合法。
+
 规矩：
 
 - fixture **定版后不许随手改**；要改先改 schema，再改 fixture，再跑校验。
