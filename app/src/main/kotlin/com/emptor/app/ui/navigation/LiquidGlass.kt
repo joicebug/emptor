@@ -8,12 +8,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
@@ -68,44 +67,71 @@ fun Modifier.captureBackdrop(
     active: () -> Boolean = { true },
 ): Modifier = composed {
     if (layer == null) return@composed this
+    // 录制节流：只在「距上次录制足够久」时才真的录，其余帧照常画内容。
+    // 不用 State 存时间戳，避免每帧写状态把整棵内容树反复标脏。
+    val lastRecord = remember { longArrayOf(0L) }
     drawWithContent {
-        if (active()) {
+        val now = System.nanoTime()
+        if (active() && now - lastRecord[0] >= RECORD_MIN_INTERVAL_NS) {
+            lastRecord[0] = now
             layer.record(this, layoutDirection, size.toIntSize()) {
                 this@drawWithContent.drawContent()
             }
             drawLayer(layer)
         } else {
+            // 内容照常画，绝不冻结页面；玻璃那边沿用上一次录到的切片。
             drawContent()
         }
     }
 }
 
 /**
- * 滚动期间暂停背景录制的开关。页面一动就关掉录制，停下约 90ms 再打开。
+ * 两次真实录制之间的最小间隔。玻璃只有 58dp 高、上面还压着高斯模糊，
+ * 切片晚 80ms 更新肉眼看不出来；但不加节流时，边界回弹动画期间会
+ * **每帧**重录整棵内容树（1080x2153 离屏绘制），回弹就会明显一卡一卡。
+ */
+private const val RECORD_MIN_INTERVAL_NS = 80L * 1_000_000L
+
+/**
+ * 滚动期间暂停背景录制的开关。页面一动就关掉录制，静止一会儿再打开。
  * 判定值只在 draw 阶段读，不参与 Modifier 链，因此切换不会让内容树重组。
+ *
+ * 为什么不用「每帧 onPreScroll 起一个 delay 协程来恢复」：那样在惯性滚动 +
+ * 边界回弹期间，每一帧都要 cancel 旧协程再 launch 新协程，几十次/秒的协程
+ * 分配与取消正是回弹动画里 GC/调度的额外负担，回弹会一卡一卡。改成**一个常驻
+ * 轮询循环**：onPreScroll 只记录「最后一次滚动时刻」这一个 Long，循环发现
+ * 静止超过 [RECORD_RESUME_MS] 才把录制打开——滚动与回弹全程零协程分配。
  */
 @Composable
 internal fun rememberScrollAwareCapture(): Pair<() -> Boolean, NestedScrollConnection> {
     val capturing = remember { mutableStateOf(true) }
-    val scope = rememberCoroutineScope()
-    var resumeJob by remember { mutableStateOf<Job?>(null) }
-    val connection = remember(scope) {
+    val lastScrollNanos = remember { mutableLongStateOf(0L) }
+    val connection = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                lastScrollNanos.longValue = System.nanoTime()
                 if (capturing.value) capturing.value = false
-                resumeJob?.cancel()
-                resumeJob = scope.launch {
-                    delay(RECORD_RESUME_DELAY_MS)
-                    capturing.value = true
-                }
                 return Offset.Zero
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(24L)
+            if (!capturing.value &&
+                System.nanoTime() - lastScrollNanos.longValue > RECORD_RESUME_NS
+            ) {
+                capturing.value = true
             }
         }
     }
     return { capturing.value } to connection
 }
 
-private const val RECORD_RESUME_DELAY_MS = 90L
+// 静止判定要盖过边界回弹动画（约 200–400ms）：回弹没结束就恢复录制，
+// 等于在动画途中插一帧整屏重录，正好卡在用户最能感觉的时候。
+private const val RECORD_RESUME_MS = 320L
+private val RECORD_RESUME_NS = RECORD_RESUME_MS * 1_000_000L
 
 /** 记录节点在 root 坐标系的位置，用于把背景层对齐到玻璃自己的局部坐标。 */
 fun Modifier.trackRootPosition(onChange: (Offset) -> Unit): Modifier =
