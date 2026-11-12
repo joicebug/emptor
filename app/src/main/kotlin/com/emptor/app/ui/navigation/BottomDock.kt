@@ -119,6 +119,12 @@ fun BottomDock(
         animationSpec = spring(dampingRatio = .67f, stiffness = Spring.StiffnessMedium),
         label = "lens-elasticity",
     )
+    val lensSquish by animateFloatAsState(
+        // 拖动方向拉长、垂直方向压扁——iOS 水滴镜片被手指拖着走的形变。
+        targetValue = if (dragging) 1f else 0f,
+        animationSpec = spring(dampingRatio = .58f, stiffness = Spring.StiffnessMediumLow),
+        label = "lens-squish",
+    )
     val highlightX by animateFloatAsState(
         targetValue = if (dragging) fingerLight else .27f,
         animationSpec = if (dragging) snap() else tween(260),
@@ -229,9 +235,14 @@ fun BottomDock(
                             start = Offset(0f, 0f),
                             end = Offset(size.width, size.height * 1.3f),
                         )
-                        val lensWidth = size.width / MainTab.entries.size
-                        val lensHeight = size.height - 10f * dp
+                        val lensBaseW = size.width / MainTab.entries.size
+                        // 镜片随拖动方向拉长、垂直方向压扁；不跟手就只是贴纸。
+                        val lensWidth = lensBaseW * (1f + lensSquish * .09f)
+                        val lensHeight = (size.height - 10f * dp) * (1f - lensSquish * .05f)
                         val lensRadius = CornerRadius(lensHeight / 2f, lensHeight / 2f)
+                        // 镜片：选中项背后的松绿胶囊，跟随手指滑动；形变时围绕中心缩放。
+                        val lensLeft = lensPosition * lensBaseW +
+                            (lensBaseW - lensWidth) / 2f + 5f * dp
 
                         onDrawBehind {
                             drawRoundRect(brush = frost, cornerRadius = radius)
@@ -252,8 +263,14 @@ fun BottomDock(
                                 style = Stroke(width = .9f * dp),
                             )
 
-                            // 镜片：选中项背后的松绿胶囊，跟随手指滑动。
-                            val lensLeft = lensPosition * lensWidth + 5f * dp
+                            // 水滴投影：镜片是浮在玻璃面上的另一层，独立投影画在罩色之上、
+                            // 镜片之下，镜片才有「悬在玻璃上」的厚度。
+                            drawRoundRect(
+                                color = Mono.PineDeep.copy(alpha = .22f),
+                                topLeft = Offset(lensLeft + 1.4f * dp, 8f * dp),
+                                size = Size(lensWidth - 10f * dp, lensHeight + 2.6f * dp),
+                                cornerRadius = lensRadius,
+                            )
                             drawRoundRect(
                                 brush = Brush.verticalGradient(
                                     colors = listOf(
@@ -293,6 +310,21 @@ fun BottomDock(
                                 ),
                                 center = specular,
                                 radius = lensWidth * .30f,
+                            )
+                            // 折射亮边：上缘受光亮边 + 下缘聚光亮线，水滴材质的标志
+                            // （AGSL 真折射撤掉后，用绘制层近似边缘聚光）。
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = .55f),
+                                        Color.Transparent,
+                                        Color.White.copy(alpha = .26f),
+                                    ),
+                                ),
+                                topLeft = Offset(lensLeft, 5f * dp),
+                                size = Size(lensWidth - 10f * dp, lensHeight),
+                                cornerRadius = lensRadius,
+                                style = Stroke(width = 1.2f * dp),
                             )
                         }
                     },
