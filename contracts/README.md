@@ -103,6 +103,10 @@
 | `summaries/ready.json`、`empty.json` | A：首屏两种状态 |
 | `images/*.png`、`texts/*.txt` | A：`getAnchorImage` 与高亮 |
 
+> `raw_path` 的写法有两种，别混：**运行期**一律是 `materials/<session_id>/<material_id>.<ext>`（相对引擎私有根，见 `docs/plan/待决问题.md` P18）；**fixture 里**是相对 `fixtures/used-camera/` 的路径（`texts/mt_0003.txt`、`images/mt_0001.png`），因为 fixture 是回放数据、没有会话目录。D 的 `ingest` 先按私有根解析、再按 bundle 所在目录解析，两种写法都能读；schema 只约束「非空字符串」。
+>
+> fixture 里的 `sha256` 是**占位串**（如 `c3d4e5f6…` 循环），不是真实字节的哈希。直接回放会被 `ingest` 判 `E_HASH_MISMATCH`——回放前删掉该字段，或干脆拿它当「哈希不符」的用例；真实哈希只在运行期由 D 算。
+
 规矩：
 
 - fixture **定版后不许随手改**；要改先改 schema，再改 fixture，再跑校验。
