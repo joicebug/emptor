@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -197,13 +198,13 @@ fun BottomDock(
                             DockCorner.toPx() - inner,
                             DockCorner.toPx() - inner,
                         )
-                        // 磨砂罩色：页面改纯白后（用户指定），原来的「暖白+一丝松绿」在
-                        // 255 的白底上和页面几乎同色（实测 249 vs 255，踩过）。改用中性
-                        // 暖灰罩：玻璃靠「比页面略暗一档」读出来，材质感交给模糊与描边。
+                        // 磨砂罩色：暖白为主 + 一丝松绿，保持**透明**——背后的真实画面
+                        // 要能透出来（用户指定 Dock 不许改成实心）。压太重会看不见
+                        // 背后内容（变成白板），压太轻则整条 Dock 消失在页面里（踩过）。
                         val frost = Brush.verticalGradient(
                             colors = listOf(
-                                Mono.FrostTop.copy(alpha = .92f),
-                                Mono.FrostBottom.copy(alpha = .90f),
+                                Mono.White.copy(alpha = .34f).compositeOver(Mono.Mint.copy(alpha = .10f)),
+                                Mono.White.copy(alpha = .48f).compositeOver(Mono.Mint.copy(alpha = .06f)),
                             ),
                         )
                         // 顶部扫光：玻璃上沿的一层薄亮。
