@@ -1,21 +1,56 @@
 package com.emptor.app.entry
 
-/**
- * 三个送料入口：分享 / 选图 / 粘贴。
- * 这里只负责「拿到 URI 或文本」，落盘与元数据由 C 的 CaptureBundleWriter 做；
- * 写库前必须先把 session_id 从 D 拿到（拿不到报 E_SESSION_MISSING，不许自己新建）。
- */
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+
+/** 仅解析 Android 系统分享输入。D 的材料接口统一在 EngineApi.submitMaterials。 */
+sealed interface IncomingShare {
+    data class UriFiles(val uris: List<Uri>) : IncomingShare
+    data class PlainText(val text: String) : IncomingShare
+}
+
 object EntryPoint {
-
-    fun onShare(uris: List<String>) {
-        TODO("A：接 ACTION_SEND；多张图按顺序逐个提交")
+    fun parse(intent: Intent?): IncomingShare? {
+        if (intent == null) return null
+        return when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val stream = streamUri(intent)
+                    ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+                if (stream != null) {
+                    IncomingShare.UriFiles(listOf(stream))
+                } else {
+                    intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
+                        ?.toString()?.takeIf(String::isNotBlank)
+                        ?.let(IncomingShare::PlainText)
+                }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val list = streamUris(intent)
+                val fromClip = intent.clipData?.let { data ->
+                    (0 until data.itemCount).mapNotNull { data.getItemAt(it).uri }
+                }.orEmpty()
+                val all = (list + fromClip).distinct()
+                if (all.isEmpty()) null else IncomingShare.UriFiles(all)
+            }
+            else -> null
+        }
     }
 
-    fun onPickImages(uris: List<String>) {
-        TODO("A：系统选图器；部分照片授权时降级提示")
-    }
+    private fun streamUri(intent: Intent): Uri? =
+        if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        }
 
-    fun onPaste(text: String) {
-        TODO("A：剪贴板文本 → 交给 C 落成 .txt")
-    }
+    private fun streamUris(intent: Intent): List<Uri> =
+        if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                ?.toList().orEmpty()
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.toList().orEmpty()
+        }
 }

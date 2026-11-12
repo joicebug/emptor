@@ -1,0 +1,215 @@
+package com.emptor.app.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.emptor.app.entry.MaterialInputSection
+import com.emptor.app.entry.TemporaryTextMaterial
+import com.emptor.app.ui.components.MonoPill
+import com.emptor.app.ui.navigation.BottomDock
+import com.emptor.app.ui.navigation.MainTab
+import com.emptor.app.ui.theme.EmptorTheme
+import com.emptor.app.ui.theme.Mono
+
+/**
+ * 纯白画布 + 黑色 Dock：三个主模块常驻底部。
+ * 子页面（确认点详情/原文）仍保留 Dock；所有业务接口走 EngineApi。
+ */
+@Composable
+fun DecisionApp(viewModel: DecisionViewModel) {
+    val state by viewModel.ui.collectAsState()
+    val context = LocalContext.current
+    val tempText = remember(context) { TemporaryTextMaterial(context) }
+    // Keep the decision list scroll position when moving between Dock tabs.
+    val homeListState = rememberLazyListState()
+    LaunchedEffect(state.sessionId) { homeListState.scrollToItem(0) }
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) viewModel.submitMaterials(uris.map { it.toString() })
+    }
+
+    val onCopy: (String) -> Unit = { text ->
+        context.getSystemService(ClipboardManager::class.java)
+            ?.setPrimaryClip(ClipData.newPlainText("交易确认问法", text))
+        Toast.makeText(context, "问法已复制", Toast.LENGTH_SHORT).show()
+    }
+
+    val onPaste: () -> Unit = {
+        try {
+            val clipboard = context.getSystemService(ClipboardManager::class.java)
+            val text = clipboard?.primaryClip?.getItemAt(0)
+                ?.coerceToText(context)?.toString().orEmpty()
+            if (text.isBlank()) {
+                viewModel.showInputError("剪贴板中没有可用文字")
+            } else {
+                val uri = tempText.createUri(text)
+                viewModel.submitMaterials(listOf(uri.toString()))
+            }
+        } catch (failure: Exception) {
+            viewModel.showInputError(failure.message ?: "粘贴失败")
+        }
+    }
+
+    BackHandler(enabled = state.pointId != null || state.tab != MainTab.DECISIONS) {
+        if (state.pointId != null) viewModel.goBack()
+        else viewModel.selectTab(MainTab.DECISIONS)
+    }
+
+    EmptorTheme {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Mono.Paper,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = { BrandTopBar() },
+            bottomBar = {
+                BottomDock(
+                    selected = state.tab,
+                    onSelect = viewModel::selectTab,
+                )
+            },
+        ) { scaffoldPadding ->
+            Box(modifier = Modifier.fillMaxSize().padding(scaffoldPadding)) {
+                when {
+                    state.tab == MainTab.MATERIALS -> {
+                        MaterialInputSection(
+                            submission = state.submission,
+                            onChooseImages = { imagePicker.launch(arrayOf("image/*")) },
+                            onPaste = onPaste,
+                        )
+                    }
+                    state.tab == MainTab.SESSION -> {
+                        SessionControls(
+                            sessionId = state.sessionId,
+                            onSelectFixture = viewModel::loadSession,
+                        )
+                    }
+                    state.anchor != null -> {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            BackRow(
+                                label = "返回确认点",
+                                onClick = viewModel::goBack,
+                            )
+                            Box(Modifier.weight(1f)) {
+                                HighlightBox(state.anchor!!, state.image)
+                            }
+                        }
+                    }
+                    state.pointId != null -> {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            BackRow(
+                                label = "返回待确认事项",
+                                onClick = viewModel::goBack,
+                            )
+                            Box(Modifier.weight(1f)) {
+                                PointDetailScreen(
+                                    detail = state.detail,
+                                    onOpenAnchor = viewModel::openAnchor,
+                                    onCopySuggestion = onCopy,
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        HomeScreen(
+                            summaryState = state.summary,
+                            onOpenPoint = viewModel::openPoint,
+                            onRetry = { state.sessionId?.let(viewModel::loadSession) },
+                            onCopySuggestion = onCopy,
+                            onAddMaterial = { viewModel.selectTab(MainTab.MATERIALS) },
+                            listState = homeListState,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrandTopBar() {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(Mono.Paper)
+            .statusBarsPadding()
+            .padding(top = 8.dp, bottom = 2.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                Surface(
+                    modifier = Modifier.size(38.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = Mono.PineDeep,
+                    shadowElevation = 6.dp,
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.background(
+                            Brush.linearGradient(listOf(Mono.HeroTop, Mono.PineDeep)),
+                            RoundedCornerShape(12.dp),
+                        ),
+                    ) {
+                        Text("E", color = Mono.Mint, fontWeight = FontWeight.Bold, fontSize = 21.sp)
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text("交易有据", style = MaterialTheme.typography.titleMedium, color = Mono.Black)
+                    Text("买之前，先问清楚", color = Mono.Muted, fontSize = 10.sp, letterSpacing = .3.sp)
+                }
+            }
+            MonoPill("演示数据")
+        }
+    }
+}
+
+@Composable
+private fun BackRow(label: String, onClick: () -> Unit) {
+    Column {
+        TextButton(
+            onClick = onClick,
+            modifier = Modifier.padding(start = 10.dp, top = 6.dp, bottom = 1.dp),
+        ) {
+            Text("‹   $label", style = MaterialTheme.typography.labelLarge, color = Mono.Pine)
+        }
+    }
+}
