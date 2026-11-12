@@ -1,0 +1,77 @@
+package com.emptor.collect.service
+
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityNodeInfo
+import com.emptor.collect.capture.CaptureBox
+import com.emptor.collect.capture.CaptureNode
+import com.emptor.collect.capture.CaptureTree
+
+/** Reads only the visible nodes from the app selected by the host. The caller owns the root. */
+class AccessibilityTreeReader(
+    private val sourceApp: String,
+    private val screen: Rect,
+    private val skipPasswordWindows: Boolean = false,
+) {
+    private var remainingLookups = 4999
+    private var remainingChars = 96_000
+    private var truncated = false
+    private var containsPassword = false
+
+    fun read(root: AccessibilityNodeInfo, isActive: () -> Boolean = { true }): CaptureTree? {
+        if (screen.isEmpty) return null
+        val node = visit(root, 0, isActive) ?: return null
+        if (skipPasswordWindows && containsPassword) return null
+        return CaptureTree(node, truncated)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun visit(node: AccessibilityNodeInfo, depth: Int, isActive: () -> Boolean): CaptureNode? {
+        if (!isActive() || node.packageName?.toString() != sourceApp || !node.isVisibleToUser) return null
+        if (node.isPassword) {
+            containsPassword = true
+            return null
+        }
+        if (node.isEditable) return null
+
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        if (!bounds.intersect(screen)) return null
+
+        val cls = retain(node.className)
+        val vid = retain(node.viewIdResourceName)
+        val text = retain(node.text)
+        val desc = retain(node.contentDescription)
+        val children = mutableListOf<CaptureNode>()
+        for (index in 0 until node.childCount) {
+            if (!isActive() || (skipPasswordWindows && containsPassword)) return null
+            if (depth >= 60 || remainingLookups == 0 || remainingChars == 0) {
+                truncated = true
+                break
+            }
+            remainingLookups--
+            val child = node.getChild(index) ?: continue
+            try {
+                visit(child, depth + 1, isActive)?.let(children::add)
+            } finally {
+                child.recycle()
+            }
+        }
+
+        val box = CaptureBox.fromPixels(
+            bounds.left - screen.left, bounds.top - screen.top,
+            bounds.right - screen.left, bounds.bottom - screen.top,
+            screen.width(), screen.height(),
+        )
+        return CaptureNode(cls, vid, text, desc, box, node.isClickable, children)
+    }
+
+    private fun retain(value: CharSequence?): String {
+        if (value == null) return ""
+        if (value.length > remainingChars) {
+            truncated = true
+            return ""
+        }
+        remainingChars -= value.length
+        return value.toString()
+    }
+}
