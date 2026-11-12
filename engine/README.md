@@ -21,12 +21,14 @@
 engine/src/main/kotlin/com/emptor/engine/
   store/     MaterialStore.kt     material 表、sha256、去重、seq、落盘
              SessionStore.kt      会话表、读屏开关（材料必须挂在已有会话下）
+             JobStore.kt          送料任务表：QUEUED / RUNNING / DONE / FAILED
              BundleMeta.kt        接口① 的内部数据类 + 枚举
              BundleJson.kt        CaptureBundle 读写的结构校验
              EngineFailure.kt     十个错误码，引擎内部只抛这一个异常
   analyze/   ModelClient.kt       模型调用 + JSON Schema 校验 + 重试一次
   verify/    CitationValidator.kt 引用校验器（不许出现模型调用）
   api/       EngineApi.kt          A 侧接口 + ConfirmPoint + EngineResult
+             EngineApiImpl.kt      接口④ 实现（会话 / 送料 / 材料 / 任务已真实现）
 ```
 
 `view/`（②）与 `compare/`（⑤）还没建目录，按《项目约定》的六步顺序往后做。
@@ -79,13 +81,39 @@ getJobStatus(jobId): JobStatus                                // QUEUED / RUNNIN
 
 `E_SESSION_MISSING` / `E_TOO_LARGE` / `E_HASH_MISMATCH` / `E_TRUNCATED` / `E_MASK_INCOMPLETE` / `E_QUOTE_MISS` / `E_SCHEMA_INVALID` / `E_NOT_FOUND` / `E_NO_IMAGE` / `E_INVALID_ACTION`，抛在哪一步见 `contracts/README.md`。
 
+## 接口④ 当前实现状态（2026-11-12，圈① 完成）
+
+| 方法 | 状态 | 说明 |
+|---|---|---|
+| `createSession(title)` | ✅ 真实现 | `ses_yyyyMMdd_xxxxxx`，只在 A 点「新建会话」时调 |
+| `setScreenRead(sessionId, enabled)` | ✅ 真实现 | 会话不存在报 `E_SESSION_MISSING` |
+| `getMaterials(sessionId)` | ✅ 真实现 | 按 `seq` 升序，`STAGING` 也返回（A 负责显示「处理中」） |
+| `submitMaterials(sessionId, items)` | ✅ 真实现 | 立刻回 `jobId`，落盘在 IO 域里跑；`TEXT` 要 `text`、`IMAGE` 要 `uri`，其余报 `E_INVALID_ACTION` |
+| `getJobStatus(jobId)` | ✅ 真实现 | `DONE` = **材料已全部入库**（分析接入后语义前移，见待决问题 P18） |
+| `getAnchorImage(materialId, box?)` | 🟡 半实现 | 返回图片绝对路径；`rect` 一律 null，像素矩形等 ② 拿到真实宽高；`TEXT` 报 `E_NO_IMAGE` |
+| `getSessionSummary(sessionId)` | 🟡 半实现 | 恒返回 `EMPTY`（还没有确认点，这是诚实状态不是占位数字） |
+| `getPointDetail(pointId)` | ⬜ 等 ②–⑤ | 报 `E_NOT_FOUND` |
+| `recordAction(pointId, action)` | ⬜ 等 ③–⑤ | 报 `E_NOT_FOUND` |
+
+`:app` 侧的接线只有两行：
+
+```kotlin
+val engine: EngineApi = EngineApiImpl(
+    rootDir = File(context.filesDir, "engine"),
+    uriReader = UriReader { uri ->
+        context.contentResolver.openInputStream(Uri.parse(uri))?.use { it.readBytes() }
+    },
+    scope = applicationScope,   // 不要传 viewModelScope：旋转屏幕会把送料任务杀掉
+)
+```
+
 ## 首日任务（半天）
 
 1. ✅ **先建骨架**（`docs/plan/工程初始化.md`）：四模块 ＋ wrapper ＋ 三个 Manifest ＋ 占位 Activity，跑通 §8 前两条（构建在装了 Studio 的机器上跑，本机只写）。
 2. ✅ 读 `contracts/README.md` 与三份 fixture，跑 `python tools\check_contracts.py`。
 3. ✅ **接口① 落盘**（2026-11-12）：`MaterialStore` 的 `sha256` / `findDuplicate` / `ingest` 三个 TODO 全部实现，另加 `stageText` / `stageImage` 给 A 的送料路径；`SessionStore` 提供 `createSession` / `setScreenRead` 的落点。C 的 bundle 与 A 的字节走同一个 `register`，规则只有一套。
-4. ⬜ `EngineApi` 的读函数先返回落盘层对象（不接数据库也能让 A 开工）；`submitMaterials` 先只做落盘与 job 状态机。
-5. ⬜ 与 A 对齐四态：空会话返回 `EMPTY`，异常返回 `ERROR`，正常返回 `READY`。
+4. ✅ `EngineApi` 的会话 / 送料 / 材料 / 任务四个方法接上落盘层（`EngineApiImpl`）；其余四个等 ②–⑤，显式报错不返回假数据。
+5. ⬜ 与 A 对齐四态：空会话返回 `EMPTY`，异常返回 `ERROR`，正常返回 `READY`（`EMPTY` 已对，`READY` 要等确认点）。
 
 > 房间（Room）/ KSP 首日不接：第二步随 `MaterialStore` 一起接，见 `docs/plan/待决问题.md` P15。
 

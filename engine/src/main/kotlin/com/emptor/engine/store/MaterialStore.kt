@@ -17,6 +17,10 @@ data class Material(
     val state: String,      // STAGING / PROMOTED / DELETED
     val seq: Int,
     val sha256: String,
+    /** 采集时刻（毫秒），给 A 的 `MaterialInfo.capturedAt`；排序仍用 [seq]。 */
+    val capturedAt: Long = 0L,
+    /** PRODUCT / CHAT / PAYMENT / OTHER；A 送来的材料拿不到就是 null。 */
+    val pageKind: String? = null,
 )
 
 /**
@@ -262,6 +266,8 @@ class MaterialStore(
             state = STATE_STAGING,
             seq = seq,
             sha256 = digest,
+            capturedAt = meta.capturedAt,
+            pageKind = meta.pageKind,
         )
         BundleJson.write(
             meta.copy(
@@ -359,6 +365,8 @@ class MaterialStore(
                         state = row.optString("state"),
                         seq = row.optInt("seq"),
                         sha256 = row.optString("sha256"),
+                        capturedAt = row.optLong("captured_at"),
+                        pageKind = row.optString("page_kind").takeIf { it.isNotEmpty() },
                     ),
                 )
             }
@@ -376,7 +384,9 @@ class MaterialStore(
                     .put("source_kind", row.sourceKind)
                     .put("state", row.state)
                     .put("seq", row.seq)
-                    .put("sha256", row.sha256),
+                    .put("sha256", row.sha256)
+                    .put("captured_at", row.capturedAt)
+                    .put("page_kind", row.pageKind ?: ""),
             )
         }
         val root = JSONObject().put("schema_version", BundleMeta.SCHEMA_VERSION).put("materials", array)

@@ -1,0 +1,210 @@
+package com.emptor.engine.api
+
+import com.emptor.engine.store.EngineFailure
+import com.emptor.engine.store.ErrorCode
+import com.emptor.engine.store.Job
+import com.emptor.engine.store.JobStore
+import com.emptor.engine.store.Material
+import com.emptor.engine.store.MaterialStore
+import com.emptor.engine.store.SessionStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Locale
+
+/**
+ * 把 A 手上那个 `content://` / `file://` 读成字节。
+ *
+ * 引擎不碰 `ContentResolver`——那要 `Context`，是 `:app` 的事。:app 侧实现大约三行：
+ * ```kotlin
+ * UriReader { uri -> context.contentResolver.openInputStream(Uri.parse(uri))?.use { it.readBytes() } }
+ * ```
+ * 读不到（权限被撤、文件被删）返回 null，不要抛异常。
+ */
+fun interface UriReader {
+    fun read(uri: String): ByteArray?
+}
+
+/**
+ * 接口④ 的实现。到 2026-11-12 为止真正能用的只有「会话 + 送料 + 材料列表 + 任务」这一段；
+ * 确认点相关的四个方法还在等 ②–⑤，探索期**显式报错**，不返回假数据。
+ *
+ * @param rootDir 引擎自己的私有目录，通常给 `context.filesDir/engine`。结构：
+ *   `index.json`（材料）/ `sessions.json` / `jobs.json` / `materials/<session_id>/…`
+ * @param uriReader 见 [UriReader]。
+ * @param scope 送料任务的执行域；:app 传应用级 scope，传 viewModelScope 会在旋转屏幕时把任务杀掉。
+ */
+class EngineApiImpl(
+    private val rootDir: File,
+    private val uriReader: UriReader,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+) : EngineApi {
+
+    private val sessions = SessionStore(rootDir)
+    private val materials = MaterialStore(rootDir, sessions::exists)
+    private val jobs = JobStore(rootDir)
+
+    init {
+        // 上次进程被杀时还挂着的任务，这次启动统一判死，不让 A 一直转圈
+        jobs.recoverInterrupted()
+    }
+
+    // ---- 会话 ----
+
+    override fun createSession(title: String): EngineResult<String> = guard {
+        sessions.create(title).sessionId
+    }
+
+    override fun setScreenRead(sessionId: String, enabled: Boolean): EngineResult<Unit> = guard {
+        sessions.setScreenRead(sessionId, enabled)
+        Unit
+    }
+
+    override fun getMaterials(sessionId: String): EngineResult<List<MaterialInfo>> = guard {
+        requireSession(sessionId)
+        materials.bySession(sessionId).map {
+            MaterialInfo(
+                materialId = it.materialId,
+                kind = it.sourceKind,
+                pageKind = it.pageKind,
+                capturedAt = it.capturedAt,
+                seq = it.seq,
+                state = it.state,
+            )
+        }
+    }
+
+    // ---- 读 ----
+
+    override fun getSessionSummary(sessionId: String): EngineResult<SessionSummary> = guard {
+        requireSession(sessionId)
+        // 还没有确认点：EMPTY 是诚实状态，不是占位数字
+        SessionSummary(
+            sessionId = sessionId,
+            state = SummaryState.EMPTY,
+            unconfirmedCount = 0,
+            hasMore = false,
+            items = emptyList(),
+        )
+    }
+
+    override fun getPointDetail(pointId: String): EngineResult<ConfirmPoint> = guard {
+        throw EngineFailure(ErrorCode.NOT_FOUND, "确认点还没生成：$pointId（等 ②–⑤）")
+    }
+
+    override fun getAnchorImage(materialId: String, box: List<Double>?): EngineResult<AnchorImage> = guard {
+        val material = materials.material(materialId)
+            ?: throw EngineFailure(ErrorCode.NOT_FOUND, "材料不存在：$materialId")
+        val image = when (material.sourceKind) {
+            MaterialStore.KIND_TEXT -> throw EngineFailure(ErrorCode.NO_IMAGE, "TEXT 材料没有坐标，直接渲染正文")
+            MaterialStore.KIND_A11Y_TREE -> shotOf(material)
+                ?: throw EngineFailure(ErrorCode.NO_IMAGE, "节点树材料没有存截图：$materialId")
+            else -> File(rootDir, material.rawPath)
+        }
+        if (!image.isFile) {
+            throw EngineFailure(ErrorCode.NO_IMAGE, "图片文件不在了：${material.materialId}")
+        }
+        // box → 像素矩形要等 ② 拿到图片真实宽高；现在整图返回，rect 为 null
+        AnchorImage(imagePath = image.absolutePath, rect = null)
+    }
+
+    // ---- 写 ----
+
+    /**
+     * A 唯一能写的地方。立刻返回 jobId；材料在 [scope] 里落盘，A 用 [getJobStatus] 轮询。
+     * `DONE` 的含义到此为止是「材料全部入库」，分析接进来之后才会前移。
+     */
+    override suspend fun submitMaterials(sessionId: String, items: List<SubmitItem>): EngineResult<String> {
+        val job = try {
+            requireSession(sessionId)
+            if (items.isEmpty()) {
+                throw EngineFailure(ErrorCode.INVALID_ACTION, "没有要送的材料")
+            }
+            jobs.create(sessionId)
+        } catch (failure: EngineFailure) {
+            return EngineResult.Err(failure.code, failure.message.orEmpty())
+        } catch (throwable: Throwable) {
+            return EngineResult.Err(ErrorCode.INVALID_ACTION, throwable.message ?: "任务没能创建")
+        }
+        scope.launch { runIngest(job, sessionId, items) }
+        return EngineResult.Ok(job.jobId)
+    }
+
+    override fun recordAction(pointId: String, action: String): EngineResult<ConfirmPoint> = guard {
+        throw EngineFailure(ErrorCode.NOT_FOUND, "确认点还没生成：$pointId（等 ②–⑤）")
+    }
+
+    // ---- job ----
+
+    override fun getJobStatus(jobId: String): EngineResult<JobStatus> = guard {
+        val job = jobs.get(jobId) ?: throw EngineFailure(ErrorCode.NOT_FOUND, "任务不存在：$jobId")
+        JobStatus(job.jobId, JobState.valueOf(job.state), job.error)
+    }
+
+    // ---- 内部 ----
+
+    private fun runIngest(job: Job, sessionId: String, items: List<SubmitItem>) {
+        jobs.running(job.jobId)
+        try {
+            items.forEach { ingestItem(sessionId, it) }
+            jobs.done(job.jobId)
+        } catch (failure: EngineFailure) {
+            jobs.failed(job.jobId, failure.code)
+        } catch (throwable: Throwable) {
+            // 兜底也要落成 FAILED，不能让任务永远停在 RUNNING
+            jobs.failed(job.jobId, ErrorCode.INVALID_ACTION)
+        }
+    }
+
+    private fun ingestItem(sessionId: String, item: SubmitItem) {
+        when (item.kind.uppercase(Locale.ROOT)) {
+            "TEXT" -> {
+                val text = item.text?.takeIf { it.isNotBlank() }
+                    ?: throw EngineFailure(ErrorCode.INVALID_ACTION, "TEXT 材料必须有 text")
+                materials.stageText(sessionId, SOURCE_APP_SELF, text, item.trigger)
+            }
+
+            "IMAGE" -> {
+                val uri = item.uri ?: throw EngineFailure(ErrorCode.INVALID_ACTION, "IMAGE 材料必须有 uri")
+                val bytes = uriReader.read(uri)
+                    ?: throw EngineFailure(ErrorCode.NOT_FOUND, "读不到图片：$uri")
+                materials.stageImage(sessionId, SOURCE_APP_SELF, bytes, item.trigger)
+            }
+
+            else -> throw EngineFailure(
+                ErrorCode.INVALID_ACTION,
+                "A 只能送 IMAGE / TEXT，A11Y_TREE 只由 C 采集产生：${item.kind}",
+            )
+        }
+    }
+
+    private fun requireSession(sessionId: String) {
+        if (sessionId.isBlank() || !sessions.exists(sessionId)) {
+            throw EngineFailure(ErrorCode.SESSION_MISSING, "会话不存在：$sessionId；会话只能由 createSession 建立")
+        }
+    }
+
+    /** 节点树材料入库时另存了一份截图，命名 `<material_id>.shot.<ext>`。 */
+    private fun shotOf(material: Material): File? {
+        val raw = File(rootDir, material.rawPath)
+        val dir = raw.parentFile ?: return null
+        return dir.listFiles { file -> file.isFile && file.name.startsWith("${material.materialId}.shot.") }
+            ?.minByOrNull { it.name }
+    }
+
+    private inline fun <T> guard(block: () -> T): EngineResult<T> = try {
+        EngineResult.Ok(block())
+    } catch (failure: EngineFailure) {
+        EngineResult.Err(failure.code, failure.message.orEmpty())
+    } catch (throwable: Throwable) {
+        // 引擎内部 bug 也不许把异常抛给 A；错误码只有十个，这里用最接近的
+        EngineResult.Err(ErrorCode.INVALID_ACTION, throwable.message ?: "引擎内部错误")
+    }
+
+    private companion object {
+        /** A 送来的材料没有第三方来源包名，统一记成自己的包名，C 的采集不填这个值。 */
+        const val SOURCE_APP_SELF = "com.emptor.app"
+    }
+}

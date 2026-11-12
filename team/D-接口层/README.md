@@ -16,6 +16,14 @@
 4. **四个接口的格式**：`contracts/schemas/` + fixture；改一次通知下游一次。
 5. **校验脚本**：`tools/check_contracts.py`，任何人改契约都能自检。
 
+## 进度（2026-11-12）
+
+- ✅ 四模块骨架（`docs/plan/工程初始化.md`，构建在装了 Studio 的机器上跑）
+- ✅ 圈① 落盘：`MaterialStore`（sha256 / 去重 / ingest / stageText / stageImage）、`SessionStore`、`JobStore`、`BundleJson`、`EngineFailure`
+- ✅ `EngineApiImpl`：会话 / 送料 / 材料列表 / 任务状态四个方法真实现；确认点四个方法等 ②–⑤
+- ⬜ ② View：`engine/view/` 目录还没建
+- ⬜ Room / KSP（第二步，P15）；⬜ 单元测试（随 Room 一起补，本机没法跑）
+
 ## 首日（半天，按顺序）
 
 1. 初始化 Android 工程（`docs/plan/工程初始化.md`）：`:app`、`:collect`、`:engine`、`:contracts-kotlin`，包名与模块名照文档。**先只建骨架**（wrapper ＋ 四个 `build.gradle.kts` ＋ 三个 Manifest ＋ 占位 Activity），跑通 §8 前两条再往下做。
