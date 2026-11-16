@@ -27,11 +27,18 @@ engine/src/main/kotlin/com/emptor/engine/
              EngineFailure.kt     十个错误码，引擎内部只抛这一个异常
   analyze/   ModelClient.kt       模型调用 + JSON Schema 校验 + 重试一次
   verify/    CitationValidator.kt 引用校验器（不许出现模型调用）
+  view/      ViewDoc.kt            接口② 的数据结构 + 对齐规则 + 序列化
+             TextViewBuilder.kt     TEXT：一行一条，box 恒 null
+             A11yViewBuilder.kt     A11Y_TREE：读屏树先序压平，保留 vid / depth
+             OcrEngine.kt           图片取字的接口（单测注入假实现）
+             MlKitOcrEngine.kt      ML Kit 中文识别实现
+             ImageViewBuilder.kt    IMAGE：OCR 行 → items
+             ViewBuilder.kt         入口：按 source_kind 分发三条路径
   api/       EngineApi.kt          A 侧接口 + ConfirmPoint + EngineResult
              EngineApiImpl.kt      接口④ 实现（会话 / 送料 / 材料 / 任务已真实现）
 ```
 
-`view/`（②）与 `compare/`（⑤）还没建目录，按《项目约定》的六步顺序往后做。
+`compare/`（⑤）还没建目录，按《项目约定》的六步顺序往后做。
 
 数据表（Room，单数小写）：`material` / `point` / `finding` / `user_event` / `export_pkg`，外加一张 `dup_counter` 计数表。字段以 `contracts/schemas/` 与《项目约定》4.1 为准。
 
@@ -106,6 +113,18 @@ val engine: EngineApi = EngineApiImpl(
     scope = applicationScope,   // 不要传 viewModelScope：旋转屏幕会把送料任务杀掉
 )
 ```
+
+## 接口② View 的当前实现状态（2026-11-16，三条路径打通）
+
+| 路径 | 输入 | 产出规则 | `extractor_version` |
+|---|---|---|---|
+| `TEXT` | `.txt` 原文 | 一行一条 item；`box = null`、`align = LEFT`、`depth = 0`、`vid = ""`；空行丢弃 | `text-1.0` |
+| `A11Y_TREE` | C 的读屏树 `.json` | 先序压平：父在前；`text` 空则用 `desc` 顶上；与父同文的子节点跳过；保留真实 `depth` 与 `vid`；`box` 越界当没有位置（兜底整屏 + LEFT） | `a11y-1.0` |
+| `IMAGE` | `.png` / `.jpg` | ML Kit 中文识别按**行**切；`vid` 恒空、`depth` 恒 0（OCR 拿不到层级，不编） | `ocr-1.0` |
+
+- 对齐只有一条规则（`AlignRule`）：`x1 >= 50` → RIGHT；宽度 ≥ 50% 且中心离中线 ≤ 15% → CENTER；其余 LEFT。
+- OCR 依赖 `com.google.mlkit:text-recognition-chinese:16.0.1`（捆绑模型，不依赖 GMS），**APK 会因此增大约 20 MB**；真实现只能在 Android 上跑，单测走 `OcrEngine` 注入假实现。
+- 契约 fixture 里 `views/mt_0001`、`views/mt_0003` 已能被 ② **逐字段复现**（单测直接比 golden）；`views/mt_0002` 是手写的理想样本（`vid = price_tv`、`depth = 3`、全 LEFT 对齐），OCR 产不出来，见 `docs/plan/待决问题.md` P20。
 
 ## 首日任务（半天）
 

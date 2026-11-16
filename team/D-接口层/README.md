@@ -34,11 +34,11 @@
 
 ## 第一周
 
-- 落盘 + sha256 + 同会话去重 + 20 MB 上限（`E_TOO_LARGE` / `E_HASH_MISMATCH`）。
-- View 组装：TEXT / A11Y_TREE / IMAGE 三条路径，`width/height` 必须落库。
-- 模型调用：JSON Schema 强约束、失败重试一次、`E_SCHEMA_INVALID`。
-- 严格子串校验器 + 丢弃计数（`rejected_ref`）。
-- 材料内比对：矛盾 / 缺席先跑通（外部查证第二周）。
+- ✅ 落盘 + sha256 + 同会话去重 + 20 MB 上限（`E_TOO_LARGE` / `E_HASH_MISMATCH`）。
+- ✅ View 组装：TEXT / A11Y_TREE / IMAGE 三条路径，`width/height` 必须落库（2026-11-16 打通；IMAGE 走 `:engine` 内的 ML Kit OCR，口径见 `docs/plan/待决问题.md` P20）。
+- ⬜ 模型调用：JSON Schema 强约束、失败重试一次、`E_SCHEMA_INVALID`。
+- ⬜ 严格子串校验器 + 丢弃计数（`rejected_ref`）。
+- ⬜ 材料内比对：矛盾 / 缺席先跑通（外部查证第二周）。
 
 ## 验收
 

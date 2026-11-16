@@ -21,6 +21,9 @@ data class Material(
     val capturedAt: Long = 0L,
     /** PRODUCT / CHAT / PAYMENT / OTHER；A 送来的材料拿不到就是 null。 */
     val pageKind: String? = null,
+    /** 原图宽高（像素）；TEXT 材料为 null。接口② 组装 View 时要用它算百分比、判对齐。 */
+    val width: Int? = null,
+    val height: Int? = null,
 )
 
 /**
@@ -272,6 +275,8 @@ class MaterialStore(
             sha256 = digest,
             capturedAt = meta.capturedAt,
             pageKind = meta.pageKind,
+            width = meta.width,
+            height = meta.height,
         )
         BundleJson.write(
             meta.copy(
@@ -371,6 +376,8 @@ class MaterialStore(
                         sha256 = row.optString("sha256"),
                         capturedAt = row.optLong("captured_at"),
                         pageKind = row.optString("page_kind").takeIf { it.isNotEmpty() },
+                        width = row.optInt("width", 0).takeIf { it > 0 },
+                        height = row.optInt("height", 0).takeIf { it > 0 },
                     ),
                 )
             }
@@ -390,7 +397,9 @@ class MaterialStore(
                     .put("seq", row.seq)
                     .put("sha256", row.sha256)
                     .put("captured_at", row.capturedAt)
-                    .put("page_kind", row.pageKind ?: ""),
+                    .put("page_kind", row.pageKind ?: "")
+                    .put("width", row.width ?: 0)
+                    .put("height", row.height ?: 0),
             )
         }
         val root = JSONObject().put("schema_version", BundleMeta.SCHEMA_VERSION).put("materials", array)
