@@ -48,13 +48,14 @@
 | `contracts-kotlin/` | **D** | 四个接口的 Kotlin 数据类（`:app` / `:collect` / `:engine` 共用的唯一代码区，纯 JVM） | 只读 |
 | `engine/` | **D** | 落盘 / 哈希 / 去重 / View 组装 / 调模型 / 严格子串校验 / 比对 / A 侧接口 | 只读 |
 | `app/` | **A** | Compose 界面：首屏、详情、原文高亮、三个送料入口 | 只读 |
-| `collect/` | **C** | 读屏、截图、剪贴板 → CaptureBundle | 只读 |
+| `collect/` | **C** | 读屏、截图、剪贴板 → CaptureBundle（库模块，`AccessibilityService` 与清单在库内） | 只读 |
+| `collect/preview/` | **C** | 采集试用版 APK，挂成 `:collect-preview`（工具性质，不算四模块之一） | 只读 |
 | `prompts/` | **B** | 三份提示词、六类判定条件、违禁词、可发送话术 | 只读 |
 | `tools/` | **D** | 脱离 App 可跑的校验脚本（标准库即可） | 只读 |
 | `docs/plan/` | 全员可读 | 三份方案文档 + 阅读索引 + 待决问题 | 只读 |
 | `team/<代号>/` | 各自 | 个人工作区说明、首日任务、验收标准 | 只读 |
 
-四模块骨架（`settings.gradle.kts` ＋ 四个模块 ＋ wrapper）已由 D 建好，模块名、包名与版本基线在 [docs/plan/工程初始化.md](docs/plan/工程初始化.md) 里定死。本机没有 Android SDK，**尚未在本机构建**；第一次 `assembleDebug` 与装机验收由有 Studio 的机器按 §8 执行。
+四模块骨架（`settings.gradle.kts` ＋ 四个模块 ＋ wrapper）已由 D 建好；C 的采集试用版 `collect/preview` 另外挂成 `:collect-preview`，它是工具性质的第五个模块，不在四模块口径内。模块名、包名与版本基线在 [docs/plan/工程初始化.md](docs/plan/工程初始化.md) 里定死。D 已在本机 `F:\dsh\toolchain` 跑通 `:engine` 单测、`:app:assembleDebug` 与 `:collect` 单测；装机与模拟器验收仍需有 Studio 的机器按 §8 执行。
 
 ## 4. 四个接口（一句话版）
 
