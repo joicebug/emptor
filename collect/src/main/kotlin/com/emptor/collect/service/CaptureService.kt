@@ -1,0 +1,408 @@
+package com.emptor.collect.service
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.graphics.Point
+import android.graphics.Rect
+import android.hardware.display.DisplayManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.view.Display
+import android.view.accessibility.AccessibilityEvent
+import androidx.core.content.ContextCompat
+import com.emptor.collect.capture.CaptureNode
+import com.emptor.collect.R
+import java.util.UUID
+import java.util.concurrent.Executors
+
+class CaptureService : AccessibilityService() {
+    private val host get() = application as? CaptureServiceHost
+    private val notifications get() = getSystemService(NotificationManager::class.java)
+    private val handler = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor()
+    private val timeout = Runnable {
+        val inactive = if (automatic) target else null
+        stop("10 分钟未操作，读屏已关闭。会话仍可继续使用。")
+        idleTarget = inactive
+    }
+    private val sample = Runnable(::sampleWindow)
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (readToken != null) stop("屏幕已关闭，读屏已停止")
+        }
+    }
+
+    @Volatile private var readToken: String? = null
+    @Volatile private var eventWindow = 0
+    @Volatile private var shadeOpen = false
+    private var target: String? = null
+    private var automatic = false
+    private var idleTarget: String? = null
+    private var startedAt = 0L
+    private var lastInteraction = 0L
+    private var lastSample = 0L
+    private var samplePending = false
+    private var sampleInProgress = false
+    private var resample = false
+    private var receiverRegistered = false
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        host?.captureService = this
+        stop(null)
+        if (!receiverRegistered) {
+            ContextCompat.registerReceiver(
+                this, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            receiverRegistered = true
+        }
+    }
+
+    fun canNotify(): Boolean = (Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
+        notifications.areNotificationsEnabled() &&
+        notifications.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+
+    fun begin(target: String) = begin(target, auto = false)
+
+    @SuppressLint("MissingPermission") // canNotify checks the runtime permission before enabling any reads.
+    private fun begin(target: String, auto: Boolean) {
+        checkNotNull(host)
+        require(isExternalAppPackage(target, packageName))
+        check(canNotify())
+        val token = UUID.randomUUID().toString()
+        val open = packageManager.getLaunchIntentForPackage(packageName)?.let { intent ->
+            PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
+        val stop = PendingIntent.getBroadcast(
+            this, 1, Intent(this, StopReceiver::class.java).putExtra(EXTRA_TOKEN, token),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT,
+        )
+        notifications.createNotificationChannel(
+            NotificationChannel(CHANNEL, "采集状态", NotificationManager.IMPORTANCE_LOW),
+        )
+        val title = when {
+            !auto -> "正在读取 " + (host?.captureLabel(target) ?: target)
+            target == WECHAT -> "正在识别已选微信小程序"
+            else -> "正在自动采集 " + (host?.captureLabel(target) ?: target)
+        }
+        val details = if (auto) "页面原文保存到本机" else "返回交易有据，预览并保存页面原文"
+        val stopLabel = if (auto) "暂停自动采集" else "停止读屏"
+        notifications.notify(NOTIFICATION_ID, Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_reading)
+            .setContentTitle(title)
+            .setContentText(details)
+            .setContentIntent(open)
+            .setDeleteIntent(stop)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .addAction(Notification.Action.Builder(null, stopLabel, stop).build())
+            .build())
+        this.target = target
+        automatic = auto
+        readToken = token
+        startedAt = SystemClock.uptimeMillis()
+        refreshOptions()
+        restartTimeout()
+    }
+
+    fun stop(reason: String? = null) {
+        val wasReading = readToken != null
+        readToken = null
+        target = null
+        automatic = false
+        idleTarget = null
+        shadeOpen = false
+        samplePending = false
+        sampleInProgress = false
+        resample = false
+        lastSample = 0L
+        handler.removeCallbacks(sample)
+        handler.removeCallbacks(timeout)
+        if (wasReading) host?.onCaptureStopped(reason)
+        notifications.cancel(NOTIFICATION_ID)
+        refreshOptions()
+    }
+
+    internal fun stopFromNotification(token: String?) {
+        if (token == null || token != readToken) return
+        if (automatic) {
+            host?.onAutomaticCapturePaused()
+            if (readToken == token) stop("自动采集已暂停")
+        }
+        else stop("读屏已关闭")
+    }
+
+    fun checkNotificationSetting() {
+        if (readToken != null && !canNotify()) stop("采集通知已关闭，读屏已停止")
+    }
+
+    fun refreshOptions() {
+        serviceInfo?.let { info ->
+            val pkg = target
+            val autoEnabled = host?.autoCapture?.enabled == true
+            info.packageNames = if (autoEnabled || pkg == null) emptyArray() else arrayOf(pkg)
+            info.eventTypes = when {
+                target != null -> ACTIVE_EVENTS
+                autoEnabled -> AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                else -> 0
+            }
+            serviceInfo = info
+        }
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        checkNotificationSetting()
+        val owner = event.packageName?.toString() ?: return
+        val options = host?.autoCapture ?: return
+        if (options.enabled) {
+            onAutomaticEvent(owner, event, options)
+            return
+        }
+        val pkg = target ?: return
+        if (owner != pkg || event.eventTime < startedAt || !isUnlocked()) return
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
+        ) restartTimeout()
+        eventWindow = event.windowId
+        scheduleSample()
+    }
+
+    private fun onAutomaticEvent(owner: String, event: AccessibilityEvent, options: AutoCaptureOptions) {
+        if (!isUnlocked() || !canNotify()) return
+        val type = event.eventType
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (owner == "com.android.systemui") {
+                // Leave the stop action available while the user is interacting with the notification shade.
+                if (automatic) shadeOpen = true
+                return
+            }
+            if (!options.acceptsWindow(owner, event.className?.toString().orEmpty(), packageName)) {
+                if (automatic) stop(null)
+                else if (owner != idleTarget) idleTarget = null
+                return
+            }
+            if (owner == idleTarget) return
+            if (!automatic || target != owner) {
+                stop(null)
+                try {
+                    begin(owner, auto = true)
+                } catch (_: RuntimeException) {
+                    stop("自动采集未能启动，请检查通知权限")
+                    return
+                }
+            }
+            shadeOpen = false
+            eventWindow = event.windowId
+            lastInteraction = SystemClock.uptimeMillis()
+            restartTimeout()
+        } else {
+            if (!automatic || owner != target || event.windowId != eventWindow) return
+            shadeOpen = false
+            val now = SystemClock.uptimeMillis()
+            if (type == AccessibilityEvent.TYPE_VIEW_CLICKED || type == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+                lastInteraction = now
+                restartTimeout()
+            } else if (now - lastInteraction > 6_000L) {
+                return
+            }
+        }
+        scheduleSample()
+    }
+
+    private fun restartTimeout() {
+        handler.removeCallbacks(timeout)
+        handler.postDelayed(timeout, 10 * 60_000L)
+    }
+
+    private fun scheduleSample() {
+        if (readToken == null || shadeOpen) return
+        if (samplePending) {
+            if (sampleInProgress && automatic) resample = true
+            return
+        }
+        samplePending = true
+        val interval = if (automatic) 2_500L else 0L
+        val untilNext = lastSample + interval - SystemClock.uptimeMillis()
+        handler.postDelayed(sample, maxOf(350L, untilNext))
+    }
+
+    @Suppress("DEPRECATION")
+    private fun sampleWindow() {
+        if (!canNotify()) {
+            stop("采集通知已关闭，读屏已停止")
+            return
+        }
+        val token = readToken ?: return
+        val pkg = target ?: return
+        val window = eventWindow
+        val auto = automatic
+        val wechatNames = if (auto && pkg == WECHAT) host?.autoCapture?.wechatMiniPrograms.orEmpty() else emptySet()
+        val stillActive: () -> Boolean = { readToken == token && eventWindow == window && !shadeOpen }
+        sampleInProgress = true
+        lastSample = SystemClock.uptimeMillis()
+        worker.execute {
+            var relevant = false
+            var frame: CaptureFrame? = null
+            var observed: AutoTarget? = null
+            var fingerprint: String? = null
+            try {
+                if (stillActive() && isUnlocked()) {
+                    val root = rootInActiveWindow
+                    if (root != null) {
+                        try {
+                            relevant = root.packageName?.toString() == pkg && root.windowId == window
+                            if (relevant) {
+                                val bounds = screenBounds()
+                                observed = when {
+                                    !auto -> null
+                                    pkg != WECHAT -> AutoTarget(pkg)
+                                    else -> MiniProgramHeader(bounds, wechatNames, stillActive)
+                                        .match(root)?.let { AutoTarget(pkg, it) }
+                                }
+                                if (!auto || observed != null) {
+                                    val capturedAt = System.currentTimeMillis()
+                                    val tree = AccessibilityTreeReader(pkg, bounds, skipPasswordWindows = auto)
+                                        .read(root, stillActive)
+                                    val summary = tree?.root?.let(::previewSummary)
+                                    if (tree != null && summary != null &&
+                                        (observed == null || confirmAutoWindow(observed, window, bounds, stillActive))
+                                    ) {
+                                        frame = CaptureFrame(tree, capturedAt, summary)
+                                        if (auto) fingerprint = frameFingerprint(tree.root)
+                                    }
+                                }
+                            }
+                        } finally {
+                            root.recycle()
+                        }
+                    }
+                }
+            } catch (_: IllegalStateException) {
+                relevant = false
+            } catch (_: SecurityException) {
+                relevant = false
+            } finally {
+                handler.post {
+                    if (token == readToken) {
+                        val needsSample = window != eventWindow || resample
+                        samplePending = false
+                        sampleInProgress = false
+                        resample = false
+                        val resolved = observed
+                        val captured = frame
+                        val stamp = fingerprint
+                        if (relevant && stillActive() && isUnlocked() && canNotify()) {
+                            if (!auto) host?.onManualFrame(captured)
+                            else if (resolved != null && captured != null && stamp != null) {
+                                host?.onAutomaticFrame(resolved, captured, stamp, stillActive)
+                            }
+                        }
+                        if (needsSample) scheduleSample()
+                    }
+                }
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun confirmAutoWindow(
+        observed: AutoTarget,
+        window: Int,
+        bounds: Rect,
+        stillActive: () -> Boolean,
+    ): Boolean {
+        if (!stillActive()) return false
+        val current = rootInActiveWindow ?: return false
+        return try {
+            if (current.windowId != window || current.packageName?.toString() != observed.pkg) return false
+            val name = observed.miniProgram ?: return true
+            MiniProgramHeader(bounds, setOf(name), stillActive).match(current) == name
+        } finally {
+            current.recycle()
+        }
+    }
+
+    private fun isUnlocked(): Boolean = getSystemService(PowerManager::class.java).isInteractive &&
+        !getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    @Suppress("DEPRECATION")
+    private fun screenBounds(): Rect {
+        val display = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY) ?: return Rect()
+        val size = Point()
+        display.getRealSize(size)
+        return Rect(0, 0, size.x, size.y)
+    }
+
+    override fun onInterrupt() {
+        stop("无障碍服务已中断，读屏已停止")
+    }
+
+    override fun onUnbind(intent: Intent): Boolean {
+        disconnect()
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        disconnect()
+        worker.shutdownNow()
+        super.onDestroy()
+    }
+
+    private fun disconnect() {
+        host?.let { owner ->
+            if (owner.captureService === this) {
+                stop("无障碍服务已断开，读屏已停止")
+                owner.captureService = null
+            }
+        }
+        if (receiverRegistered) {
+            unregisterReceiver(screenOff)
+            receiverRegistered = false
+        }
+    }
+
+    companion object {
+        internal const val EXTRA_TOKEN = "com.emptor.collect.READ_TOKEN"
+        private const val CHANNEL = "capture-session"
+        private const val NOTIFICATION_ID = 1
+        private const val ACTIVE_EVENTS = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or AccessibilityEvent.TYPE_VIEW_CLICKED or
+            AccessibilityEvent.TYPE_VIEW_SCROLLED
+    }
+}
+
+class StopReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        (context.applicationContext as? CaptureServiceHost)?.captureService?.stopFromNotification(
+            intent.getStringExtra(CaptureService.EXTRA_TOKEN),
+        )
+    }
+}
+
+private fun nodeText(node: CaptureNode): Sequence<String> = sequence {
+    for (value in listOf(node.text, node.desc)) {
+        if (value.isNotBlank()) yield(value)
+    }
+    for (child in node.children) yieldAll(nodeText(child))
+}
+
+private fun previewSummary(root: CaptureNode): String? =
+    redactPreview(nodeText(root).distinct().take(12).joinToString("\n"))
+        .lineSequence().filter(String::isNotBlank).take(3).joinToString("\n") { it.take(100) }
+        .takeIf(String::isNotBlank)

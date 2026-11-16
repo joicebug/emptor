@@ -1,26 +1,66 @@
 package com.emptor.collect.service
 
+import com.emptor.collect.capture.CaptureBundle
+import com.emptor.collect.capture.CaptureBundleWriter
+import com.emptor.collect.capture.CaptureException
+import com.emptor.collect.capture.CaptureNode
+import com.emptor.collect.capture.CaptureSource
+import com.emptor.collect.capture.CaptureTree
+import com.emptor.collect.capture.requireSessionId
+import java.io.InputStream
+
 /**
- * 读屏开关的宿主：只做「读屏开 / 关」，不做后台常驻、不做开机自启。
- * 真实实现继承 AccessibilityService（首日由 C 补），这里先固定状态位与回调形状。
+ * C-side capture gate. The host applies D's session changes and screen-read commands.
+ * Call the file-writing method from the capture worker.
  */
-class ScreenCaptureService {
+class ScreenCaptureService(private val writer: CaptureBundleWriter) {
+    class ReadWindow internal constructor(internal val sessionId: String)
 
-    var screenReadEnabled: Boolean = false
-        private set
+    private var sessionId: String? = null
+    private var activeRead: ReadWindow? = null
 
-    /** 用户点「开启读屏」：注册事件，按 D 给的 session_id 采节点树。 */
-    fun start() {
-        screenReadEnabled = true
-        TODO("C：注册 TYPE_WINDOW_CONTENT_CHANGED / TYPE_VIEW_SCROLLED")
+    val screenReadEnabled: Boolean
+        @Synchronized get() = activeRead != null
+
+    @Synchronized
+    fun onSessionChanged(sessionId: String?) {
+        val next = sessionId?.let(::requireSessionId)
+        if (this.sessionId != next) {
+            this.sessionId = next
+            activeRead = null
+        }
     }
 
-    /** 关掉后会话仍在，只是不再从屏幕读取。 */
+    @Synchronized
+    fun start(sessionId: String): ReadWindow {
+        if (sessionId != this.sessionId) {
+            throw CaptureException("E_SESSION_MISSING", "读屏需要 D 的当前会话")
+        }
+        return ReadWindow(sessionId).also { activeRead = it }
+    }
+
+    @Synchronized
     fun stop() {
-        screenReadEnabled = false
+        activeRead = null
     }
 
-    fun onTreeCaptured(sessionId: String, nodesJson: String) {
-        // TODO(C)：白名单 7 字段序列化；节点 > 5000 或深度 > 60 写 truncated: true
+    fun onTreeCaptured(
+        window: ReadWindow,
+        sourceApp: String,
+        capturedAt: Long,
+        root: CaptureNode,
+        openScreenshot: (() -> InputStream)? = null,
+    ): CaptureBundle? = onTreeCaptured(window, sourceApp, capturedAt, CaptureTree(root), openScreenshot)
+
+    @Synchronized
+    fun onTreeCaptured(
+        window: ReadWindow,
+        sourceApp: String,
+        capturedAt: Long,
+        tree: CaptureTree,
+        openScreenshot: (() -> InputStream)? = null,
+    ): CaptureBundle? {
+        if (window !== activeRead) return null
+        return writer.writeTree(CaptureSource(window.sessionId, sourceApp, capturedAt), tree, openScreenshot)
     }
 }

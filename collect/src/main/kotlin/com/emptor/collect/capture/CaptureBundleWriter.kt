@@ -1,26 +1,223 @@
 package com.emptor.collect.capture
 
+import android.content.ContentResolver
+import android.net.Uri
+import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.Path
+import java.util.Comparator
+import java.util.UUID
 
 enum class SourceKind { IMAGE, TEXT, A11Y_TREE }
 
 enum class Trigger { USER_SHARE, USER_CAPTURE, USER_PASTE, AUTO_OBSERVE, AUTO_CAPTURE }
 
-data class CaptureRequest(
-    val sessionId: String,
+data class CaptureSource(
+    val sessionId: String?,
     val sourceApp: String,
-    val sourceKind: SourceKind,
-    val trigger: Trigger,
-    val uriOrText: String,
-    val masked: Boolean = false,
+    val capturedAt: Long = System.currentTimeMillis(),
 )
 
-/**
- * CaptureBundle 落盘（接口①）。
- * 字段以 contracts/schemas/capture_bundle.schema.json 为准；不做解析、不判页面类型、不去重。
- */
-class CaptureBundleWriter(private val materialsRoot: File) {
+data class CaptureBundle(val file: File, val truncated: Boolean = false)
 
-    fun write(req: CaptureRequest): File =
-        TODO("写 materials/<session_id>/<material_id>.json|.png|.txt + 元数据；>20MB 抛 E_TOO_LARGE")
+class CaptureException(val code: String, message: String) : IOException(message)
+
+private val SESSION_ID = Regex("""ses_[0-9]{8}_[a-z0-9]+""")
+
+internal fun requireSessionId(sessionId: String?): String {
+    if (sessionId == null || !SESSION_ID.matches(sessionId)) {
+        throw CaptureException("E_SESSION_MISSING", "需要 D 提供有效的会话 ID")
+    }
+    return sessionId
+}
+
+/** Writes input files under the app-private root shared with D for CaptureBundle handoff. */
+class CaptureBundleWriter(private val privateRoot: File) {
+
+    /** Call once on process startup, before starting any writer for this private root. */
+    fun cleanInterruptedWrites() {
+        val materials = File(privateRoot, "materials").toPath()
+        if (!Files.isDirectory(materials, NOFOLLOW_LINKS)) return
+        Files.newDirectoryStream(materials).use { sessions ->
+            for (session in sessions) {
+                if (SESSION_ID.matches(session.fileName.toString()) && Files.isDirectory(session, NOFOLLOW_LINKS)) {
+                    cleanSession(session)
+                }
+            }
+        }
+    }
+
+    private fun cleanSession(session: Path) {
+        Files.newDirectoryStream(session).use { entries ->
+            for (entry in entries) {
+                val name = entry.fileName.toString()
+                if (PENDING_DIR.matches(name) && Files.isDirectory(entry, NOFOLLOW_LINKS)) {
+                    Files.walk(entry).use { files ->
+                        files.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
+                    }
+                } else {
+                    val stem = PAYLOAD_FILE.matchEntire(name)?.groupValues?.get(1) ?: continue
+                    if (Files.isRegularFile(entry, NOFOLLOW_LINKS) &&
+                        !Files.exists(session.resolve("$stem.bundle.json"), NOFOLLOW_LINKS)
+                    ) Files.deleteIfExists(entry)
+                }
+            }
+        }
+    }
+
+    fun writeText(source: CaptureSource, text: String, trigger: Trigger = Trigger.USER_PASTE): CaptureBundle {
+        require(trigger == Trigger.USER_PASTE || trigger == Trigger.USER_SHARE)
+        return writeBundle(source, SourceKind.TEXT, trigger, "txt") { raw ->
+            writeUtf8(raw, text)
+            false
+        }
+    }
+
+    /** Copy while the calling activity still holds the URI grant. Call from a worker thread. */
+    fun writeImage(
+        source: CaptureSource,
+        resolver: ContentResolver,
+        uri: Uri,
+        trigger: Trigger,
+        declaredMimeType: String? = null,
+    ): CaptureBundle {
+        requireSessionId(source.sessionId)
+        val mimeType = resolver.getType(uri)?.takeUnless { it == "image/*" || it == "application/octet-stream" }
+        return writeImage(source, mimeType ?: declaredMimeType, trigger) {
+            resolver.openInputStream(uri) ?: throw IOException("无法读取图片 URI")
+        }
+    }
+
+    fun writeImage(
+        source: CaptureSource,
+        mimeType: String?,
+        trigger: Trigger,
+        openImage: () -> InputStream,
+    ): CaptureBundle {
+        require(trigger in IMAGE_TRIGGERS)
+        requireSessionId(source.sessionId)
+        val extension = when (mimeType?.lowercase()) {
+            "image/jpeg" -> "jpg"
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            "image/heic" -> "heic"
+            "image/heif" -> "heif"
+            else -> throw CaptureException("E_INVALID_ACTION", "不支持的图片类型")
+        }
+        return writeBundle(source, SourceKind.IMAGE, trigger, extension) { raw ->
+            copyRaw(raw, openImage)
+            false
+        }
+    }
+
+    /** The optional PNG must use the same window snapshot and coordinate space as the tree. */
+    fun writeTree(
+        source: CaptureSource,
+        root: CaptureNode,
+        openScreenshot: (() -> InputStream)? = null,
+    ): CaptureBundle = writeTree(source, CaptureTree(root), openScreenshot)
+
+    fun writeTree(
+        source: CaptureSource,
+        observed: CaptureTree,
+        openScreenshot: (() -> InputStream)? = null,
+    ): CaptureBundle = writeBundle(source, SourceKind.A11Y_TREE, Trigger.AUTO_OBSERVE, "json", openScreenshot) { raw ->
+        val tree = CaptureTreeJson().serialize(observed.root)
+        if (observed.truncated) tree.put("truncated", true)
+        writeUtf8(raw, tree.toString())
+        tree.getBoolean("truncated")
+    }
+
+    private fun writeBundle(
+        source: CaptureSource,
+        kind: SourceKind,
+        trigger: Trigger,
+        extension: String,
+        openScreenshot: (() -> InputStream)? = null,
+        writeRaw: (File) -> Boolean,
+    ): CaptureBundle {
+        val sessionId = requireSessionId(source.sessionId)
+        require(source.sourceApp.isNotBlank()) { "source_app 不能为空" }
+        require(source.capturedAt >= 0) { "captured_at 必须是非负毫秒时间戳" }
+
+        val relativeDir = "materials/$sessionId"
+        val sessionDir = File(privateRoot, relativeDir)
+        Files.createDirectories(sessionDir.toPath())
+        val staging = Files.createTempDirectory(sessionDir.toPath(), ".pending-").toFile()
+        val stem = "cap_" + UUID.randomUUID()
+        val raw = File(staging, "$stem.$extension")
+        val bundle = File(staging, "$stem.bundle.json")
+        val screenshot = openScreenshot?.let { File(staging, "$stem.png") }
+        val published = mutableListOf<File>()
+        try {
+            val truncated = writeRaw(raw)
+            val metadata = JSONObject()
+                .put("schema_version", "1.0")
+                .put("session_id", sessionId)
+                .put("source_app", source.sourceApp)
+                .put("captured_at", source.capturedAt)
+                .put("source_kind", kind.name)
+                .put("trigger", trigger.name)
+                .put("raw_path", "$relativeDir/" + raw.name)
+                .put("masked", 0)
+            if (screenshot != null) {
+                copyRaw(screenshot, openScreenshot)
+                metadata.put("screenshot_path", "$relativeDir/" + screenshot.name)
+            }
+            if (truncated) metadata.put("truncated", true)
+            bundle.writeText(metadata.toString())
+
+            for (payload in listOfNotNull(raw, screenshot)) {
+                val target = File(sessionDir, payload.name)
+                Files.move(payload.toPath(), target.toPath())
+                published.add(target)
+            }
+            val result = File(sessionDir, bundle.name)
+            Files.move(bundle.toPath(), result.toPath(), ATOMIC_MOVE)
+            return CaptureBundle(result, truncated)
+        } catch (failure: Exception) {
+            published.forEach { it.delete() }
+            throw failure
+        } finally {
+            staging.listFiles().orEmpty().forEach { it.delete() }
+            staging.delete()
+        }
+    }
+
+    private fun writeUtf8(target: File, text: String) {
+        if (text.length > MAX_FILE_BYTES) throw tooLarge()
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        if (bytes.size > MAX_FILE_BYTES) throw tooLarge()
+        target.writeBytes(bytes)
+    }
+
+    private fun copyRaw(target: File, open: () -> InputStream) {
+        open().use { input ->
+            target.outputStream().use { output ->
+                val buffer = ByteArray(8 * 1024)
+                var total = 0L
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > MAX_FILE_BYTES) throw tooLarge()
+                    output.write(buffer, 0, count)
+                }
+            }
+        }
+    }
+
+    private fun tooLarge() = CaptureException("E_TOO_LARGE", "单文件不得超过 20 MiB")
+
+    private companion object {
+        const val MAX_FILE_BYTES = 20 * 1024 * 1024
+        val IMAGE_TRIGGERS = setOf(Trigger.USER_SHARE, Trigger.USER_CAPTURE, Trigger.AUTO_CAPTURE)
+        val PENDING_DIR = Regex("""\.pending-[0-9]+""")
+        val PAYLOAD_FILE = Regex("""(cap_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.(?:jpg|png|webp|heic|heif|txt|json)""")
+    }
 }

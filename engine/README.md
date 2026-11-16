@@ -36,9 +36,26 @@ engine/src/main/kotlin/com/emptor/engine/
              ViewBuilder.kt         入口：按 source_kind 分发三条路径
   api/       EngineApi.kt          A 侧接口 + ConfirmPoint + EngineResult
              EngineApiImpl.kt      接口④ 实现（会话 / 送料 / 材料 / 任务已真实现）
+engine/src/test/kotlin/com/emptor/engine/store/MaterialStoreTest.kt   纯 JVM 单测（9 例）
+engine/src/test/kotlin/com/emptor/engine/view/                       ② 的单测（17 例）
 ```
 
 `compare/`（⑤）还没建目录，按《项目约定》的六步顺序往后做。
+
+## 圈① 进度（2026-11-12，代码在 `d-engine`）
+
+**2026-11-12 23:27 实测**：`:engine:testDebugUnitTest` 26 例全过（9 例 ingest ＋ 17 例 view）（JDK 17 ＋ AGP 8.7.3 ＋ Gradle 8.9，跑法见 `docs/plan/工程初始化.md` §7）。首次真编译还揪出两个从未被编译暴露的错：`ModelClient` 的 KDoc 里 `prompts/*.md` 触发 Kotlin 嵌套块注释、`MaterialStore` 漏声明 `indexFile`。整包 `:app:assembleDebug` 也已在本机跑通（55 s，2026-11-16）。
+
+| 能力 | 实现 | 验收点 |
+|---|---|---|
+| sha256 | 8 KB 流式 `MessageDigest`，禁 `readAllBytes` | 单测用 `"abc"` 公开向量 |
+| 落盘 | `<rootDir>/materials/<session_id>/<material_id>.<ext>`，元数据同目录 `.bundle.json` | 单测断言 raw／bundle／`index.json` |
+| 去重 | 同会话 sha256 命中返回已有材料；跨会话不判重 | 两个单测分别覆盖 |
+| seq | 按会话各自从 1 递增 | 单测覆盖 1,2,3 |
+| 错误码 | 会话缺失 / 超 20 MB / 哈希不符；超限不留半截文件 | 单测覆盖三条 |
+| A 送料 | `submitMaterials` → `stageText` / `stageImage` → 同一 `register` | 待装机验（需 Android 运行时） |
+
+未做：Room 索引（P15）、View 组装（圈②）、pHash 近似去重、`E_MASK_INCOMPLETE`。
 
 数据表（Room，单数小写）：`material` / `point` / `finding` / `user_event` / `export_pkg`，外加一张 `dup_counter` 计数表。字段以 `contracts/schemas/` 与《项目约定》4.1 为准。
 
