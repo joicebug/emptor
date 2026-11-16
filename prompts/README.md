@@ -6,10 +6,10 @@ B 只交文件，不写代码，不参与运行时。D 在调模型前加载这�
 
 | 路径 | 内容 | 版本 |
 |---|---|---|
-| `extract.md` | 抽取提示词：View → point JSON（接口③） | v1.0 |
-| `verify.md` | 查证提示词：points + 抓取正文 → 发现候选（S9，契约待定） | v1.0 |
-| `confirm_points.md` | 确认点生成提示词：findings + 画像 → 确认点候选（S12） | v1.0 |
-| `rules/six-class.md` | 六维 26 条确认点判定条件（清单 #6） | v1.0 |
+| `extract.md` | 抽取提示词：View → point JSON（接口③） | v1.1 |
+| `verify.md` | 查证提示词：points + 抓取正文 → 发现候选（S9，契约待定） | v1.1 |
+| `confirm_points.md` | 确认点生成提示词：findings + 画像 → 确认点候选（S12） | v1.1 |
+| `rules/six-class.md` | 六维 26 条确认点判定条件（清单 #6） | v1.1 |
 | `rules/banned_words.txt` | 违禁词表（拦），38 词 + 灰名单 + 放行词 | v1.0 |
 | `rules/trade-signals.md` | 交易信号词表与三级筛选阈值（清单 #8） | v1.0 |
 | `phrasing/sendable.md` | 可发送话术：六维 × 两场景 30 组 + 兜底 | v1.0 |
@@ -51,13 +51,28 @@ B 的交付物已齐（三份提示词、六类判定、违禁词、话术、交
 | 抓取正文的裁剪策略 | D | 现在不假设正文长度，长正文可能吃满上下文 | 等 |
 | 六类判定规则的回灌 | B | `confirm_points.md` 与 `rules/six-class.md` 已有映射，等 S9 的 `findings` 四类落定后补全 | 部分 |
 | 真实截图校准 | B + C | `rules/trade-signals.md` 的阈值是拍脑袋的初值 | 待调参 |
-| 三份 fixture 的 `points` 与本文口径对齐 | D | 见下「与 fixture 的两处差异」 | 待裁决 |
+| ~~三份 fixture 的 `points` 与本文口径对齐~~ | ~~D~~ | 已在 `db65120` 对齐 | **已解决** |
 
-## 与 fixture 的两处差异（需要 D 改，B 不动 `contracts/`）
+## 与 fixture 的两处差异（已由 D 解决，2026-11-16）
 
-1. `points/mt_0002.points.json` 把「无发票」记成 `state=VALUE`。按《项目约定》§1 与 `extract.md` §4.1，「无发票」是材料明说不具备 → 应为 `NONE`。
-2. `confirm_points.json` 的 `cp_0003`（发货时间没有约定）`severity=1`。按 `rules/six-class.md` 的 UNTIL-1，发货时限影响收货与维权起算，应为 `2`。
+评审提交 `db65120` 已按 B 的意见改好，`check_contracts.py` 仍 `OK`：
 
-两处都不影响 schema 校验（`check_contracts.py` 只核形状与 quote），但会让「提示词输出 = fixture 期望」这条验收口径对不上。fixture 是四个人的共同底稿，改它要先改 schema、再改 fixture、再跑校验（`AGENTS.md` §5），所以由 D 决定改不改；B 这边先按《项目约定》写。
+1. `points/mt_0002.points.json` 的「无发票」`state`：`VALUE` → `NONE`（与 `extract.md` §4.1 一致）。
+2. `confirm_points.json` / `summaries/ready.json` 的 `cp_0003` `severity`：`1` → `2`（与 `six-class.md` UNTIL-1 一致）。
 
-另外：`fixture` 的三份 points 是**形状样例，不是完备性基准**——按 `extract.md` 的拆点规则，真实模型会抽出比 fixture 更多的点（例如 mt_0002 的「成色：99新」「快门数：未标注」应当出点）。验收看「规则是否被遵守」，不看「点数是否相等」。
+同一提交还补了 `points.schema.json` 的 `state` 四态描述、把 `view.schema.json` 的 `page_kind` 缺省口径改成「按 `OTHER`，不许模型猜」——后者原本就是 `extract.md` §1 第 2 条的写法，现在契约里也有依据了。
+
+仍然成立的一条：`fixture` 的三份 points 是**形状样例，不是完备性基准**——按 `extract.md` 的拆点规则，真实模型会抽出比 fixture 更多的点（例如 mt_0002 的「成色：99新」「快门数：未标注」应当出点）。验收看「规则是否被遵守」，不看「点数是否相等」。
+
+## 评审意见的落实（`docs/plan/评审_B提示词分支_20261116.md`）
+
+| 条目 | 处置 | 落在哪 |
+|---|---|---|
+| P0-1 示例里写枚举占位符 | 已改：输入示例换成具体值 `A11Y_TREE` / `CHAT`，枚举另起一行写；同病另修 `verify.md` §4 与 `confirm_points.md` §1 的两处 | `extract.md` §1 |
+| P0-2「不许包一层」写反 | 已改：顶层就是这个对象本身，`{"points": {…}}` / `{"data": {…}}` 都不许 | `extract.md` §2 |
+| P1-2 `grade` 的去处 | 已加一句「`grade` 只给 D 分层用，不进任何契约文件」 | `verify.md` §4 |
+| P1-3 `profile` 字段名 | **未改**，等 P13 定结构；先补了「取值是 `risk` 不是 `dim`」的说明 | `confirm_points.md` §1 |
+| P1-1 `page_kind` 缺省 | B 侧无需改（原本就写了按 `OTHER`），D 已改 schema 描述 | — |
+
+
+

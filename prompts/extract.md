@@ -1,6 +1,6 @@
 # 抽取提示词
 
-> 版本 v1.0 · 2026-11-16 · 六维定义、四种形态的边界、拆点与子矩形规则定稿；补 8 组 few-shot（表格参数区 / 付款凭证 / 模糊量词 / 遮盖块）。输出结构严格对齐 `contracts/schemas/points.schema.json` 1.0，未改任何字段。负责人 B，对应《技术框架》S8、接口③。
+> 版本 v1.1 · 2026-11-16 · 按 D 的评审（`docs/plan/评审_B提示词分支_20261116.md`）修 P0 两处：输入示例里的 `kind` / `page_kind` 换成具体值、把「不许包一层」那句写正。其余同 v1.0：六维定义、四种形态边界、拆点与子矩形规则、8 组 few-shot。输出结构严格对齐 `contracts/schemas/points.schema.json` 1.0，未改任何字段。负责人 B，对应《技术框架》S8、接口③。
 
 ## 0　一句话
 
@@ -15,13 +15,15 @@ D 传给你一份 View（接口②），它是这份材料**唯一**的可读形
 ```json
 {
   "material_id": "mt_0007",
-  "kind": "IMAGE | TEXT | A11Y_TREE",
+  "kind": "A11Y_TREE",
   "width": 1080, "height": 2400,
   "extractor_version": "a11y-1.0",
-  "page_kind": "PRODUCT | CHAT | PAYMENT | OTHER",
+  "page_kind": "CHAT",
   "items": [{"text": "…", "box": [61.2, 22.4, 78.0, 26.1], "align": "LEFT", "depth": 3, "vid": "price_tv"}]
 }
 ```
+
+上面是**一份具体的输入**，不是模板：`kind` 只会是 `IMAGE` / `TEXT` / `A11Y_TREE` 三者之一，`page_kind` 只会是 `PRODUCT` / `CHAT` / `PAYMENT` / `OTHER` 四者之一。读到的值是什么就按什么处理，**不要照抄这段示例里的字面量**。
 
 四条读输入的规矩：
 
@@ -54,7 +56,7 @@ D 传给你一份 View（接口②），它是这份材料**唯一**的可读形
 **字段只允许这五个**：`schema_version` / `material_id` / `page_kind` / `points` / `unreadable`；点里只允许 `dim` / `state` / `value_raw` / `quote` / `box`。
 
 - 不许输出 `verifiable`、`conf`、`page_type`、`point_id`、`questions`、`summary`——《技术框架》S8 的样例里有 `verifiable` / `conf`，那是旧稿，**以契约 schema 为准**。
-- 不许把 JSON 包成 `{"points": …}` 以外的形状，不许 `points` 为 `null`（空结果写 `[]`）。
+- **顶层就是这个对象本身，不许再包一层**：不许 `{"points": {…}}`，也不许 `{"data": {…}}`、`{"result": …}`；`points` 也不许是 `null`（空结果写 `[]`）。
 - `schema_version` 恒为 `"1.0"`；`material_id` 原样回填输入值。
 
 ## 3　六个维度（dim）
@@ -373,4 +375,4 @@ points: [
 
 - **v1.0**（2026-11-16）：六维定义、state 边界表、拆点 8 条、子矩形算法、8 组 few-shot 定稿；对齐 `points.schema.json` 1.0。
 - 待办（列进 `prompts/tests/cases.md`，按 B 的节奏补）：课程／服务类术语表（§6.3 允许的措辞补充）；多材质混排页面（聊天里贴图）的切点；`page_kind=PAYMENT` 的更多版式。
-- 与 fixture 的差异：`contracts/fixtures/used-camera/points/mt_0002.points.json` 把「无发票」记成 `VALUE`，本文按《项目约定》§1 记 `NONE`。fixture 归 D 改，已记进 `prompts/README.md` 的待裁决项。
+- 与 fixture 已对齐（2026-11-16）：D 在 `db65120` 把 `points/mt_0002.points.json` 的「无发票」由 `VALUE` 改为 `NONE`，与本文 §4.1 一致；无需再提。

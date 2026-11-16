@@ -33,7 +33,7 @@
 
 **还卡在别人手上**：白名单域名（D）、`verify_input` 契约（D，P13）、真实截图校准（B+C）。详见 `prompts/README.md` 末节。
 
-**要跟 D 提的两处 fixture 差异**：「无发票」应为 `NONE` 而非 `VALUE`；`cp_0003` 的 `severity` 应为 2。B 不改 `contracts/`。
+**评审已落实**（`docs/plan/评审_B提示词分支_20261116.md`，2026-11-16）：P0-1 枚举占位符、P0-2「不许包一层」写反、P1-2 `grade` 说明，三处已改到 v1.1；P1-3 的 `profile` 字段名等 P13。D 已按 B 的意见把 fixture 两处改好（「无发票」→`NONE`、`cp_0003` severity→2），B 不用再提。
 
 ## 首日（半天）
 

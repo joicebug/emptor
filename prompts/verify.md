@@ -1,6 +1,6 @@
 # 查证提示词
 
-> 版本 v1.0 · 2026-11-16 · 输入输出结构定稿（`verify_input` / `candidates`，待 D 转成 schema，见 `docs/plan/待决问题.md` P13）；补「事实型 vs 观点型」12 组边界、四类发现的判据、出处等级。负责人 B，对应《技术框架》S9、S10。
+> 版本 v1.1 · 2026-11-16 · 按 D 的评审修 P1-2：§4 示例改具体值、补一句「`grade` 只给 D 分层用，不进任何契约文件」。其余同 v1.0：输入输出结构（`verify_input` / `candidates`，待 D 转成 schema，见 `docs/plan/待决问题.md` P13）、事实/观点 12 组边界、四类判据、出处等级。负责人 B，对应《技术框架》S9、S10。
 
 ## 0　一句话
 
@@ -75,10 +75,10 @@
 {
   "candidates": [
     {
-      "type": "CONTRADICTION | ABSENCE | DEVIATION | MISMATCH",
+      "type": "CONTRADICTION",
       "statement": "该店铺未出现在官方公布的授权名单中（名单页抓取于 2026-11-14）",
-      "impact": "USAGE | MONEY | REFUND | PRIVACY",
-      "grade": "IN_MATERIAL | STRONG | WEAK",
+      "impact": "REFUND",
+      "grade": "STRONG",
       "refs": [
         {"kind": "material", "material_id": "mt_0002", "quote": "官方授权店", "box": [6.0, 30.0, 40.0, 34.0]},
         {"kind": "web", "url": "https://www.sony.com.cn/dealer", "fetched_at": 1762821000000,
@@ -89,9 +89,13 @@
 }
 ```
 
+上面是**一条具体的候选**，不是模板。取值只可能是：`type` ∈ `CONTRADICTION` / `ABSENCE` / `DEVIATION` / `MISMATCH`，`impact` ∈ `USAGE` / `MONEY` / `REFUND` / `PRIVACY`，`grade` ∈ `IN_MATERIAL` / `STRONG` / `WEAK`——**不要照抄示例里的字面量**。
+
 - 只输出这个 JSON，不要解释文字、不要 Markdown 围栏。
 - `candidates` 可以为空数组；**空是合法结果**，不要为了凑数编一条。
 - 不要输出 `finding_id` / `session_id` / `version` / `state`——那些由 D 分配。
+- **`grade` 只给 D 分层用，不进任何契约文件**：`finding.schema.json` 里没有这个字段，D 按 §4.3 分流后就不带它了，别以为漏了。
+
 
 ### 4.1　四个 type 的判据
 

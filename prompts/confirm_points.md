@@ -1,6 +1,6 @@
 # 确认点生成提示词
 
-> 版本 v1.0 · 2026-11-16 · 减法规则补阈值、severity 校准与画像三信号；输出结构定稿（不含 `point_id` / `status`，由 D 分配）。负责人 B，对应《技术框架》S12、接口④。
+> 版本 v1.1 · 2026-11-16 · 按 D 的评审：§1 的 `scene` 示例改具体值、补 `profile` 取值是 `risk` 而非 `dim` 的说明（字段名等 P13）。其余同 v1.0：减法规则与阈值、severity 校准、画像三信号、输出结构（不含 `point_id` / `status`，由 D 分配）。负责人 B，对应《技术框架》S12、接口④。
 
 ## 0　一句话
 
@@ -22,13 +22,13 @@
      ]}
   ],
   "profile": {"top_dims": ["REFUND"], "skipped_dims": ["USAGE"], "wrong_dims": []},
-  "scene": "INDIVIDUAL | MERCHANT | UNKNOWN"
+  "scene": "INDIVIDUAL"
 }
 ```
 
 - `findings` 是 **D 已校验通过**的发现，refs 里的 quote 都核过；你不许改 refs，也不许引用不在输入里的出处。
-- `profile` 只有维度权重，没有原始文本；冷启动时三项都是空数组。
-- `scene` 由材料判：`INDIVIDUAL`（个人卖家）／`MERCHANT`（商家、平台自营）／`UNKNOWN`（判不出来）。
+- `profile` 只有维度权重，没有原始文本；冷启动时三项都是空数组。取值是 `risk`（`USAGE` / `MONEY` / `REFUND` / `PRIVACY`），不是 `dim`——字段名待 D 在 P13 定，在那之前照这里读。
+- `scene` 由材料判，只会是 `INDIVIDUAL`（个人卖家）／`MERCHANT`（商家、平台自营）／`UNKNOWN`（判不出来）三者之一；示例里是具体值，不是占位符。
 
 ## 2　输出
 
@@ -186,4 +186,4 @@
 
 - **v1.0**（2026-11-16）：减法阈值、severity 校准四条、title/suggestion 硬约束、两套场景卡、画像三信号、排序规则。
 - 待办：`findings` 四类到确认点的映射表（等 S9 契约）；`PRIVACY` 类确认点在二手场景的话术（现在借 `sendable.md` §3 的两条）；课程／服务类的场景卡（等术语表）。
-- 与 fixture 的差异：`cp_0003`（发货时间）`severity=1`，按 UNTIL-1 应为 2，已记进 `prompts/README.md` 待裁决。
+- 与 fixture 已对齐（2026-11-16）：`cp_0003`（发货时间）的 `severity` 已由 D 从 1 改为 2，与 UNTIL-1 一致。
