@@ -44,7 +44,10 @@
       "required": ["dim", "state", "value_raw", "quote", "box"],
       "properties": {
         "dim": { "enum": ["WHO", "WHAT", "COND", "UNTIL", "MONEY", "BASIS"] },
-        "state": { "enum": ["VALUE", "NONE", "MISSING", "UNVERIFIABLE"] },
+        "state": {
+          "enum": ["VALUE", "NONE", "MISSING", "UNVERIFIABLE"],
+          "description": "VALUE=材料给出了值；NONE=材料明确说不具备/不支持/不提供（仍要有 quote 与 value_raw）；MISSING=整份材料没提该维度（value_raw/quote/box 全为 null）；UNVERIFIABLE=提了但无法证伪（主观评价、口头保证、无凭证自述）"
+        },
         "value_raw": {
           "anyOf": [{ "type": "string" }, { "type": "null" }],
           "description": "原话，不做换算：写「七天」，不写 7"

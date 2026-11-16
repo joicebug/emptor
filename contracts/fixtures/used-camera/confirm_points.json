@@ -52,7 +52,7 @@
       "title": "发货时间没有约定",
       "dim": "UNTIL",
       "risk": "USAGE",
-      "severity": 1,
+      "severity": 2,
       "suggestion": "付款后多久发货？发什么快递？",
       "status": "PENDING",
       "anchors": [

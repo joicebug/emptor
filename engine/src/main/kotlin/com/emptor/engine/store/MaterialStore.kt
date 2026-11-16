@@ -1,6 +1,12 @@
 package com.emptor.engine.store
 
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.InputStream
+import java.security.MessageDigest
 
 /** 一条材料入库后的最小视图；完整字段见 contracts/schemas/capture_bundle.schema.json。 */
 data class Material(
@@ -11,21 +17,502 @@ data class Material(
     val state: String,      // STAGING / PROMOTED / DELETED
     val seq: Int,
     val sha256: String,
+    /** 采集时刻（毫秒），给 A 的 `MaterialInfo.capturedAt`；排序仍用 [seq]。 */
+    val capturedAt: Long = 0L,
+    /** PRODUCT / CHAT / PAYMENT / OTHER；A 送来的材料拿不到就是 null。 */
+    val pageKind: String? = null,
+    /** 原图宽高（像素）；TEXT 材料为 null。接口② 组装 View 时要用它算百分比、判对齐。 */
+    val width: Int? = null,
+    val height: Int? = null,
+)
+
+/** 一次 [MaterialStore.ingestPending] 的结果：扫到几条新的、几条早已入库、哪几条坏了。 */
+data class PendingScan(
+    val ingested: Int,
+    val skipped: Int,
+    val failed: List<String>,
 )
 
 /**
  * 落盘 + 指纹 + 去重（《技术框架》S1–S4）。
- * 文件在私有目录，元数据在 Room；两者用 material_id 关联。
+ *
+ * 目录结构（`materialsDir` 是 App 私有 `files/` 下的一个子目录）：
+ * ```
+ * <materialsDir>/index.json                          ← 索引快照，第二步换成 Room
+ * <materialsDir>/materials/<session_id>/<mt_xxxx>.png|.json|.txt
+ * <materialsDir>/materials/<session_id>/<mt_xxxx>.bundle.json   ← 补全后的元数据
+ * ```
+ *
+ * 两条入库路径（C 的采集器、A 的选图/分享/粘贴）走**同一个** [register]，
+ * 规则只有一套：>20 MB 拒绝、sha256 流式算、同会话按 sha256 去重、seq 会话内单调递增。
+ * 跨会话不判重——同一个人把同一张截图发给两个会话，是两条独立材料。
+ *
+ * 线程模型：所有写操作 `synchronized`。一次会话的入库频率极低，不值得为并发做更细的锁。
+ *
+ * @param sessionExists 会话是否已由 [SessionStore.create] 建立。C 或 A 拿一个自己编的
+ *   session_id 来送料必须报 E_SESSION_MISSING，不许顺手建一个新会话（项目约定 §2.2）。
  */
-class MaterialStore(private val materialsDir: File) {
+class MaterialStore(
+    private val materialsDir: File,
+    private val sessionExists: (String) -> Boolean = { true },
+) {
+
+    /** 索引快照；第二步换 Room 后这里整块删掉，公开签名不动。 */
+    private val indexFile: File
+        get() = File(materialsDir, "index.json")
+
+    /**
+     * [ingestPending] 的内存去重表：bundle 绝对路径 → 文件指纹（mtime × 31 + size）。
+     * 只要 C 不改写这份 bundle 就不再重复解析；进程重启后首扫重读一次，靠 sha256 去重兜底。
+     */
+    private val importedBundles = HashMap<String, Long>()
 
     /** 8 KB 缓冲流式喂 MessageDigest，一遍读完成两件事；不许 readAllBytes()。 */
-    fun sha256(file: File): String = TODO("8KB buffer + MessageDigest('SHA-256')")
+    fun sha256(file: File): String {
+        if (!file.isFile) {
+            throw EngineFailure(ErrorCode.NOT_FOUND, "文件不存在：${file.name}")
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(BUFFER_SIZE)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                if (read == 0) continue
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().toHex()
+    }
 
     /** 同会话内按 sha256 去重；跨会话不判重，索引不加 UNIQUE。 */
+    @Synchronized
     fun findDuplicate(sessionId: String, sha256: String): String? =
-        TODO("SELECT material_id FROM material WHERE session_id=? AND sha256=? LIMIT 1")
+        readIndex().firstOrNull {
+            it.sessionId == sessionId && it.sha256 == sha256.lowercase() && it.state != STATE_DELETED
+        }?.materialId
 
-    /** 解析 CaptureBundle，复制字节，算哈希，分配 seq，入库写 STAGING。 */
-    fun ingest(bundle: File): Material = TODO("E_TOO_LARGE / E_SESSION_MISSING / E_HASH_MISMATCH 在这里抛")
+    /**
+     * 解析 CaptureBundle，复制字节，算哈希，分配 seq，入库写 STAGING。
+     *
+     * `raw_path` 先按私有根解析、再按 bundle 所在目录解析（C 在**自己的**目录里写 bundle
+     * 与原文件，还没入库）；入库后元数据里的 `raw_path` 统一改写成
+     * `materials/<session_id>/<material_id>.<ext>`。
+     *
+     * 去重命中时**不报错**：返回已有的 [Material]，字节不重复落盘。
+     */
+    @Synchronized
+    fun ingest(bundleFile: File): Material {
+        val meta = BundleJson.read(bundleFile)
+        if (meta.sessionId.isBlank()) {
+            throw EngineFailure(ErrorCode.SESSION_MISSING, "CaptureBundle 没有 session_id；会话必须由 createSession 创建")
+        }
+        val raw = resolveRaw(bundleFile, meta.rawPath)
+        if (!raw.isFile) {
+            throw EngineFailure(ErrorCode.NOT_FOUND, "raw_path 指向的文件不存在：${meta.rawPath}")
+        }
+        val material = register(meta, extensionFor(meta.sourceKind)) { FileInputStream(raw) }
+
+        // 节点树材料同时存一份截图，供 A 的高亮（getAnchorImage）；IMAGE 材料不需要
+        meta.screenshotPath?.let { path -> attachScreenshot(bundleFile, path, material) }
+        return material
+    }
+
+    /**
+     * 扫 C 采集侧写进共享私有根目录、但还没入库的 bundle，逐条走 [ingest]。
+     *
+     * C 只按契约把 `materials/<session_id>/<stem>.bundle.json` 写到私有根里，**不调 D 的代码**；
+     * 这里由 D 自己发现并消费——交接物始终是文件，不是方法调用（AGENTS.md §4.2）。
+     *
+     * 幂等靠 `material_id`：已在索引里的 bundle 一律跳过，所以重复调用、以及 D 入库后
+     * 回写的 `<material_id>.bundle.json` 都不会被二次入库。单条坏料（半截包、哈希不符、
+     * 超限）不会中断整次扫描，记进 [PendingScan.failed] 等 C 修好重写。
+     */
+    @Synchronized
+    fun ingestPending(): PendingScan {
+        val root = File(materialsDir, META_ROOT)
+        if (!root.isDirectory) return PendingScan(0, 0, emptyList())
+        val indexed = readIndex().mapTo(HashSet()) { it.materialId }
+        var ingested = 0
+        var skipped = 0
+        val failed = mutableListOf<String>()
+        root.listFiles { dir -> dir.isDirectory }
+            ?.sortedBy { it.name }
+            ?.forEach { dir ->
+                dir.listFiles { file -> file.isFile && file.name.endsWith(BUNDLE_SUFFIX) }
+                    ?.sortedBy { it.name }
+                    ?.forEach { bundleFile ->
+                        // 同一份 bundle 没被 C 改写就不再解析、不再读原图（list/get 会被 A 频繁调）
+                        val stamp = stampOf(bundleFile)
+                        if (importedBundles[bundleFile.path] == stamp) {
+                            skipped++
+                            return@forEach
+                        }
+                        val meta = try {
+                            BundleJson.read(bundleFile)
+                        } catch (_: EngineFailure) {
+                            failed += bundleFile.name
+                            return@forEach
+                        }
+                        if (meta.materialId != null && meta.materialId in indexed) {
+                            importedBundles[bundleFile.path] = stamp
+                            skipped++
+                            return@forEach
+                        }
+                        try {
+                            val material = ingest(bundleFile)
+                            if (material.materialId in indexed) {
+                                // 同会话同 sha256：C 重写了旧 bundle，或上次已入库——不重复占 seq
+                                skipped++
+                            } else {
+                                indexed += material.materialId
+                                ingested++
+                            }
+                            importedBundles[bundleFile.path] = stamp
+                        } catch (_: EngineFailure) {
+                            failed += bundleFile.name
+                        }
+                    }
+            }
+        return PendingScan(ingested, skipped, failed)
+    }
+
+    private fun stampOf(file: File): Long = file.lastModified() * 31 + file.length()
+
+    /**
+     * A 前端送来的纯文本落盘（粘贴 / 手输）。与 C 的 TEXT 材料同格式。
+     */
+    fun stageText(
+        sessionId: String,
+        sourceApp: String,
+        text: String,
+        trigger: String,
+        masked: Boolean = false,
+    ): Material = stageBytes(
+        sessionId = sessionId,
+        sourceApp = sourceApp,
+        sourceKind = KIND_TEXT,
+        extension = "txt",
+        bytes = text.toByteArray(Charsets.UTF_8),
+        trigger = trigger,
+        masked = masked,
+    )
+
+    /**
+     * A 前端送来的图片字节落盘（选图 / 系统分享）。`bytes` 由调用方从 `content://` 读好再传，
+     * 引擎不碰 ContentResolver——那需要 Context，是 `:app` 的事。
+     */
+    fun stageImage(
+        sessionId: String,
+        sourceApp: String,
+        bytes: ByteArray,
+        trigger: String,
+        masked: Boolean = false,
+        width: Int? = null,
+        height: Int? = null,
+    ): Material = stageBytes(
+        sessionId = sessionId,
+        sourceApp = sourceApp,
+        sourceKind = KIND_IMAGE,
+        extension = "png",
+        bytes = bytes,
+        trigger = trigger,
+        masked = masked,
+        width = width,
+        height = height,
+    )
+
+    /** C 采集来的节点树（A11Y_TREE）由 [ingest] 走文件；这里只给测试和迁移脚本用。 */
+    fun stageBytes(
+        sessionId: String,
+        sourceApp: String,
+        sourceKind: String,
+        extension: String,
+        bytes: ByteArray,
+        trigger: String,
+        masked: Boolean = false,
+        width: Int? = null,
+        height: Int? = null,
+        capturedAt: Long = System.currentTimeMillis(),
+    ): Material {
+        if (sourceKind !in BundleMeta.SOURCE_KINDS) {
+            throw EngineFailure(ErrorCode.INVALID_ACTION, "source_kind 不合法：$sourceKind")
+        }
+        if (trigger !in BundleMeta.TRIGGERS) {
+            throw EngineFailure(ErrorCode.INVALID_ACTION, "trigger 不合法：$trigger")
+        }
+        if (sessionId.isBlank()) {
+            throw EngineFailure(ErrorCode.SESSION_MISSING, "sessionId 为空；会话必须由 createSession 创建")
+        }
+        val meta = BundleMeta(
+            sessionId = sessionId,
+            sourceApp = sourceApp,
+            capturedAt = capturedAt,
+            sourceKind = sourceKind,
+            trigger = trigger,
+            masked = if (masked) 1 else 0,
+            width = width,
+            height = height,
+        )
+        return register(meta, extension) { ByteArrayInputStream(bytes) }
+    }
+
+    @Synchronized
+    fun material(materialId: String): Material? = readIndex().firstOrNull { it.materialId == materialId }
+
+    @Synchronized
+    fun bySession(sessionId: String): List<Material> =
+        readIndex().filter { it.sessionId == sessionId && it.state != STATE_DELETED }.sortedBy { it.seq }
+
+    /** 补全元数据里的 `screenshot_path`：把截图拷进私有目录并回写 bundle。 */
+    private fun attachScreenshot(bundleFile: File, path: String, material: Material) {
+        val shot = resolveRaw(bundleFile, path)
+        if (!shot.isFile) return // 截图是可选的，缺了不影响材料本身；A 拿到 E_NO_IMAGE 会走文字兜底
+        val dir = sessionDir(material.sessionId)
+        val extension = shot.extension.ifBlank { "png" }
+        val target = File(dir, "${material.materialId}.shot.$extension")
+        shot.copyTo(target, overwrite = true)
+        val metaFile = File(dir, "${material.materialId}.bundle.json")
+        if (!metaFile.isFile) return
+        runCatching {
+            val meta = BundleJson.read(metaFile)
+            BundleJson.write(
+                meta.copy(screenshotPath = "${META_ROOT}/${material.sessionId}/${target.name}"),
+                metaFile,
+            )
+        }
+    }
+
+    /**
+     * 唯一的入库实现：算哈希、限大小、去重、定 id/seq、改名、写元数据与索引。
+     * 失败时临时文件必须清掉，不留下半份材料。
+     */
+    @Synchronized
+    private fun register(meta: BundleMeta, extension: String, open: () -> InputStream): Material {
+        val sessionId = meta.sessionId.ifBlank {
+            throw EngineFailure(ErrorCode.SESSION_MISSING, "sessionId 为空")
+        }
+        if (!sessionExists(sessionId)) {
+            throw EngineFailure(
+                ErrorCode.SESSION_MISSING,
+                "会话不存在：$sessionId；会话只能由 createSession 建立，材料侧不许自建",
+            )
+        }
+        val dir = sessionDir(sessionId)
+        dir.mkdirs()
+        val incoming = File(dir, ".incoming-${System.nanoTime()}.$extension")
+        val digest: String
+        val rawBytes: Long
+        try {
+            digest = copyAndHash(open, incoming)
+            rawBytes = incoming.length()
+        } catch (failure: Throwable) {
+            incoming.delete()
+            throw failure
+        }
+
+        meta.sha256?.let { declared ->
+            if (declared != digest) {
+                incoming.delete()
+                throw EngineFailure(
+                    ErrorCode.HASH_MISMATCH,
+                    "写盘后重算的 sha256 与记录不一致（记录 ${declared.take(12)}…，实际 ${digest.take(12)}…）",
+                )
+            }
+        }
+
+        val duplicate = readIndex().firstOrNull {
+            it.sessionId == sessionId && it.sha256 == digest && it.state != STATE_DELETED
+        }
+        if (duplicate != null) {
+            incoming.delete() // 去重：字节不再落第二份
+            return duplicate
+        }
+
+        val rows = readIndex()
+        val materialId = nextMaterialId(rows)
+        val seq = (rows.filter { it.sessionId == sessionId }.maxOfOrNull { it.seq } ?: 0) + 1
+        val rawName = "$materialId.$extension"
+        val rawFile = File(dir, rawName)
+        if (!incoming.renameTo(rawFile)) {
+            incoming.copyTo(rawFile, overwrite = true)
+            incoming.delete()
+        }
+
+        val stored = Material(
+            materialId = materialId,
+            sessionId = sessionId,
+            rawPath = "$META_ROOT/$sessionId/$rawName",
+            sourceKind = meta.sourceKind,
+            state = STATE_STAGING,
+            seq = seq,
+            sha256 = digest,
+            capturedAt = meta.capturedAt,
+            pageKind = meta.pageKind,
+            width = meta.width,
+            height = meta.height,
+        )
+        BundleJson.write(
+            meta.copy(
+                materialId = materialId,
+                sha256 = digest,
+                rawBytes = rawBytes,
+                seq = seq,
+                state = STATE_STAGING,
+                rawPath = stored.rawPath,
+            ),
+            File(dir, "$materialId.bundle.json"),
+        )
+        writeIndex(rows + stored)
+        return stored
+    }
+
+    /** 8 KB 一块，边拷边算；超过 20 MB 立刻停，不留半截文件。 */
+    private fun copyAndHash(open: () -> InputStream, target: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(BUFFER_SIZE)
+        var total = 0L
+        try {
+            target.outputStream().use { output ->
+                open().use { input ->
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        total += read
+                        if (total > MAX_RAW_BYTES) {
+                            throw EngineFailure(
+                                ErrorCode.TOO_LARGE,
+                                "单文件超过 ${MAX_RAW_BYTES / (1024 * 1024)} MB",
+                            )
+                        }
+                        digest.update(buffer, 0, read)
+                        output.write(buffer, 0, read)
+                    }
+                }
+            }
+        } catch (failure: Throwable) {
+            target.delete()
+            throw failure
+        }
+        return digest.digest().toHex()
+    }
+
+    private fun sessionDir(sessionId: String): File = File(File(materialsDir, META_ROOT), sessionId)
+
+    /**
+     * `raw_path` 的解析规则，两条都支持：
+     * 1. 相对私有根（入库后的状态，形如 `materials/<session_id>/<material_id>.png`）；
+     * 2. 相对 bundle 文件所在目录（C 在**自己的**目录里写 bundle 与原文件，还没入库）。
+     */
+    private fun resolveRaw(bundleFile: File, path: String): File {
+        val normalized = path.replace('\\', '/')
+        val direct = File(normalized)
+        if (direct.isAbsolute) return direct
+        val fromRoot = File(materialsDir, normalized)
+        if (fromRoot.isFile) return fromRoot
+        return File(bundleFile.parentFile ?: materialsDir, normalized)
+    }
+
+    private fun extensionFor(sourceKind: String): String = when (sourceKind) {
+        KIND_IMAGE -> "png"
+        KIND_TEXT -> "txt"
+        KIND_A11Y_TREE -> "json"
+        else -> "bin"
+    }
+
+    private fun nextMaterialId(rows: List<Material>): String {
+        val max = rows.maxOfOrNull { it.materialId.removePrefix(MATERIAL_PREFIX).toIntOrNull() ?: 0 } ?: 0
+        return MATERIAL_PREFIX + (max + 1).toString().padStart(4, '0')
+    }
+
+    // ---- 索引：一个 index.json，第二步原位换成 Room 查询，公开签名不变 ----
+
+    private fun readIndex(): List<Material> {
+        val file = indexFile
+        if (!file.isFile) return emptyList()
+        // 索引坏了必须报错，不能当成空表——那样下一次入库会把整张表覆盖掉
+        val root = runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrElse {
+            throw EngineFailure(ErrorCode.SCHEMA_INVALID, "材料索引损坏：index.json", it)
+        }
+        val array = root.optJSONArray("materials") ?: return emptyList()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val row = array.optJSONObject(i) ?: continue
+                add(
+                    Material(
+                        materialId = row.optString("material_id"),
+                        sessionId = row.optString("session_id"),
+                        rawPath = row.optString("raw_path"),
+                        sourceKind = row.optString("source_kind"),
+                        state = row.optString("state"),
+                        seq = row.optInt("seq"),
+                        sha256 = row.optString("sha256"),
+                        capturedAt = row.optLong("captured_at"),
+                        pageKind = row.optString("page_kind").takeIf { it.isNotEmpty() },
+                        width = row.optInt("width", 0).takeIf { it > 0 },
+                        height = row.optInt("height", 0).takeIf { it > 0 },
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun writeIndex(rows: List<Material>) {
+        val array = JSONArray()
+        rows.forEach { row ->
+            array.put(
+                JSONObject()
+                    .put("material_id", row.materialId)
+                    .put("session_id", row.sessionId)
+                    .put("raw_path", row.rawPath)
+                    .put("source_kind", row.sourceKind)
+                    .put("state", row.state)
+                    .put("seq", row.seq)
+                    .put("sha256", row.sha256)
+                    .put("captured_at", row.capturedAt)
+                    .put("page_kind", row.pageKind ?: "")
+                    .put("width", row.width ?: 0)
+                    .put("height", row.height ?: 0),
+            )
+        }
+        val root = JSONObject().put("schema_version", BundleMeta.SCHEMA_VERSION).put("materials", array)
+        materialsDir.mkdirs()
+        val tmp = File(materialsDir, ".index-${System.nanoTime()}.json")
+        tmp.writeText(root.toString(2), Charsets.UTF_8)
+        if (!tmp.renameTo(indexFile)) {
+            tmp.copyTo(indexFile, overwrite = true)
+            tmp.delete()
+        }
+    }
+
+    private fun ByteArray.toHex(): String {
+        val out = StringBuilder(size * 2)
+        for (byte in this) out.append(HEX[(byte.toInt() shr 4) and 0x0f]).append(HEX[byte.toInt() and 0x0f])
+        return out.toString()
+    }
+
+    companion object {
+        /** 单文件上限；超过就是 E_TOO_LARGE，落盘前拦。 */
+        const val MAX_RAW_BYTES: Long = 20L * 1024 * 1024
+
+        /** 流式哈希与拷贝的块大小，别改——`工具/验收` 里按这个数核对读盘次数。 */
+        const val BUFFER_SIZE: Int = 8 * 1024
+
+        const val META_ROOT = "materials"
+        const val MATERIAL_PREFIX = "mt_"
+
+        /** C 采集侧写的元数据后缀；[ingestPending] 靠它认「交接物」。 */
+        const val BUNDLE_SUFFIX = ".bundle.json"
+
+        const val KIND_IMAGE = "IMAGE"
+        const val KIND_TEXT = "TEXT"
+        const val KIND_A11Y_TREE = "A11Y_TREE"
+
+        const val STATE_STAGING = "STAGING"
+        const val STATE_PROMOTED = "PROMOTED"
+        const val STATE_DELETED = "DELETED"
+
+        private val HEX = "0123456789abcdef".toCharArray()
+    }
 }

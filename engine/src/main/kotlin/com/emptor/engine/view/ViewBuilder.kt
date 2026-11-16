@@ -1,0 +1,65 @@
+package com.emptor.engine.view
+
+import com.emptor.engine.store.EngineFailure
+import com.emptor.engine.store.ErrorCode
+import com.emptor.engine.store.Material
+import java.io.File
+
+/**
+ * 接口② 的入口：一份材料 → 一份 View。
+ *
+ * 分工只有一句：**D 把材料里的字变成可引用的 item，模型和校验器只认这份 View**。
+ * 三条路径共用同一套输出口径（`contracts/schemas/view.schema.json`），差别只在于字从哪来：
+ * - `TEXT`：文件本身就是字，一行一条；
+ * - `A11Y_TREE`：C 的读屏树，先序压平，保留 vid 与 depth；
+ * - `IMAGE`：没有现成的字，必须过 [OcrEngine]（依赖注入，单测可换假实现）。
+ *
+ * @param materialsDir 与 `MaterialStore` 同一个目录（`<files>/emptor/materials` 这类），
+ *   用来按 [Material.rawPath] 找原文件。
+ * @param ocr 图片材料需要；只做 TEXT/A11Y 时可以传 null，但遇到图片会报 `E_NO_IMAGE`。
+ */
+class ViewBuilder(
+    private val materialsDir: File,
+    private val ocr: OcrEngine? = null,
+) {
+
+    suspend fun build(material: Material): ViewDoc {
+        val raw = File(materialsDir, material.rawPath)
+        if (!raw.isFile) {
+            throw EngineFailure(ErrorCode.NOT_FOUND, "材料的原文件不存在：${material.rawPath}")
+        }
+        val pageKind = material.pageKind
+        return when (material.sourceKind) {
+            Kind.TEXT -> TextViewBuilder.build(
+                materialId = material.materialId,
+                pageKind = pageKind,
+                text = raw.readText(Charsets.UTF_8),
+            )
+
+            Kind.A11Y_TREE -> A11yViewBuilder.build(
+                materialId = material.materialId,
+                pageKind = pageKind,
+                width = material.width ?: 0,
+                height = material.height ?: 0,
+                tree = A11yTreeParser.parse(raw.readText(Charsets.UTF_8)),
+            )
+
+            Kind.IMAGE -> {
+                val engine = ocr ?: throw EngineFailure(
+                    ErrorCode.NO_IMAGE,
+                    "图片材料需要 OCR 引擎：ViewBuilder 没有配置 OcrEngine",
+                )
+                ImageViewBuilder.build(
+                    materialId = material.materialId,
+                    pageKind = pageKind,
+                    ocr = engine.recognize(raw),
+                )
+            }
+
+            else -> throw EngineFailure(
+                ErrorCode.SCHEMA_INVALID,
+                "未知的 source_kind：${material.sourceKind}（只认 IMAGE / TEXT / A11Y_TREE）",
+            )
+        }
+    }
+}

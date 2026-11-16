@@ -16,6 +16,14 @@
 4. **四个接口的格式**：`contracts/schemas/` + fixture；改一次通知下游一次。
 5. **校验脚本**：`tools/check_contracts.py`，任何人改契约都能自检。
 
+## 进度（2026-11-12）
+
+- ✅ 四模块骨架（`docs/plan/工程初始化.md`，构建在装了 Studio 的机器上跑）
+- ✅ 圈① 落盘：`MaterialStore`（sha256 / 去重 / ingest / stageText / stageImage）、`SessionStore`、`JobStore`、`BundleJson`、`EngineFailure`
+- ✅ `EngineApiImpl`：会话 / 送料 / 材料列表 / 任务状态四个方法真实现；确认点四个方法等 ②–⑤
+- ⬜ ② View：`engine/view/` 目录还没建
+- ⬜ Room / KSP（第二步，P15）；⬜ 单元测试（随 Room 一起补，本机没法跑）
+
 ## 首日（半天，按顺序）
 
 1. 初始化 Android 工程（`docs/plan/工程初始化.md`）：`:app`、`:collect`、`:engine`、`:contracts-kotlin`，包名与模块名照文档。**先只建骨架**（wrapper ＋ 四个 `build.gradle.kts` ＋ 三个 Manifest ＋ 占位 Activity），跑通 §8 前两条再往下做。
@@ -26,11 +34,11 @@
 
 ## 第一周
 
-- 落盘 + sha256 + 同会话去重 + 20 MB 上限（`E_TOO_LARGE` / `E_HASH_MISMATCH`）。
-- View 组装：TEXT / A11Y_TREE / IMAGE 三条路径，`width/height` 必须落库。
-- 模型调用：JSON Schema 强约束、失败重试一次、`E_SCHEMA_INVALID`。
-- 严格子串校验器 + 丢弃计数（`rejected_ref`）。
-- 材料内比对：矛盾 / 缺席先跑通（外部查证第二周）。
+- ✅ 落盘 + sha256 + 同会话去重 + 20 MB 上限（`E_TOO_LARGE` / `E_HASH_MISMATCH`）。
+- ✅ View 组装：TEXT / A11Y_TREE / IMAGE 三条路径，`width/height` 必须落库（2026-11-16 打通；IMAGE 走 `:engine` 内的 ML Kit OCR，口径见 `docs/plan/待决问题.md` P20）。
+- ⬜ 模型调用：JSON Schema 强约束、失败重试一次、`E_SCHEMA_INVALID`。
+- ⬜ 严格子串校验器 + 丢弃计数（`rejected_ref`）。
+- ⬜ 材料内比对：矛盾 / 缺席先跑通（外部查证第二周）。
 
 ## 验收
 

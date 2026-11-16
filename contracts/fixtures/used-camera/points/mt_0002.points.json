@@ -26,7 +26,7 @@
     },
     {
       "dim": "BASIS",
-      "state": "VALUE",
+      "state": "NONE",
       "value_raw": "无发票",
       "quote": "无发票",
       "box": [30.0, 56.0, 50.0, 60.0]

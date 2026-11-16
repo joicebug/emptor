@@ -15,3 +15,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "emptor"
 include(":app", ":collect", ":engine", ":contracts-kotlin")
+include(":collect-preview")
+project(":collect-preview").projectDir = file("collect/preview")

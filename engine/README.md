@@ -19,20 +19,32 @@
 
 ```text
 engine/src/main/kotlin/com/emptor/engine/
+  store/     MaterialStore.kt     material 表、sha256、去重、seq、落盘
+             SessionStore.kt      会话表、读屏开关（材料必须挂在已有会话下）
+             JobStore.kt          送料任务表：QUEUED / RUNNING / DONE / FAILED
+             BundleMeta.kt        接口① 的内部数据类 + 枚举
+             BundleJson.kt        CaptureBundle 读写的结构校验
+             EngineFailure.kt     十个错误码，引擎内部只抛这一个异常
+  analyze/   ModelClient.kt       模型调用 + JSON Schema 校验 + 重试一次
+  verify/    CitationValidator.kt 引用校验器（不许出现模型调用）
+  view/      ViewDoc.kt            接口② 的数据结构 + 对齐规则 + 序列化
+             TextViewBuilder.kt     TEXT：一行一条，box 恒 null
+             A11yViewBuilder.kt     A11Y_TREE：读屏树先序压平，保留 vid / depth
+             OcrEngine.kt           图片取字的接口（单测注入假实现）
+             MlKitOcrEngine.kt      ML Kit 中文识别实现
+             ImageViewBuilder.kt    IMAGE：OCR 行 → items
+             ViewBuilder.kt         入口：按 source_kind 分发三条路径
   api/       EngineApi.kt          A 侧接口 + ConfirmPoint + EngineResult
-             EngineApiImpl.kt      前五个方法接通落盘（d-engine）
-  store/     MaterialStore.kt     落盘、sha256、去重、seq、索引快照
-             BundleMeta.kt / BundleJson.kt   接口① 元数据读写
-             SessionStore.kt / JobStore.kt   会话表、任务状态机
-             EngineFailure.kt              十个错误码 + 内部异常
-  analyze/   ModelClient.kt       模型调用 + JSON Schema 校验 + 重试一次（圈③，未实现）
-  verify/    CitationValidator.kt 引用校验器（圈④，未实现；不许出现模型调用）
+             EngineApiImpl.kt      接口④ 实现（会话 / 送料 / 材料 / 任务已真实现）
 engine/src/test/kotlin/com/emptor/engine/store/MaterialStoreTest.kt   纯 JVM 单测（9 例）
+engine/src/test/kotlin/com/emptor/engine/view/                       ② 的单测（17 例）
 ```
+
+`compare/`（⑤）还没建目录，按《项目约定》的六步顺序往后做。
 
 ## 圈① 进度（2026-11-12，代码在 `d-engine`）
 
-**2026-11-12 23:27 实测**：`:engine:testDebugUnitTest` 9 例全过（JDK 17 ＋ AGP 8.7.3 ＋ Gradle 8.9，跑法见 `docs/plan/工程初始化.md` §7）。首次真编译还揪出两个从未被编译暴露的错：`ModelClient` 的 KDoc 里 `prompts/*.md` 触发 Kotlin 嵌套块注释、`MaterialStore` 漏声明 `indexFile`。整包 `assembleDebug` 仍未在本机跑过。
+**2026-11-12 23:27 实测**：`:engine:testDebugUnitTest` 29 例全过（12 例 ingest ＋ 17 例 view）（JDK 17 ＋ AGP 8.7.3 ＋ Gradle 8.9，跑法见 `docs/plan/工程初始化.md` §7）。首次真编译还揪出两个从未被编译暴露的错：`ModelClient` 的 KDoc 里 `prompts/*.md` 触发 Kotlin 嵌套块注释、`MaterialStore` 漏声明 `indexFile`。整包 `:app:assembleDebug` 也已在本机跑通（55 s，2026-11-16）。
 
 | 能力 | 实现 | 验收点 |
 |---|---|---|
@@ -42,8 +54,9 @@ engine/src/test/kotlin/com/emptor/engine/store/MaterialStoreTest.kt   纯 JVM �
 | seq | 按会话各自从 1 递增 | 单测覆盖 1,2,3 |
 | 错误码 | 会话缺失 / 超 20 MB / 哈希不符；超限不留半截文件 | 单测覆盖三条 |
 | A 送料 | `submitMaterials` → `stageText` / `stageImage` → 同一 `register` | 待装机验（需 Android 运行时） |
+| C 送料 | `ingestPending()` 扫 `materials/<session_id>/*.bundle.json` 逐条 `ingest`；触发点 `submitMaterials` 与 `getMaterials` | 3 例单测：入库、幂等、坏包跳过 |
 
-未做：Room 索引（P15）、View 组装（圈②）、pHash 近似去重、`E_MASK_INCOMPLETE`。
+未做：Room 索引（P15）、pHash 近似去重、`E_TRUNCATED` / `E_MASK_INCOMPLETE` 的抛出处（截断判定归 ②、分级遮盖归 ⑥，到那两步才用得上）、`PROMOTED` 状态等出站流程（`export_pkg`）再启用。
 
 数据表（Room，单数小写）：`material` / `point` / `finding` / `user_event` / `export_pkg`，外加一张 `dup_counter` 计数表。字段以 `contracts/schemas/` 与《项目约定》4.1 为准。
 
@@ -68,11 +81,14 @@ getJobStatus(jobId): JobStatus                                // QUEUED / RUNNIN
 
 ## 落盘与哈希（照《技术框架》S1 / S3）
 
-- 路径：`filesDir/materials/<session_id>/<material_id>.<ext>`；按会话分目录，删除与导出以会话为单位。
-- 哈希：`InputStream` 8 KB 缓冲 + `MessageDigest("SHA-256")` 同步喂，一遍读完成两件事；不许 `readAllBytes()`。
-- 去重：同会话 `sha256` 命中即丢；pHash 汉明距离 ≤ 8 标 `near_dup_of`；**跨会话不判重**，索引不加 UNIQUE。
+- 路径：`filesDir/materials/<session_id>/<material_id>.<ext>`，元数据是同目录的 `<material_id>.bundle.json`；按会话分目录，删除与导出以会话为单位。
+- 哈希：`InputStream` 8 KB 缓冲 + `MessageDigest("SHA-256")` 同步喂，一遍读完成两件事（算哈希 + 拷字节）；不许 `readAllBytes()`。
+- 去重：同会话 `sha256` 命中即丢——`ingest` **不报错**，返回已存在的那条 `Material`，字节不落第二份；pHash 汉明距离 ≤ 8 标 `near_dup_of`（第二步）；**跨会话不判重**，索引不加 UNIQUE。
 - 单文件 20 MB 以上拒绝（`E_TOO_LARGE`）；`content://` 必须复制字节，绝不存 URI。
 - 时间：`captured_at` 存采集时刻；`file_created_at` 有就存；排序一律用 `seq`，不依赖设备时钟。
+- 会话：材料只能挂在 `SessionStore.create` 建出来的会话下，`session_id` 不认识就报 `E_SESSION_MISSING`，材料侧**不许顺手建会话**。
+- `raw_path` 解析两条都支持：先当私有根相对路径找（入库后的状态），找不到再当 bundle 文件所在目录的相对路径（C 还没入库时）。入库后统一改写成 `materials/<session_id>/<material_id>.<ext>`。
+- 索引：`filesDir/index.json`（材料）与 `filesDir/sessions.json`（会话）先当 JSON 快照用，第二步原位换 Room，`MaterialStore` / `SessionStore` 的公开签名不变。
 
 ## 校验器（verify/，不允许出现模型）
 
@@ -90,13 +106,51 @@ getJobStatus(jobId): JobStatus                                // QUEUED / RUNNIN
 
 `E_SESSION_MISSING` / `E_TOO_LARGE` / `E_HASH_MISMATCH` / `E_TRUNCATED` / `E_MASK_INCOMPLETE` / `E_QUOTE_MISS` / `E_SCHEMA_INVALID` / `E_NOT_FOUND` / `E_NO_IMAGE` / `E_INVALID_ACTION`，抛在哪一步见 `contracts/README.md`。
 
+## 接口④ 当前实现状态（2026-11-12，圈① 完成）
+
+| 方法 | 状态 | 说明 |
+|---|---|---|
+| `createSession(title)` | ✅ 真实现 | `ses_yyyyMMdd_xxxxxx`，只在 A 点「新建会话」时调 |
+| `setScreenRead(sessionId, enabled)` | ✅ 真实现 | 会话不存在报 `E_SESSION_MISSING` |
+| `getMaterials(sessionId)` | ✅ 真实现 | 按 `seq` 升序，`STAGING` 也返回（A 负责显示「处理中」） |
+| `submitMaterials(sessionId, items)` | ✅ 真实现 | 立刻回 `jobId`，落盘在 IO 域里跑；`TEXT` 要 `text`、`IMAGE` 要 `uri`，其余报 `E_INVALID_ACTION` |
+| `getJobStatus(jobId)` | ✅ 真实现 | `DONE` = **材料已全部入库**（分析接入后语义前移，见待决问题 P18） |
+| `getAnchorImage(materialId, box?)` | 🟡 半实现 | 返回图片绝对路径；`rect` 一律 null，像素矩形等 ② 拿到真实宽高；`TEXT` 报 `E_NO_IMAGE` |
+| `getSessionSummary(sessionId)` | 🟡 半实现 | 恒返回 `EMPTY`（还没有确认点，这是诚实状态不是占位数字） |
+| `getPointDetail(pointId)` | ⬜ 等 ②–⑤ | 报 `E_NOT_FOUND` |
+| `recordAction(pointId, action)` | ⬜ 等 ③–⑤ | 报 `E_NOT_FOUND` |
+
+`:app` 侧的接线只有两行：
+
+```kotlin
+val engine: EngineApi = EngineApiImpl(
+    rootDir = File(context.filesDir, "engine"),
+    uriReader = UriReader { uri ->
+        context.contentResolver.openInputStream(Uri.parse(uri))?.use { it.readBytes() }
+    },
+    scope = applicationScope,   // 不要传 viewModelScope：旋转屏幕会把送料任务杀掉
+)
+```
+
+## 接口② View 的当前实现状态（2026-11-16，三条路径打通）
+
+| 路径 | 输入 | 产出规则 | `extractor_version` |
+|---|---|---|---|
+| `TEXT` | `.txt` 原文 | 一行一条 item；`box = null`、`align = LEFT`、`depth = 0`、`vid = ""`；空行丢弃 | `text-1.0` |
+| `A11Y_TREE` | C 的读屏树 `.json` | 先序压平：父在前；`text` 空则用 `desc` 顶上；与父同文的子节点跳过；保留真实 `depth` 与 `vid`；`box` 越界当没有位置（兜底整屏 + LEFT） | `a11y-1.0` |
+| `IMAGE` | `.png` / `.jpg` | ML Kit 中文识别按**行**切；`vid` 恒空、`depth` 恒 0（OCR 拿不到层级，不编） | `ocr-1.0` |
+
+- 对齐只有一条规则（`AlignRule`）：`x1 >= 50` → RIGHT；宽度 ≥ 50% 且中心离中线 ≤ 15% → CENTER；其余 LEFT。
+- OCR 依赖 `com.google.mlkit:text-recognition-chinese:16.0.1`（捆绑模型，不依赖 GMS），**APK 会因此增大约 20 MB**；真实现只能在 Android 上跑，单测走 `OcrEngine` 注入假实现。
+- 契约 fixture 里 `views/mt_0001`、`views/mt_0003` 已能被 ② **逐字段复现**（单测直接比 golden）；`views/mt_0002` 是手写的理想样本（`vid = price_tv`、`depth = 3`、全 LEFT 对齐），OCR 产不出来，见 `docs/plan/待决问题.md` P20。
+
 ## 首日任务（半天）
 
-1. **先建骨架**（`docs/plan/工程初始化.md`）：四模块 ＋ wrapper ＋ 三个 Manifest ＋ 占位 Activity，跑通 §8 前两条（构建在装了 Studio 的机器上跑，本机只写）。— ✅ 已建
-2. 读 `contracts/README.md` 与三份 fixture，跑 `python tools\check_contracts.py`。— ✅ 201 项通过
-3. 实现 `MaterialStore.ingest`：读 `contracts/fixtures/used-camera/materials/*.bundle.json`，落 3 行内存对象，`sha256` 用文件真实字节算一遍。— ✅ 已实现并有单测（fixture 回放待装机验）
-4. 实现 `EngineApi` 的读函数先返回 fixture 内存对象（不接数据库也能让 A 开工）；`submitMaterials` 先只做落盘与 job 状态机。— ✅ `EngineApiImpl` 前五个方法 + `JobStore`
-5. 与 A 对齐四态：空会话返回 `EMPTY`，异常返回 `ERROR`，正常返回 `READY`。— ⏳ 圈⑥ 未实现，`getSessionSummary` 目前恒 `EMPTY`，待和 A 确认空态文案
+1. ✅ **先建骨架**（`docs/plan/工程初始化.md`）：四模块 ＋ wrapper ＋ 三个 Manifest ＋ 占位 Activity，跑通 §8 前两条（构建在装了 Studio 的机器上跑，本机只写）。
+2. ✅ 读 `contracts/README.md` 与三份 fixture，跑 `python tools\check_contracts.py`。
+3. ✅ **接口① 落盘**（2026-11-12）：`MaterialStore` 的 `sha256` / `findDuplicate` / `ingest` 三个 TODO 全部实现，另加 `stageText` / `stageImage` 给 A 的送料路径；`SessionStore` 提供 `createSession` / `setScreenRead` 的落点。C 的 bundle 与 A 的字节走同一个 `register`，规则只有一套。
+4. ✅ `EngineApi` 的会话 / 送料 / 材料 / 任务四个方法接上落盘层（`EngineApiImpl`）；其余四个等 ②–⑤，显式报错不返回假数据。
+5. ⬜ 与 A 对齐四态：空会话返回 `EMPTY`，异常返回 `ERROR`，正常返回 `READY`（`EMPTY` 已对，`READY` 要等确认点）。
 
 > 房间（Room）/ KSP 首日不接：第二步随 `MaterialStore` 一起接，见 `docs/plan/待决问题.md` P15。
 

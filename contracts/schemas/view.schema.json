@@ -22,7 +22,7 @@
     "extractor_version": { "type": "string", "minLength": 1 },
     "page_kind": {
       "enum": ["PRODUCT", "CHAT", "PAYMENT", "OTHER"],
-      "description": "可选：D 从 CaptureBundle 带过来，供 B 判 page_kind；缺省时模型自己猜（不推荐）"
+      "description": "可选：D 从 CaptureBundle 带过来，供 B 判 page_kind；D 应当总是填。缺省时按 OTHER 处理，不许模型根据内容猜（见 prompts/extract.md §1 第 2 条）"
     },
     "items": {
       "type": "array",
