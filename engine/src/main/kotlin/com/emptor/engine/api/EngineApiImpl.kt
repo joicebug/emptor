@@ -64,6 +64,8 @@ class EngineApiImpl(
 
     override fun getMaterials(sessionId: String): EngineResult<List<MaterialInfo>> = guard {
         requireSession(sessionId)
+        // A 每次拉清单时顺手把 C 刚写进私有根的 bundle 收进来，这样采集与前端不需要互相通知
+        materials.ingestPending()
         materials.bySession(sessionId).map {
             MaterialInfo(
                 materialId = it.materialId,
@@ -122,6 +124,8 @@ class EngineApiImpl(
             if (items.isEmpty()) {
                 throw EngineFailure(ErrorCode.INVALID_ACTION, "没有要送的材料")
             }
+            // 先把 C 已经写进私有根的材料收进来，A 这一批与采集侧的料在同一份索引里
+            materials.ingestPending()
             jobs.create(sessionId)
         } catch (failure: EngineFailure) {
             return EngineResult.Err(failure.code, failure.message.orEmpty())

@@ -44,7 +44,7 @@ engine/src/test/kotlin/com/emptor/engine/view/                       ② 的单�
 
 ## 圈① 进度（2026-11-12，代码在 `d-engine`）
 
-**2026-11-12 23:27 实测**：`:engine:testDebugUnitTest` 26 例全过（9 例 ingest ＋ 17 例 view）（JDK 17 ＋ AGP 8.7.3 ＋ Gradle 8.9，跑法见 `docs/plan/工程初始化.md` §7）。首次真编译还揪出两个从未被编译暴露的错：`ModelClient` 的 KDoc 里 `prompts/*.md` 触发 Kotlin 嵌套块注释、`MaterialStore` 漏声明 `indexFile`。整包 `:app:assembleDebug` 也已在本机跑通（55 s，2026-11-16）。
+**2026-11-12 23:27 实测**：`:engine:testDebugUnitTest` 29 例全过（12 例 ingest ＋ 17 例 view）（JDK 17 ＋ AGP 8.7.3 ＋ Gradle 8.9，跑法见 `docs/plan/工程初始化.md` §7）。首次真编译还揪出两个从未被编译暴露的错：`ModelClient` 的 KDoc 里 `prompts/*.md` 触发 Kotlin 嵌套块注释、`MaterialStore` 漏声明 `indexFile`。整包 `:app:assembleDebug` 也已在本机跑通（55 s，2026-11-16）。
 
 | 能力 | 实现 | 验收点 |
 |---|---|---|
@@ -54,8 +54,9 @@ engine/src/test/kotlin/com/emptor/engine/view/                       ② 的单�
 | seq | 按会话各自从 1 递增 | 单测覆盖 1,2,3 |
 | 错误码 | 会话缺失 / 超 20 MB / 哈希不符；超限不留半截文件 | 单测覆盖三条 |
 | A 送料 | `submitMaterials` → `stageText` / `stageImage` → 同一 `register` | 待装机验（需 Android 运行时） |
+| C 送料 | `ingestPending()` 扫 `materials/<session_id>/*.bundle.json` 逐条 `ingest`；触发点 `submitMaterials` 与 `getMaterials` | 3 例单测：入库、幂等、坏包跳过 |
 
-未做：Room 索引（P15）、View 组装（圈②）、pHash 近似去重、`E_MASK_INCOMPLETE`。
+未做：Room 索引（P15）、pHash 近似去重、`E_TRUNCATED` / `E_MASK_INCOMPLETE` 的抛出处（截断判定归 ②、分级遮盖归 ⑥，到那两步才用得上）、`PROMOTED` 状态等出站流程（`export_pkg`）再启用。
 
 数据表（Room，单数小写）：`material` / `point` / `finding` / `user_event` / `export_pkg`，外加一张 `dup_counter` 计数表。字段以 `contracts/schemas/` 与《项目约定》4.1 为准。
 

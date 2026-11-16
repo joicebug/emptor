@@ -26,6 +26,13 @@ data class Material(
     val height: Int? = null,
 )
 
+/** 一次 [MaterialStore.ingestPending] 的结果：扫到几条新的、几条早已入库、哪几条坏了。 */
+data class PendingScan(
+    val ingested: Int,
+    val skipped: Int,
+    val failed: List<String>,
+)
+
 /**
  * 落盘 + 指纹 + 去重（《技术框架》S1–S4）。
  *
@@ -53,6 +60,12 @@ class MaterialStore(
     /** 索引快照；第二步换 Room 后这里整块删掉，公开签名不动。 */
     private val indexFile: File
         get() = File(materialsDir, "index.json")
+
+    /**
+     * [ingestPending] 的内存去重表：bundle 绝对路径 → 文件指纹（mtime × 31 + size）。
+     * 只要 C 不改写这份 bundle 就不再重复解析；进程重启后首扫重读一次，靠 sha256 去重兜底。
+     */
+    private val importedBundles = HashMap<String, Long>()
 
     /** 8 KB 缓冲流式喂 MessageDigest，一遍读完成两件事；不许 readAllBytes()。 */
     fun sha256(file: File): String {
@@ -104,6 +117,67 @@ class MaterialStore(
         meta.screenshotPath?.let { path -> attachScreenshot(bundleFile, path, material) }
         return material
     }
+
+    /**
+     * 扫 C 采集侧写进共享私有根目录、但还没入库的 bundle，逐条走 [ingest]。
+     *
+     * C 只按契约把 `materials/<session_id>/<stem>.bundle.json` 写到私有根里，**不调 D 的代码**；
+     * 这里由 D 自己发现并消费——交接物始终是文件，不是方法调用（AGENTS.md §4.2）。
+     *
+     * 幂等靠 `material_id`：已在索引里的 bundle 一律跳过，所以重复调用、以及 D 入库后
+     * 回写的 `<material_id>.bundle.json` 都不会被二次入库。单条坏料（半截包、哈希不符、
+     * 超限）不会中断整次扫描，记进 [PendingScan.failed] 等 C 修好重写。
+     */
+    @Synchronized
+    fun ingestPending(): PendingScan {
+        val root = File(materialsDir, META_ROOT)
+        if (!root.isDirectory) return PendingScan(0, 0, emptyList())
+        val indexed = readIndex().mapTo(HashSet()) { it.materialId }
+        var ingested = 0
+        var skipped = 0
+        val failed = mutableListOf<String>()
+        root.listFiles { dir -> dir.isDirectory }
+            ?.sortedBy { it.name }
+            ?.forEach { dir ->
+                dir.listFiles { file -> file.isFile && file.name.endsWith(BUNDLE_SUFFIX) }
+                    ?.sortedBy { it.name }
+                    ?.forEach { bundleFile ->
+                        // 同一份 bundle 没被 C 改写就不再解析、不再读原图（list/get 会被 A 频繁调）
+                        val stamp = stampOf(bundleFile)
+                        if (importedBundles[bundleFile.path] == stamp) {
+                            skipped++
+                            return@forEach
+                        }
+                        val meta = try {
+                            BundleJson.read(bundleFile)
+                        } catch (_: EngineFailure) {
+                            failed += bundleFile.name
+                            return@forEach
+                        }
+                        if (meta.materialId != null && meta.materialId in indexed) {
+                            importedBundles[bundleFile.path] = stamp
+                            skipped++
+                            return@forEach
+                        }
+                        try {
+                            val material = ingest(bundleFile)
+                            if (material.materialId in indexed) {
+                                // 同会话同 sha256：C 重写了旧 bundle，或上次已入库——不重复占 seq
+                                skipped++
+                            } else {
+                                indexed += material.materialId
+                                ingested++
+                            }
+                            importedBundles[bundleFile.path] = stamp
+                        } catch (_: EngineFailure) {
+                            failed += bundleFile.name
+                        }
+                    }
+            }
+        return PendingScan(ingested, skipped, failed)
+    }
+
+    private fun stampOf(file: File): Long = file.lastModified() * 31 + file.length()
 
     /**
      * A 前端送来的纯文本落盘（粘贴 / 手输）。与 C 的 TEXT 材料同格式。
@@ -427,6 +501,9 @@ class MaterialStore(
 
         const val META_ROOT = "materials"
         const val MATERIAL_PREFIX = "mt_"
+
+        /** C 采集侧写的元数据后缀；[ingestPending] 靠它认「交接物」。 */
+        const val BUNDLE_SUFFIX = ".bundle.json"
 
         const val KIND_IMAGE = "IMAGE"
         const val KIND_TEXT = "TEXT"

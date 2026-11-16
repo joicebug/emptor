@@ -173,6 +173,59 @@ class MaterialStoreTest {
         assertTrue(store.bySession("ses_20261112_a1").isEmpty())
     }
 
+    @Test
+    fun ingestPendingTakesBundlesCollectorLeftInSharedRoot() {
+        val store = store()
+        val session = "ses_20261112_a1"
+        collectorBundle(session, "shot-1", "第一张")
+        collectorBundle(session, "shot-2", "第二张")
+
+        val first = store.ingestPending()
+
+        assertEquals(2, first.ingested)
+        assertTrue(first.failed.isEmpty())
+        assertEquals(listOf("mt_0001", "mt_0002"), store.bySession(session).map { it.materialId })
+        // 入库后元数据回写成 D 的形态，C 的原件还在原处（不搬家，P21）
+        assertTrue(File(sessionDir(session), "mt_0001.bundle.json").isFile)
+        assertTrue(File(tmp.root, "materials/materials/$session/shot-1.bundle.json").isFile)
+    }
+
+    @Test
+    fun ingestPendingIsIdempotentAcrossCalls() {
+        val store = store()
+        val session = "ses_20261112_a1"
+        collectorBundle(session, "shot-1", "只有一条")
+        assertEquals(1, store.ingestPending().ingested)
+
+        val second = store.ingestPending()
+
+        assertEquals(0, second.ingested)
+        assertEquals(1, store.bySession(session).size)
+    }
+
+    @Test
+    fun ingestPendingSkipsBrokenBundleButKeepsTheRest() {
+        val store = store()
+        val session = "ses_20261112_a1"
+        collectorBundle(session, "ok-1", "好的")
+        File(File(tmp.root, "materials/materials/$session"), "bad.bundle.json")
+            .writeText("{ 这不是 json", Charsets.UTF_8)
+
+        val scan = store.ingestPending()
+
+        assertEquals(1, scan.ingested)
+        assertEquals(listOf("bad.bundle.json"), scan.failed)
+    }
+
+    /** 模拟 C：把原件与 `<stem>.bundle.json` 一起写进共享私有根，不碰 D 的代码。 */
+    private fun collectorBundle(sessionId: String, stem: String, text: String): File {
+        val dir = File(tmp.root, "materials/materials/$sessionId").apply { mkdirs() }
+        File(dir, "$stem.txt").writeText(text, Charsets.UTF_8)
+        return File(dir, "$stem.bundle.json").apply {
+            writeText(bundleJson(sessionId, "$stem.txt"), Charsets.UTF_8)
+        }
+    }
+
     private fun assertThrowsEngine(block: () -> Unit): EngineFailure =
         try {
             block()
