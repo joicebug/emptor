@@ -1,57 +1,56 @@
 # collect · C 的工作区
 
-把屏幕变成字节：读屏、截图、剪贴板，落成一份 CaptureBundle。**不做字段解析，不判页面类型，不去重**——那些是 D 的事。
+C 把用户选定或授权采集的商品页面、沟通原文和付款材料交给 D。材料保留来源应用、采集时刻和原文位置，可以来自任意品类。D 负责入库、哈希、去重、生成 View 和核对引用。给 A 的原文引用用 `material_id + box + quote`。
 
-## 三个来源
+## CaptureBundle 交接
 
-| 来源 | 技术 | 触发 |
+`CaptureBundleWriter` 按 `contracts/schemas/capture_bundle.schema.json` 生成接口①。C 和 D 使用同一个 App 私有根目录。`CaptureBundle.file` 可交给 D 的 `ingest(bundleFile)`。
+
+- 目录为 `materials/<session_id>/`。C 用独立的 `cap_…` 文件名暂存，D 入库时分配 `material_id`。
+- 元数据文件后缀为 `.bundle.json`，在原始文件写完后发布。`raw_path` 和 `screenshot_path` 相对私有根。
+- `writeImage` 在有 URI 读取授权时复制图片原字节，`writeText` 写 UTF-8 原文。`writeTree` 写节点树，可附上与节点坐标对应的 PNG。
+- 节点保留 `cls`、`vid`、`text`、`desc`、`box`、`click`、`children`。`box` 是相对原始画面的百分比坐标。最多保留 5000 个节点（含根），深度 0 至 60。Android 读取时，根计一次预算，无论是否可读，子节点查询也各计一次。超限时树和元数据都写 `truncated: true`，调用端可提示 `E_TRUNCATED`。
+- 逐文件限制 20 MiB。超限报 `E_TOO_LARGE`。缺少有效的 D 会话 ID 时，写盘前报 `E_SESSION_MISSING`。
+- 宿主在启动时、开始写盘前调用 `cleanInterruptedWrites()`。该方法清理 `.pending-*` 和未发布 `.bundle.json` 的 C 侧载荷，已发布的材料照常保留。
+- `writeText` 接收用户粘贴和分享。自动读屏原文通过 `writeTree` 交接，节点结构与坐标随原文保留。
+
+| 触发 | 接入点 |
+|---|---|
+| `USER_SHARE` | `writeImage` 或 `writeText` 可接收已授权的单份材料。正式 App 的系统分享继续走 A 的 `ACTION_SEND` → D 的 `submitMaterials`。 |
+| `USER_PASTE` | `writeText` 接收用户主动提供的原文。正式 App 的粘贴入口由 A 送 D。 |
+| `USER_CAPTURE` | `writeImage` 接收手动截图 URI。 |
+| `AUTO_OBSERVE` | `ScreenCaptureService.onTreeCaptured` 接收节点树。 |
+| `AUTO_CAPTURE` | `writeImage` 接收用户单独授权的截屏结果。 |
+
+## 读屏开关
+
+正式 App 加入 `implementation(project(":collect"))` 后，由库清单提供 `CaptureService`、`StopReceiver` 和所需权限。宿主的 `Application` 实现 `CaptureServiceHost`，通过它接收连接、停止、手动预览和自动帧。自动帧来自所选平台，写盘前应检查回调的 `stillActive()`。
+
+宿主用 `ScreenCaptureService.onSessionChanged` 同步 D 的会话，再调用 `start` 或 `stop` 控制写入。关闭、切换会话或重开读屏后，旧回调的 `ReadWindow` 失效。无操作 10 分钟关闭读屏，会话仍可接收主动提交的材料。可用 C 侧[采集试用版](preview/README.md)验证系统读屏。
+
+## 协作边界
+
+- A 的选图、分享和粘贴走 `submitMaterials`，由 D 自行落盘。C 和 D 使用同一目录、命名和八个必填字段，依赖方向见[待决问题 P11](../docs/plan/待决问题.md)。
+- C 交付原始材料。字段解析、页面类型判定、入库去重和材料指纹由 D 负责。试用版的相邻帧指纹只用于减少本机重复写盘，独立于接口①的 `sha256`。
+- 读屏由系统权限和用户的采集开关控制，采集时显示通知，离开目标或锁屏时自动采集停止。C 禁止开机自启、后台保活和无提示采集。自动截屏与 MediaStore 监听待接入。
+
+## 脱敏与上传
+
+C 的读屏摘要预览会遮盖常见敏感字段，原始材料仍在 App 私有目录按现行 schema 写 `masked: 0`。方案 2 的上传边界见[待决问题 P12](../docs/plan/待决问题.md)。
+
+| 分级 | 例子 | 出站处理 |
 |---|---|---|
-| 用户分享 | `Intent.ACTION_SEND`（Share Target） | `USER_SHARE` |
-| 用户截图 | `ContentObserver` 监听 `MediaStore.Images`，判 `OWNER_PACKAGE_NAME == com.android.systemui` 且路径含 `Screenshots` | `USER_CAPTURE` |
-| 用户粘贴 | `ClipboardManager` 监听 | `USER_PASTE` |
-| 读屏 | `AccessibilityService` 事件 → 节点树 | `AUTO_OBSERVE` |
-| 自动截屏 | `takeScreenshot()`（API 30+） | `AUTO_CAPTURE` |
+| L1 | 商品公开信息 | 按公开材料分级规则处理 |
+| L2 | 对话 | 按最小所需范围处理 |
+| L3 | 付款凭证或分级不明的材料 | D 先生成并核验遮盖副本，未完成时报 `E_MASK_INCOMPLETE` |
 
-读屏是**独立开关**：默认关闭，用户点「开启读屏」才启动；关掉后会话仍在；新会话不继承。无操作 10 分钟只关读屏，不结束会话。
+D 在调模型前核验文本与图片各自的副本。图片遮盖保留尺寸与坐标。摘要预览的规则只用于界面显示，上传依赖 D 的核验。
 
-## 一份 CaptureBundle
+## 本地验证
 
-一条材料 = 一个 `.json`（节点树）＋ 一个 `.png`（截图），或一个 `.txt`。元数据随文件走，字段见 `contracts/schemas/capture_bundle.schema.json`。
-
-- 节点树白名单 7 字段：`cls` / `vid` / `text` / `desc` / `box` / `click` / `children`；节点上限 5000、深度上限 60，超限写 `truncated: true`（`E_TRUNCATED`）。
-- 图片原字节写盘，不解码、不转码、不重压缩（HEIC / WEBP 也一样）。
-- 粘贴文本落成 `.txt`，不留在库里。
-- 单文件 > 20 MB 拒绝（`E_TOO_LARGE`）。
-- 拿不到 `session_id` 就报 `E_SESSION_MISSING`，**不许自己新建会话**（会话归 D）。
-- A 的选图 / 粘贴由 **D** 自己落盘（接口④的 `submitMaterials`），**不走 C 的 `CaptureBundleWriter`**；两边共用同一套目录、命名与 8 个必填字段，格式由 `capture_bundle.schema.json` 约束（2026-11-12 起 `:engine` 不依赖 `:collect`，见 `待决问题.md` P11）。
-
-## 脱敏在采集之后、上传之前
-
-C 提供正则与遮盖能力（手机号、身份证、银行卡、姓名、地址），打码是**遮盖不是裁剪**，原图坐标不变。分级按页面类型：L1 商品页 / L2 聊天 / L3 付款凭证；判不了一律按 L3。
-
-## 目录
-
-```text
-collect/src/main/kotlin/com/emptor/collect/
-  service/ ScreenCaptureService.kt   无障碍服务与读屏开关
-  capture/ CaptureBundleWriter.kt    落盘、命名、元数据
+```powershell
+.\gradlew.bat :collect:testDebugUnitTest :collect:lintDebug :collect:assembleDebug :collect-preview:assembleDebug
+python tools/check_contracts.py
 ```
 
-## 首日任务（半天）
-
-1. 照 `capture_bundle.schema.json` 写 `CaptureBundleWriter`：给一个 URI / 一段文本，产出 `<material_id>.json` + `.png` / `.txt` 与元数据。
-2. 用手工构造的假节点树（10 个节点即可）跑通写盘，用 `python tools\check_contracts.py` 的同一套字段自检。
-3. 分享入口先接 `ACTION_SEND`，这条最稳、零权限。
-4. 读屏开关先只做状态位（开 / 关），事件采集第二周再补。
-
-## 验收
-
-- 从闲鱼分享一张聊天截图进来，`materials/<session_id>/` 下出现 `.json` + `.png`，元数据 8 个必填字段齐全。
-- 关掉读屏后不再产生任何 `AUTO_OBSERVE` 材料；重新打开能继续。
-- 20 MB 文件被拒且提示清楚；`content://` 在进程重启后仍能读（因为字节已复制）。
-
-## 不做
-
-- 不解析字段、不判页面类型、不去重、不算哈希（D 算）。
-- 不做后台常驻、不做无提示采集、不做开机自启。
-- 不依赖 D 的运行时：只按 schema 写文件。
+单元测试使用假节点树、虚构聊天文本和测试图片验证写盘与采集边界。上一版原型（非本分支）曾在华为 Mate 70 Pro+ 上读到部分淘宝商品详情文本，并验证一次手动停止。当前版本的真机联调需另行验证。

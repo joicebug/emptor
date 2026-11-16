@@ -1,0 +1,198 @@
+package com.emptor.collect.capture
+
+import com.emptor.collect.service.ScreenCaptureService
+import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.io.IOException
+import java.util.Base64
+
+class CaptureBundleWriterTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private val source = CaptureSource("ses_20261113_c1", "com.example.shop", 1794500000000L)
+    private val writer get() = CaptureBundleWriter(folder.root)
+    private val node = CaptureNode("TextView", "price", "4500包邮", "", CaptureBox(1.0, 2.0, 10.0, 20.0), false)
+    private val png = Base64.getDecoder().decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jqicAAAAASUVORK5CYII=",
+    )
+
+    @Test fun textKeepsOriginalUtf8AndOnlyTheEightRequiredMetadataFields() {
+        val text = "  二手相机\n4500 元 📷\n"
+        val bundle = writer.writeText(source, text)
+        val meta = metadata(bundle)
+
+        assertEquals(
+            setOf("schema_version", "session_id", "source_app", "captured_at", "source_kind", "trigger", "raw_path", "masked"),
+            meta.keySet(),
+        )
+        assertEquals("1.0", meta.getString("schema_version"))
+        assertEquals(source.sessionId, meta.getString("session_id"))
+        assertEquals(source.sourceApp, meta.getString("source_app"))
+        assertEquals(source.capturedAt, meta.getLong("captured_at"))
+        assertEquals("TEXT", meta.getString("source_kind"))
+        assertEquals("USER_PASTE", meta.getString("trigger"))
+        assertEquals(0, meta.getInt("masked"))
+        val raw = payload(meta, "raw_path")
+        assertEquals(bundle.file.parentFile, raw.parentFile)
+        assertEquals("txt", raw.extension)
+        assertEquals(text, raw.readText())
+    }
+
+    @Test fun imageKeepsTheSourceBytesAndDoesNotReuseAnExistingPath() {
+        val share = writer.writeImage(source, "image/png", Trigger.USER_SHARE) { png.inputStream() }
+        val capture = writer.writeImage(source, "image/png", Trigger.USER_CAPTURE) { png.inputStream() }
+        val automatic = writer.writeImage(source, "image/png", Trigger.AUTO_CAPTURE) { png.inputStream() }
+        val meta = metadata(share)
+
+        assertEquals("USER_SHARE", meta.getString("trigger"))
+        assertEquals("IMAGE", meta.getString("source_kind"))
+        assertFalse(meta.has("screenshot_path"))
+        assertArrayEquals(png, payload(meta, "raw_path").readBytes())
+        assertFalse(share.file == capture.file)
+        assertEquals("USER_CAPTURE", metadata(capture).getString("trigger"))
+        assertEquals("AUTO_CAPTURE", metadata(automatic).getString("trigger"))
+    }
+
+    @Test fun tenNodeTreeUsesOnlyTheAllowedFieldsAndCanCarryTheMatchingPng() {
+        val root = node.copy(box = CaptureBox(1.234, 2.0, 10.0, 20.0), children = List(9) { node })
+        val bundle = writer.writeTree(source, root) { png.inputStream() }
+        val meta = metadata(bundle)
+        val tree = JSONObject(payload(meta, "raw_path").readText())
+        val rootJson = tree.getJSONObject("root")
+
+        assertEquals("A11Y_TREE", meta.getString("source_kind"))
+        assertEquals("AUTO_OBSERVE", meta.getString("trigger"))
+        assertEquals(setOf("cls", "vid", "text", "desc", "box", "click", "children"), rootJson.keySet())
+        assertEquals(9, rootJson.getJSONArray("children").length())
+        assertEquals("4500包邮", rootJson.getString("text"))
+        assertEquals(1.23, rootJson.getJSONArray("box").getDouble(0), 0.0)
+        assertFalse(tree.getBoolean("truncated"))
+        assertArrayEquals(png, payload(meta, "screenshot_path").readBytes())
+        assertEquals(CaptureBox(0.0, 33.33, 100.0, 66.67), CaptureBox.fromPixels(-1, 1, 4, 2, 3, 3))
+    }
+
+    @Test fun exactNodeLimitIsAllowedAndAdditionalNodesAreTruncated() {
+        val exact = writer.writeTree(source, node.copy(children = List(4999) { node }))
+        val over = writer.writeTree(source, node.copy(children = List(5000) { node }))
+        val meta = metadata(over)
+        val tree = JSONObject(payload(meta, "raw_path").readText())
+
+        assertFalse(exact.truncated)
+        assertTrue(over.truncated)
+        assertTrue(meta.getBoolean("truncated"))
+        assertTrue(tree.getBoolean("truncated"))
+        assertEquals(4999, tree.getJSONObject("root").getJSONArray("children").length())
+        assertFalse(meta.has("screenshot_path"))
+    }
+
+    @Test fun childrenBelowDepthSixtyAreTruncated() {
+        var root = node
+        repeat(61) { root = node.copy(children = listOf(root)) }
+
+        val bundle = writer.writeTree(source, root)
+        val tree = JSONObject(payload(metadata(bundle), "raw_path").readText())
+        var current = tree.getJSONObject("root")
+        repeat(60) { current = current.getJSONArray("children").getJSONObject(0) }
+        assertEquals(0, current.getJSONArray("children").length())
+        assertTrue(bundle.truncated)
+    }
+
+    @Test fun missingOrMalformedSessionFailsBeforeReadingTheInput() {
+        for (invalid in listOf(null, "", "../not-a-session")) {
+            val failure = assertThrows(CaptureException::class.java) {
+                writer.writeImage(source.copy(sessionId = invalid), "image/png", Trigger.USER_SHARE) {
+                    error("Should not open input before checking the session")
+                }
+            }
+            assertEquals("E_SESSION_MISSING", failure.code)
+        }
+        assertTrue(folder.root.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test fun truncationDuringAndroidReadingSurvivesTheFileHandoff() {
+        val service = ScreenCaptureService(writer)
+        val session = requireNotNull(source.sessionId)
+        service.onSessionChanged(session)
+        val window = service.start(session)
+        val bundle = requireNotNull(
+            service.onTreeCaptured(window, source.sourceApp, source.capturedAt, CaptureTree(node, truncated = true)),
+        )
+
+        assertTrue(bundle.truncated)
+        assertTrue(metadata(bundle).getBoolean("truncated"))
+        assertTrue(JSONObject(payload(metadata(bundle), "raw_path").readText()).getBoolean("truncated"))
+    }
+
+    @Test fun startupCleanupKeepsPublishedBundlesAndFilesOwnedByD() {
+        val bundle = writer.writeText(source, "保留的材料")
+        val sessionDir = bundle.file.parentFile!!
+        val pending = File(sessionDir, ".pending-123")
+        pending.mkdir()
+        File(pending, "draft.json").writeText("{}")
+        val orphan = File(sessionDir, "cap_12345678-1234-1234-1234-123456789abc.png")
+        orphan.writeText("待发布")
+        val engineFile = File(sessionDir, "mt_0001.txt")
+        engineFile.writeText("D 的材料")
+
+        writer.cleanInterruptedWrites()
+
+        assertFalse(pending.exists())
+        assertFalse(orphan.exists())
+        assertTrue(bundle.file.isFile)
+        assertEquals("保留的材料", payload(metadata(bundle), "raw_path").readText())
+        assertEquals("D 的材料", engineFile.readText())
+    }
+
+    @Test fun unsupportedImageUsesTheCaptureErrorCode() {
+        val failure = assertThrows(CaptureException::class.java) {
+            writer.writeImage(source, "image/gif", Trigger.USER_SHARE) { error("Should not open unsupported input") }
+        }
+        assertEquals("E_INVALID_ACTION", failure.code)
+    }
+
+    @Test fun oversizeOrFailedScreenshotLeavesNoBundleAndNoPartialRawFile() {
+        val bytes = ByteArray(20 * 1024 * 1024 + 1)
+        val failure = assertThrows(CaptureException::class.java) {
+            writer.writeImage(source, "image/png", Trigger.USER_CAPTURE) { bytes.inputStream() }
+        }
+        assertEquals("E_TOO_LARGE", failure.code)
+
+        assertThrows(IOException::class.java) {
+            writer.writeTree(source, node) { throw IOException("URI grant lost") }
+        }
+        assertTrue(File(folder.root, "materials/" + source.sessionId).listFiles().orEmpty().isEmpty())
+    }
+
+    @Test fun stopAndNewSessionDiscardQueuedSnapshotsAndAllowManualMaterials() {
+        val service = ScreenCaptureService(writer)
+        val firstSession = requireNotNull(source.sessionId)
+        assertFalse(service.screenReadEnabled)
+        assertThrows(CaptureException::class.java) { service.start(firstSession) }
+        service.onSessionChanged(firstSession)
+        val firstRead = service.start(firstSession)
+        assertTrue(service.screenReadEnabled)
+        service.stop()
+        assertNull(service.onTreeCaptured(firstRead, source.sourceApp, source.capturedAt, node))
+        assertTrue(writer.writeText(source, "停止读屏后补入原会话").file.isFile)
+
+        val reopened = service.start(firstSession)
+        assertNull(service.onTreeCaptured(firstRead, source.sourceApp, source.capturedAt, node))
+        assertTrue(service.onTreeCaptured(reopened, source.sourceApp, source.capturedAt, node)!!.file.isFile)
+        service.onSessionChanged("ses_20261113_c2")
+        assertFalse(service.screenReadEnabled)
+        assertNull(service.onTreeCaptured(reopened, source.sourceApp, source.capturedAt, node))
+    }
+
+    private fun metadata(bundle: CaptureBundle) = JSONObject(bundle.file.readText())
+
+    private fun payload(meta: JSONObject, field: String): File = File(folder.root, meta.getString(field))
+}

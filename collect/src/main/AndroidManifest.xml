@@ -1,4 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 首日留空。AccessibilityService / FileProvider / accessibility_service_config.xml 由 C 在第二、三天补，
-     归属见 docs/plan/工程初始化.md §8 第 4 条。 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application>
+        <service
+            android:name="com.emptor.collect.service.CaptureService"
+            android:exported="true"
+            android:label="@string/collect_service_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/capture_service" />
+        </service>
+        <receiver android:name="com.emptor.collect.service.StopReceiver" android:exported="false" />
+    </application>
+</manifest>
