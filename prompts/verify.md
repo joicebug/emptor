@@ -176,6 +176,7 @@
 ## 9　版本与待办
 
 - **v1.0**（2026-11-16）：`verify_input` 与 `candidates` 结构定稿；12 组事实/观点边界；四类判据；出处四级；grade 三分。
+- **v1.1**（2026-11-16）：按 D 的评审修 P1-2——§4 输出示例的 `type` / `impact` / `grade` 换成具体值，补一句「`grade` 只给 D 分层用，不进任何契约文件」；其余未变。
 - **待 D 定契约**（P13）：现在的输入输出只是 B 的提案，还没有 schema 与 fixture。建议 D 按本文落 `contracts/schemas/verify_input.schema.json` 与 `verify_output.schema.json`，并把 `grade` / `WEAK` 的落点写进 `finding.schema.json` 或另设字段。
 - **待 D 给白名单**（清单 #5）：`allowlist.txt` 定哪两三个域名，直接决定这一节能查出什么。现在按品牌官网 + 平台规则页两类预留。
 - 抓取正文的裁剪策略由 D 决定（只喂相关段落），本提示词不假设正文长度。
