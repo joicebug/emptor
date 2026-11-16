@@ -16,7 +16,27 @@
 4. **可发送话术**：`phrasing/sendable.md`，个人卖家 / 商家两套。
 5. **测试样本的期望输出**：就是 `contracts/fixtures/used-camera/points/*.points.json`。
 
+## 进度（2026-11-16）
+
+五件交付物全部出到 v1.0，另补了附录 #8 的交易信号表与 B 自己的边界用例：
+
+| 交付物 | 文件 | 版本 | 状态 |
+|---|---|---|---|
+| 抽取提示词 | `prompts/extract.md` | v1.0 | 六维定义、state 边界、拆点 8 条、子矩形算法、8 组 few-shot |
+| 查证提示词 | `prompts/verify.md` | v1.0 | 12 组事实/观点边界、四类判据、出处四级；**输入输出契约未定（P13）** |
+| 确认点生成 | `prompts/confirm_points.md` | v1.0 | 减法阈值、severity 校准、两套场景卡、画像三信号 |
+| 六类判定 | `prompts/rules/six-class.md` | v1.0 | 26 条，带触发/severity/risk/正反例/覆盖规则/误报清单 |
+| 违禁词 | `prompts/rules/banned_words.txt` | v1.0 | 38 词 + 灰名单 + 放行词对照 |
+| 话术 | `prompts/phrasing/sendable.md` | v1.0 | 六维 × 两场景 30 组 + 降级兜底 + 禁用句式 |
+| 交易信号 | `prompts/rules/trade-signals.md` | v1.0 | 强/弱词表、平台包名、7 条图像阈值（初值待校准） |
+| 测试用例 | `prompts/tests/cases.md` | v1.0 | 14 组边界用例与断言 |
+
+**还卡在别人手上**：白名单域名（D）、`verify_input` 契约（D，P13）、真实截图校准（B+C）。详见 `prompts/README.md` 末节。
+
+**评审已落实**（`docs/plan/评审_B提示词分支_20261116.md`，2026-11-16）：P0-1 枚举占位符、P0-2「不许包一层」写反、P1-2 `grade` 说明，三处已改到 v1.1；P1-3 的 `profile` 字段名等 P13。D 已按 B 的意见把 fixture 两处改好（「无发票」→`NONE`、`cp_0003` severity→2），B 不用再提。
+
 ## 首日（半天）
+
 
 1. 读 `contracts/fixtures/used-camera/views/` 三份 View，理解模型实际能看到什么。
 2. 读 `points/` 三份期望输出，确认字段一个不多一个不少。

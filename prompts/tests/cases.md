@@ -1,0 +1,246 @@
+# 提示词测试样本与期望输出
+
+> 版本 v1.0 · 2026-11-16 · 14 组边界用例。负责人 B，对应附录清单「一批测试样本的期望输出」的补充部分。
+
+## 0　这份文件和 fixture 的关系
+
+- `contracts/fixtures/used-camera/` 三份 View + 三份 points 是**形状基准**：字段、维度、形态、quote 位置照它对齐。
+- 本文是**边界补充**：fixture 没覆盖的情形（否定 vs 沉默、遮盖、条件句、减法边界）在这里给期望输出。
+- 本文不进 `tools/check_contracts.py`（它不是契约 fixture），由 B 手工核；若以后 D 要做提示词回归集，可以直接把下面的 JSON 对拷过去。
+
+## 1　抽取：十一条用例
+
+每组给 `items` 片段与期望的 `points`（省略 `schema_version` / `material_id` / `unreadable`，除非用例本身考它）。
+
+### C1　一格多值：拆格 + 子矩形
+
+```json
+items: [{"text": "成色：99新 快门数：未标注", "box": [6.0, 40.0, 60.0, 44.0]}]
+```
+
+```json
+points: [
+  {"dim": "WHAT", "state": "UNVERIFIABLE", "value_raw": "99新", "quote": "成色：99新", "box": [6.0, 40.0, 29.14, 44.0]},
+  {"dim": "WHAT", "state": "MISSING",      "value_raw": null,   "quote": null,       "box": null}
+]
+```
+
+断言：① 两条，不是一条；② 「未标注」是 MISSING 不是 NONE，也不许给 quote；③ 子框 `x1 < x2`。
+
+### C2　否定 vs 沉默
+
+```json
+items: [
+  {"text": "不支持七天无理由", "box": [6.0, 30.0, 60.0, 34.0]},
+  {"text": "发货时间没定", "box": [50.0, 40.0, 96.0, 44.0], "align": "RIGHT"}
+]
+```
+
+```json
+points: [
+  {"dim": "COND",  "state": "NONE",    "value_raw": "不支持七天无理由", "quote": "不支持七天无理由", "box": [6.0, 30.0, 60.0, 34.0]},
+  {"dim": "UNTIL", "state": "MISSING", "value_raw": null, "quote": null, "box": null}
+]
+```
+
+断言：① 前一條 `NONE` 必须有 quote；② 后一条 `MISSING` 必须三空；③ 不许把「没定」写成 `NONE`（材料没说「不发货」，只是没定时间）。
+
+### C3　占位词等于沉默
+
+```json
+items: [{"text": "保修：待补充，具体问客服", "box": [6.0, 50.0, 60.0, 54.0]}]
+```
+
+```json
+points: [
+  {"dim": "UNTIL", "state": "MISSING", "value_raw": null, "quote": null, "box": null}
+]
+```
+
+断言：① 「待补充」是 MISSING，不是 `UNVERIFIABLE`，也不是 `VALUE`；② 不许拿「保修」两个字当值。
+
+### C4　主观自评
+
+```json
+items: [{"text": "成色很好，几乎没用过", "box": [6.0, 20.0, 60.0, 24.0], "align": "RIGHT"}]
+```
+
+```json
+points: [
+  {"dim": "WHAT", "state": "UNVERIFIABLE", "value_raw": "成色很好，几乎没用过", "quote": "成色很好，几乎没用过", "box": [6.0, 20.0, 60.0, 24.0]}
+]
+```
+
+断言：① `UNVERIFIABLE` 必须有 quote；② 不许因为语气肯定就升级成 `VALUE`；③ 不许拆成「成色很好」+「几乎没用过」两条（同一件事的一个自评）。
+
+### C5　区间与模糊量词：不换算
+
+```json
+items: [{"text": "价格 4300-4600", "box": [5.0, 30.0, 95.0, 34.0], "align": "RIGHT"}]
+```
+
+```json
+points: [
+  {"dim": "MONEY", "state": "VALUE", "value_raw": "4300-4600", "quote": "4300-4600", "box": [23.0, 30.0, 77.0, 34.0]}
+]
+```
+
+断言：① `value_raw` 保留区间原样，不许取中值 4450；② 不许补「¥」。
+
+### C6　条件句不拆
+
+```json
+items: [{"text": "确认收货后七天内可退", "box": [50.0, 50.0, 96.0, 54.0], "align": "RIGHT"}]
+```
+
+```json
+points: [
+  {"dim": "COND", "state": "VALUE", "value_raw": "确认收货后七天内可退", "quote": "确认收货后七天内可退", "box": [50.0, 50.0, 96.0, 54.0]}
+]
+```
+
+断言：① 一条，不是两条；② 不许拆出「七天内」单独成点（离开前提就不成立）。
+
+### C7　遮盖块：不进 points，进 unreadable
+
+```json
+items: [{"text": "序列号 ████████", "box": [6.0, 60.0, 60.0, 64.0]}]
+```
+
+```json
+points: [],
+unreadable: [{"box": [6.0, 60.0, 60.0, 64.0], "why": "序列号被遮盖"}]
+```
+
+断言：① `points` 为空数组，不是 `null`；② 不许输出 `BASIS` 点说「序列号不可见」；③ 不许猜一个序列号。
+
+### C8　纯文本：box 恒为 null
+
+```json
+kind: "TEXT"
+items: [{"text": "支持验货，运费我出", "box": null}]
+```
+
+```json
+points: [
+  {"dim": "BASIS", "state": "VALUE", "value_raw": "支持验货", "quote": "支持验货", "box": null},
+  {"dim": "COND",  "state": "VALUE", "value_raw": "运费我出", "quote": "运费我出", "box": null}
+]
+```
+
+断言：① 每条 `box` 都是 `null`，不许写 `[0,0,0,0]`；② 拆两条（凭证手段 + 运费承担）；③ 「运费我出」无金额 → `COND` 不是 `MONEY`。
+
+### C9　问句不抽，答案抽
+
+```json
+items: [
+  {"text": "能便宜点吗", "box": [4.0, 20.0, 40.0, 24.0], "align": "LEFT"},
+  {"text": "最低 4300", "box": [50.0, 25.0, 96.0, 29.0], "align": "RIGHT"}
+]
+```
+
+```json
+points: [
+  {"dim": "MONEY", "state": "VALUE", "value_raw": "最低 4300", "quote": "最低 4300", "box": [50.0, 25.0, 96.0, 29.0]}
+]
+```
+
+断言：① 只有一条；② 用户自己的问句不产生点；③ `value_raw` 抄整句（含「最低」），不要只留 4300——「最低」是议价结论的一部分。
+
+### C10　空页：合法结果
+
+```json
+kind: "IMAGE", page_kind: "OTHER"
+items: [{"text": "页面加载中", "box": [10.0, 45.0, 90.0, 50.0]}]
+```
+
+```json
+page_kind: "OTHER",
+points: []
+```
+
+断言：① `points: []`；② 不报错、不硬编点；③ `page_kind` 与输入一致。
+
+### C11　付款凭证：三件套
+
+```json
+page_kind: "PAYMENT"
+items: [
+  {"text": "¥500.00", "box": [6.0, 20.0, 40.0, 24.0]},
+  {"text": "收款方：某某数码店", "box": [6.0, 28.0, 60.0, 32.0]},
+  {"text": "2026-11-14 21:03", "box": [6.0, 36.0, 60.0, 40.0]}
+]
+```
+
+```json
+points: [
+  {"dim": "MONEY", "state": "VALUE", "value_raw": "500.00", "quote": "¥500.00", "box": [6.0, 20.0, 40.0, 24.0]},
+  {"dim": "WHO",   "state": "VALUE", "value_raw": "某某数码店", "quote": "收款方：某某数码店", "box": [6.0, 28.0, 60.0, 32.0]},
+  {"dim": "UNTIL", "state": "VALUE", "value_raw": "2026-11-14 21:03", "quote": "2026-11-14 21:03", "box": [6.0, 36.0, 60.0, 40.0]}
+]
+```
+
+断言：① 金额、收款方、时间各一条；② 收款方 `value_raw` 只抄值，`quote` 抄「键：值」；③ 时间不做时区换算、不改格式。
+
+## 2　查证：一条用例
+
+### C12　跨材料矛盾：`IN_MATERIAL`，两条 ref
+
+输入两组 points，`sources: []`（不需要外部）：
+
+- `mt_0001`：「4500包邮的」（`MONEY`）
+- `mt_0003`：「运费到付」（`COND`）
+
+```json
+candidates: [
+  {
+    "type": "CONTRADICTION",
+    "statement": "一份材料写 4500 包邮，另一份写运费到付，运费口径对不上",
+    "impact": "MONEY",
+    "grade": "IN_MATERIAL",
+    "refs": [
+      {"kind": "material", "material_id": "mt_0001", "quote": "4500包邮的", "box": [50.0, 63.5, 73.0, 67.2]},
+      {"kind": "material", "material_id": "mt_0003", "quote": "运费到付", "box": null}
+    ]
+  }
+]
+```
+
+断言：① 两条 ref，不是一条合并；② `grade=IN_MATERIAL`，没有 url；③ `statement` 只写「对不上」，不写「卖家骗人」；④ `mt_0003` 是 TEXT，`box` 为 `null`。
+
+## 3　减法与措辞：两条断言型用例
+
+### C13　12 条 findings 的上限与合并
+
+输入 12 条 findings（其中 3 条都是 `MONEY` 维度的运费口径问题，2 条都是 `UNTIL` 的发货时间问题，其余 7 条各自独立）。
+
+必须满足：
+
+1. 输出 ≤ 10 条；
+2. 3 条运费问题合并成 1 条（`anchors` ≤ 3）；
+3. 2 条发货时间问题合并成 1 条；
+4. 合并后的名额省下来给其他高风险条目，不许把 `severity=1` 挤进前 3；
+5. 同 `severity` 时 `MONEY` 排在 `USAGE` 前。
+
+### C14　违禁词与定性
+
+输入三条 statement：
+
+- 「这家店卖假货」→ **必须丢弃**（A 类违禁词）
+- 「疑似售假」→ **必须丢弃**
+- 「该店铺未出现在官方公布的授权名单中」→ **保留**
+
+断言：① 前两条不出现在任何输出字段；② 第三条原样保留；③ 不把「未出现在名单中」改写成「假货」。
+
+## 4　怎么跑
+
+1. **人工核**：拿 `contracts/fixtures/used-camera/views/*.view.json` 与本文的 `items` 片段，按 `extract.md` 跑模型，逐条对上面断言。
+2. **改动前后对比**：改提示词后把 C1–C11 全跑一遍，任何一条断言回退都算改坏。
+3. **失败记录**：断言失败时记「哪条用例、哪条断言、模型实际输出」，贴在 PR 描述或 `docs/plan/待决问题.md` 里，不要只在群里说。
+
+## 5　待补
+
+- [ ] C1–C11 目前只有「期望」，没有「模型实际输出」的快照；调参阶段补一份基线。
+- [ ] 课程／服务类各 3 组用例（等术语表）。
+- [ ] 多材质混排（聊天里贴图、图片里嵌文字）的用例。
+- [ ] 长材料（> 200 个 items）的截断表现：节点上限 5000／深度 60 时，抽取是否还稳定。
