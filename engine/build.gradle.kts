@@ -1,7 +1,22 @@
+import java.util.Properties
+
 plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.android")
 }
+
+// 模型接入参数只在 local.properties 里配（已 gitignore），不写进仓库：
+//   emptor.model.baseUrl=https://api.deepseek.com/v1
+//   emptor.model.apiKey=sk-...
+//   emptor.model.name=deepseek-chat
+// 三个键都缺时 BuildConfig 里是空串，引擎侧 ModelConfig.fromBuildConfig() 返回 null，
+// 此时只能跑 FakeModelClient（离线演示 / 单测）。
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.isFile) file.inputStream().use { load(it) }
+}
+
+fun prop(key: String): String = localProps.getProperty(key).orEmpty()
 
 android {
     namespace = "com.emptor.engine"
@@ -10,6 +25,9 @@ android {
         minSdk = 29
         // AGP 8 默认关闭 BuildConfig（见下面 buildFeatures）
         buildConfigField("String", "PROMPT_DIR", "\"prompts\"")
+        buildConfigField("String", "MODEL_BASE_URL", "\"${prop("emptor.model.baseUrl")}\"")
+        buildConfigField("String", "MODEL_API_KEY", "\"${prop("emptor.model.apiKey")}\"")
+        buildConfigField("String", "MODEL_NAME", "\"${prop("emptor.model.name")}\"")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -19,8 +37,10 @@ android {
     // AGP 8 默认关闭 BuildConfig，不写这行 buildConfigField 不会生成
     buildFeatures { buildConfig = true }
 
-    // 必须是 rootProject.file("prompts")：相对模块目录解析会指到仓库上一层，prompts 进不了 APK
+    // 必须是 rootProject.file(...)：相对模块目录解析会指到仓库上一层，文件进不了 APK
     sourceSets.getByName("main").assets.srcDir(rootProject.file("prompts"))
+    // 运行期也要校验模型输出，schema 必须随包走（与 contracts/schemas 同一份，不另抄一遍）
+    sourceSets.getByName("main").assets.srcDir(rootProject.file("contracts/schemas"))
 }
 
 dependencies {
@@ -30,8 +50,13 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // 接口② 的 IMAGE 路径：中文 OCR（捆绑模型，不依赖 GMS；APK 会因此增大约 20 MB）
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+    // 接口③ 的模型调用：OpenAI 兼容 /chat/completions
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     testImplementation("junit:junit:4.13.2")
     // JVM 单测里 android.jar 的 org.json 是桩（调用即抛 "not mocked"），这里用真实实现顶上
     testImplementation("org.json:json:20240303")
+    // 不打真网络：模型客户端的请求形状、错误映射都在本地 mock 上验
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
 }

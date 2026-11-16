@@ -25,7 +25,16 @@ engine/src/main/kotlin/com/emptor/engine/
              BundleMeta.kt        接口① 的内部数据类 + 枚举
              BundleJson.kt        CaptureBundle 读写的结构校验
              EngineFailure.kt     十个错误码，引擎内部只抛这一个异常
-  analyze/   ModelClient.kt       模型调用 + JSON Schema 校验 + 重试一次
+  analyze/   ModelClient.kt       模型调用的接口（extract / verify 两条）
+             ModelConfig.kt       端点 / key / 模型名（从 BuildConfig 读，缺省空串）
+             HttpModelClient.kt   OpenAI 兼容实现：OkHttp + temperature 0 + json_object
+             TextSource.kt        读提示词与 schema 的抽象（assets / 目录两实现）
+             PromptRepository.kt  extract.md / verify.md / confirm_points.md
+             SchemaRepository.kt  points / view / session_summary / confirm_point
+             SchemaValidator.kt   JSON Schema 子集校验器（不引第三方）
+             PointsDoc.kt         接口③ 的数据结构 + 去重 + 序列化
+             Analyzer.kt          View → 点：调模型 + 过 schema + 重试一次
+             AnalysisService.kt   ②建 View → ③出点 → 落到材料旁边
   verify/    CitationValidator.kt 引用校验器（不许出现模型调用）
   view/      ViewDoc.kt            接口② 的数据结构 + 对齐规则 + 序列化
              TextViewBuilder.kt     TEXT：一行一条，box 恒 null
@@ -36,15 +45,16 @@ engine/src/main/kotlin/com/emptor/engine/
              ViewBuilder.kt         入口：按 source_kind 分发三条路径
   api/       EngineApi.kt          A 侧接口 + ConfirmPoint + EngineResult
              EngineApiImpl.kt      接口④ 实现（会话 / 送料 / 材料 / 任务已真实现）
-engine/src/test/kotlin/com/emptor/engine/store/MaterialStoreTest.kt   纯 JVM 单测（9 例）
+engine/src/test/kotlin/com/emptor/engine/store/MaterialStoreTest.kt   纯 JVM 单测（12 例）
 engine/src/test/kotlin/com/emptor/engine/view/                       ② 的单测（17 例）
+engine/src/test/kotlin/com/emptor/engine/analyze/                    ③ 的单测（30 例）
 ```
 
 `compare/`（⑤）还没建目录，按《项目约定》的六步顺序往后做。
 
 ## 圈① 进度（2026-11-12，代码在 `d-engine`）
 
-**2026-11-12 23:27 实测**：`:engine:testDebugUnitTest` 29 例全过（12 例 ingest ＋ 17 例 view）（JDK 17 ＋ AGP 8.7.3 ＋ Gradle 8.9，跑法见 `docs/plan/工程初始化.md` §7）。首次真编译还揪出两个从未被编译暴露的错：`ModelClient` 的 KDoc 里 `prompts/*.md` 触发 Kotlin 嵌套块注释、`MaterialStore` 漏声明 `indexFile`。整包 `:app:assembleDebug` 也已在本机跑通（55 s，2026-11-16）。
+**2026-11-16 23:05 实测**：`:engine:testDebugUnitTest` **59 例全过**（12 例 ingest ＋ 17 例 view ＋ 30 例 analyze）（JDK 17 ＋ AGP 8.7.3 ＋ Gradle 8.9，跑法见 `docs/plan/工程初始化.md` §7）。首次真编译还揪出两个从未被编译暴露的错：`ModelClient` 的 KDoc 里 `prompts/*.md` 触发 Kotlin 嵌套块注释、`MaterialStore` 漏声明 `indexFile`。整包 `:app:assembleDebug` 也已在本机跑通。
 
 | 能力 | 实现 | 验收点 |
 |---|---|---|
@@ -143,6 +153,21 @@ val engine: EngineApi = EngineApiImpl(
 - 对齐只有一条规则（`AlignRule`）：`x1 >= 50` → RIGHT；宽度 ≥ 50% 且中心离中线 ≤ 15% → CENTER；其余 LEFT。
 - OCR 依赖 `com.google.mlkit:text-recognition-chinese:16.0.1`（捆绑模型，不依赖 GMS），**APK 会因此增大约 20 MB**；真实现只能在 Android 上跑，单测走 `OcrEngine` 注入假实现。
 - 契约 fixture 里 `views/mt_0001`、`views/mt_0003` 已能被 ② **逐字段复现**（单测直接比 golden）；`views/mt_0002` 是手写的理想样本（`vid = price_tv`、`depth = 3`、全 LEFT 对齐），OCR 产不出来，见 `docs/plan/待决问题.md` P20。
+
+## 接口③ 分析的当前实现状态（2026-11-16，代码在 `d-engine`）
+
+链路：`AnalysisService.analyze(material)` = ② `ViewBuilder` 建 View → `Analyzer.extract(view)` 调模型出点 → 写 `materials/<session_id>/<material_id>.points.json`（和 `.bundle.json` 并排）。
+
+| 环节 | 做法 | 说明 |
+|---|---|---|
+| 提示词 | `PromptRepository` 读 `prompts/extract.md`、`verify.md`、`confirm_points.md` | 运行时走 `AssetTextSource(assets, BuildConfig.PROMPT_DIR)`；B 改文案不用动代码、不用升 schema |
+| schema | `SchemaRepository` 读 `contracts/schemas/*.json`（已随 APK 打进 `assets/`） | 校验用自己写的小校验器（`SchemaValidator`），**不引第三方 JSON Schema 库**，工具链零变动 |
+| 调用 | `HttpModelClient`：OpenAI 兼容 `/chat/completions`，`temperature=0`、`max_tokens=4096`、`response_format={"type":"json_object"}` | 端点/key/模型名从 `local.properties` 的 `emptor.model.baseUrl|apiKey|name` 读进 `BuildConfig`；四项缺一即「没配模型」，不是崩溃 |
+| 重试 | 只重试**结构**问题：schema 不过 → 重发一次 | 重试一次仍不过报 `E_SCHEMA_INVALID`，消息带「已试 2 次」。网络错 / 非 2xx / 空内容 / `finish_reason=length` 也是 `E_SCHEMA_INVALID`——十码封闭，不为调用失败新开码（P22） |
+| 一致性 | `material_id` 必须等于 View 的；`page_kind` 必须等于 View 的（View 没有则只许 `OTHER`）；TEXT 的点不许带 `box` | 模型编出来的材料号和坐标，在这里被剁掉，不给 ④ 添麻烦 |
+| 去重 | `PointsDoc.deduped()`：同 `dim` ＋ 同 `quote` 只留一条 | 模型爱把一句话拆成两行报同一个点 |
+
+未做：`verify.md` 的实际调用（④）、跨材料的点合并（⑤）、真账号联调（本机无 key，用 `FakeModelClient` 与 `MockWebServer` 覆盖）。
 
 ## 首日任务（半天）
 

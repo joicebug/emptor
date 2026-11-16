@@ -27,7 +27,7 @@
 ## 首日（半天，按顺序）
 
 1. 初始化 Android 工程（`docs/plan/工程初始化.md`）：`:app`、`:collect`、`:engine`、`:contracts-kotlin`，包名与模块名照文档。**先只建骨架**（wrapper ＋ 四个 `build.gradle.kts` ＋ 三个 Manifest ＋ 占位 Activity），跑通 §8 前两条再往下做。
-2. 骨架通过后：实现 `MaterialStore.ingest` 与 `EngineApi` 内存版，读 `contracts/fixtures/used-camera/`，让 A 当天能接上真接口；落盘自己实现，不调 C 的类。— ✅ 圈① 已在 `d-engine` 实现（`EngineApiImpl` 前五个方法 + `JobStore` + 9 个纯 JVM 单测），单测 2026-11-12 23:27 本机跑通 9/9；装机验收待 A 的机器
+2. 骨架通过后：实现 `MaterialStore.ingest` 与 `EngineApi` 内存版，读 `contracts/fixtures/used-camera/`，让 A 当天能接上真接口；落盘自己实现，不调 C 的类。— ✅ 圈① 已在 `d-engine` 实现（`EngineApiImpl` 前五个方法 + `JobStore` + 12 个纯 JVM 单测，含 C 侧 bundle 扫描消费），单测本机跑通；装机验收待 A 的机器
 3. 补 `allowlist.txt`（2–3 个官方域名）与 `prompts/` 的加载约定，交给 B。
 
 > 首日不接 Room / KSP（第二步随 `MaterialStore` 一起接，见 `docs/plan/待决问题.md` P15）。
@@ -36,7 +36,7 @@
 
 - ✅ 落盘 + sha256 + 同会话去重 + 20 MB 上限（`E_TOO_LARGE` / `E_HASH_MISMATCH`）。
 - ✅ View 组装：TEXT / A11Y_TREE / IMAGE 三条路径，`width/height` 必须落库（2026-11-16 打通；IMAGE 走 `:engine` 内的 ML Kit OCR，口径见 `docs/plan/待决问题.md` P20）。
-- ⬜ 模型调用：JSON Schema 强约束、失败重试一次、`E_SCHEMA_INVALID`。
+- ✅ 模型调用：JSON Schema 强约束、失败重试一次、`E_SCHEMA_INVALID`（2026-11-16 落地：`Analyzer` + `HttpModelClient`（OpenAI 兼容）+ 自写 `SchemaValidator`，30 例单测；真账号联调待配 `local.properties` 的 key，口径见 `docs/plan/待决问题.md` P22）。
 - ⬜ 严格子串校验器 + 丢弃计数（`rejected_ref`）。
 - ⬜ 材料内比对：矛盾 / 缺席先跑通（外部查证第二周）。
 
