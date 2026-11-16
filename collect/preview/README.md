@@ -1,6 +1,6 @@
 # 交易有据采集试用版
 
-0.4 沿用旧采集 Demo 的应用 ID 与无障碍服务组件。同一签名构建的 APK 可以覆盖安装，最低支持 Android 10。
+0.5 使用应用 ID `com.emptor.collect.preview`，最低支持 Android 10。与旧版可以并存，安装后需为新版重新设置无障碍和通知权限。旧版本的材料仍可在旧 App 中查看。
 
 ## 首次开启自动采集
 
@@ -24,10 +24,10 @@
 需要 JDK 17、Android SDK 35。从仓库根目录执行：
 
 ```powershell
-.\gradlew.bat -p collect/preview :collect:testDebugUnitTest :testDebugUnitTest :lintDebug :assembleDebug
+.\gradlew.bat :collect:testDebugUnitTest :collect:lintDebug :collect-preview:lintDebug :collect-preview:assembleDebug
 ```
 
-APK 位于 `collect/preview/build/outputs/apk/debug/capture-preview-debug.apk`。
+APK 位于 `collect/preview/build/outputs/apk/debug/collect-preview-debug.apk`。
 
 ## 验证范围
 

@@ -1,8 +1,10 @@
-package com.emptor.capture
+package com.emptor.collect.preview
 
 import android.content.Context
 import com.emptor.collect.capture.CaptureBundleWriter
 import com.emptor.collect.capture.SourceKind
+import com.emptor.collect.service.AutoCaptureOptions
+import com.emptor.collect.service.isAutoApp
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -30,12 +32,13 @@ internal data class PreviewMaterial(
 
 internal class PreviewStore(context: Context) {
     private val root = context.noBackupFilesDir
+    private val hostPackage = context.packageName
     private val settings = context.getSharedPreferences("capture_preview", Context.MODE_PRIVATE)
     val writer = CaptureBundleWriter(root)
 
     fun autoCaptureOptions(): AutoCaptureOptions {
-        val defaults = AutoCaptureOptions()
-        val apps = settings.getStringSet("auto_apps", defaults.apps).orEmpty().filter(::isAutoApp).toSet()
+        val defaults = defaultAutoCapture()
+        val apps = settings.getStringSet("auto_apps", defaults.apps).orEmpty().filter { isAutoApp(it, hostPackage) }.toSet()
         val miniPrograms = settings.getStringSet("auto_wechat_names", emptySet()).orEmpty()
             .filter { it.isNotBlank() && it.length <= 80 }.toSet()
         val enabled = settings.getBoolean("auto_enabled", false) && (apps.isNotEmpty() || miniPrograms.isNotEmpty())

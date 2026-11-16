@@ -16,6 +16,9 @@ data class CaptureNode(
 
 data class CaptureTree(val root: CaptureNode, val truncated: Boolean = false)
 
+internal const val MAX_TREE_NODES = 5000
+internal const val MAX_TREE_DEPTH = 60
+
 /** Coordinates use the same image space as the optional screenshot. */
 data class CaptureBox(val left: Double, val top: Double, val right: Double, val bottom: Double) {
     init {
@@ -46,7 +49,7 @@ internal class CaptureTreeJson {
         nodeCount++
         val children = JSONArray()
         for (child in node.children) {
-            if (nodeCount >= 5000 || depth >= 60) {
+            if (nodeCount >= MAX_TREE_NODES || depth >= MAX_TREE_DEPTH) {
                 truncated = true
                 break
             }

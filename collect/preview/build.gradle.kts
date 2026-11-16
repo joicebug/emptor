@@ -7,15 +7,15 @@ plugins {
 }
 
 android {
-    namespace = "com.emptor.capture"
+    namespace = "com.emptor.collect.preview"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.emptor.capture"
+        applicationId = "com.emptor.collect.preview"
         minSdk = 29
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4"
+        versionCode = 5
+        versionName = "0.5"
     }
 
     compileOptions {
@@ -38,5 +38,4 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-    testImplementation("junit:junit:4.13.2")
 }

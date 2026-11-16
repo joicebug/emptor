@@ -1,4 +1,4 @@
-package com.emptor.capture
+package com.emptor.collect.preview
 
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -52,6 +53,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.emptor.collect.capture.SourceKind
+import com.emptor.collect.service.AutoCaptureOptions
+import com.emptor.collect.service.WECHAT
+import com.emptor.collect.service.isExternalAppPackage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -74,7 +78,6 @@ private val CaptureColors = lightColorScheme(
 internal fun targetName(pkg: String): String = when {
     pkg.startsWith("$WECHAT/") -> "微信 · " + pkg.substringAfter('/')
     pkg == WECHAT -> "微信小程序"
-    pkg == "com.emptor.capture" -> "手动添加"
     else -> SHOPPING_PLATFORMS[pkg] ?: pkg
 }
 
@@ -97,6 +100,7 @@ internal fun CaptureHome(
     var detail by remember { mutableStateOf<PreviewMaterial?>(null) }
     var autoSettings by rememberSaveable { mutableStateOf(false) }
     val active = preview.current
+    val hostPackage = LocalContext.current.packageName
     MaterialTheme(colorScheme = CaptureColors) {
         Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
             LazyColumn(
@@ -215,7 +219,7 @@ internal fun CaptureHome(
         }
         when {
             detail != null -> MaterialDialog(requireNotNull(detail)) { detail = null }
-            autoSettings -> AutoCaptureDialog(preview.autoCapture, onClose = { autoSettings = false }) { options ->
+            autoSettings -> AutoCaptureDialog(preview.autoCapture, hostPackage, onClose = { autoSettings = false }) { options ->
                 autoSettings = false
                 onSaveAutoCapture(options)
             }
@@ -254,7 +258,7 @@ internal fun CaptureHome(
                 },
                 confirmButton = { TextButton(onClick = { showHistory = false }) { Text("关闭") } },
             )
-            newSession -> NewSessionDialog(active != null, onClose = { newSession = false }) { target ->
+            newSession -> NewSessionDialog(active != null, hostPackage, onClose = { newSession = false }) { target ->
                 newSession = false
                 preview.newSession(target)
             }
@@ -287,16 +291,16 @@ private fun ReadScreenCard(
                         Text(frame.summary, maxLines = 5, overflow = TextOverflow.Ellipsis)
                     }
                     Button(onClick = preview::saveFrame, enabled = preview.canSaveFrame) { Text("保存这页原文") }
-                    TextButton(onClick = { preview.service?.stop("读屏已关闭") }) { Text("停止读屏") }
+                    TextButton(onClick = { preview.captureService?.stop("读屏已关闭") }) { Text("停止读屏") }
                 }
-                preview.service == null -> {
+                preview.captureService == null -> {
                     Text("先在系统设置中允许无障碍服务。启用后仍需手动开启读屏。")
                     OutlinedButton(onClick = onAccessibilitySettings) { Text("打开无障碍设置") }
                 }
                 else -> {
                     Text("只读取所选应用。返回后可先预览，再保存。")
                     Button(onClick = onStartRead, enabled = !preview.busy) { Text("开启读屏") }
-                    if (preview.service?.canNotify() == false) {
+                    if (preview.captureService?.canNotify() == false) {
                         TextButton(onClick = onNotificationSettings) { Text("通知设置") }
                     }
                 }
@@ -311,7 +315,7 @@ private fun MaterialRow(material: PreviewMaterial, onClick: () -> Unit) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(material.title, style = MaterialTheme.typography.titleMedium)
             Text(
-                targetName(material.sourceApp) + " · " + displayTime(material.capturedAt),
+                materialSubtitle(material),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -319,10 +323,10 @@ private fun MaterialRow(material: PreviewMaterial, onClick: () -> Unit) {
 }
 
 @Composable
-private fun NewSessionDialog(replace: Boolean, onClose: () -> Unit, onSubmit: (String) -> Unit) {
+private fun NewSessionDialog(replace: Boolean, hostPackage: String, onClose: () -> Unit, onSubmit: (String) -> Unit) {
     var target by rememberSaveable { mutableStateOf(TAOBAO) }
     val value = target.trim()
-    val valid = value.length <= 200 && APP_PACKAGE.matches(value) && value != "com.emptor.capture"
+    val valid = isExternalAppPackage(value, hostPackage)
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("新建会话") },
@@ -414,7 +418,7 @@ private fun MaterialDialog(material: PreviewMaterial, close: () -> Unit) {
                 Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(targetName(material.sourceApp) + " · " + displayTime(material.capturedAt))
+                Text(materialSubtitle(material))
                 if (material.truncated) Text("这份材料保存了页面可读部分。")
                 when (val result = content) {
                     null -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -429,6 +433,12 @@ private fun MaterialDialog(material: PreviewMaterial, close: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = close) { Text("关闭") } },
     )
+}
+
+@Composable
+private fun materialSubtitle(material: PreviewMaterial): String {
+    val source = if (material.sourceApp == LocalContext.current.packageName) "手动添加" else targetName(material.sourceApp)
+    return source + " · " + displayTime(material.capturedAt)
 }
 
 private fun displayTime(epoch: Long): String = DateFormat.getDateTimeInstance(

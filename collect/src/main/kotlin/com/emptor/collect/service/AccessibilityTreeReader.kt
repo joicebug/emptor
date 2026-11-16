@@ -5,6 +5,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.emptor.collect.capture.CaptureBox
 import com.emptor.collect.capture.CaptureNode
 import com.emptor.collect.capture.CaptureTree
+import com.emptor.collect.capture.MAX_TREE_DEPTH
+import com.emptor.collect.capture.MAX_TREE_NODES
 
 /** Reads only the visible nodes from the app selected by the host. The caller owns the root. */
 class AccessibilityTreeReader(
@@ -12,7 +14,8 @@ class AccessibilityTreeReader(
     private val screen: Rect,
     private val skipPasswordWindows: Boolean = false,
 ) {
-    private var remainingLookups = 4999
+    // Charge the root and each child lookup, including inaccessible children.
+    private var remainingLookups = MAX_TREE_NODES - 1
     private var remainingChars = 96_000
     private var truncated = false
     private var containsPassword = false
@@ -44,7 +47,7 @@ class AccessibilityTreeReader(
         val children = mutableListOf<CaptureNode>()
         for (index in 0 until node.childCount) {
             if (!isActive() || (skipPasswordWindows && containsPassword)) return null
-            if (depth >= 60 || remainingLookups == 0 || remainingChars == 0) {
+            if (depth >= MAX_TREE_DEPTH || remainingLookups == 0 || remainingChars == 0) {
                 truncated = true
                 break
             }

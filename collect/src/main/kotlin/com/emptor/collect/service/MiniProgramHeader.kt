@@ -1,4 +1,4 @@
-package com.emptor.capture
+package com.emptor.collect.service
 
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo

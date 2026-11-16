@@ -1,4 +1,4 @@
-package com.emptor.capture
+package com.emptor.collect.preview
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.emptor.collect.service.AutoCaptureOptions
+import com.emptor.collect.service.isAutoApp
 
 @Composable
 internal fun AutoCaptureCard(
@@ -37,7 +39,7 @@ internal fun AutoCaptureCard(
     onNotificationSettings: () -> Unit,
 ) {
     val enabled = preview.autoCapture.enabled
-    val service = preview.service
+    val service = preview.captureService
     val status = when {
         !enabled -> "选好平台后，打开它就会自动保存可读取的页面原文。"
         service == null -> "请在系统设置启用「交易有据 · 采集」无障碍服务。"
@@ -67,6 +69,7 @@ internal fun AutoCaptureCard(
 @Composable
 internal fun AutoCaptureDialog(
     options: AutoCaptureOptions,
+    hostPackage: String,
     onClose: () -> Unit,
     onSave: (AutoCaptureOptions) -> Unit,
 ) {
@@ -75,7 +78,7 @@ internal fun AutoCaptureDialog(
     var miniPrograms by rememberSaveable { mutableStateOf(options.wechatMiniPrograms.joinToString("\n")) }
     val extra = extraApps.split(Regex("[\\s,，]+")).filter(String::isNotBlank).toSet()
     val titles = miniPrograms.lineSequence().map(String::trim).filter(String::isNotBlank).toSet()
-    val validApps = extra.all(::isAutoApp)
+    val validApps = extra.all { isAutoApp(it, hostPackage) }
     val validTitles = titles.all { it.length <= 80 }
     val hasTarget = selected.isNotEmpty() || extra.isNotEmpty() || titles.isNotEmpty()
 

@@ -1,4 +1,4 @@
-package com.emptor.capture
+package com.emptor.collect.preview
 
 import android.Manifest
 import android.content.Intent
@@ -42,7 +42,7 @@ class MainActivity : ComponentActivity() {
 
     private val allowNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (!allowed) preview.show("请开启采集通知，读屏时可在通知栏停止")
-        else if (preview.autoCapture.enabled) preview.service?.refreshOptions()
+        else if (preview.autoCapture.enabled) preview.captureService?.refreshOptions()
         else preview.startRead()
     }
 
@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        preview.service?.checkNotificationSetting()
+        preview.captureService?.checkNotificationSetting()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

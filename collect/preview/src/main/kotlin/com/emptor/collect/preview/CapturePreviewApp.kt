@@ -1,17 +1,21 @@
-package com.emptor.capture
+package com.emptor.collect.preview
 
 import android.app.Application
 import android.net.Uri
-import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.emptor.collect.capture.CaptureBundle
 import com.emptor.collect.capture.CaptureException
 import com.emptor.collect.capture.CaptureSource
-import com.emptor.collect.capture.CaptureTree
 import com.emptor.collect.capture.Trigger
+import com.emptor.collect.service.AutoCaptureOptions
+import com.emptor.collect.service.AutoTarget
+import com.emptor.collect.service.CaptureFrame
+import com.emptor.collect.service.CaptureService
+import com.emptor.collect.service.CaptureServiceHost
 import com.emptor.collect.service.ScreenCaptureService
+import com.emptor.collect.service.isExternalAppPackage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,13 +24,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONException
 import java.io.IOException
 
-internal data class PreviewFrame(
-    val tree: CaptureTree,
-    val capturedAt: Long,
-    val summary: String,
-)
-
-class CapturePreviewApp : Application() {
+class CapturePreviewApp : Application(), CaptureServiceHost {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val store by lazy { PreviewStore(this) }
     internal val gate by lazy { ScreenCaptureService(store.writer) }
@@ -38,21 +36,19 @@ class CapturePreviewApp : Application() {
         private set
     internal var busy by mutableStateOf(true)
         private set
-    internal var autoCapture by mutableStateOf(AutoCaptureOptions())
+    override var autoCapture by mutableStateOf(defaultAutoCapture())
         private set
     internal var autoReadingTarget by mutableStateOf<String?>(null)
         private set
     internal var message by mutableStateOf<String?>(null)
         private set
-    internal var frame by mutableStateOf<PreviewFrame?>(null)
+    internal var frame by mutableStateOf<CaptureFrame?>(null)
         private set
-    internal var service by mutableStateOf<CaptureService?>(null)
+    override var captureService by mutableStateOf<CaptureService?>(null)
     internal var reading by mutableStateOf(false)
         private set
-    internal var readingSince = 0L
-        private set
 
-    private var savedFrame: PreviewFrame? = null
+    private var savedFrame: CaptureFrame? = null
     private var readWindow: ScreenCaptureService.ReadWindow? = null
     private var lastAutoSave: Pair<String, String>? = null
 
@@ -61,6 +57,7 @@ class CapturePreviewApp : Application() {
         scope.launch {
             try {
                 val (restored, items, options) = withContext(Dispatchers.IO) {
+                    store.writer.cleanInterruptedWrites()
                     val restored = store.sessions()
                     Triple(
                         restored, restored.firstOrNull()?.let(store::materials).orEmpty(), store.autoCaptureOptions(),
@@ -70,7 +67,9 @@ class CapturePreviewApp : Application() {
                 materials = items
                 gate.onSessionChanged(current?.id)
                 autoCapture = options
-                service?.refreshOptions()
+                captureService?.refreshOptions()
+            } catch (_: IOException) {
+                message = "材料目录读取失败"
             } catch (_: JSONException) {
                 message = "会话记录读取失败"
             } finally {
@@ -84,17 +83,19 @@ class CapturePreviewApp : Application() {
         if (autoCapture == chosen) return
         autoCapture = chosen
         store.saveAutoCaptureOptions(chosen)
-        service?.stop(null)
+        captureService?.stop(null)
         message = if (chosen.enabled) "自动采集已开启" else "自动采集已暂停"
     }
 
-    internal fun noteAutoCapture(target: String?) {
-        autoReadingTarget = target
+    override fun captureLabel(target: String): String = targetName(target)
+
+    override fun onAutomaticCapturePaused() {
+        configureAutoCapture(autoCapture.copy(enabled = false))
     }
 
     internal fun newSession(target: String) {
         if (busy) return
-        service?.stop(null)
+        captureService?.stop(null)
         busy = true
         scope.launch {
             try {
@@ -114,26 +115,27 @@ class CapturePreviewApp : Application() {
     internal fun startRead() {
         if (autoCapture.enabled) return
         val active = current ?: return show("请先新建会话")
-        if (!APP_PACKAGE.matches(active.target)) return show("继续采集此小程序时，请开启自动采集")
-        val connected = service ?: return show("请先在系统设置开启无障碍服务")
+        if (!isExternalAppPackage(active.target, packageName)) return show("继续采集此小程序时，请开启自动采集")
+        val connected = captureService ?: return show("请先在系统设置开启无障碍服务")
         if (reading) return
         if (!connected.canNotify()) return show("请开启采集通知，读屏时可在通知栏停止")
         try {
             readWindow = gate.start(active.id)
-            readingSince = SystemClock.uptimeMillis()
             frame = null
             savedFrame = null
             reading = true
             connected.begin(active.target)
             message = null
         } catch (_: RuntimeException) {
-            connected.stop("读屏未能启动，请检查系统权限")
+            connected.stop()
+            onCaptureStopped("读屏未能启动，请检查系统权限")
         } catch (_: CaptureException) {
-            connected.stop("会话不可用，请重新打开 App")
+            connected.stop()
+            onCaptureStopped("会话不可用，请重新打开 App")
         }
     }
 
-    internal fun stopRead(reason: String?) {
+    override fun onCaptureStopped(reason: String?) {
         gate.stop()
         readWindow = null
         reading = false
@@ -143,7 +145,7 @@ class CapturePreviewApp : Application() {
         if (reason != null) message = reason
     }
 
-    internal fun receiveFrame(next: PreviewFrame?) {
+    override fun onManualFrame(next: CaptureFrame?) {
         if (reading) frame = next
     }
 
@@ -160,13 +162,15 @@ class CapturePreviewApp : Application() {
         }
     }
 
-    internal fun saveAutomatic(
+    override fun onAutomaticFrame(
         target: AutoTarget,
-        captured: PreviewFrame,
+        captured: CaptureFrame,
         fingerprint: String,
         stillActive: () -> Boolean,
     ) {
-        if (!autoCapture.enabled || busy || !stillActive()) return
+        if (!autoCapture.enabled || !stillActive()) return
+        autoReadingTarget = captureLabel(target.sessionTarget)
+        if (busy) return
         val active = current
         if (active?.target == target.sessionTarget && lastAutoSave == (active.id to fingerprint)) return
 

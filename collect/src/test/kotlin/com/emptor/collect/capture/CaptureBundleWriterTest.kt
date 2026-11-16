@@ -132,6 +132,33 @@ class CaptureBundleWriterTest {
         assertTrue(JSONObject(payload(metadata(bundle), "raw_path").readText()).getBoolean("truncated"))
     }
 
+    @Test fun startupCleanupKeepsPublishedBundlesAndFilesOwnedByD() {
+        val bundle = writer.writeText(source, "保留的材料")
+        val sessionDir = bundle.file.parentFile!!
+        val pending = File(sessionDir, ".pending-123")
+        pending.mkdir()
+        File(pending, "draft.json").writeText("{}")
+        val orphan = File(sessionDir, "cap_12345678-1234-1234-1234-123456789abc.png")
+        orphan.writeText("待发布")
+        val engineFile = File(sessionDir, "mt_0001.txt")
+        engineFile.writeText("D 的材料")
+
+        writer.cleanInterruptedWrites()
+
+        assertFalse(pending.exists())
+        assertFalse(orphan.exists())
+        assertTrue(bundle.file.isFile)
+        assertEquals("保留的材料", payload(metadata(bundle), "raw_path").readText())
+        assertEquals("D 的材料", engineFile.readText())
+    }
+
+    @Test fun unsupportedImageUsesTheCaptureErrorCode() {
+        val failure = assertThrows(CaptureException::class.java) {
+            writer.writeImage(source, "image/gif", Trigger.USER_SHARE) { error("Should not open unsupported input") }
+        }
+        assertEquals("E_INVALID_ACTION", failure.code)
+    }
+
     @Test fun oversizeOrFailedScreenshotLeavesNoBundleAndNoPartialRawFile() {
         val bytes = ByteArray(20 * 1024 * 1024 + 1)
         val failure = assertThrows(CaptureException::class.java) {

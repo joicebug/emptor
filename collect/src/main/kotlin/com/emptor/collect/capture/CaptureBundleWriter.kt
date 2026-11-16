@@ -7,7 +7,10 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.Path
+import java.util.Comparator
 import java.util.UUID
 
 enum class SourceKind { IMAGE, TEXT, A11Y_TREE }
@@ -35,6 +38,37 @@ internal fun requireSessionId(sessionId: String?): String {
 
 /** Writes input files under the app-private root shared with D for CaptureBundle handoff. */
 class CaptureBundleWriter(private val privateRoot: File) {
+
+    /** Call once on process startup, before starting any writer for this private root. */
+    fun cleanInterruptedWrites() {
+        val materials = File(privateRoot, "materials").toPath()
+        if (!Files.isDirectory(materials, NOFOLLOW_LINKS)) return
+        Files.newDirectoryStream(materials).use { sessions ->
+            for (session in sessions) {
+                if (SESSION_ID.matches(session.fileName.toString()) && Files.isDirectory(session, NOFOLLOW_LINKS)) {
+                    cleanSession(session)
+                }
+            }
+        }
+    }
+
+    private fun cleanSession(session: Path) {
+        Files.newDirectoryStream(session).use { entries ->
+            for (entry in entries) {
+                val name = entry.fileName.toString()
+                if (PENDING_DIR.matches(name) && Files.isDirectory(entry, NOFOLLOW_LINKS)) {
+                    Files.walk(entry).use { files ->
+                        files.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
+                    }
+                } else {
+                    val stem = PAYLOAD_FILE.matchEntire(name)?.groupValues?.get(1) ?: continue
+                    if (Files.isRegularFile(entry, NOFOLLOW_LINKS) &&
+                        !Files.exists(session.resolve("$stem.bundle.json"), NOFOLLOW_LINKS)
+                    ) Files.deleteIfExists(entry)
+                }
+            }
+        }
+    }
 
     fun writeText(source: CaptureSource, text: String, trigger: Trigger = Trigger.USER_PASTE): CaptureBundle {
         require(trigger == Trigger.USER_PASTE || trigger == Trigger.USER_SHARE)
@@ -73,7 +107,7 @@ class CaptureBundleWriter(private val privateRoot: File) {
             "image/webp" -> "webp"
             "image/heic" -> "heic"
             "image/heif" -> "heif"
-            else -> throw IOException("不支持的图片类型")
+            else -> throw CaptureException("E_INVALID_ACTION", "不支持的图片类型")
         }
         return writeBundle(source, SourceKind.IMAGE, trigger, extension) { raw ->
             copyRaw(raw, openImage)
@@ -183,5 +217,7 @@ class CaptureBundleWriter(private val privateRoot: File) {
     private companion object {
         const val MAX_FILE_BYTES = 20 * 1024 * 1024
         val IMAGE_TRIGGERS = setOf(Trigger.USER_SHARE, Trigger.USER_CAPTURE, Trigger.AUTO_CAPTURE)
+        val PENDING_DIR = Regex("""\.pending-[0-9]+""")
+        val PAYLOAD_FILE = Regex("""(cap_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.(?:jpg|png|webp|heic|heif|txt|json)""")
     }
 }
