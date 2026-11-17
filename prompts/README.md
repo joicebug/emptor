@@ -6,10 +6,10 @@ B 只交文件，不写代码，不参与运行时。D 在调模型前加载这�
 
 | 路径 | 内容 | 版本 |
 |---|---|---|
-| `extract.md` | 抽取提示词：View → point JSON（接口③） | v1.1 |
+| `extract.md` | 抽取提示词：View → point JSON（接口③） | v1.2 |
 | `verify.md` | 查证提示词：points + 抓取正文 → 发现候选（S9，契约待定） | v1.1 |
 | `confirm_points.md` | 确认点生成提示词：findings + 画像 → 确认点候选（S12） | v1.1 |
-| `rules/six-class.md` | 六维 26 条确认点判定条件（清单 #6） | v1.1 |
+| `rules/six-class.md` | 六维 26 条确认点判定条件（清单 #6） | v1.2 |
 | `rules/banned_words.txt` | 违禁词表（拦），38 词 + 灰名单 + 放行词 | v1.0 |
 | `rules/trade-signals.md` | 交易信号词表与三级筛选阈值（清单 #8） | v1.0 |
 | `phrasing/sendable.md` | 可发送话术：六维 × 两场景 30 组 + 兜底 | v1.0 |
@@ -74,5 +74,19 @@ B 的交付物已齐（三份提示词、六类判定、违禁词、话术、交
 | P1-3 `profile` 字段名 | **未改**，等 P13 定结构；先补了「取值是 `risk` 不是 `dim`」的说明 | `confirm_points.md` §1 |
 | P1-1 `page_kind` 缺省 | B 侧无需改（原本就写了按 `OTHER`），D 已改 schema 描述 | — |
 
+## P24 裁决：「原装，带两电一充」归 `WHAT`
+
+D 在 `docs/plan/待决问题.md` P24 里留了一条「待 B 确认」：`points/mt_0001.points.json` 第四条现记 `BASIS`，问该记 `BASIS` 还是 `WHAT`。B 的裁决（2026-11-17）：
+
+**归 `WHAT`，`state` 由 `VALUE` 改 `UNVERIFIABLE`**，`value_raw` / `quote` / `box` 不动：
+
+```json
+{"dim": "WHAT", "state": "UNVERIFIABLE", "value_raw": "原装，带两电一充",
+ "quote": "原装，带两电一充", "box": [50.0, 75.0, 96.0, 78.5]}
+```
+
+理由：① `WHAT` 的定义里明写「成色、配件」，且举例就是「带两电一充」；`BASIS` 只收凭证与核验手段（发票、序列号、授权、报告、验货宝）。② 若「原装/正品」都算「凭什么信」，`BASIS` 会吞掉所有真伪宣称，和发票、验货混在一层，减法时排不出序。③ `原装` 无凭证、不可证伪，按 `extract.md §4.1` 只能是 `UNVERIFIABLE`，留 `VALUE` 等于教模型「卖家自述就是事实」。
+
+B 这边同步改了（`extract.md` v1.2）：§3.1 新增「真伪修饰随所属对象归维」规则、§4.1 对照行的「原装电池」改 `WHAT`、例 2 的输出改 `WHAT` / `UNVERIFIABLE`，并把 `six-class.md §6` 的 `BASIS` 边界写清。**`contracts/` 归 D，上面那段 JSON 请 D 照抄改 fixture。**
 
 
