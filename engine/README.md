@@ -199,7 +199,27 @@ val engine: EngineApi = EngineApiImpl(
 
 **联调**：真模型跑 ④ 需要白名单正文，目前 `sources` 只能由测试注入；⑥ 接上抓取后才能跑端到端。
 
-未做：跨材料的点合并与对画像的减法（⑤）、联网失败的重试策略与并发上限（⑥）。`LiveModelSmokeTest` 默认跳过，加 `'-Pemptor.live=true'` 才连真网络。
+## 确认点与减法（`engine/src/main/kotlin/com/emptor/engine/compare/`，2026-11-18 落地）
+
+产出的是**接口④ ConfirmPoint**（`contracts/schemas/confirm_point.schema.json`）：④ 的 `findings` 可能有十几条，用户下单前真该问的只有几条。
+
+| 文件 | 干什么 |
+|---|---|
+| `CompareModels.kt` | `ProfileSignal`／`ProfileSource`（画像）、`DraftPoint`、`ConfirmedPoint`、`CompareResult` |
+| `ConfirmRules.kt` | 判官：锚点必须来自 ④ 的 refs、长度、违禁词、内部术语、同维度同出处合并、≤10 条 |
+| `ConfirmPointsStore.kt` | `confirm_points.json` 读写；`cp_` 续号、`status` 只由 `recordAction` 改 |
+| `SummaryBuilder.kt` | 首屏摘要：只数 `PENDING`，>10 条折叠成 3 条并 `has_more=true`，没有就是 `EMPTY` |
+| `CompareService.kt` | 编排：ACTIVE findings → 提示词 → 模型 → 判官 → 落盘 → 摘要 |
+
+**谁管什么**：「哪几件该问」由 B 的 `prompts/confirm_points.md` 判，模型只负责挑与措辞；**能不能留下**全在这里判——模型会编锚点、会写「建议确认」、会超字数，靠重试治不了。
+
+**画像**：`profile` 恒为冷启动（三项全空）。画像要有真实使用数据（确认/跳过/判错记录）才有信号，队长 2026-11-18 定的是「功能保留、先不接」；将来只换 `ProfileSource` 实现，`CompareService` 与契约都不动。
+
+**落盘**：`materials/<session_id>/confirm_points.json`。重跑不覆盖上一轮，`cp_` 号继续往后发；`status` 只有 `PENDING/CONFIRMED/SKIPPED/FALSE_POSITIVE/SUPPLEMENTED` 五档，改状态走 `recordAction`，A 不能自己写。
+
+**未做**：`scene`（`INDIVIDUAL`/`MERCHANT`）目前由调用方传入、默认 `UNKNOWN`；真模型端到端要等 ③④ 在同一条 job 里串起来（⑥）。
+
+未做：联网失败的重试策略与并发上限（⑥）。`LiveModelSmokeTest` 默认跳过，加 `'-Pemptor.live=true'` 才连真网络。
 
 ## 首日任务（半天）
 

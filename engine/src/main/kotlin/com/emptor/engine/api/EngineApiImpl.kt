@@ -40,6 +40,11 @@ class EngineApiImpl(
     private val rootDir: File,
     private val uriReader: UriReader,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    /**
+     * ⑤ 的确认点服务。给 null 时四个确认点方法退回「还没生成」的显式报错，
+     * 让 :app 在没有模型配置的机器上也能把前半段跑起来（`local.properties` 没有 key 时就是这样）。
+     */
+    private val compare: com.emptor.engine.compare.CompareService? = null,
 ) : EngineApi {
 
     private val sessions = SessionStore(rootDir)
@@ -82,8 +87,8 @@ class EngineApiImpl(
 
     override fun getSessionSummary(sessionId: String): EngineResult<SessionSummary> = guard {
         requireSession(sessionId)
-        // 还没有确认点：EMPTY 是诚实状态，不是占位数字
-        SessionSummary(
+        // 还没接 ⑤ 时 EMPTY 是诚实状态；接上之后由盘上的确认点算，不在这里编数字
+        compare?.summary(sessionId) ?: SessionSummary(
             sessionId = sessionId,
             state = SummaryState.EMPTY,
             unconfirmedCount = 0,
@@ -93,7 +98,9 @@ class EngineApiImpl(
     }
 
     override fun getPointDetail(pointId: String): EngineResult<ConfirmPoint> = guard {
-        throw EngineFailure(ErrorCode.NOT_FOUND, "确认点还没生成：$pointId（等 ②–⑤）")
+        val point = compare?.pointDetail(pointId)
+            ?: throw EngineFailure(ErrorCode.NOT_FOUND, "确认点不存在：$pointId")
+        point.toApi()
     }
 
     override fun getAnchorImage(materialId: String, box: List<Double>?): EngineResult<AnchorImage> = guard {
@@ -137,7 +144,9 @@ class EngineApiImpl(
     }
 
     override fun recordAction(pointId: String, action: String): EngineResult<ConfirmPoint> = guard {
-        throw EngineFailure(ErrorCode.NOT_FOUND, "确认点还没生成：$pointId（等 ②–⑤）")
+        val updated = compare?.recordAction(pointId, action)
+            ?: throw EngineFailure(ErrorCode.NOT_FOUND, "确认点不存在：$pointId")
+        updated.toApi()
     }
 
     // ---- job ----
@@ -212,3 +221,16 @@ class EngineApiImpl(
         const val SOURCE_APP_SELF = "com.emptor.app"
     }
 }
+
+/** ⑤ 的落盘结构 → 给 A 的接口结构。两边的 `anchors` 字段名一致，只差包名。 */
+private fun com.emptor.engine.compare.ConfirmedPoint.toApi(): ConfirmPoint = ConfirmPoint(
+    pointId = pointId,
+    sessionId = sessionId,
+    title = title,
+    dim = dim,
+    risk = risk,
+    severity = severity,
+    suggestion = suggestion,
+    status = status,
+    anchors = anchors.map { Anchor(materialId = it.materialId, box = it.box, quote = it.quote) },
+)

@@ -13,4 +13,12 @@ interface ModelClient {
 
     /** 查证：points + 白名单正文 → findings 候选。 */
     suspend fun verify(pointsJson: String, sourcesJson: String, prompt: String): String
+
+    /**
+     * ⑤ 的减法：已校验的 findings + 画像信号 → 确认点候选。
+     *
+     * 传的东西变了、传法没变，所以默认直接复用 [extractPoints]，免得每个客户端写两遍。
+     */
+    suspend fun confirmPoints(inputJson: String, prompt: String): String =
+        extractPoints(inputJson, prompt)
 }

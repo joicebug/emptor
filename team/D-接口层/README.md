@@ -38,7 +38,7 @@
 - ✅ View 组装：TEXT / A11Y_TREE / IMAGE 三条路径，`width/height` 必须落库（2026-11-16 打通；IMAGE 走 `:engine` 内的 ML Kit OCR，口径见 `docs/plan/待决问题.md` P20）。
 - ✅ 模型调用：JSON Schema 强约束、失败重试一次、`E_SCHEMA_INVALID`（2026-11-16 落地：`Analyzer` + `HttpModelClient`（OpenAI 兼容）+ 自写 `SchemaValidator`，30 例单测；真账号联调待配 `local.properties` 的 key，口径见 `docs/plan/待决问题.md` P22）。
 - ✅ 严格子串校验器 + 丢弃计数（`rejected_ref`）（2026-11-17 落地：`CitationValidator` 归一化 ＋ 否定残片守卫，`Verifier` 逐条复核并计数，口径见 `docs/plan/待决问题.md` P25）。
-- ⬜ 材料内比对：矛盾 / 缺席先跑通（④ 已能产出 `findings.json`；⑤ 的减法与确认点还没做）。
+- ✅ 材料内比对与减法：④ 产出 `findings.json`，⑤ 做减法产出确认点（2026-11-18 落地：`engine/compare/` 五个文件，锚点必须来自 ④ 的 refs、≤10 条、`cp_` 续号、首屏折叠；画像只留接口恒冷启动，口径见 `docs/plan/待决问题.md` P26）。
 
 ## 验收
 

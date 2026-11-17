@@ -1,0 +1,168 @@
+package com.emptor.engine.compare
+
+import com.emptor.engine.analyze.DirTextSource
+import com.emptor.engine.analyze.FakeModelClient
+import com.emptor.engine.analyze.PromptRepository
+import com.emptor.engine.store.EngineFailure
+import com.emptor.engine.store.ErrorCode
+import com.emptor.engine.view.Fixtures
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class CompareServiceTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val prompts = PromptRepository(DirTextSource(File(Fixtures.repoRoot, "prompts")))
+
+    private val session = "ses_20261111_a1"
+
+    private fun service(respond: (String, String) -> String = { _, _ -> TWO_POINTS }): CompareService =
+        CompareService(
+            materialsDir = tmp.root,
+            client = FakeModelClient(respond),
+            prompts = prompts,
+            rules = ConfirmRules(bannedWords = listOf("卖假货", "诈骗")),
+        )
+
+    private fun seedFindings(active: Boolean = true) {
+        val dir = File(tmp.root, "materials/$session").apply { mkdirs() }
+        File(dir, "findings.json").writeText(
+            """
+            {
+              "session_id": "$session",
+              "version": 1,
+              "findings": [
+                {"finding_id": "fd_0001", "session_id": "$session", "version": 1,
+                 "type": "CONTRADICTION", "statement": "聊天说 4500 包邮，另一份材料说运费到付",
+                 "impact": "MONEY", "state": "${if (active) "ACTIVE" else "SUPERSEDED"}",
+                 "refs": [
+                   {"kind": "material", "material_id": "mt_0001", "quote": "4500包邮的", "box": [50.0, 63.5, 70.0, 67.2]},
+                   {"kind": "material", "material_id": "mt_0003", "quote": "运费到付", "box": null}
+                 ]},
+                {"finding_id": "fd_0002", "session_id": "$session", "version": 1,
+                 "type": "ABSENCE", "statement": "发货时间没有约定",
+                 "impact": "USAGE", "state": "ACTIVE",
+                 "refs": [
+                   {"kind": "material", "material_id": "mt_0001", "quote": "4500包邮的，七天可退", "box": [50.0, 63.5, 96.0, 67.2]}
+                 ]}
+              ]
+            }
+            """.trimIndent(),
+            Charsets.UTF_8,
+        )
+    }
+
+    @Test
+    fun `没有 findings 时给空结果，不写文件`() = runBlocking {
+        val result = service().compare(session)
+        assertTrue(result.points.isEmpty())
+        assertTrue(result.rejections.isEmpty())
+        assertTrue(!File(tmp.root, "materials/$session/confirm_points.json").exists())
+    }
+
+    @Test
+    fun `正常两轮候选都过判官，分配 cp 号并落盘`() = runBlocking {
+        seedFindings()
+        val result = service().compare(session)
+
+        assertEquals(listOf("cp_0001", "cp_0002"), result.points.map { it.pointId })
+        assertTrue(result.points.all { it.status == "PENDING" })
+        assertEquals("MONEY", result.points[0].dim)
+        assertEquals(2, result.points[0].anchors.size)
+
+        val summary = service().summary(session)
+        assertEquals(2, summary.unconfirmedCount)
+        assertEquals(2, summary.items.size)
+        assertTrue(!summary.hasMore)
+    }
+
+    @Test
+    fun `模型编造锚点整条丢掉并计数`() = runBlocking {
+        seedFindings()
+        val result = service { _, _ -> ONE_FAKE_POINT }.compare(session)
+        assertTrue(result.points.isEmpty())
+        assertEquals(1, result.rejections.size)
+        assertTrue(result.rejections[0].reason.contains("锚点不在已验证出处里"))
+    }
+
+    @Test
+    fun `模型两次给不出 JSON 就报 E_SCHEMA_INVALID`() {
+        seedFindings()
+        val failure = assertThrows(EngineFailure::class.java) {
+            runBlocking { service { _, _ -> "抱歉，我无法完成" }.compare(session) }
+        }
+        assertEquals(ErrorCode.SCHEMA_INVALID, failure.code)
+        assertTrue(failure.message!!.contains("已试 2 次"))
+    }
+
+    @Test
+    fun `重跑时 cp 号继续往后发，不覆盖上一轮`() = runBlocking {
+        seedFindings()
+        service().compare(session)
+        val second = service().compare(session)
+        assertEquals(listOf("cp_0003", "cp_0004"), second.points.map { it.pointId })
+
+        val all = service().points(session)
+        assertEquals(4, all.size)
+    }
+
+    @Test
+    fun `SKIPPED 之后不进未确认数，非法动作报 INVALID_ACTION`() = runBlocking {
+        seedFindings()
+        service().compare(session)
+
+        val updated = service().recordAction("cp_0001", "SKIPPED")
+        assertNotNull(updated)
+        assertEquals("SKIPPED", updated!!.status)
+        assertEquals(1, service().summary(session).unconfirmedCount)
+
+        val failure = assertThrows(EngineFailure::class.java) {
+            service().recordAction("cp_0001", "MAYBE")
+        }
+        assertEquals(ErrorCode.INVALID_ACTION, failure.code)
+    }
+
+    @Test
+    fun `不存在的 point_id 返回 null，由上层报 NOT_FOUND`() {
+        assertNull(service().recordAction("cp_9999", "CONFIRMED"))
+        assertNull(service().pointDetail("cp_9999"))
+    }
+
+    private companion object {
+        const val TWO_POINTS = """
+        {
+          "confirm_points": [
+            {"title": "包邮和运费到付两种说法对不上", "dim": "MONEY", "risk": "MONEY", "severity": 3,
+             "suggestion": "前面说 4500 包邮，后面又说运费到付，到底是哪一种？",
+             "anchors": [
+               {"material_id": "mt_0001", "box": [50.0, 63.5, 70.0, 67.2], "quote": "4500包邮的"},
+               {"material_id": "mt_0003", "box": null, "quote": "运费到付"}
+             ]},
+            {"title": "发货时间没有约定", "dim": "UNTIL", "risk": "USAGE", "severity": 2,
+             "suggestion": "付款后多久发货？发什么快递？",
+             "anchors": [
+               {"material_id": "mt_0001", "box": [50.0, 63.5, 96.0, 67.2], "quote": "4500包邮的，七天可退"}
+             ]}
+          ]
+        }
+        """
+
+        const val ONE_FAKE_POINT = """
+        {"confirm_points": [
+          {"title": "卖家可能另有隐情", "dim": "WHO", "risk": "USAGE", "severity": 3,
+           "suggestion": "卖家是谁？",
+           "anchors": [{"material_id": "mt_0009", "box": null, "quote": "编出来的原文"}]}
+        ]}
+        """
+    }
+}
