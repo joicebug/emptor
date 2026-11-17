@@ -25,9 +25,9 @@
       "box": [76.0, 63.5, 96.0, 67.2]
     },
     {
-      "dim": "BASIS",
-      "state": "VALUE",
-      "value_raw": "原装",
+      "dim": "WHAT",
+      "state": "UNVERIFIABLE",
+      "value_raw": "原装，带两电一充",
       "quote": "原装，带两电一充",
       "box": [50.0, 75.0, 96.0, 78.5]
     },
