@@ -18,7 +18,7 @@
       "box": null
     },
     {
-      "dim": "COND",
+      "dim": "UNTIL",
       "state": "VALUE",
       "value_raw": "保修剩三个月",
       "quote": "保修剩三个月",
