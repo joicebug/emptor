@@ -45,6 +45,11 @@ class EngineApiImpl(
      * 让 :app 在没有模型配置的机器上也能把前半段跑起来（`local.properties` 没有 key 时就是这样）。
      */
     private val compare: com.emptor.engine.compare.CompareService? = null,
+    /**
+     * 六步链。给了就在落盘之后接着跑 ②③④⑤；给 null 时 [getJobStatus] 的 `DONE`
+     * 只代表「材料全部入库」（2026-11-12 之前的旧口径）。
+     */
+    private val pipeline: com.emptor.engine.pipeline.Pipeline? = null,
 ) : EngineApi {
 
     private val sessions = SessionStore(rootDir)
@@ -158,11 +163,21 @@ class EngineApiImpl(
 
     // ---- 内部 ----
 
-    private fun runIngest(job: Job, sessionId: String, items: List<SubmitItem>) {
+    private suspend fun runIngest(job: Job, sessionId: String, items: List<SubmitItem>) {
         jobs.running(job.jobId)
         try {
-            items.forEach { ingestItem(sessionId, it) }
-            jobs.done(job.jobId)
+            val ingested = items.map { ingestItem(sessionId, it).materialId }
+            val chain = pipeline ?: run {
+                jobs.done(job.jobId)
+                return
+            }
+            val report = chain.run(sessionId, job.jobId, ingested)
+            if (report.ok) {
+                jobs.done(job.jobId)
+            } else {
+                // 失败码从第一条例外里捞：report 里存的是给人看的「材料号: 码 消息」
+                jobs.failed(job.jobId, codeOf(report.failures.first()))
+            }
         } catch (failure: EngineFailure) {
             jobs.failed(job.jobId, failure.code)
         } catch (throwable: Throwable) {
@@ -171,8 +186,12 @@ class EngineApiImpl(
         }
     }
 
-    private fun ingestItem(sessionId: String, item: SubmitItem) {
-        when (item.kind.uppercase(Locale.ROOT)) {
+    /** `mt_0001: E_SCHEMA_INVALID 已试 2 次…` → `E_SCHEMA_INVALID`；认不出就当内部错误。 */
+    private fun codeOf(failure: String): String =
+        Regex("(E_[A-Z_]+)").find(failure)?.groupValues?.get(1) ?: ErrorCode.INVALID_ACTION
+
+    private fun ingestItem(sessionId: String, item: SubmitItem): Material {
+        return when (item.kind.uppercase(Locale.ROOT)) {
             "TEXT" -> {
                 val text = item.text?.takeIf { it.isNotBlank() }
                     ?: throw EngineFailure(ErrorCode.INVALID_ACTION, "TEXT 材料必须有 text")

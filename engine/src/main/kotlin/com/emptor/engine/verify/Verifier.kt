@@ -57,7 +57,7 @@ class Verifier(
                 type = c.type,
                 statement = c.statement.trim(),
                 impact = c.impact,
-                refs = c.refs,
+                refs = stamp(c.refs, sourceByUrl),
             )
         }
         return VerifyResult(findings, rejections, rejectedRefs)
@@ -146,20 +146,39 @@ class Verifier(
         if (!allowlist.allows(hostOf(ref.url))) {
             return "WEB_URL_NOT_ALLOWED" to "域名不在白名单：${hostOf(ref.url)}"
         }
-        if (!snapshotPattern.matches(ref.snapshotSha256)) {
-            return "WEB_SNAPSHOT_MISSING" to "snapshot_sha256 不是 64 位小写十六进制"
-        }
-        if (ref.fetchedAt <= 0) return "WEB_FETCHED_AT_INVALID" to "fetched_at 缺失"
 
+        // 快照哈希与抓取时间**以 D 的抓取记录为准**：模型不可能知道这份字节的哈希，
+        // 让它填等于逼它编。模型只负责指出「哪一页、哪句话」。
         val src = sourceByUrl[ref.url]
             ?: return "WEB_SOURCE_MISSING" to "没有这条抓取记录"
         if (src.status != WebSource.OK) return "WEB_SOURCE_NOT_OK" to "status=${src.status}"
+        if (src.fetchedAt <= 0) return "WEB_FETCHED_AT_INVALID" to "抓取记录没有时间"
+        val sha = src.snapshotSha256
+        if (sha == null || !snapshotPattern.matches(sha)) {
+            return "WEB_SNAPSHOT_MISSING" to "抓取记录没有 64 位快照哈希"
+        }
         val text = src.text
             ?: return "WEB_SOURCE_NOT_OK" to "抓取结果没有正文"
         if (validator.normalize(ref.quote).isEmpty()) return "QUOTE_EMPTY" to "quote 为空"
         return if (validator.normalize(text).contains(validator.normalize(ref.quote))) null
         else "WEB_QUOTE_MISS" to "「${ref.quote}」不在该快照正文里"
     }
+
+    /** 把模型给的网页 ref 换成带 D 的快照信息的版本；材料 ref 原样保留。 */
+    private fun stamp(refs: List<Ref>, sourceByUrl: Map<String, WebSource>): List<Ref> =
+        refs.map { ref ->
+            if (ref !is WebRef) {
+                ref
+            } else {
+                val src = sourceByUrl[ref.url]
+                WebRef(
+                    url = ref.url,
+                    fetchedAt = src?.fetchedAt ?: ref.fetchedAt,
+                    snapshotSha256 = src?.snapshotSha256 ?: ref.snapshotSha256,
+                    quote = ref.quote,
+                )
+            }
+        }
 
     private fun hostOf(url: String): String =
         url.removePrefix("https://").substringBefore('/').substringBefore(':').lowercase()

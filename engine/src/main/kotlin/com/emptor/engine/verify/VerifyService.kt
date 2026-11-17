@@ -28,6 +28,11 @@ class VerifyService(
     private val prompts: PromptRepository,
     private val verifier: Verifier,
     private val store: FindingsStore = FindingsStore(materialsDir),
+    /**
+     * ⑥ 的抓取器。给了就在拿到候选后**现抓**候选点名的网页（模型不可能自己知道正文与哈希）；
+     * 给 null 时只能用调用方传进来的 [WebSource]（单测注入假来源）。
+     */
+    private val fetcher: com.emptor.engine.outbound.PageFetcher? = null,
     private val attempts: Int = 2,
 ) {
 
@@ -86,11 +91,12 @@ class VerifyService(
             val version = (previous.map { it.version }.maxOrNull() ?: 0) + 1
             val seq = (previous.map { it.findingId.removePrefix("fd_").toIntOrNull() ?: 0 }.maxOrNull() ?: 0) + 1
 
+            val effective = fetchMissing(candidates, sources)
             val result = verifier.verify(
                 sessionId = sessionId,
                 candidates = candidates,
                 views = views,
-                sources = sources,
+                sources = effective,
                 startSeq = seq,
                 version = version,
             )
@@ -108,4 +114,31 @@ class VerifyService(
 
     /** 读已有的 findings（给 ⑤ 与「会话摘要」用）。 */
     fun loadFindings(sessionId: String): List<Finding> = store.load(sessionId)
+
+    /**
+     * 候选点名的网页，逐条现抓；已有来源的不重复抓。
+     *
+     * 抓失败的也留下（`status=FAILED`）——[Verifier] 会把引用它的候选整条丢掉，丢弃有记录可查，
+     * 不是悄悄消失。一轮最多抓 [MAX_FETCH_PER_ROUND] 条，防止模型点名一堆网址把出站打爆。
+     */
+    private suspend fun fetchMissing(candidates: List<Candidate>, given: List<WebSource>): List<WebSource> {
+        val fetch = fetcher ?: return given
+        val known = given.map { it.url }.toHashSet()
+        val urls = candidates.asSequence()
+            .flatMap { it.refs.asSequence() }
+            .filterIsInstance<WebRef>()
+            .map { it.url }
+            .filter { it.startsWith("https://") && it !in known }
+            .distinct()
+            .take(MAX_FETCH_PER_ROUND)
+            .toList()
+        if (urls.isEmpty()) return given
+        val fetched = urls.map { fetch.fetch(it).toWebSource() }
+        return given + fetched
+    }
+
+    private companion object {
+        /** 一轮查证最多抓这么多页：模型完全可能编出一堆域名，出站要有上限。 */
+        const val MAX_FETCH_PER_ROUND = 5
+    }
 }

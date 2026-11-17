@@ -36,6 +36,18 @@ engine/src/main/kotlin/com/emptor/engine/
              Analyzer.kt          View → 点：调模型 + 过 schema + 重试一次
              AnalysisService.kt   ②建 View → ③出点 → 落到材料旁边
   verify/    CitationValidator.kt 引用校验器（不许出现模型调用）
+             Verifier.kt          ④ 的判官：四类结论的硬规则
+             VerifyModels.kt      候选 / 出处 / Finding / verify_input 的内存形态
+             VerifyService.kt     ④ 编排：点 + 白名单正文 → 候选 → 校验 → findings.json
+             FindingsStore.kt     findings.json 读写（重跑标 SUPERSEDED，不覆盖历史）
+             Allowlist.kt         读 tools/allowlist.txt
+  compare/   CompareModels.kt      ⑤ 的画像信号与草稿结构
+             ConfirmRules.kt      ⑤ 的判官：锚点必须来自 ④、≤10 条、同维度同出处才合并
+             ConfirmPointsStore.kt confirm_points.json 读写 + cp_ 续号
+             SummaryBuilder.kt    首屏摘要（只数 PENDING，>10 折叠 3 条）
+             CompareService.kt    ⑤ 编排：findings → 模型 → 判官 → 落盘
+  outbound/  PageFetcher.kt        ⑥ 抓取：白名单（每一跳）/ 512 KB / 只收网页 / 哈希算原始字节
+  pipeline/  Pipeline.kt           ⑥ 串链：② → ③ → ④ → ⑤ 一条 job 跑完，报告落盘
   view/      ViewDoc.kt            接口② 的数据结构 + 对齐规则 + 序列化
              TextViewBuilder.kt     TEXT：一行一条，box 恒 null
              A11yViewBuilder.kt     A11Y_TREE：读屏树先序压平，保留 vid / depth
@@ -44,13 +56,17 @@ engine/src/main/kotlin/com/emptor/engine/
              ImageViewBuilder.kt    IMAGE：OCR 行 → items
              ViewBuilder.kt         入口：按 source_kind 分发三条路径
   api/       EngineApi.kt          A 侧接口 + ConfirmPoint + EngineResult
-             EngineApiImpl.kt      接口④ 实现（会话 / 送料 / 材料 / 任务已真实现）
+             EngineApiImpl.kt      接口④ 实现（会话 / 送料 / 材料 / 任务 / 确认点均已真实现）
 engine/src/test/kotlin/com/emptor/engine/store/MaterialStoreTest.kt   纯 JVM 单测（12 例）
 engine/src/test/kotlin/com/emptor/engine/view/                       ② 的单测（17 例）
 engine/src/test/kotlin/com/emptor/engine/analyze/                    ③ 的单测（30 例）
+engine/src/test/kotlin/com/emptor/engine/verify/                     ④ 的单测（42 例）
+engine/src/test/kotlin/com/emptor/engine/compare/                    ⑤ 的单测（23 例）
+engine/src/test/kotlin/com/emptor/engine/outbound/                   ⑥ 抓取（10 例）
+engine/src/test/kotlin/com/emptor/engine/pipeline/                   ⑥ 串链（6 例）
 ```
 
-`compare/`（⑤）还没建目录，按《项目约定》的六步顺序往后做。
+**2026-11-18 实测**：`:engine:testDebugUnitTest` **141 例（0 失败、1 例真模型默认跳过）**。
 
 ## 圈① 进度（2026-11-12，代码在 `d-engine`）
 
@@ -220,6 +236,29 @@ val engine: EngineApi = EngineApiImpl(
 **未做**：`scene`（`INDIVIDUAL`/`MERCHANT`）目前由调用方传入、默认 `UNKNOWN`；真模型端到端要等 ③④ 在同一条 job 里串起来（⑥）。
 
 未做：联网失败的重试策略与并发上限（⑥）。`LiveModelSmokeTest` 默认跳过，加 `'-Pemptor.live=true'` 才连真网络。
+
+## 出站与串链（`outbound/` + `pipeline/`，2026-11-18 落地）
+
+前面五步都在本地算；⑥ 是**唯一主动往外发请求**的地方，也是把六步接成一条链的地方。
+
+| 文件 | 干什么 |
+|---|---|
+| `PageFetcher.kt` | 抓白名单网页：每一跳都重查白名单、512 KB 上限、只收 `text/html`/`text/plain`、哈希算原始字节 |
+| `Pipeline.kt` | 落盘之后跑 ②→③→④→⑤，每步成败写进 `pipeline_<jobId>.json` |
+
+**抓取的四条硬约束**（写进 P27）：只走白名单（重定向也算跳，防止官网被当跳板）；限 512 KB；PDF/图片一律拒（在 ④ 没法「回原文」）；网络错不抛给 A，变成 `reason` 记进 `WebSource.status=FAILED`。
+
+**模型不再填哈希**：候选里的 `snapshot_sha256`/`fetched_at` 模型不可能知道，`Verifier` 改成以 D 的抓取记录为准（`stamp()` 覆写）；模型只负责说「哪一页、哪句话」。这一条也顺带堵住「模型编一个哈希蒙混过关」。
+
+**一条 job 的含义变了**：`DONE` 不再是「材料入库」，而是「能看的都算完了」。分类规则：
+
+- 一份材料没建出 View（例如没配 OCR 的图片）→ `skipped`，**不算失败**；
+- 模型两次吐坏 JSON、或程序判据抛错 → `failures`，job 标 `FAILED`，错误码取第一条；
+- 没配模型（`analysis` 为 null）→ 只跑到 ②，job 仍是 `DONE`（本机离线可演示）。
+
+**报告**：`materials/<session_id>/pipeline_<jobId>.json`（`viewed`/`analyzed`/`findings`/`points`/`skipped`/`failures`）。A 不用读它，排查时用 `Pipeline.loadReport()`。
+
+**未做**：并发（一份会话内串行，跨会话才会并行）；`AnchorImage.rect` 的像素换算；`scene` 由调用方传。
 
 ## 首日任务（半天）
 

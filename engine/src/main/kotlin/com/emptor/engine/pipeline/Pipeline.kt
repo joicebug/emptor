@@ -1,0 +1,166 @@
+package com.emptor.engine.pipeline
+
+import com.emptor.engine.analyze.AnalysisService
+import com.emptor.engine.compare.CompareService
+import com.emptor.engine.store.EngineFailure
+import com.emptor.engine.store.Material
+import com.emptor.engine.verify.VerifyService
+import com.emptor.engine.view.ViewBuilder
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * 一次 job 里各步的产出与失败。
+ *
+ * `DONE` 的定义因此变清楚了：**不是「材料入库了」，而是「能看的都算完了」**——
+ * 每一步的计数都在这里，A 只看 `JobStatus.state`，D 排查看 `pipeline_<jobId>.json`。
+ */
+data class PipelineReport(
+    val jobId: String,
+    val sessionId: String,
+    val viewed: Int = 0,
+    val analyzed: Int = 0,
+    val findings: Int = 0,
+    val points: Int = 0,
+    /** 没做成但不算错：例如没配 OCR 的图片。列为 `material_id: 原因`。 */
+    val skipped: List<String> = emptyList(),
+    /** 真失败了：`material_id: 错误码 消息`。有任何一条，job 就是 FAILED。 */
+    val failures: List<String> = emptyList(),
+) {
+
+    val ok: Boolean get() = failures.isEmpty()
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("job_id", jobId)
+        put("session_id", sessionId)
+        put("viewed", viewed)
+        put("analyzed", analyzed)
+        put("findings", findings)
+        put("points", points)
+        put("skipped", JSONArray(skipped))
+        put("failures", JSONArray(failures))
+    }
+}
+
+/**
+ * 六步串成一条链：**落盘之后**依次跑 ② 建 View、③ 出点、④ 查证、⑤ 减法。
+ *
+ * 设计上有意让每一步都可缺省（[analysis]/[verify]/[compare] 给 null 就跳过）：
+ * 本机没配模型 key 时只跑到 ② 也能用；A 拿到真接口后不需要改调用方式。
+ *
+ * 失败的处理原则：**一份材料没看做不算整条失败**（记 `skipped`），**程序/模型给的结论不合规才算失败**
+ * （记 `failures`，job 标 FAILED）。这样「一张图没有 OCR」不会让整个会话报废，
+ * 而「模型两次都吐坏 JSON」会被如实报出来。
+ */
+class Pipeline(
+    private val viewBuilder: ViewBuilder,
+    private val materialsOf: (String) -> List<Material>,
+    private val reportDir: File,
+    private val analysis: AnalysisService? = null,
+    private val verify: VerifyService? = null,
+    private val compare: CompareService? = null,
+) {
+
+    suspend fun run(sessionId: String, jobId: String, materialIds: List<String>? = null): PipelineReport {
+        val targets = materialsOf(sessionId).filter { materialIds == null || it.materialId in materialIds }
+        val skipped = ArrayList<String>()
+        val failures = ArrayList<String>()
+        var viewed = 0
+        var analyzed = 0
+
+        for (material in targets) {
+            // ② 建 View
+            try {
+                viewBuilder.build(material)
+                viewed++
+            } catch (e: EngineFailure) {
+                // 没配 OCR 的图片：这不算错，但 A 看到的会是「这份料没分析」
+                if (e.code == com.emptor.engine.store.ErrorCode.NO_IMAGE) {
+                    skipped += "${material.materialId}: ${e.code} ${e.message}"
+                    continue
+                }
+                failures += "${material.materialId}: ${e.code} ${e.message}"
+                continue
+            }
+
+            // ③ 出点（可选）
+            val service = analysis ?: continue
+            try {
+                service.analyze(material)
+                analyzed++
+            } catch (e: EngineFailure) {
+                failures += "${material.materialId}: ${e.code} ${e.message}"
+            }
+        }
+
+        // ④ 查证（可选）
+        var findings = 0
+        if (verify != null) {
+            try {
+                val result = verify.verifySession(sessionId, targets)
+                findings = result.findings.size
+                skipped += result.skipped.map { "$it: ③ 还没出点" }
+                if (result.rejectedRefs > 0) {
+                    // 丢弃有记录，不改变成功与否
+                    skipped += "查证丢弃 ${result.dropped} 条候选（${result.rejectedRefs} 处出处）"
+                }
+            } catch (e: EngineFailure) {
+                failures += "verify: ${e.code} ${e.message}"
+            }
+        }
+
+        // ⑤ 减法（可选）
+        var points = 0
+        if (compare != null && findings > 0) {
+            try {
+                points = compare.compare(sessionId).points.size
+            } catch (e: EngineFailure) {
+                failures += "compare: ${e.code} ${e.message}"
+            }
+        }
+
+        val report = PipelineReport(
+            jobId = jobId,
+            sessionId = sessionId,
+            viewed = viewed,
+            analyzed = analyzed,
+            findings = findings,
+            points = points,
+            skipped = skipped,
+            failures = failures,
+        )
+        write(report)
+        return report
+    }
+
+    fun loadReport(jobId: String, sessionId: String): PipelineReport? {
+        val file = File(reportDir, "materials/$sessionId/pipeline_$jobId.json")
+        if (!file.isFile) return null
+        val root = runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrNull() ?: return null
+        fun list(key: String) = (0 until (root.optJSONArray(key)?.length() ?: 0))
+            .map { root.getJSONArray(key).optString(it) }
+        return PipelineReport(
+            jobId = root.optString("job_id", jobId),
+            sessionId = root.optString("session_id", sessionId),
+            viewed = root.optInt("viewed"),
+            analyzed = root.optInt("analyzed"),
+            findings = root.optInt("findings"),
+            points = root.optInt("points"),
+            skipped = list("skipped"),
+            failures = list("failures"),
+        )
+    }
+
+    private fun write(report: PipelineReport) {
+        val dir = File(reportDir, "materials/${report.sessionId}")
+        dir.mkdirs()
+        val target = File(dir, "pipeline_${report.jobId}.json")
+        val tmp = File(dir, ".pipeline-${System.nanoTime()}.json")
+        tmp.writeText(report.toJson().toString(2), Charsets.UTF_8)
+        if (!tmp.renameTo(target)) {
+            tmp.copyTo(target, overwrite = true)
+            tmp.delete()
+        }
+    }
+}
