@@ -1,0 +1,19 @@
+# 出站白名单（抓取用的站点）
+# 一行一个主机名，# 开头为注释。条目 `sony.com.cn` 同时覆盖 `www.sony.com.cn`。
+# 规则见 docs/plan/待决问题.md P25：只抓官网 / 平台规则页，媒体报道不进 refs。
+# 负责人 D；改这个文件等于改「能引用谁」，改完要在提交描述里写明理由。
+
+# ── 品牌官网（参数页、授权名单、保修政策）
+sony.com.cn
+apple.com.cn
+nikon.com.cn
+canon.com.cn
+
+# ── 平台规则页（验货宝、拒收、七天无理由的官方条款）
+rule.tmall.com
+help.jd.com
+support.taobao.com
+
+# ── 消协/官方查询（维权与资质核验）
+12315.cn
+samr.gov.cn

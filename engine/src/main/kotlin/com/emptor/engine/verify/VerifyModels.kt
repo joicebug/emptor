@@ -1,0 +1,203 @@
+package com.emptor.engine.verify
+
+import com.emptor.engine.analyze.PointsDoc
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * ④ 查证的中转结构。
+ *
+ * 谁产出：模型按 `prompts/verify.md` 出 `candidates`（只有线索）。
+ * 谁消费：[Verifier] 拿程序能判的部分逐条复核，过了才变成 [Finding]。
+ *
+ * 契约状态：`verify_input` / `candidates` 目前都是 D 内部结构（见 `docs/plan/待决问题.md` P13），
+ * 不写进 `contracts/schemas/`——B 的提示词一改结构，先改这里，等稳定了再升契约。
+ */
+data class WebSource(
+    val url: String,
+    val fetchedAt: Long,
+    val snapshotSha256: String?,
+    val status: String,
+    val text: String?,
+) {
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("url", url)
+        put("fetched_at", fetchedAt)
+        put("snapshot_sha256", snapshotSha256 ?: JSONObject.NULL)
+        put("status", status)
+        put("text", text ?: "")
+    }
+
+    companion object {
+        const val OK = "OK"
+        const val EMPTY = "EMPTY"
+        const val FAILED = "FAILED"
+
+        fun parse(o: JSONObject): WebSource = WebSource(
+            url = o.optString("url", ""),
+            fetchedAt = o.optLong("fetched_at", 0L),
+            snapshotSha256 = o.optString("snapshot_sha256", "").takeIf { it.isNotBlank() },
+            status = o.optString("status", FAILED),
+            text = if (o.isNull("text")) null else o.optString("text", ""),
+        )
+
+        fun parseList(arr: JSONArray?): List<WebSource> =
+            (0 until (arr?.length() ?: 0)).map { parse(arr!!.getJSONObject(it)) }
+    }
+}
+
+/** 一条出处。`kind` 只有这两种，与 `finding.schema.json` 的 `$defs` 对齐。 */
+sealed interface Ref {
+    val quote: String
+}
+
+data class MaterialRef(
+    val materialId: String,
+    override val quote: String,
+    val box: List<Double>?,
+) : Ref {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("kind", "material")
+        put("material_id", materialId)
+        put("quote", quote)
+        put("box", box?.let { JSONArray(it) } ?: JSONObject.NULL)
+    }
+}
+
+data class WebRef(
+    val url: String,
+    val fetchedAt: Long,
+    val snapshotSha256: String,
+    override val quote: String,
+) : Ref {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("kind", "web")
+        put("url", url)
+        put("fetched_at", fetchedAt)
+        put("snapshot_sha256", snapshotSha256)
+        put("quote", quote)
+    }
+}
+
+/** 模型给的「候选」：type 只是建议标签，过不了校验就整条作废。 */
+data class Candidate(
+    val type: String,
+    val statement: String,
+    val impact: String,
+    val grade: String,
+    val refs: List<Ref>,
+) {
+    companion object {
+
+        /** 解析 `{"candidates":[…]}`；结构不对抛 [IllegalArgumentException]，由调用方决定要不要重试。 */
+        fun parseArray(raw: String): List<Candidate> {
+            val root = JSONObject(raw)
+            val arr = root.optJSONArray("candidates")
+                ?: throw IllegalArgumentException("缺少 candidates 数组")
+            return (0 until arr.length()).map { parseOne(arr.getJSONObject(it)) }
+        }
+
+        private fun parseOne(o: JSONObject): Candidate {
+            val refsArr = o.optJSONArray("refs") ?: JSONArray()
+            val refs = (0 until refsArr.length()).map { i ->
+                val r = refsArr.getJSONObject(i)
+                when (r.optString("kind")) {
+                    "material" -> MaterialRef(
+                        materialId = r.optString("material_id", ""),
+                        quote = r.optString("quote", ""),
+                        box = r.optJSONArray("box")?.let { a -> (0 until a.length()).map { a.getDouble(it) } },
+                    )
+
+                    "web" -> WebRef(
+                        url = r.optString("url", ""),
+                        fetchedAt = r.optLong("fetched_at", 0L),
+                        snapshotSha256 = r.optString("snapshot_sha256", ""),
+                        quote = r.optString("quote", ""),
+                    )
+
+                    else -> throw IllegalArgumentException("未知 ref.kind：${r.optString("kind")}")
+                }
+            }
+            return Candidate(
+                type = o.optString("type", ""),
+                statement = o.optString("statement", ""),
+                impact = o.optString("impact", ""),
+                grade = o.optString("grade", ""),
+                refs = refs,
+            )
+        }
+    }
+}
+
+/** 校验通过后交给 ⑤ 的结论（`contracts/schemas/finding.schema.json` 1.0，D 内部结构）。 */
+data class Finding(
+    val findingId: String,
+    val sessionId: String,
+    val version: Int,
+    val type: String,
+    val statement: String,
+    val impact: String,
+    val state: String = ACTIVE,
+    val refs: List<Ref>,
+    val carriedFrom: String? = null,
+) {
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("finding_id", findingId)
+        put("session_id", sessionId)
+        put("version", version)
+        put("type", type)
+        put("statement", statement)
+        put("impact", impact)
+        put("state", state)
+        put("refs", JSONArray(refs.map { if (it is MaterialRef) it.toJson() else (it as WebRef).toJson() }))
+        if (carriedFrom != null) put("carried_from", carriedFrom)
+    }
+
+    companion object {
+        const val ACTIVE = "ACTIVE"
+        const val SUPERSEDED = "SUPERSEDED"
+        const val EXCLUDED = "EXCLUDED"
+
+        fun id(seq: Int): String = "fd_%04d".format(seq)
+    }
+}
+
+/** 一条被丢掉的候选。丢弃必须留痕：`rejected_ref` 计数进会话统计，不是静默吞掉。 */
+data class Rejection(
+    val reason: String,
+    val statement: String,
+    val detail: String,
+)
+
+data class VerifyResult(
+    val findings: List<Finding>,
+    val rejections: List<Rejection>,
+    val rejectedRefs: Int,
+    /** ③ 还没出点的材料：不是「没问题」，是「还没看」。 */
+    val skipped: List<String> = emptyList(),
+) {
+    val kept: Int get() = findings.size
+    val dropped: Int get() = rejections.size
+}
+
+/** ④ 的输入（`verify.md` §2 的 `verify_input`）。 */
+object VerifyPayload {
+
+    fun build(
+        sessionId: String,
+        groups: List<Pair<com.emptor.engine.store.Material, PointsDoc?>>,
+        sources: List<WebSource>,
+    ): JSONObject = JSONObject().apply {
+        put("session_id", sessionId)
+        put("groups", JSONArray(groups.map { (material, points) ->
+            JSONObject().apply {
+                put("material_id", material.materialId)
+                put("page_kind", points?.pageKind ?: JSONObject.NULL)
+                put("points", points?.toJson()?.optJSONArray("points") ?: JSONArray())
+            }
+        }))
+        put("sources", JSONArray(sources.map { it.toJson() }))
+    }
+}

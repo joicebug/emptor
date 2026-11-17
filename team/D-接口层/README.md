@@ -37,8 +37,8 @@
 - ✅ 落盘 + sha256 + 同会话去重 + 20 MB 上限（`E_TOO_LARGE` / `E_HASH_MISMATCH`）。
 - ✅ View 组装：TEXT / A11Y_TREE / IMAGE 三条路径，`width/height` 必须落库（2026-11-16 打通；IMAGE 走 `:engine` 内的 ML Kit OCR，口径见 `docs/plan/待决问题.md` P20）。
 - ✅ 模型调用：JSON Schema 强约束、失败重试一次、`E_SCHEMA_INVALID`（2026-11-16 落地：`Analyzer` + `HttpModelClient`（OpenAI 兼容）+ 自写 `SchemaValidator`，30 例单测；真账号联调待配 `local.properties` 的 key，口径见 `docs/plan/待决问题.md` P22）。
-- ⬜ 严格子串校验器 + 丢弃计数（`rejected_ref`）。
-- ⬜ 材料内比对：矛盾 / 缺席先跑通（外部查证第二周）。
+- ✅ 严格子串校验器 + 丢弃计数（`rejected_ref`）（2026-11-17 落地：`CitationValidator` 归一化 ＋ 否定残片守卫，`Verifier` 逐条复核并计数，口径见 `docs/plan/待决问题.md` P25）。
+- ⬜ 材料内比对：矛盾 / 缺席先跑通（④ 已能产出 `findings.json`；⑤ 的减法与确认点还没做）。
 
 ## 验收
 

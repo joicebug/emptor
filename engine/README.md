@@ -169,7 +169,37 @@ val engine: EngineApi = EngineApiImpl(
 
 **真模型实测（2026-11-17）**：接 OpenAI 兼容 MaaS（端点/模型名/key 都在本机 `local.properties`，不进仓库）。fixture `mt_0003` 的三行文本一次跑通，出 3 条点、`quote` 全都能对回原文；唯一分歧「保修剩三个月」经查证是 **fixture 记错**（`prompts/extract.md:79` 规定保修期限归 `UNTIL`），已按 P24 修正 fixture，模型表现与提示词一致。
 
-未做：`verify.md` 的实际调用（④）、跨材料的点合并（⑤）、联网失败的重试策略与并发上限（⑥）。`LiveModelSmokeTest` 默认跳过，加 `'-Pemptor.live=true'` 才连真网络。
+## 接口④ 查证（`engine/src/main/kotlin/com/emptor/engine/verify/`，2026-11-17 落地）
+
+| 文件 | 干什么 |
+|---|---|
+| `CitationValidator.kt` | 归一化（NFKC ＋ 去空白）与严格子串命中；**禁止编辑距离** |
+| `Verifier.kt` | 判官：逐条复核候选，判不过整条丢并计数 |
+| `VerifyModels.kt` | `candidates` / `web source` / `Finding` 的内存形态；`VerifyPayload` 拼 `verify_input` |
+| `VerifyService.kt` | 编排：材料 → 点 → 调模型 → 校验 → 落盘，解析失败重试一次 |
+| `FindingsStore.kt` | `findings.json` 的读写；重跑不覆盖历史 |
+| `Allowlist.kt` | 读 `tools/allowlist.txt`，条目覆盖子域名、不覆盖伪装后缀 |
+
+**判据（全部是代码判，不是模型判）**
+
+| 检查 | 不过就整条丢 |
+|---|---|
+| 出处必须能回原文 | `quote` 是某条 `item.text` 的严格子串（仅去空白、全半角统一） |
+| 否定残片 | 「包邮」不能拿「不包邮」当出处：所有命中点前都紧挨否定词时判不命中 |
+| `box` 落在承载条目的框内 | TEXT 材料的 ref 必须 `box: null`；非 TEXT 要求 box 是宿主框的子区间 |
+| 结构规则 | `CONTRADICTION` 至少两处不同来源；`ABSENCE` 必须有一条材料内对照物；`DEVIATION`/`MISMATCH` 至少两条 ref |
+| 措辞 | `statement` ≤ 60 字、命中 `prompts/rules/banned_words.txt` 即丢、不许写「建议」 |
+| 外部出处 | 域名在白名单内、`snapshot_sha256` 是 64 位小写十六进制、`fetched_at` 有值、`status=OK`、`quote` 在该快照正文里 |
+
+`grade` 不采信模型给的：只有材料内出处记 `IN_MATERIAL`，带网页出处记 `STRONG`；`WEAK` 的候选在这套检查下本来就过不了，直接丢。
+
+**落盘**：`materials/<session_id>/findings.json`（与材料、`points.json` 同目录）。重跑时上一轮整体标 `SUPERSEDED`、`fd_` 号继续往后发、`version+1`，历史不覆盖；想撤回单条用 `EXCLUDED`。
+
+**未做**：`sources` 的抓取与快照哈希（⑥ 出站）；`verify_input` / `candidates` 仍是 D 内部结构（P13，等 B 的提示词定型再升契约）。
+
+**联调**：真模型跑 ④ 需要白名单正文，目前 `sources` 只能由测试注入；⑥ 接上抓取后才能跑端到端。
+
+未做：跨材料的点合并与对画像的减法（⑤）、联网失败的重试策略与并发上限（⑥）。`LiveModelSmokeTest` 默认跳过，加 `'-Pemptor.live=true'` 才连真网络。
 
 ## 首日任务（半天）
 
