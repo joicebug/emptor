@@ -65,6 +65,17 @@ class Pipeline(
     suspend fun run(sessionId: String, jobId: String, materialIds: List<String>? = null): PipelineReport {
         val targets = materialsOf(sessionId).filter { materialIds == null || it.materialId in materialIds }
         val skipped = ArrayList<String>()
+        // 同一份材料可能在 ② 和 ④ 各被跳过一次（没建出 View、于是也没出点）；合成一行，别让 A 看见同一个 id 两遍
+        val skipIndex = HashMap<String, Int>()
+        fun skip(materialId: String, reason: String) {
+            val at = skipIndex[materialId]
+            if (at == null) {
+                skipIndex[materialId] = skipped.size
+                skipped += "$materialId: $reason"
+            } else {
+                skipped[at] = skipped[at] + "；" + reason
+            }
+        }
         val failures = ArrayList<String>()
         var viewed = 0
         var analyzed = 0
@@ -77,7 +88,7 @@ class Pipeline(
             } catch (e: EngineFailure) {
                 // 没配 OCR 的图片：这不算错，但 A 看到的会是「这份料没分析」
                 if (e.code == com.emptor.engine.store.ErrorCode.NO_IMAGE) {
-                    skipped += "${material.materialId}: ${e.code} ${e.message}"
+                    skip(material.materialId, "${e.code} ${e.message}")
                     continue
                 }
                 failures += "${material.materialId}: ${e.code} ${e.message}"
@@ -100,7 +111,7 @@ class Pipeline(
             try {
                 val result = verify.verifySession(sessionId, targets)
                 findings = result.findings.size
-                skipped += result.skipped.map { "$it: ③ 还没出点" }
+                result.skipped.forEach { skip(it, "③ 还没出点") }
                 if (result.rejectedRefs > 0) {
                     // 丢弃有记录，不改变成功与否
                     skipped += "查证丢弃 ${result.dropped} 条候选（${result.rejectedRefs} 处出处）"

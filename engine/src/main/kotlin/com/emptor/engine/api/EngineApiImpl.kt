@@ -1,4 +1,4 @@
-package com.emptor.engine.api
+﻿package com.emptor.engine.api
 
 import com.emptor.engine.store.EngineFailure
 import com.emptor.engine.store.ErrorCode
@@ -120,8 +120,49 @@ class EngineApiImpl(
         if (!image.isFile) {
             throw EngineFailure(ErrorCode.NO_IMAGE, "图片文件不在了：${material.materialId}")
         }
-        // box → 像素矩形要等 ② 拿到图片真实宽高；现在整图返回，rect 为 null
-        AnchorImage(imagePath = image.absolutePath, rect = null)
+        AnchorImage(imagePath = image.absolutePath, rect = pixelRect(material, image, box))
+    }
+
+    /**
+     * 百分比框 → 像素矩形。契约里的 box 是 `[x1,y1,x2,y2]`（0–100，相对**这张图**），
+     * 但界面高亮要的是像素，所以换算在这里做：A 不必知道图片真实宽高。
+     *
+     * 三个退路：box 为空 → null（整图）；宽高未知 → 现场读一次文件头；框不合法
+     * （越界、反了、宽或高为 0）→ null。**报错不如退回整图**：用户点了「看原文」，
+     * 最差也要能看到那张图。
+     */
+    private fun pixelRect(
+        material: Material,
+        image: File,
+        box: List<Double>?,
+    ): List<Double>? {
+        if (box == null || box.size != 4) return null
+        val width = material.width?.takeIf { it > 0 } ?: boundsOf(image)?.first ?: return null
+        val height = material.height?.takeIf { it > 0 } ?: boundsOf(image)?.second ?: return null
+        val x1 = box[0]
+        val y1 = box[1]
+        val x2 = box[2]
+        val y2 = box[3]
+        if (!listOf(x1, y1, x2, y2).all { it.isFinite() && it in 0.0..100.0 }) return null
+        if (x2 <= x1 || y2 <= y1) return null
+        fun px(percent: Double, total: Int) = (percent / 100.0 * total).coerceIn(0.0, total.toDouble())
+        return listOf(
+            round1(px(x1, width)),
+            round1(px(y1, height)),
+            round1(px(x2, width)),
+            round1(px(y2, height)),
+        )
+    }
+
+    private fun round1(v: Double): Double = kotlin.math.round(v * 10.0) / 10.0
+
+    /** 只读文件头拿宽高，不解码像素；读不出来返回 null。 */
+    private fun boundsOf(image: File): Pair<Int, Int>? = try {
+        val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(image.absolutePath, options)
+        if (options.outWidth > 0 && options.outHeight > 0) options.outWidth to options.outHeight else null
+    } catch (t: Throwable) {
+        null
     }
 
     // ---- 写 ----

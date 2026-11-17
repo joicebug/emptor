@@ -258,7 +258,9 @@ val engine: EngineApi = EngineApiImpl(
 
 **报告**：`materials/<session_id>/pipeline_<jobId>.json`（`viewed`/`analyzed`/`findings`/`points`/`skipped`/`failures`）。A 不用读它，排查时用 `Pipeline.loadReport()`。
 
-**未做**：并发（一份会话内串行，跨会话才会并行）；`AnchorImage.rect` 的像素换算；`scene` 由调用方传。
+**真机跑过**（2026-11-18）：`LivePipelineTest` 用真模型＋真抓取跑了三份 fixture 材料——TEXT 出点、两张图记 `skipped`、job 无失败、报告能读回。跑法见 `docs/plan/工程初始化.md` §7（带 `-Pemptor.live=true`，没配 key 自动跳过）。同一份材料在 ② 和 ④ 各被跳过一次时，报告里合成一行（`mt_0002: E_NO_IMAGE …；③ 还没出点`），不让 A 看见同一个 id 两遍。
+
+**未做**：并发（一份会话内串行，跨会话才会并行）；`scene` 由调用方传（缺省 `UNKNOWN`）。`AnchorImage.rect` 的像素换算已于 2026-11-18 补上（百分比 → 像素，宽高未知或框不合法退回整图），见 `anchorImage` 的注释。
 
 ## 首日任务（半天）
 

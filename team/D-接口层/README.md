@@ -39,7 +39,7 @@
 - ✅ 模型调用：JSON Schema 强约束、失败重试一次、`E_SCHEMA_INVALID`（2026-11-16 落地：`Analyzer` + `HttpModelClient`（OpenAI 兼容）+ 自写 `SchemaValidator`，30 例单测；真账号联调待配 `local.properties` 的 key，口径见 `docs/plan/待决问题.md` P22）。
 - ✅ 严格子串校验器 + 丢弃计数（`rejected_ref`）（2026-11-17 落地：`CitationValidator` 归一化 ＋ 否定残片守卫，`Verifier` 逐条复核并计数，口径见 `docs/plan/待决问题.md` P25）。
 - ✅ 材料内比对与减法：④ 产出 `findings.json`，⑤ 做减法产出确认点（2026-11-18 落地：`engine/compare/` 五个文件，锚点必须来自 ④ 的 refs、≤10 条、`cp_` 续号、首屏折叠；画像只留接口恒冷启动，口径见 `docs/plan/待决问题.md` P26）。
-- 🟡 出站与串链：`PageFetcher`（白名单每一跳／512 KB／只收网页）＋ `Pipeline`（②→③→④→⑤ 一条 job）已落地，141 例单测；`AnchorImage.rect` 像素换算、跨会话并发、真模型端到端仍差（口径见 `docs/plan/待决问题.md` P27）。
+- 🟡 出站与串链：`PageFetcher`（白名单每一跳／512 KB／只收网页）＋ `Pipeline`（②→③→④→⑤ 一条 job）已落地，真模型＋真抓取端到端跑通，146 例单测；`AnchorImage.rect` 像素换算已补；剩跨会话并发与 `scene` 参数（口径见 `docs/plan/待决问题.md` P27）。
 
 ## 验收
 
