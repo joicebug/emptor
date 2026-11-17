@@ -167,7 +167,9 @@ val engine: EngineApi = EngineApiImpl(
 | 一致性 | `material_id` 必须等于 View 的；`page_kind` 必须等于 View 的（View 没有则只许 `OTHER`）；TEXT 的点不许带 `box` | 模型编出来的材料号和坐标，在这里被剁掉，不给 ④ 添麻烦 |
 | 去重 | `PointsDoc.deduped()`：同 `dim` ＋ 同 `quote` 只留一条 | 模型爱把一句话拆成两行报同一个点 |
 
-未做：`verify.md` 的实际调用（④）、跨材料的点合并（⑤）、真账号联调（本机无 key，用 `FakeModelClient` 与 `MockWebServer` 覆盖）。
+**真模型实测（2026-11-17）**：接 OpenAI 兼容 MaaS（端点/模型名/key 都在本机 `local.properties`，不进仓库）。fixture `mt_0003` 的三行文本一次跑通，出 3 条点、`quote` 全都能对回原文；与 golden 比 2 条维度一致、`保修剩三个月` 判成 `UNTIL`（golden 是 `COND`），属提示词层可调，记在 `待决问题.md` P22。
+
+未做：`verify.md` 的实际调用（④）、跨材料的点合并（⑤）、联网失败的重试策略与并发上限（⑥）。`LiveModelSmokeTest` 默认跳过，加 `'-Pemptor.live=true'` 才连真网络。
 
 ## 首日任务（半天）
 

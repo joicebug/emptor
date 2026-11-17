@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.gradle.api.tasks.testing.Test
 
 plugins {
     id("com.android.library")
@@ -41,6 +42,14 @@ android {
     sourceSets.getByName("main").assets.srcDir(rootProject.file("prompts"))
     // 运行期也要校验模型输出，schema 必须随包走（与 contracts/schemas 同一份，不另抄一遍）
     sourceSets.getByName("main").assets.srcDir(rootProject.file("contracts/schemas"))
+}
+
+// 真模型的冒烟用例（LiveModelSmokeTest）默认跳过：只有 `-Pemptor.live=true` 才跑，
+// 且要 local.properties 里有 key，否则用例自己 assumeTrue 跳过，CI 不会红。
+// 用 project property 而不是 -D：PowerShell 会把 `-Demtpor.live=true` 拆坏。
+tasks.withType<Test>().configureEach {
+    val live = (project.findProperty("emptor.live") ?: System.getenv("EMPTOR_LIVE") ?: "false").toString()
+    systemProperty("emptor.live", live)
 }
 
 dependencies {
