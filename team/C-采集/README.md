@@ -13,7 +13,13 @@
 1. **CaptureBundle 文件**：`.json` 节点树 + `.png`，或 `.txt`；元数据 8 个必填字段齐全。A 的选图 / 粘贴由 **D 自己写盘**，不走你这个 writer（`:engine` 不依赖 `:collect`）；两边共用同一套目录、命名与 8 个字段，格式由 `contracts/schemas/capture_bundle.schema.json` 约束。
 2. **读屏开关**：用户手动开、手动关；无操作 10 分钟只关读屏，不结束会话。
 3. **三个来源**：分享（`ACTION_SEND`）、截图（MediaStore 监听）、粘贴（`ClipboardManager`）。
-4. **脱敏能力**：正则 + 遮盖（打码不裁剪，坐标不变）。
+4. **预览脱敏**使用正则遮盖预览中的常见敏感字段。原件落盘写 `masked: 0`，D 生成并核验独立遮盖副本，图片尺寸与坐标保持一致（P12）。
+
+## P23 交接确认（2026-11-18）
+
+- `page_kind` 采用 D 统一判定的方案。C 交付原始内容、`source_app` 与 `source_kind`，省略可选 `page_kind`。无法可靠判定时由 D 按缺省规则处理，下游输出 `OTHER`。
+- `masked` 沿用 P12。C 保存原件并标 0，D 负责独立遮盖副本、`masked_path` 与出站核验。
+- C 侧两项确认完成，D 侧实现与联调进度见[待决问题 P23](../../docs/plan/待决问题.md)。
 
 ## 首日（半天）
 
