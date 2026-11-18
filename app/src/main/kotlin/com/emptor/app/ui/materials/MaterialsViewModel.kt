@@ -38,6 +38,8 @@ data class MaterialsUiState(
     val job: DataState<JobStatus>? = null,
     val recoverableJob: PendingJobRef? = null,
     val recoveryNotice: String? = null,
+    /** Ephemeral share payload; never persist another app's text or URIs in preferences. */
+    val pendingShare: List<SubmitItem> = emptyList(),
 )
 
 class MaterialsViewModel(
@@ -61,10 +63,13 @@ class MaterialsViewModel(
                 imageJob?.cancel()
                 submitJob?.cancel()
                 pollingJob?.cancel()
+                val previous = mutableUi.value
                 mutableUi.value = MaterialsUiState(
-                    selectedSection = mutableUi.value.selectedSection,
+                    selectedSection = if (previous.pendingShare.isNotEmpty()) MaterialsSection.ADD
+                        else previous.selectedSection,
                     recoverableJob = journal.pendingJob()
                         ?.takeIf { it.sessionId == sessionId },
+                    pendingShare = previous.pendingShare,
                 )
                 if (!sessionId.isNullOrBlank()) refreshMaterials()
             }
@@ -137,6 +142,30 @@ class MaterialsViewModel(
         submitItems(listOf(SubmitItem(kind = "TEXT", text = text, trigger = trigger)))
     }
 
+    /** A share arriving before session creation must remain visible, not be discarded. */
+    fun receiveSharedItems(items: List<SubmitItem>) {
+        if (items.isEmpty()) return
+        if (activeSession.id.value.isNullOrBlank()) {
+            mutableUi.value = mutableUi.value.copy(
+                pendingShare = items,
+                selectedSection = MaterialsSection.ADD,
+                submission = null,
+            )
+        } else {
+            mutableUi.value = mutableUi.value.copy(selectedSection = MaterialsSection.TASKS)
+            submitItems(items)
+        }
+    }
+
+    fun submitPendingShare() {
+        val items = mutableUi.value.pendingShare
+        if (items.isNotEmpty()) submitItems(items)
+    }
+
+    fun discardPendingShare() {
+        mutableUi.value = mutableUi.value.copy(pendingShare = emptyList())
+    }
+
     private fun submitItems(items: List<SubmitItem>) {
         val sessionId = activeSession.id.value
         if (sessionId.isNullOrBlank()) {
@@ -169,6 +198,8 @@ class MaterialsViewModel(
                         submission = DataState(UiStatus.READY, result.data),
                         recoverableJob = pending,
                         recoveryNotice = null,
+                        pendingShare = if (mutableUi.value.pendingShare == items) emptyList()
+                            else mutableUi.value.pendingShare,
                     )
                     pollJob(sessionId, result.data)
                 }

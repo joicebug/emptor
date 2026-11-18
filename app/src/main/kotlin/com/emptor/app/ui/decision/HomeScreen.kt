@@ -82,7 +82,7 @@ fun HomeScreen(
                 item {
                     CalmNote(
                         "当前没有待确认事项",
-                        "有新材料时可以继续添加；没有提示不代表交易一定安全。",
+                        "当前没有可展示的确认点，可能还未完成材料分析。没有提示不代表交易一定安全。",
                     )
                 }
                 item { EditAction("添加交易材料", onAddMaterial, Modifier.fillMaxWidth()) }

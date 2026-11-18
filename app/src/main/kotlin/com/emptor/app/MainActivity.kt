@@ -9,7 +9,7 @@ import androidx.core.view.WindowCompat
 import com.emptor.app.domain.PrivateRecoveryJournal
 import com.emptor.app.entry.EntryPoint
 import com.emptor.app.entry.IncomingShare
-import com.emptor.app.fixture.AwaitingEngineApi
+import com.emptor.engine.api.SubmitItem
 import com.emptor.app.ui.AppScopeViewModel
 import com.emptor.app.ui.DecisionApp
 import com.emptor.app.ui.decision.DecisionViewModel
@@ -22,7 +22,7 @@ import com.emptor.app.ui.session.SessionViewModel
  * (session ID + typed events). All domain logic lives in its own feature ViewModel.
  */
 class MainActivity : ComponentActivity() {
-    private val engine by lazy { AwaitingEngineApi() }
+    private val engine by lazy { (application as EmptorApplication).engine }
     private val recoveryJournal by lazy { PrivateRecoveryJournal(applicationContext) }
     private val appScope: AppScopeViewModel by viewModels()
 
@@ -61,9 +61,13 @@ class MainActivity : ComponentActivity() {
         appScope.navigator.selectTab(MainTab.MATERIALS)
         when (incoming) {
             is IncomingShare.UriFiles ->
-                materialsViewModel.submitImages(incoming.uris.map { it.toString() }, "USER_SHARE")
+                materialsViewModel.receiveSharedItems(
+                    EntryPoint.shareItems(incoming.uris.map { it.toString() }),
+                )
             is IncomingShare.PlainText ->
-                materialsViewModel.submitText(incoming.text, "USER_SHARE")
+                materialsViewModel.receiveSharedItems(
+                    listOf(SubmitItem(kind = "TEXT", text = incoming.text, trigger = "USER_SHARE")),
+                )
         }
     }
 }

@@ -44,18 +44,19 @@ fun OriginalImageState(state: DataState<AnchorImage>) {
 
 @Composable
 private fun OriginalImage(image: AnchorImage) {
-    val bitmapState by produceState<DataState<Bitmap>>(
+    val bitmapState by produceState<DataState<LoadedImage>>(
         initialValue = DataState(), key1 = image.imagePath,
     ) {
         val bitmap = withContext(Dispatchers.IO) { decodeImage(image.imagePath) }
         value = if (bitmap == null) DataState(UiStatus.ERROR, message = "无法读取截图")
         else DataState(UiStatus.READY, bitmap)
     }
-    val bitmap = bitmapState.value
-    if (bitmap == null) {
+    val loaded = bitmapState.value
+    if (loaded == null) {
         Text(bitmapState.message ?: "正在解码截图…", color = EditPalette.Subtext)
         return
     }
+    val bitmap = loaded.bitmap
     Box(
         Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat() / bitmap.height)
             .clip(EditRound).background(EditPalette.Cream),
@@ -66,13 +67,13 @@ private fun OriginalImage(image: AnchorImage) {
             modifier = Modifier.matchParentSize(),
             contentScale = ContentScale.FillBounds,
         )
-        val rect = image.rect
-        if (rect != null && rect.size == 4) {
+        val rect = relativeImageRect(image.rect, loaded.originalWidth, loaded.originalHeight)
+        if (rect != null) {
             Canvas(Modifier.matchParentSize()) {
-                val left = size.width * rect[0].toFloat() / 100f
-                val top = size.height * rect[1].toFloat() / 100f
-                val width = size.width * (rect[2] - rect[0]).toFloat() / 100f
-                val height = size.height * (rect[3] - rect[1]).toFloat() / 100f
+                val left = size.width * rect.left
+                val top = size.height * rect.top
+                val width = size.width * rect.width
+                val height = size.height * rect.height
                 if (width > 0f && height > 0f) {
                     drawRect(
                         EditPalette.Coral.copy(alpha = .22f),
@@ -95,16 +96,20 @@ private val bitmapCache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Bitmap) = value.byteCount
 }
 
-private fun decodeImage(path: String): Bitmap? {
+private data class LoadedImage(val bitmap: Bitmap, val originalWidth: Int, val originalHeight: Int)
+
+private fun decodeImage(path: String): LoadedImage? {
     val file = File(path)
     val key = path + ":" + file.lastModified() + ":" + file.length()
-    bitmapCache.get(key)?.takeUnless { it.isRecycled }?.let { return it }
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(path, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    bitmapCache.get(key)?.takeUnless { it.isRecycled }?.let {
+        return LoadedImage(it, bounds.outWidth, bounds.outHeight)
+    }
     var sample = 1
     while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
     val preview = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
     preview?.takeIf { it.byteCount <= bitmapCache.maxSize() }?.let { bitmapCache.put(key, it) }
-    return preview
+    return preview?.let { LoadedImage(it, bounds.outWidth, bounds.outHeight) }
 }

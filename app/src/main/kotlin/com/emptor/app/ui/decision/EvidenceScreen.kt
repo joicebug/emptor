@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.emptor.app.ui.DataState
+import com.emptor.app.ui.UiStatus
 import com.emptor.app.ui.components.CalmNote
 import com.emptor.app.ui.components.CalmSection
 import com.emptor.app.ui.components.EditEyebrow
@@ -32,11 +33,11 @@ fun EvidenceScreen(anchor: Anchor, state: DataState<AnchorImage>) {
         EditHeadline("回到当时，\n看看原话。")
         CalmSection("引用原文")
         CalmNote("材料 " + anchor.materialId, "“" + anchor.quote + "”")
-        if (anchor.box == null) {
-            CalmNote("纯文字材料", "引用按文字定位，不存在图片坐标。")
-        } else {
-            CalmSection("原始截图")
+        if (state.status == UiStatus.READY || anchor.box != null) {
+            CalmSection(if (anchor.box == null) "原始截图（无精确坐标）" else "原始截图")
             OriginalImageState(state)
+        } else {
+            CalmNote("文字出处", "当前仅能显示已核实的引用片段，完整正文暂不可查看。")
         }
         Text("标记用于帮助定位引用内容，请以原始材料为准。",
             color = EditPalette.Subtext, fontSize = 11.sp)
