@@ -31,6 +31,7 @@
 - **静态门禁**：`python3 app/scripts/check_feature_boundaries.py` PASS；`python3 tools/check_contracts.py` **501 项 OK**；`git diff --check` 通过。
 - **Pixel 7 / API 35 模拟器**：`adb install -r` 成功，`MainActivity` 冷启动成功；`ACTION_SEND text/plain` 经 ShareReceiverActivity 到材料页，未创建会话时显示临时待提交分享；创建/恢复会话后提交成功并自动转入任务进度，真实 jobId 和 DONE 状态可见；`ACTION_OPEN_DOCUMENT` 选取 PNG，经 D 送料后在材料清单看到 IMAGE，原图预览呈现，AndroidRuntime 未记录崩溃。
 - **SDK 环境说明**：本机 SDK 实际位于 `~/Library/Android/sdk/cmdline-tools/android-commandlinetools`（非标准 SDK 根），需临时设置 `ANDROID_HOME` 和 `ANDROID_SDK_ROOT`；项目需 JDK 17，不能直接使用本机默认 JDK 25。独立 JDK 17 位于 `/tmp/emptor-toolchain-jdk17/`，**未修改系统默认 Java**。
+- **交互回归**：Pixel 7 上运行 `app/.local-debug/check_drawer_no_rail.py` 和 `app/.local-debug/check_drawer_swipes.py` 均 **PASS**；覆盖决策/材料全宽、无常驻栏、菜单展开与收起、跟手左右滑、遮罩、系统返回、竖向手势隔离和子功能跳转。
 - **隐私**：`android:allowBackup=false` 并增加 Android 12+ cloud-backup/device-transfer 数据排除规则；未启用任何出站模型。现阶段对用户始终写明 DONE 仅代表已保存。
 
 ## A 本次代码边界
