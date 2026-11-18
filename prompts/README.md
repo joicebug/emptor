@@ -6,9 +6,9 @@ B 只交文件，不写代码，不参与运行时。D 在调模型前加载这�
 
 | 路径 | 内容 | 版本 |
 |---|---|---|
-| `extract.md` | 抽取提示词：View → point JSON（接口③） | v1.2 |
-| `verify.md` | 查证提示词：points + 抓取正文 → 发现候选（S9，契约待定） | v1.1 |
-| `confirm_points.md` | 确认点生成提示词：findings + 画像 → 确认点候选（S12） | v1.1 |
+| `extract.md` | 抽取提示词：View → point JSON（接口③） | v1.3 |
+| `verify.md` | 查证提示词：points + 抓取正文 → 发现候选（S9，契约待定） | v1.2 |
+| `confirm_points.md` | 确认点生成提示词：findings + 画像 → 确认点候选（S12） | v1.2 |
 | `rules/six-class.md` | 六维 26 条确认点判定条件（清单 #6） | v1.2 |
 | `rules/banned_words.txt` | 违禁词表（拦），38 词 + 灰名单 + 放行词 | v1.0 |
 | `rules/trade-signals.md` | 交易信号词表与三级筛选阈值（清单 #8） | v1.0 |
@@ -46,12 +46,12 @@ B 的交付物已齐（三份提示词、六类判定、违禁词、话术、交
 
 | 缺 | 等谁 | 影响 | 状态 |
 |---|---|---|---|
-| 白名单域名（清单 #5） | D | `verify.md` 只能写「品牌官网 + 平台规则页」两类占位 | 等 |
-| `verify_input` / `candidates` 的 schema 与 fixture | D（P13） | `verify.md` 的输入输出目前是 B 的提案，未进契约 | 等 |
+| ~~白名单域名（清单 #5）~~ | ~~D~~ | D 已落 `tools/allowlist.txt`（品牌官网 / 平台规则页 / 消协市监，10 条），`verify.md` §5 与它一致 | **已解决** |
+| `verify_input` / `candidates` 升成 `contracts/schemas/` | D（P13） | B 已表态 `verify.md` v1.2 为定稿口径，等 D 落 schema | 等 |
 | 抓取正文的裁剪策略 | D | 现在不假设正文长度，长正文可能吃满上下文 | 等 |
 | 六类判定规则的回灌 | B | `confirm_points.md` 与 `rules/six-class.md` 已有映射，等 S9 的 `findings` 四类落定后补全 | 部分 |
 | 真实截图校准 | B + C | `rules/trade-signals.md` 的阈值是拍脑袋的初值 | 待调参 |
-| ~~三份 fixture 的 `points` 与本文口径对齐~~ | ~~D~~ | 已在 `db65120` 对齐 | **已解决** |
+| ~~三份 fixture 的 `points` 与本文口径对齐~~ | ~~D~~ | 已在 `db65120` / `3a519d9` 对齐 | **已解决** |
 
 ## 与 fixture 的两处差异（已由 D 解决，2026-11-16）
 
@@ -87,6 +87,32 @@ D 在 `docs/plan/待决问题.md` P24 里留了一条「待 B 确认」：`point
 
 理由：① `WHAT` 的定义里明写「成色、配件」，且举例就是「带两电一充」；`BASIS` 只收凭证与核验手段（发票、序列号、授权、报告、验货宝）。② 若「原装/正品」都算「凭什么信」，`BASIS` 会吞掉所有真伪宣称，和发票、验货混在一层，减法时排不出序。③ `原装` 无凭证、不可证伪，按 `extract.md §4.1` 只能是 `UNVERIFIABLE`，留 `VALUE` 等于教模型「卖家自述就是事实」。
 
-B 这边同步改了（`extract.md` v1.2）：§3.1 新增「真伪修饰随所属对象归维」规则、§4.1 对照行的「原装电池」改 `WHAT`、例 2 的输出改 `WHAT` / `UNVERIFIABLE`，并把 `six-class.md §6` 的 `BASIS` 边界写清。**`contracts/` 归 D，上面那段 JSON 请 D 照抄改 fixture。**
+B 这边同步改了（`extract.md` v1.2）：§3.1 新增「真伪修饰随所属对象归维」规则、§4.1 对照行的「原装电池」改 `WHAT`、例 2 的输出改 `WHAT` / `UNVERIFIABLE`，并把 `six-class.md §6` 的 `BASIS` 边界写清。D 已在 `3a519d9` 按同一段 JSON 改好 fixture，本条关闭。
+
+## 催办里的两条（2026-11-18）
+
+`docs/plan/待决问题.md` 顶部催办表里 B 那行有两问，答复如下：
+
+**① 图片材料的 `vid` 恒空、`depth` 恒 0，提示词口径改不改？——改，已改（`extract.md` v1.3）。**
+
+`§1.1` 新增一张表，把三种 `kind` 能提供什么写死：`A11Y_TREE` 有真 `vid`/`depth`；`IMAGE`（OCR）的 `vid` 恒 `""`、`depth` 恒 `0`，**不是信息，是没信息**；`TEXT` 全空。并规定图片材料的判据回到**文字内容 + 纵向位置**（`¥`/「价格」→ `MONEY`，「键：值」→ `WHAT`，OCR 断行拼错就记 `unreadable`），不许按层级推理。顺带把 `§1` 第 3 条的 `align` 说清：它只表版面位置，只有聊天材料才等价于「谁说的」——商品页的「价格靠右」不代表卖家在承诺。
+
+**② `extract.md` / `six-class.md` 的 v1.2 是否已按 P24 改完？——已改完并已合入 main。**
+
+`06e050b` 合了 `feat/b-p24-dim`，D 的 `3a519d9` 同步改了 fixture；`check_contracts.py` 仍 `OK`。
+
+## 与 D 的 ④⑤⑥ 实现对齐（2026-11-18）
+
+D 的 `Verifier` / `ConfirmRules` 落地后，提示词这边跟着收敛了三处（都是「本来就这么想的，但没写死」）：
+
+| 提示词 | 对齐了什么 | 依据 |
+|---|---|---|
+| `verify.md` v1.2 | `grade` 只写 `IN_MATERIAL`/`STRONG`，且声明 D 会按 refs 重算；`WEAK` 作废（没快照的候选直接不出） | `Verifier.gradeOf()` |
+| `verify.md` v1.2 | 四类的出处条数硬门禁：`CONTRADICTION` 2 处不同来源、`ABSENCE` 至少 1 条材料内对照物、`DEVIATION`/`MISMATCH` 2 条 | `Verifier.check()` |
+| `verify.md` v1.2 | 「否定残片」：`不无没未非免勿莫` 开头的引文不能截成肯定句（「不包邮」里不能引「包邮」） | `CitationValidator` |
+| `confirm_points.md` v1.2 | 合并条件从「同维度」收紧为「同维度 **且锚点重叠**」；新增 §3.4 硬门禁六条 | `ConfirmRules.mergeByDim()` |
+
+同时**正式向 D 表态**：`verify.md` v1.2 就是 B 的定稿口径，`verify_input` / `candidates` 可以升成 `contracts/schemas/` 了（P13 最后一步在 D）。
+
 
 

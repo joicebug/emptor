@@ -31,9 +31,22 @@
 | 交易信号 | `prompts/rules/trade-signals.md` | v1.0 | 强/弱词表、平台包名、7 条图像阈值（初值待校准） |
 | 测试用例 | `prompts/tests/cases.md` | v1.0 | 14 组边界用例与断言 |
 
-**还卡在别人手上**：白名单域名（D）、`verify_input` 契约（D，P13）、真实截图校准（B+C）。详见 `prompts/README.md` 末节。
+**还卡在别人手上**：`verify_input` 契约（D，P13）、真实截图校准（B+C）。白名单已由 D 落 `tools/allowlist.txt`。详见 `prompts/README.md` 末节。
 
 **评审已落实**（`docs/plan/评审_B提示词分支_20261116.md`，2026-11-16）：P0-1 枚举占位符、P0-2「不许包一层」写反、P1-2 `grade` 说明，三处已改到 v1.1；P1-3 的 `profile` 字段名等 P13。D 已按 B 的意见把 fixture 两处改好（「无发票」→`NONE`、`cp_0003` severity→2），B 不用再提。
+
+## 进度（2026-11-18）
+
+| 交付物 | 版本 | 这一轮改了什么 |
+|---|---|---|
+| `extract.md` | v1.3 | 催办 ①：新增 §1.1「三种材料各能提供什么」——`IMAGE` 的 `vid`/`depth` 恒空、不许据此推层级；`align` 只说版面位置 |
+| `verify.md` | v1.2 | 对齐 D 的 ④：`grade` 只写 `IN_MATERIAL`/`STRONG`（D 重算、`WEAK` 作废）、四类出处条数硬门禁、box 子区间 / TEXT 不许带 box、否定残片守卫 |
+| `confirm_points.md` | v1.2 | 对齐 D 的 ⑤：合并改为「同维度且锚点重叠」、新增 §3.4 硬门禁六条、`scene` 默认 `UNKNOWN`、`profile` 当前恒空 |
+
+催办 ② 的答复：`extract.md` / `six-class.md` 的 v1.2 已按 P24 改完并合入 main（`06e050b`），fixture 由 D 在 `3a519d9` 同步改好。
+
+**P13 表态**：`verify.md` v1.2 即 B 的定稿口径，`verify_input` / `candidates` 可以升契约，剩下的在 D。
+
 
 ## 首日（半天）
 
