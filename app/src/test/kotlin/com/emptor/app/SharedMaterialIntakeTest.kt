@@ -56,6 +56,7 @@ class SharedMaterialIntakeTest {
             withTimeout(3000L) { model.ui.first { it.pendingShare == share } }
             assertTrue(engine.submitted.isEmpty())
             model.submitPendingShare()
+            assertEquals(MaterialsSection.TASKS, model.ui.value.selectedSection)
             withTimeout(3000L) { model.ui.first { it.pendingShare.isEmpty() && it.submission?.value == "job_1" } }
             assertEquals(share, engine.submitted)
         } finally {

@@ -22,8 +22,16 @@
 - **D / P28**：第 10、11 方法；A 再完成 TEXT 全文高亮与「查看全部」。正式 API 仍为九方法，不提前编造新接口。
 - **D / P27**：`JobStatus` 只给 DONE/FAILED，未携带 `PipelineReport.skipped` / `truncated`；A 不能自行读取 D 的内部报告。请 D 提供公开的「未处理材料」摘要/状态字段，以区分「没有问题」和「没有分析到」。当前 A 采用保守提示。
 - **C/D**：读屏真实运行状态及权限拒绝时的查询入口；A 不把 `setScreenRead` 的成功误称为无障碍服务已开启。
-- **A 装机验收**：在可用 Android SDK 35/JDK 17、API29+ 模拟器或真机上执行 :app:assembleDebug、分享文字/图片、选图、处理进度、原图像素高亮、被拒权限与应用重启任务恢复。未完成设备验收前不能标成通过。
+- **A 剩余设备验收**：已在 Pixel 7 API 35 模拟器完成启动、分享文字、无会话暂存、建/恢复会话、提交、选图、材料清单、原图预览与任务 DONE 反馈；但**真实确认点像素高亮**需 D 提供确认点，**无障碍拒权与服务联动**需 C/D 联调，**处理中被系统杀掉后恢复**仍待构造进行中的真实 job；另外需 API 29 最低系统及真机验收。上述未完成项不标绿。
 - **P0 · D/C 出站隐私门禁**：`engine/store/MaterialStore.kt` 目前只检查 `masked=1` 却没有 `masked_path` 的声明不一致；在 `engine/` 中尚未看到对 `masked=0` 的 L2/L3 材料执行遮盖和出站拦截的实现。**A 禁止启用 HttpModelClient / Pipeline 联网分析，直至 D 实现按材料隐私等级的遮盖副本、验证副本已完整脱敏，并通过出站前拦截用例。** 所有原件应留在本机；A 不直接修改 `masked`/`masked_path`，不向用户承诺已脱敏。
+
+## A 当前可复核的验证结果（2026-11-18）
+
+- **Gradle 8.9 + JDK 17 + SDK 35**：`:app:testDebugUnitTest :app:assembleDebug :app:lintDebug` 同一次构建成功；A 单测 **32/32** 通过，Lint **0 error**；`:engine:testDebugUnitTest` 额外 **153/153** 通过。
+- **静态门禁**：`python3 app/scripts/check_feature_boundaries.py` PASS；`python3 tools/check_contracts.py` **501 项 OK**；`git diff --check` 通过。
+- **Pixel 7 / API 35 模拟器**：`adb install -r` 成功，`MainActivity` 冷启动成功；`ACTION_SEND text/plain` 经 ShareReceiverActivity 到材料页，未创建会话时显示临时待提交分享；创建/恢复会话后提交成功并自动转入任务进度，真实 jobId 和 DONE 状态可见；`ACTION_OPEN_DOCUMENT` 选取 PNG，经 D 送料后在材料清单看到 IMAGE，原图预览呈现，AndroidRuntime 未记录崩溃。
+- **SDK 环境说明**：本机 SDK 实际位于 `~/Library/Android/sdk/cmdline-tools/android-commandlinetools`（非标准 SDK 根），需临时设置 `ANDROID_HOME` 和 `ANDROID_SDK_ROOT`；项目需 JDK 17，不能直接使用本机默认 JDK 25。独立 JDK 17 位于 `/tmp/emptor-toolchain-jdk17/`，**未修改系统默认 Java**。
+- **隐私**：`android:allowBackup=false` 并增加 Android 12+ cloud-backup/device-transfer 数据排除规则；未启用任何出站模型。现阶段对用户始终写明 DONE 仅代表已保存。
 
 ## A 本次代码边界
 

@@ -11,8 +11,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -44,11 +47,12 @@ fun OriginalImageState(state: DataState<AnchorImage>) {
 
 @Composable
 private fun OriginalImage(image: AnchorImage) {
-    val bitmapState by produceState<DataState<LoadedImage>>(
-        initialValue = DataState(), key1 = image.imagePath,
-    ) {
+    var bitmapState by remember(image.imagePath) {
+        mutableStateOf(DataState<LoadedImage>())
+    }
+    LaunchedEffect(image.imagePath) {
         val bitmap = withContext(Dispatchers.IO) { decodeImage(image.imagePath) }
-        value = if (bitmap == null) DataState(UiStatus.ERROR, message = "无法读取截图")
+        bitmapState = if (bitmap == null) DataState(UiStatus.ERROR, message = "无法读取截图")
         else DataState(UiStatus.READY, bitmap)
     }
     val loaded = bitmapState.value

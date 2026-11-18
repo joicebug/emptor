@@ -159,7 +159,9 @@ class MaterialsViewModel(
 
     fun submitPendingShare() {
         val items = mutableUi.value.pendingShare
-        if (items.isNotEmpty()) submitItems(items)
+        if (items.isEmpty()) return
+        mutableUi.value = mutableUi.value.copy(selectedSection = MaterialsSection.TASKS)
+        submitItems(items)
     }
 
     fun discardPendingShare() {
