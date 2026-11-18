@@ -12,6 +12,12 @@ import com.emptor.app.ui.navigation.AppPage
 import com.emptor.app.ui.navigation.MainTab
 import com.emptor.app.ui.navigation.dockTabForPosition
 import com.emptor.app.ui.session.SessionViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -19,25 +25,33 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DecisionNavigationTest {
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun designModeHasNoFakeSessionOrMaterials() {
-        val active = ActiveSession()
-        val events = FeatureEvents()
-        val engine = AwaitingEngineApi()
-        val decision = DecisionViewModel(engine, active, events)
-        val materials = MaterialsViewModel(engine, active, events)
-        val session = SessionViewModel(engine, active)
+    fun designModeHasNoFakeSessionOrMaterials() = runBlocking {
+        // JVM Android stubs do not have Looper.getMainLooper; ViewModel's scope
+        // requires an explicit Main dispatcher even when no session exists.
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            val active = ActiveSession()
+            val events = FeatureEvents()
+            val engine = AwaitingEngineApi()
+            val decision = DecisionViewModel(engine, active, events)
+            val materials = MaterialsViewModel(engine, active, events)
+            val session = SessionViewModel(engine, active)
 
-        assertNull(active.id.value)
-        assertEquals(UiStatus.EMPTY, decision.ui.value.summary.status)
-        assertEquals(UiStatus.EMPTY, materials.ui.value.materials.status)
-        assertNull(session.ui.value.sessionId)
+            assertNull(active.id.value)
+            assertEquals(UiStatus.EMPTY, decision.ui.value.summary.status)
+            assertEquals(UiStatus.EMPTY, materials.ui.value.materials.status)
+            assertNull(session.ui.value.sessionId)
 
-        materials.submitText("实际文字")
-        assertEquals(UiStatus.ERROR, materials.ui.value.submission?.status)
-        // Error from Materials must not change Decision or the active session.
-        assertEquals(UiStatus.EMPTY, decision.ui.value.summary.status)
-        assertNull(active.id.value)
+            materials.submitText("实际文字")
+            assertEquals(UiStatus.ERROR, materials.ui.value.submission?.status)
+            // Error from Materials must not change Decision or the active session.
+            assertEquals(UiStatus.EMPTY, decision.ui.value.summary.status)
+            assertNull(active.id.value)
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test

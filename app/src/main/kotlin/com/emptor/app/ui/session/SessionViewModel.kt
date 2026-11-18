@@ -115,7 +115,9 @@ class SessionViewModel(
                 is EngineResult.Ok -> if (activeSession.id.value == sessionId) {
                     mutableUi.value = mutableUi.value.copy(
                         screenReadEnabled = target,
-                        screenReadNotice = if (target) "读屏已开启" else "读屏已关闭",
+                        screenReadNotice = if (target)
+                            "已保存开启请求。请在系统无障碍设置确认权限与服务状态；本页面不能证明采集正在运行。"
+                        else "已发送关闭请求；如系统服务仍在运行，请到无障碍设置核对。",
                     )
                 }
                 is EngineResult.Err -> if (activeSession.id.value == sessionId) {

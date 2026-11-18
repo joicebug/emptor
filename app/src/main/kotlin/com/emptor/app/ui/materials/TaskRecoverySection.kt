@@ -35,7 +35,7 @@ fun TaskRecoverySection(
             val description = when (result.value?.state) {
                 JobState.QUEUED -> "已进入等待队列"
                 JobState.RUNNING -> "正在处理材料"
-                JobState.DONE -> "处理已完成，可返回决策页查看结果"
+                JobState.DONE -> "材料已保存到本机。核验分析尚未接通；决策清单为空不代表交易安全。"
                 JobState.FAILED -> "处理失败：${result.message ?: "请检查材料"}"
                 null -> result.message ?: "正在向服务查询任务进度"
             }

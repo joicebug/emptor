@@ -1,6 +1,7 @@
 package com.emptor.app.fixture
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import com.emptor.engine.api.Anchor
 import com.emptor.engine.api.AnchorImage
 import com.emptor.engine.api.ConfirmPoint
@@ -112,7 +113,17 @@ class FixtureEngineApi(private val context: Context) : EngineApi {
                     file.outputStream().use(src::copyTo)
                 }
             }
-            EngineResult.Ok(AnchorImage(file.absolutePath, box))
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            val rect = box?.takeIf { bounds.outWidth > 0 && bounds.outHeight > 0 }?.let {
+                listOf(
+                    it[0] * bounds.outWidth / 100.0,
+                    it[1] * bounds.outHeight / 100.0,
+                    it[2] * bounds.outWidth / 100.0,
+                    it[3] * bounds.outHeight / 100.0,
+                )
+            }
+            EngineResult.Ok(AnchorImage(file.absolutePath, rect))
         } catch (failure: Exception) {
             EngineResult.Err("E_NOT_FOUND", failure.message ?: "原文图片不可用")
         }

@@ -122,10 +122,6 @@ class DecisionViewModel(
     fun loadAnchor(anchor: Anchor) {
         anchorJob?.cancel()
         mutableUi.value = mutableUi.value.copy(anchor = anchor, image = DataState())
-        if (anchor.box == null) {
-            mutableUi.value = mutableUi.value.copy(image = DataState(UiStatus.EMPTY))
-            return
-        }
         anchorJob = viewModelScope.launch {
             when (val result = withContext(Dispatchers.IO) {
                 engine.getAnchorImage(anchor.materialId, anchor.box)
@@ -135,7 +131,9 @@ class DecisionViewModel(
                 }
                 is EngineResult.Err -> if (mutableUi.value.anchor == anchor) {
                     mutableUi.value = mutableUi.value.copy(
-                        image = DataState(UiStatus.ERROR, message = result.userFacingMessage()),
+                        // TEXT has no image; A11Y_TREE may have a screenshot even with box=null.
+                        image = if (result.code == "E_NO_IMAGE") DataState(UiStatus.EMPTY)
+                        else DataState(UiStatus.ERROR, message = result.userFacingMessage()),
                     )
                 }
             }

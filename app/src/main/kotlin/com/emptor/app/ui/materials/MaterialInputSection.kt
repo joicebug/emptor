@@ -43,6 +43,9 @@ fun MaterialInputSection(
     job: DataState<JobStatus>?,
     recoverableJob: PendingJobRef?,
     recoveryNotice: String?,
+    pendingShareCount: Int = 0,
+    onSubmitPendingShare: () -> Unit = {},
+    onDiscardPendingShare: () -> Unit = {},
     onChooseImages: () -> Unit,
     onPaste: () -> Unit,
     onSubmitText: (String) -> Unit,
@@ -76,6 +79,17 @@ fun MaterialInputSection(
         if (!hasSession) {
             CalmNote("先创建交易会话", "新材料需要归属到一笔交易。")
             EditAction("创建交易会话", onOpenSession, Modifier.fillMaxWidth())
+        }
+        if (pendingShareCount > 0) {
+            CalmNote(
+                "有 $pendingShareCount 份分享待提交",
+                if (hasSession) "已经可以提交到当前交易会话。"
+                else "分享内容暂留在本次打开的页面中；请先创建会话，再返回这里提交。离开应用后可能丢失。",
+            )
+            if (hasSession) {
+                EditAction("提交待处理分享", onSubmitPendingShare, Modifier.fillMaxWidth())
+            }
+            CalmRow("放弃这次分享", "清除临时待提交内容", onDiscardPendingShare, leading = "×")
         }
         when (section) {
             MaterialsSection.ADD -> {

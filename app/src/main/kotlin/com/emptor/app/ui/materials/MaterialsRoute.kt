@@ -71,6 +71,9 @@ fun MaterialsRoute(
                 job = state.job,
                 recoverableJob = state.recoverableJob,
                 recoveryNotice = state.recoveryNotice,
+                pendingShareCount = state.pendingShare.size,
+                onSubmitPendingShare = model::submitPendingShare,
+                onDiscardPendingShare = model::discardPendingShare,
                 onChooseImages = { picker.launch(arrayOf("image/*")) },
                 onPaste = paste,
                 onSubmitText = { text ->
