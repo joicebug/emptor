@@ -169,13 +169,14 @@ class VerifyServiceTest {
         return VerifyService(root, viewBuilder, analysis, client, prompts, Verifier())
     }
 
-    /** ③ 的假模型：从 View 里取第一行字当 quote。 */
+    /** ③ 的假模型：从 View 里取第一行字当 quote；page_kind 原样回填（D 判的页型，模型不许改）。 */
     private fun pointsFor(viewJson: String): String {
         val view = JSONObject(viewJson)
         val firstText = view.getJSONArray("items").getJSONObject(0).getString("text")
         val quote = firstText.split('，', '。').first()
+        val pageKind = view.optString("page_kind").ifEmpty { "OTHER" }
         return """{"schema_version":"1.0","material_id":"${view.getString("material_id")}",
-            "page_kind":"OTHER","points":[{"dim":"COND","state":"VALUE","value_raw":"$quote","quote":"$quote","box":null}],
+            "page_kind":"$pageKind","points":[{"dim":"COND","state":"VALUE","value_raw":"$quote","quote":"$quote","box":null}],
             "unreadable":[]}"""
     }
 

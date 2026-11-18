@@ -23,13 +23,21 @@ class Analyzer(
     private val attempts: Int = 2,
 ) {
 
+    /**
+     * L3 出站检查（A 的 P0）：真正发请求前把整段 payload 再扫一遍敏感串，
+     * 有就抛 `E_MASK_INCOMPLETE`、不发。默认不挂（单测与假客户端不需要）。
+     */
+    var outboundCheck: ((String) -> Unit)? = null
+
     suspend fun extract(view: ViewDoc): PointsDoc {
         val prompt = prompts.extract()
         val schema = schemas.points()
         var lastErrors: List<String> = emptyList()
 
         for (attempt in 1..attempts) {
-            val raw = client.extractPoints(view.toJsonString(), prompt)
+            val payload = view.toJsonString()
+            outboundCheck?.invoke(payload)
+            val raw = client.extractPoints(payload, prompt)
             val json = ModelOutput.extractJsonObject(raw)
             if (json == null) {
                 lastErrors = listOf("第 $attempt 次：输出里找不到 JSON 对象")

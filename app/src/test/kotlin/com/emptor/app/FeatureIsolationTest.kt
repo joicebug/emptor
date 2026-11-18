@@ -56,6 +56,8 @@ class FeatureIsolationTest {
             ))
         }
         override fun getPointDetail(pointId: String) = EngineResult.Ok(point)
+        override fun listPoints(sessionId: String) = EngineResult.Ok(listOf(point))
+        override fun getMaterialText(materialId: String) = EngineResult.Ok("4500包邮")
         override fun getAnchorImage(materialId: String, box: List<Double>?) =
             EngineResult.Ok(AnchorImage("/tmp/fake.png", box))
         override suspend fun submitMaterials(sessionId: String, items: List<SubmitItem>) =

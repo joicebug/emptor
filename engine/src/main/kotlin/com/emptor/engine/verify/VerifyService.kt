@@ -33,6 +33,8 @@ class VerifyService(
      * 给 null 时只能用调用方传进来的 [WebSource]（单测注入假来源）。
      */
     private val fetcher: com.emptor.engine.outbound.PageFetcher? = null,
+    /** 出站遮盖：给了就先遮 View 再拼 payload，并在发请求前做 L3 扫描（A 的 P0）。 */
+    private val masker: com.emptor.engine.privacy.OutboundMasker? = null,
     private val attempts: Int = 2,
 ) {
 
@@ -57,8 +59,8 @@ class VerifyService(
                 skipped += m.materialId
                 continue
             }
-            val view = viewBuilder.build(m)
-            views[m.materialId] = view
+            val built = viewBuilder.build(m)
+            views[m.materialId] = masker?.prepare(built, m) ?: built
             groups += m to points
         }
 
@@ -69,6 +71,7 @@ class VerifyService(
 
         val payload = VerifyPayload.build(sessionId, groups, sources).toString()
         val prompt = prompts.verify()
+        masker?.assertClean(payload)
 
         var lastError: Exception? = null
         repeat(attempts) { attempt ->

@@ -25,6 +25,12 @@ class AwaitingEngineApi : EngineApi {
     override fun getPointDetail(pointId: String): EngineResult<ConfirmPoint> =
         missing("D", "确认点详情")
 
+    override fun listPoints(sessionId: String): EngineResult<List<ConfirmPoint>> =
+        missing("D", "全部确认点")
+
+    override fun getMaterialText(materialId: String): EngineResult<String> =
+        missing("D", "材料全文")
+
     override fun getAnchorImage(materialId: String, box: List<Double>?): EngineResult<AnchorImage> =
         missing("C / D", "原图及定位")
 

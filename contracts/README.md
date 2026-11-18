@@ -36,16 +36,19 @@
 | `getMaterials(sessionId)` | 会话 ID | `List<MaterialInfo>` | 材料列表 |
 | `getSessionSummary(sessionId)` | 会话 ID | `SessionSummary`：未确认条数 ＋ 每条一句话标题 ＋ `has_more` | 首屏 |
 | `getPointDetail(pointId)` | 确认点 ID | `ConfirmPoint` 全文 | 详情页 |
+| `listPoints(sessionId)` | 会话 ID | `List<ConfirmPoint>`：**全部**，不折叠、不分页 | 「查看全部 N 条」 |
+| `getMaterialText(materialId)` | 材料 ID | `String` 原文；`TEXT`/`A11Y_TREE` 可用，`IMAGE` 回 `E_NO_IMAGE` | 「看全文」 |
 | `getAnchorImage(materialId, box?)` | 材料 ID ＋ 框（可空） | `AnchorImage(imagePath, rect?)` | 点开原文；`box` 是 0–100 的百分比，`rect` 由 D 按图片真实宽高换成**像素** `[left, top, right, bottom]`，框缺失或不合法时 `rect = null`（整图） |
 | `submitMaterials(sessionId, items)` | 会话 ID ＋ `List<SubmitItem>` | `jobId`（立刻返回，解析异步） | 用户送料 |
 | `recordAction(pointId, action)` | 确认点 ID ＋ 动作 | 更新后的 `ConfirmPoint` | 确认 / 跳过 / 误报 / 补充 |
-| `getJobStatus(jobId)` | job ID | `JobStatus{state, error?}` | 送料进度 |
+| `getJobStatus(jobId)` | job ID | `JobStatus{state, error?, skipped[], truncated[]}` | 送料进度 |
 
 - 全部返回 `EngineResult<T>`：`Ok(data)` 或 `Err(code, message)`；A 不接异常、不做 try/catch 兜底。
 - `SubmitItem{kind, uri?, text?, trigger}`：粘贴走 `text`，选图/分享走 `uri`，两者必居其一；**落盘、sha256、去重全在 D**（D 自己实现，不调 C 的类），A 不写文件。
 - `box=null` 表示要整张图；TEXT 材料没有图，D 回 `E_NO_IMAGE`。
 - 状态枚举只有四个：`LOADING / EMPTY / ERROR / READY`，A 不许自编第五个。
-- `has_more=true`：首屏被折叠（>10 条只给前 3 条），A 显示「查看全部 N 条」。
+- `has_more=true`：首屏被折叠（>10 条只给前 3 条），A 显示「查看全部 N 条」，点进去调 `listPoints`。
+- `JobStatus.state=DONE` **只代表没失败**：`skipped[]`（`{materialId, reason}`）是没分析到的材料，`truncated[]` 是读屏树被截断、结论可能漏看的材料；两者都空才是「全都分析到且没漏看」。
 - A 不直接读数据库、不触发分析、不改结论字段；唯一写入口是 `submitMaterials` 与 `recordAction`。
 
 ## 4. 四条共用格式约定
@@ -82,7 +85,7 @@
 | `E_TOO_LARGE` | 单文件超过 20 MB | 落盘前 |
 | `E_HASH_MISMATCH` | 写盘后重算 sha256 与记录不一致 | 落盘后 |
 | `E_TRUNCATED` | 正文类材料（`TEXT`）标了 `truncated: true`：原文不完整，不能当出处 | 入库时（`MaterialStore.register`）。节点树超限**不报**此错，只写 `truncated` 并往下传 |
-| `E_MASK_INCOMPLETE` | 标了 `masked: 1` 却没给 `masked_path`：声称遮过而拿不出遮盖件 | 入库时（`MaterialStore.register`） |
+| `E_MASK_INCOMPLETE` | 两种情况：① 标了 `masked: 1` 却没给 `masked_path`（声称遮过而拿不出遮盖件）；② 出站前 L3 扫描仍发现敏感串（遮盖规则漏了） | 入库时（`MaterialStore.register`）／发模型请求前（`OutboundMasker.assertClean`） |
 | `E_QUOTE_MISS` | `quote` 在 View 里核不上 | 校验时，计入丢弃率 |
 | `E_SCHEMA_INVALID` | 模型输出不合 ③ 的结构 | 解析时，重试一次后丢弃 |
 | `E_NOT_FOUND` | 会话 / 确认点 / 材料不存在 | 查询时，回给 A 显示 ERROR 态 |

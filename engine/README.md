@@ -48,25 +48,30 @@ engine/src/main/kotlin/com/emptor/engine/
              CompareService.kt    ⑤ 编排：findings → 模型 → 判官 → 落盘
   outbound/  PageFetcher.kt        ⑥ 抓取：白名单（每一跳）/ 512 KB / 只收网页 / 哈希算原始字节
   pipeline/  Pipeline.kt           ⑥ 串链：② → ③ → ④ → ⑤ 一条 job 跑完，报告落盘
+  privacy/   Redactor.kt           敏感串规则（手机/身份证/银行卡/座机/邮箱/长数字），等长 █ 遮盖
+             OutboundMasker.kt     出站两道闸：prepare() 遮 View 并落遮盖副本；assertClean() L3 拦截
   view/      ViewDoc.kt            接口② 的数据结构 + 对齐规则 + 序列化
              TextViewBuilder.kt     TEXT：一行一条，box 恒 null
              A11yViewBuilder.kt     A11Y_TREE：读屏树先序压平，保留 vid / depth
              OcrEngine.kt           图片取字的接口（单测注入假实现）
              MlKitOcrEngine.kt      ML Kit 中文识别实现
              ImageViewBuilder.kt    IMAGE：OCR 行 → items
+             PageKindJudge.kt       页型判定（PAYMENT > CHAT > PRODUCT > OTHER，判不出就是 OTHER）
              ViewBuilder.kt         入口：按 source_kind 分发三条路径
-  api/       EngineApi.kt          A 侧接口 + ConfirmPoint + EngineResult
+  api/       EngineApi.kt          A 侧接口 + ConfirmPoint + EngineResult + JobSkip
              EngineApiImpl.kt      接口④ 实现（会话 / 送料 / 材料 / 任务 / 确认点均已真实现）
-engine/src/test/kotlin/com/emptor/engine/store/MaterialStoreTest.kt   纯 JVM 单测（12 例）
-engine/src/test/kotlin/com/emptor/engine/view/                       ② 的单测（17 例）
+engine/src/test/kotlin/com/emptor/engine/store/MaterialStoreTest.kt   纯 JVM 单测（17 例）
+engine/src/test/kotlin/com/emptor/engine/view/                       ② 的单测（21 例，含页型判定）
 engine/src/test/kotlin/com/emptor/engine/analyze/                    ③ 的单测（30 例）
 engine/src/test/kotlin/com/emptor/engine/verify/                     ④ 的单测（42 例）
 engine/src/test/kotlin/com/emptor/engine/compare/                    ⑤ 的单测（23 例）
 engine/src/test/kotlin/com/emptor/engine/outbound/                   ⑥ 抓取（10 例）
 engine/src/test/kotlin/com/emptor/engine/pipeline/                   ⑥ 串链（6 例）
+engine/src/test/kotlin/com/emptor/engine/privacy/                    出站遮盖（9 例）
+engine/src/test/kotlin/com/emptor/engine/api/                        接口④（AnchorImage 4 例 + 取全文/listPoints/摘要 6 例）
 ```
 
-**2026-11-18 实测**：`:engine:testDebugUnitTest` **141 例（0 失败、1 例真模型默认跳过）**。
+**2026-11-18 实测**：`:engine:testDebugUnitTest` **172 例（0 失败、2 例真模型默认跳过）**。
 
 ## 圈① 进度（2026-11-12，代码在 `d-engine`）
 
@@ -96,10 +101,13 @@ setScreenRead(sessionId, enabled)                             // 读屏开关，
 getMaterials(sessionId): List<MaterialInfo>                   // 按 seq 升序
 getSessionSummary(sessionId): SessionSummary                  // 未确认条数 + 前几条
 getPointDetail(pointId): ConfirmPoint                         // 结论 + 三条以内出处
+listPoints(sessionId): List<ConfirmPoint>                     // 全部确认点（「查看全部」用，不折叠）
+getMaterialText(materialId): String                           // TEXT/A11Y 原文；IMAGE 回 E_NO_IMAGE
 getAnchorImage(materialId, box?): AnchorImage                 // 图路径 + 矩形（TEXT 无坐标）
 submitMaterials(sessionId, items: List<SubmitItem>): String   // 立刻回 jobId，解析异步
 recordAction(pointId, action): ConfirmPoint                   // 确认 / 跳过 / 误报 / 补充
 getJobStatus(jobId): JobStatus                                // QUEUED / RUNNING / DONE / FAILED
+                                                              // + skipped[] / truncated[]：DONE ≠ 全分析到
 ```
 
 - 返回壳只有两种：`EngineResult.Ok(data)` 与 `EngineResult.Err(code, message)`；A 不接异常。
@@ -264,6 +272,25 @@ val engine: EngineApi = EngineApiImpl(
 **真机跑过**（2026-11-18）：`LivePipelineTest` 用真模型＋真抓取跑了三份 fixture 材料——TEXT 出点、两张图记 `skipped`、job 无失败、报告能读回。跑法见 `docs/plan/工程初始化.md` §7（带 `-Pemptor.live=true`，没配 key 自动跳过）。同一份材料在 ② 和 ④ 各被跳过一次时，报告里合成一行（`mt_0002: E_NO_IMAGE …；③ 还没出点`），不让 A 看见同一个 id 两遍。
 
 **2026-11-18 补**：跨会话并发已做——`EngineApiImpl.sessionLocks` 给每个 session 一把 `Mutex`，同一会话按次序入库（seq／去重／索引都是会话内的），不同会话不互相等；job 报告多一列 `truncated`（读屏树被截过的材料号，不影响成败）。**未做**：`scene` 仍由调用方传（缺省 `UNKNOWN`，D 不猜）。`AnchorImage.rect` 的像素换算已于 2026-11-18 补上（百分比 → 像素，宽高未知或框不合法退回整图），见 `anchorImage` 的注释。
+
+## 出站隐私门禁与页型判定（`privacy/` + `view/PageKindJudge.kt`，2026-11-18 落地）
+
+A 的 P0 与 C 的 P23 在这里收口。**出站两道闸，缺一不可**：
+
+| 闸 | 文件 | 做什么 | 不过时 |
+|---|---|---|---|
+| 遮盖 | `privacy/OutboundMasker.kt` `prepare(view, material)` | View 每条 `text` 的敏感串换成等长 `█`，落 `<materialId>.masked.view.json`，材料记 `masked=1` + `masked_path` | 写盘失败就不发 |
+| 拦截 L3 | 同文件 `assertClean(payload)` | 发请求前扫整段 JSON，还有敏感串就拒发 | `E_MASK_INCOMPLETE` |
+
+- 遮：手机号、身份证、银行卡（含四位一组）、座机、邮箱、11 位以上长数字串。
+- **不遮**：姓名、地址、商品与承诺原文——那是结论的依据；遮了 ④ 就没法核验。
+- 等长 `█` 的理由：`quote` 位置仍对得上，② 的 box 与 A 的高亮不用改口径。
+- 挂接点：`AnalysisService` 在 ③ 前 `prepare`，把 `assertClean` 挂到 `Analyzer.outboundCheck`；`VerifyService` 在拼 `verify_input` 前 `prepare`、发前 `assertClean`。
+- 规则会漏，所以 L3 是底线：漏到 L3 就整条不发并报错，宁可失败不误发。
+
+**页型判定**：`PageKindJudge` 按 `PAYMENT`（支付/实付/订单号）> `CHAT`（左右都有带框短句或寒暄语）> `PRODUCT`（商品/成色/型号/价格符号）> `OTHER` 的顺序判，判不出就 `OTHER`、不猜。`ViewBuilder` 判完回写材料（`MaterialStore.setPageKind`），A 在 `getMaterials` 直接能看到。
+
+**任务摘要**：`JobStatus.skipped[{materialId, reason}]` 与 `truncated[]` 随 job 落盘，`DONE` 时也带——`DONE` 只代表没失败，不代表每份材料都分析到了。
 
 ## 首日任务（半天）
 

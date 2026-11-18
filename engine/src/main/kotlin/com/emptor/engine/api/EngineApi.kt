@@ -77,10 +77,19 @@ data class MaterialInfo(
 
 enum class JobState { QUEUED, RUNNING, DONE, FAILED }
 
+/** 一份没被处理的材料：`reason` 是给人看的一行，`materialId` 用来回列表里标红。 */
+data class JobSkip(val materialId: String, val reason: String)
+
+/**
+ * 任务状态。`skipped` / `truncated` 是给 A 的诚实出口：
+ * 任务 DONE 只代表没失败，**不代表每份材料都分析到了**——A 要能区分「没问题」和「没分析到」。
+ */
 data class JobStatus(
     val jobId: String,
     val state: JobState,
     val error: String? = null, // FAILED 时给 code，A 只做兜底展示
+    val skipped: List<JobSkip> = emptyList(),   // 没分析到的材料（图片没 OCR、还没出点等）
+    val truncated: List<String> = emptyList(),  // 读屏树被截断的材料 id：结论可能漏看
 )
 
 interface EngineApi {
@@ -101,6 +110,18 @@ interface EngineApi {
     fun getSessionSummary(sessionId: String): EngineResult<SessionSummary>
 
     fun getPointDetail(pointId: String): EngineResult<ConfirmPoint>
+
+    /**
+     * 本会话的**全部**确认点，按 severity 降序、同 severity 按生成顺序。
+     * 给 A 的「查看全部」用：`getSessionSummary` 在 >10 条时只放 3 条，这里不折叠、不分页。
+     */
+    fun listPoints(sessionId: String): EngineResult<List<ConfirmPoint>>
+
+    /**
+     * 材料全文。只有 `TEXT` / `A11Y_TREE` 能取（文本或节点树原文），`IMAGE` 报 `E_NO_IMAGE`
+     * —— 图片的字来自 OCR，要原文用 [getAnchorImage] 看截图。
+     */
+    fun getMaterialText(materialId: String): EngineResult<String>
 
     /** box 为 null 时返回整张图（TEXT 材料直接报 E_NO_IMAGE）。 */
     fun getAnchorImage(materialId: String, box: List<Double>?): EngineResult<AnchorImage>

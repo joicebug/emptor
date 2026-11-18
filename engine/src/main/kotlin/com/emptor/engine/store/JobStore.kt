@@ -7,7 +7,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 
-/** 一次送料任务。`DONE` 现在的含义是「材料已全部入库」，分析接入后才会含义前移。 */
+/** 一次送料任务。`DONE` 现在的含义是「材料已全部入库并跑过分析」，分析失败会落到 `FAILED`。 */
 data class Job(
     val jobId: String,
     val sessionId: String,
@@ -15,6 +15,10 @@ data class Job(
     val error: String? = null,  // FAILED 时给错误码，A 只做兜底展示
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
+    /** 没被处理的材料：`materialId: 原因`。DONE 时也可能非空——「跑完了」不等于「全分析到了」。 */
+    val skipped: List<String> = emptyList(),
+    /** 读屏树被截断的材料 id：结论可能漏看，A 要提示用户。 */
+    val truncated: List<String> = emptyList(),
 )
 
 /**
@@ -49,8 +53,20 @@ class JobStore(private val dir: File) {
         update(jobId) { it.copy(state = STATE_RUNNING, updatedAt = now) }
 
     @Synchronized
-    fun done(jobId: String, now: Long = System.currentTimeMillis()): Job =
-        update(jobId) { it.copy(state = STATE_DONE, error = null, updatedAt = now) }
+    fun done(
+        jobId: String,
+        skipped: List<String> = emptyList(),
+        truncated: List<String> = emptyList(),
+        now: Long = System.currentTimeMillis(),
+    ): Job = update(jobId) {
+        it.copy(
+            state = STATE_DONE,
+            error = null,
+            updatedAt = now,
+            skipped = skipped,
+            truncated = truncated,
+        )
+    }
 
     @Synchronized
     fun failed(jobId: String, code: String, now: Long = System.currentTimeMillis()): Job =
@@ -106,8 +122,20 @@ class JobStore(private val dir: File) {
                         error = row.optString("error").takeIf { it.isNotEmpty() },
                         createdAt = row.optLong("created_at"),
                         updatedAt = row.optLong("updated_at"),
+                        skipped = row.optJSONArray("skipped").toStringList(),
+                        truncated = row.optJSONArray("truncated").toStringList(),
                     ),
                 )
+            }
+        }
+    }
+
+    private fun JSONArray?.toStringList(): List<String> {
+        if (this == null) return emptyList()
+        return buildList {
+            for (i in 0 until length()) {
+                val value = optString(i)
+                if (value.isNotEmpty()) add(value)
             }
         }
     }
@@ -122,7 +150,9 @@ class JobStore(private val dir: File) {
                     .put("state", row.state)
                     .put("error", row.error ?: "")
                     .put("created_at", row.createdAt)
-                    .put("updated_at", row.updatedAt),
+                    .put("updated_at", row.updatedAt)
+                    .put("skipped", JSONArray(row.skipped))
+                    .put("truncated", JSONArray(row.truncated)),
             )
         }
         dir.mkdirs()

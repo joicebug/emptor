@@ -24,6 +24,10 @@ data class Material(
     /** 原图宽高（像素）；TEXT 材料为 null。接口② 组装 View 时要用它算百分比、判对齐。 */
     val width: Int? = null,
     val height: Int? = null,
+    /** 0/1：这份材料是否已生成遮盖副本。1 时 [maskedPath] 必填（P12 方案 2）。 */
+    val masked: Int = 0,
+    /** 遮盖副本的路径，相对 `materialsDir`；没遮盖为 null。 */
+    val maskedPath: String? = null,
 )
 
 /** 一次 [MaterialStore.ingestPending] 的结果：扫到几条新的、几条早已入库、哪几条坏了。 */
@@ -294,6 +298,45 @@ class MaterialStore(
         return next
     }
 
+    /**
+     * 页型由 D 判定后回写（C 的 bundle 不再写 `page_kind`，见 P23）。
+     * 只在原来为空时写，已有值不动；返回最新一行。
+     */
+    @Synchronized
+    fun setPageKind(materialId: String, pageKind: String): Material {
+        val rows = readIndex()
+        val at = rows.indexOfFirst { it.materialId == materialId }
+        if (at < 0) throw EngineFailure(ErrorCode.NOT_FOUND, "材料不存在：$materialId")
+        val row = rows[at]
+        if (row.pageKind == pageKind) return row
+        val next = row.copy(pageKind = pageKind)
+        writeIndex(rows.toMutableList().also { it[at] = next })
+        patchBundle(row.sessionId, materialId) { it.copy(pageKind = pageKind) }
+        return next
+    }
+
+    /**
+     * 记下遮盖副本：`masked=1` + `masked_path`（P12 方案 2、P23）。
+     * 遮盖件由 D 生成，路径相对 `materialsDir`，和 `raw_path` 同一套写法。
+     */
+    @Synchronized
+    fun markMasked(materialId: String, maskedPath: String): Material {
+        val rows = readIndex()
+        val at = rows.indexOfFirst { it.materialId == materialId }
+        if (at < 0) throw EngineFailure(ErrorCode.NOT_FOUND, "材料不存在：$materialId")
+        val row = rows[at]
+        val next = row.copy(masked = 1, maskedPath = maskedPath)
+        writeIndex(rows.toMutableList().also { it[at] = next })
+        patchBundle(row.sessionId, materialId) { it.copy(masked = 1, maskedPath = maskedPath) }
+        return next
+    }
+
+    private fun patchBundle(sessionId: String, materialId: String, patch: (BundleMeta) -> BundleMeta) {
+        val metaFile = File(sessionDir(sessionId), "$materialId.bundle.json")
+        if (!metaFile.isFile) return
+        runCatching { BundleJson.write(patch(BundleJson.read(metaFile)), metaFile) }
+    }
+
     private fun attachScreenshot(bundleFile: File, path: String, material: Material) {
         val shot = resolveRaw(bundleFile, path)
         if (!shot.isFile) return // 截图是可选的，缺了不影响材料本身；A 拿到 E_NO_IMAGE 会走文字兜底
@@ -392,6 +435,8 @@ class MaterialStore(
             pageKind = meta.pageKind,
             width = meta.width,
             height = meta.height,
+            masked = meta.masked,
+            maskedPath = meta.maskedPath,
         )
         BundleJson.write(
             meta.copy(
@@ -493,6 +538,8 @@ class MaterialStore(
                         pageKind = row.optString("page_kind").takeIf { it.isNotEmpty() },
                         width = row.optInt("width", 0).takeIf { it > 0 },
                         height = row.optInt("height", 0).takeIf { it > 0 },
+                        masked = row.optInt("masked", 0),
+                        maskedPath = row.optString("masked_path").takeIf { it.isNotEmpty() },
                     ),
                 )
             }
@@ -514,7 +561,9 @@ class MaterialStore(
                     .put("captured_at", row.capturedAt)
                     .put("page_kind", row.pageKind ?: "")
                     .put("width", row.width ?: 0)
-                    .put("height", row.height ?: 0),
+                    .put("height", row.height ?: 0)
+                    .put("masked", row.masked)
+                    .put("masked_path", row.maskedPath ?: ""),
             )
         }
         val root = JSONObject().put("schema_version", BundleMeta.SCHEMA_VERSION).put("materials", array)

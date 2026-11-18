@@ -21,6 +21,8 @@ import java.io.File
 class ViewBuilder(
     private val materialsDir: File,
     private val ocr: OcrEngine? = null,
+    /** 页型由 D 判出来之后回写材料（P23）；不接也不影响建 View。 */
+    private val onPageKind: ((String, String) -> Unit)? = null,
 ) {
 
     suspend fun build(material: Material): ViewDoc {
@@ -29,7 +31,7 @@ class ViewBuilder(
             throw EngineFailure(ErrorCode.NOT_FOUND, "材料的原文件不存在：${material.rawPath}")
         }
         val pageKind = material.pageKind
-        return when (material.sourceKind) {
+        val doc = when (material.sourceKind) {
             Kind.TEXT -> TextViewBuilder.build(
                 materialId = material.materialId,
                 pageKind = pageKind,
@@ -65,5 +67,10 @@ class ViewBuilder(
                 "未知的 source_kind：${material.sourceKind}（只认 IMAGE / TEXT / A11Y_TREE）",
             )
         }
+        // 页型：材料带了就用；没带就由 D 判（C 已经不写 page_kind，见 P23）
+        if (doc.pageKind != null) return doc
+        val judged = PageKindJudge.judge(doc.items)
+        onPageKind?.invoke(material.materialId, judged)
+        return doc.copy(pageKind = judged)
     }
 }

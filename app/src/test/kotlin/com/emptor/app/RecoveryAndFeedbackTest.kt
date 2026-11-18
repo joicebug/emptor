@@ -59,6 +59,10 @@ class RecoveryAndFeedbackTest {
             EngineResult.Ok(SessionSummary(sessionId, SummaryState.EMPTY, 0, false, emptyList()))
         override fun getPointDetail(pointId: String): EngineResult<ConfirmPoint> =
             EngineResult.Ok(pendingPoint)
+        override fun listPoints(sessionId: String): EngineResult<List<ConfirmPoint>> =
+            EngineResult.Ok(listOf(pendingPoint))
+        override fun getMaterialText(materialId: String): EngineResult<String> =
+            EngineResult.Ok("4500包邮")
         override fun getAnchorImage(materialId: String, box: List<Double>?): EngineResult<AnchorImage> =
             EngineResult.Err("E_NO_IMAGE", "missing")
         override suspend fun submitMaterials(

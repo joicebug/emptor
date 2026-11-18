@@ -3,20 +3,36 @@ package com.emptor.app
 import com.emptor.app.data.PointAction
 import com.emptor.app.ui.UiStatus
 import com.emptor.engine.api.EngineApi
+import com.emptor.engine.api.JobSkip
+import com.emptor.engine.api.JobStatus
 import com.emptor.engine.api.SummaryState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 与 GitHub origin/main v0.4 的九方法契约保持一致。 */
+/**
+ * 接口④ 的方法集合被冻结，加方法要 A 点头。
+ * 2026-11-18：A 在 `app/docs/A_TO_D_DECISIONS_20261118.md` 同意加 `getMaterialText` / `listPoints`，
+ * 冻结集从 9 个变 11 个；`JobStatus` 同时多了 `skipped` / `truncated` 两个带默认值的字段（不改调用）。
+ */
 class EngineApiContractTest {
     @Test
-    fun nineFrozenEngineMethods() {
+    fun frozenEngineMethods() {
         assertEquals(
             setOf("createSession", "setScreenRead", "getMaterials", "getSessionSummary",
-                "getPointDetail", "getAnchorImage", "submitMaterials", "recordAction", "getJobStatus"),
+                "getPointDetail", "listPoints", "getMaterialText", "getAnchorImage",
+                "submitMaterials", "recordAction", "getJobStatus"),
             EngineApi::class.java.declaredMethods.map { it.name }.toSet(),
         )
+    }
+
+    @Test
+    fun jobStatusCarriesUnprocessedMaterials() {
+        val status = JobStatus("job_1", com.emptor.engine.api.JobState.DONE)
+        assertTrue(status.skipped.isEmpty())
+        assertTrue(status.truncated.isEmpty())
+        val withSkip = status.copy(skipped = listOf(JobSkip("mt_0002", "E_NO_IMAGE 图片没 OCR")))
+        assertEquals("mt_0002", withSkip.skipped.single().materialId)
     }
 
     @Test

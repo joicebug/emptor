@@ -1,5 +1,6 @@
 package com.emptor.engine.analyze
 
+import com.emptor.engine.privacy.OutboundMasker
 import com.emptor.engine.store.Material
 import com.emptor.engine.view.ViewBuilder
 import java.io.File
@@ -10,6 +11,9 @@ import java.io.File
  * 与 [Analyzer] 的分工：`Analyzer` 只管「View 进、PointsDoc 出」，不碰磁盘；
  * 这里把 ② 建好的 View 接上，再把点写到材料旁边，供 ④ 校验与 ⑤ 比对复用。
  *
+ * 出站：接了 [masker] 就先遮再发（模型只看得到遮过的字，`quote` 也就是遮过的），
+ * 并把 L3 检查挂到 [Analyzer.outboundCheck] 上——遮盖与拦截是两道闸，不互相替代。
+ *
  * 落盘位置与材料同目录：`materials/<session_id>/<material_id>.points.json`，
  * 与 `<material_id>.bundle.json` 并排；文件名带 material_id，跨会话不会撞。
  */
@@ -17,10 +21,17 @@ class AnalysisService(
     private val materialsDir: File,
     private val viewBuilder: ViewBuilder,
     private val analyzer: Analyzer,
+    private val masker: OutboundMasker? = null,
 ) {
 
+    init {
+        if (masker != null) analyzer.outboundCheck = masker::assertClean
+    }
+
     suspend fun analyze(material: Material): PointsDoc {
-        val view = viewBuilder.build(material)
+        val built = viewBuilder.build(material)
+        // 出站前先遮：模型能看到的一切都来自这份 View
+        val view = masker?.prepare(built, material) ?: built
         val doc = analyzer.extract(view)
         val file = pointsFile(material)
         file.parentFile?.mkdirs()

@@ -118,6 +118,29 @@ class EngineApiImpl(
         point.toApi()
     }
 
+    override fun listPoints(sessionId: String): EngineResult<List<ConfirmPoint>> = guard {
+        requireSession(sessionId)
+        // 还没跑过 ⑤ 的会话就是空列表，不编数据；A 据此显示「还没有要问的」
+        compare?.points(sessionId)?.map { it.toApi() }.orEmpty()
+    }
+
+    override fun getMaterialText(materialId: String): EngineResult<String> = guard {
+        val material = materials.material(materialId)
+            ?: throw EngineFailure(ErrorCode.NOT_FOUND, "材料不存在：$materialId")
+        when (material.sourceKind) {
+            MaterialStore.KIND_TEXT, MaterialStore.KIND_A11Y_TREE -> {
+                val raw = File(rootDir, material.rawPath)
+                if (!raw.isFile) throw EngineFailure(ErrorCode.NOT_FOUND, "原文件不在了：$materialId")
+                raw.readText(Charsets.UTF_8)
+            }
+            // 图片的字来自 OCR，给原文没有意义；要看得看截图（getAnchorImage）
+            else -> throw EngineFailure(
+                ErrorCode.NO_IMAGE,
+                "图片材料没有可读原文，请用 getAnchorImage 看截图：$materialId",
+            )
+        }
+    }
+
     override fun getAnchorImage(materialId: String, box: List<Double>?): EngineResult<AnchorImage> = guard {
         val material = materials.material(materialId)
             ?: throw EngineFailure(ErrorCode.NOT_FOUND, "材料不存在：$materialId")
@@ -209,7 +232,23 @@ class EngineApiImpl(
 
     override fun getJobStatus(jobId: String): EngineResult<JobStatus> = guard {
         val job = jobs.get(jobId) ?: throw EngineFailure(ErrorCode.NOT_FOUND, "任务不存在：$jobId")
-        JobStatus(job.jobId, JobState.valueOf(job.state), job.error)
+        JobStatus(
+            jobId = job.jobId,
+            state = JobState.valueOf(job.state),
+            error = job.error,
+            skipped = job.skipped.map { splitSkip(it) },
+            truncated = job.truncated,
+        )
+    }
+
+    /** `mt_0002: E_NO_IMAGE …` → (mt_0002, "E_NO_IMAGE …")；没有冒号的整行当原因。 */
+    private fun splitSkip(line: String): JobSkip {
+        val at = line.indexOf('：').takeIf { it > 0 } ?: line.indexOf(':').takeIf { it > 0 }
+        return if (at == null) {
+            JobSkip(materialId = "", reason = line)
+        } else {
+            JobSkip(materialId = line.substring(0, at).trim(), reason = line.substring(at + 1).trim())
+        }
     }
 
     // ---- 内部 ----
@@ -231,7 +270,8 @@ class EngineApiImpl(
             if (report.ok) {
                 // ② 建出 View、③ 出了点、整条链没失败：这份材料这才算「能当出处」
                 ingested.forEach { id -> runCatching { materials.promote(id) } }
-                jobs.done(job.jobId)
+                // DONE 也要把这些带回去：跑完 ≠ 每份都分析到了
+                jobs.done(job.jobId, skipped = report.skipped, truncated = report.truncated)
             } else {
                 // 失败码从第一条例外里捞：report 里存的是给人看的「材料号: 码 消息」
                 jobs.failed(job.jobId, codeOf(report.failures.first()))

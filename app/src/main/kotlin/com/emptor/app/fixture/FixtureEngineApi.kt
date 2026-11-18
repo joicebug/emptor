@@ -97,6 +97,21 @@ class FixtureEngineApi(private val context: Context) : EngineApi {
                 ?: EngineResult.Err("E_NOT_FOUND", "确认点不存在")
         }
 
+    override fun listPoints(sessionId: String): EngineResult<List<ConfirmPoint>> {
+        if (!isValidSession(sessionId)) return EngineResult.Err("E_SESSION_MISSING", "会话不存在")
+        return EngineResult.Ok(synchronized(points) {
+            points.values.filter { it.sessionId == sessionId }.sortedByDescending { it.severity }
+        })
+    }
+
+    override fun getMaterialText(materialId: String): EngineResult<String> = when (materialId) {
+        "mt_0001" -> EngineResult.Ok(
+            "标题：iPhone 13 Pro 256G\n内容：4500包邮的，七天可退\n内容：保修剩三个月，验货宝走平台",
+        )
+        "mt_0003" -> EngineResult.Ok("卖家：4500包邮的，七天可退\n卖家：运费到付\n卖家：保修剩三个月，验货宝走平台")
+        else -> EngineResult.Err("E_NO_IMAGE", "图片材料没有可读原文，请开原图看")
+    }
+
     override fun getAnchorImage(materialId: String, box: List<Double>?): EngineResult<AnchorImage> {
         if (materialId == "mt_0003") return EngineResult.Err("E_NO_IMAGE", "文字材料没有截图")
         if (materialId != "mt_0001" && materialId != "mt_0002") {

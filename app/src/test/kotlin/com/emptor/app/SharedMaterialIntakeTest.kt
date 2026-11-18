@@ -29,6 +29,10 @@ class SharedMaterialIntakeTest {
         )
         override fun getPointDetail(pointId: String): EngineResult<ConfirmPoint> =
             EngineResult.Err("E_NOT_FOUND", "")
+        override fun listPoints(sessionId: String): EngineResult<List<ConfirmPoint>> =
+            EngineResult.Ok(emptyList())
+        override fun getMaterialText(materialId: String): EngineResult<String> =
+            EngineResult.Err("E_NOT_FOUND", "")
         override fun getAnchorImage(materialId: String, box: List<Double>?): EngineResult<AnchorImage> =
             EngineResult.Err("E_NO_IMAGE", "")
         override suspend fun submitMaterials(sessionId: String, items: List<SubmitItem>): EngineResult<String> {
