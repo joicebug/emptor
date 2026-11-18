@@ -7,7 +7,7 @@
 
 ## 2026-11-18 · A 正式引擎对接与修复（功能分支）
 
-- 正式 `MainActivity` 通过 `EmptorApplication` 的进程级 `EngineApiImpl` 访问 D 引擎，不再把生产操作接到 `AwaitingEngineApi`。应用负责 UriReader、资产加载及注入；校验、查证与落盘仍由 D 负责。没有本机模型配置时，不伪造任何确认点。
+- 正式 `MainActivity` 通过 `EmptorApplication` 的进程级 `EngineApiImpl` 访问 D 的真实会话、送料、材料和任务接口，不再把生产操作接到 `AwaitingEngineApi`。应用只负责 UriReader 与注入，实际落盘归 D；**由于 D 尚未完成出站前 L2/L3 脱敏门禁，目前不在 A 端接任何联网模型/分析链，DONE 仅表示已入库，绝不伪造确认点。**
 - D 返回的 `AnchorImage.rect` 现在是**原图像素**，A 用原图宽高做屏幕映射，包含降采样后仍能定位；与 fixture 演示数据保持相同单位。
 - 尚未创建会话时接收系统分享，临时保留在材料 ViewModel，创建会话后让用户手动提交，避免入口错误导致分享直接丢失；不存到本机偏好中。
 - DONE / EMPTY / 读屏开关措辞避免将「已落盘」「部分材料可能未看」「已请求开启」夸大成「已全部核验」「已实际启动服务」。

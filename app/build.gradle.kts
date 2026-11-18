@@ -22,8 +22,6 @@ android {
     }
 
     buildFeatures { compose = true }
-    // Bundle D's canonical host allowlist; do not copy it into app/ and let it drift.
-    sourceSets.getByName("main").assets.srcDir(rootProject.file("tools"))
 }
 
 dependencies {
