@@ -1,6 +1,6 @@
 # 查证提示词
 
-> 版本 v1.1 · 2026-11-16 · 按 D 的评审修 P1-2：§4 示例改具体值、补一句「`grade` 只给 D 分层用，不进任何契约文件」。其余同 v1.0：输入输出结构（`verify_input` / `candidates`，待 D 转成 schema，见 `docs/plan/待决问题.md` P13）、事实/观点 12 组边界、四类判据、出处等级。负责人 B，对应《技术框架》S9、S10。
+> 版本 v1.2 · 2026-11-18 · 按 D 已落地的 ④（`Verifier`）对齐口径：`grade` 只写 `IN_MATERIAL`/`STRONG` 且 D 会按 refs 重算（`WEAK` 作废）；补四类的出处条数硬门禁、box 子区间与 TEXT 不许带 box、网页 ref 的 allowlist/快照字段、以及「否定残片」守卫。负责人 B，对应《技术框架》S9、S10。变更明细见 §9。
 
 ## 0　一句话
 
@@ -89,12 +89,12 @@
 }
 ```
 
-上面是**一条具体的候选**，不是模板。取值只可能是：`type` ∈ `CONTRADICTION` / `ABSENCE` / `DEVIATION` / `MISMATCH`，`impact` ∈ `USAGE` / `MONEY` / `REFUND` / `PRIVACY`，`grade` ∈ `IN_MATERIAL` / `STRONG` / `WEAK`——**不要照抄示例里的字面量**。
+上面是**一条具体的候选**，不是模板。取值只可能是：`type` ∈ `CONTRADICTION` / `ABSENCE` / `DEVIATION` / `MISMATCH`，`impact` ∈ `USAGE` / `MONEY` / `REFUND` / `PRIVACY`，`grade` ∈ `IN_MATERIAL` / `STRONG`——**不要照抄示例里的字面量**。
 
 - 只输出这个 JSON，不要解释文字、不要 Markdown 围栏。
 - `candidates` 可以为空数组；**空是合法结果**，不要为了凑数编一条。
 - 不要输出 `finding_id` / `session_id` / `version` / `state`——那些由 D 分配。
-- **`grade` 只给 D 分层用，不进任何契约文件**：`finding.schema.json` 里没有这个字段，D 按 §4.3 分流后就不带它了，别以为漏了。
+- **`grade` 只是标注，D 不采信**：D 按 refs 里有没有网页出处重算（有网页 = `STRONG`，纯材料 = `IN_MATERIAL`）。**不要为了凑 `STRONG` 去编网页出处**；凑出来的会在校验时整条丢。原先的 `WEAK` 已废：拿不准就别出这条候选，D 那边没有「弱核验」这一档。
 
 
 ### 4.1　四个 type 的判据
@@ -108,22 +108,35 @@
 
 **`ABSENCE` 必须有对照物**：缺席的基准是材料内已有的承诺或同类字段，不是「行业惯例」或「这个品类一般都有」。后者就是品类规则库（《项目约定》3.7），禁止。
 
+**出处条数是硬门禁**（D 的 `Verifier` 逐条查，不过就整条丢）：
+
+| type | 最少出处 | 否则 |
+|---|---|---|
+| `CONTRADICTION` | **2 处不同来源**（不同 `material_id`，或材料 + 网页） | `CONTRADICTION_NEEDS_TWO_SOURCES` |
+| `ABSENCE` | **至少 1 条材料内对照物**（`kind=material`） | `ABSENCE_NEEDS_MATERIAL_REF` |
+| `DEVIATION` / `MISMATCH` | **2 条**（宣称 + 对照） | `*_NEEDS_TWO_REFS` |
+
+另外两条：`statement` **≤ 60 字**，且**不许出现「建议」**（「建议确认」这类话一律丢）。
+
 ### 4.2　refs 的写法
 
 - 至少一条，可以多条；**跨材料要拆成多条 ref**，不许合并成一条。
-- `kind=material`：`material_id` + `quote` + `box`。`quote` 必须逐字来自该材料的 View；`box` 抄该点的 box（`kind=TEXT` 时为 `null`）。
-- `kind=web`：`url` + `fetched_at` + `snapshot_sha256` + `quote`。`quote` 必须逐字来自 `sources[].text`。
+- `kind=material`：`material_id` + `quote` + `box`。`quote` 必须逐字来自该材料的 View；`box` 抄该点的 box，且**必须是承载这句原文的那条 item 的框之内**（D 按 0.01 容差核子区间）。`kind=TEXT` 的材料**不许带 `box`**（必须 `null`）。
+- `kind=web`：`url` + `fetched_at` + `snapshot_sha256` + `quote`。`quote` 必须逐字来自 `sources[].text`；`url` 必须 `https://` 且域名在 D 的 `tools/allowlist.txt` 里；`snapshot_sha256` 与 `fetched_at` **照抄 `sources` 里那一条**（D 会用自己的抓取记录覆盖，但你别留空、别编）。
 - **不要为了凑一条 ref 去引用无关的句子**。找不到能支撑该条候选的原句，就删掉这条候选。
 
-### 4.3　grade 怎么给
+### 4.3　grade 与「否定残片」
 
-| grade | 条件 | D 拿到后怎么用 |
+`grade` 的取值只有两种，且 D 会重算：
+
+| grade | 条件 | D 重算成 |
 |---|---|---|
-| `IN_MATERIAL` | 只用材料内的点，不依赖外部 | 可进发现；`CONTRADICTION` 仍需 engine 复核 quote |
-| `STRONG` | 有 URL、`fetched_at`、64 位 `snapshot_sha256`，且 `quote` 在该快照正文里命中 | 可进发现与证据包 |
-| `WEAK` | 有 URL 与一段话，快照缺失或 `quote` 未命中 | **只进确认点**，标「未核验」 |
+| `IN_MATERIAL` | 只用材料内的点，不依赖外部 | `IN_MATERIAL` |
+| `STRONG` | 有一条网页 ref，`quote` 在该快照正文里命中 | `STRONG`，可进证据包 |
 
-抓不到（`status=FAILED`）或抓到没正文（`status=EMPTY`）的 source，**不能产出 STRONG 候选**；要么改判 `WEAK` 并说明「未能核验」，要么不产候选。
+抓不到（`status=FAILED`）或抓到没正文（`status=EMPTY`）的 source，**不能产出网页 ref**——那种候选直接不出。
+
+**否定残片**：D 的校验器会看命中位置前面那个字，`不无没未非免勿莫` 八种算否定。所以**「不包邮」里不能引用「包邮」**，「不支持七天无理由」里不能引用「支持七天无理由」——这种 ref 会被判不命中，整条候选丢。要引用就把否定词一起带上（「不包邮」），或者换一句能支撑结论的话。
 
 ## 5　出处等级
 
@@ -157,7 +170,7 @@
 
 | 情况 | 怎么办 |
 |---|---|
-| 抓到的正文里找不到能对上的原句 | 不产 STRONG；要么 `WEAK` 并写明「未能核验」，要么不产 |
+| 抓到的正文里找不到能对上的原句 | **不产候选**（没有 `WEAK` 这一档了）；别为了让「查过」留痕而硬塞一条 |
 | 抓不到 / 超时 / 403 | 不产候选；**绝不编一个「大概是这样」** |
 | 一条宣称找不到任何外部依据 | 只做材料内比对；查不到不等于有问题 |
 | 材料内两处互相矛盾 | 直接出 `IN_MATERIAL` 候选，不需要外部 |
@@ -167,16 +180,19 @@
 ## 8　自检
 
 1. 每条候选都有 ≥1 条 ref，且每条 ref 的 `quote` 都能在对应 `items[].text` 或 `sources[].text` 里**逐字**找到。
-2. `grade=STRONG` 的候选，`snapshot_sha256` 是 64 位十六进制、`fetched_at` 是毫秒整数。
-3. 没有 `ABSENCE` 是拿「行业惯例」当基准的。
-4. `statement` 里没有违禁词、没有「假货 / 骗 / 伪造 / 司法效力」这类定性。
-5. 观点型宣称没有被硬塞进 `refs`。
-6. 输出的顶层只有 `candidates`。
+2. `CONTRADICTION` 有 2 处不同来源、`ABSENCE` 有材料内对照物、`DEVIATION`/`MISMATCH` 有 2 条 ref。
+3. 引用的那句话前面没有「不/无/没/未/非/免/勿/莫」被截掉（否定残片）。
+4. `snapshot_sha256` 是 64 位小写十六进制、`fetched_at` 是毫秒整数，且都来自 `sources`。
+5. 没有 `ABSENCE` 是拿「行业惯例」当基准的。
+6. `statement` ≤60 字、不含「建议」、没有违禁词、不做定性。
+7. 观点型宣称没有被硬塞进 `refs`。
+8. 输出的顶层只有 `candidates`。
 
 ## 9　版本与待办
 
 - **v1.0**（2026-11-16）：`verify_input` 与 `candidates` 结构定稿；12 组事实/观点边界；四类判据；出处四级；grade 三分。
 - **v1.1**（2026-11-16）：按 D 的评审修 P1-2——§4 输出示例的 `type` / `impact` / `grade` 换成具体值，补一句「`grade` 只给 D 分层用，不进任何契约文件」；其余未变。
-- **待 D 定契约**（P13）：现在的输入输出只是 B 的提案，还没有 schema 与 fixture。建议 D 按本文落 `contracts/schemas/verify_input.schema.json` 与 `verify_output.schema.json`，并把 `grade` / `WEAK` 的落点写进 `finding.schema.json` 或另设字段。
-- **待 D 给白名单**（清单 #5）：`allowlist.txt` 定哪两三个域名，直接决定这一节能查出什么。现在按品牌官网 + 平台规则页两类预留。
+- **v1.2**（2026-11-18）：按 D 已落地的 ④（`Verifier`）对齐——`grade` 只写 `IN_MATERIAL`/`STRONG` 且 D 会按 refs 重算（`WEAK` 作废）；§4.1 补四类的出处条数硬门禁；§4.2 补 box 必须是宿主条目子区间、TEXT 不许带 box、网页 ref 的 URL 必须过 `allowlist` 且快照字段照抄 `sources`；§4.3 补「否定残片」守卫。
+- **P13 仍未结**：`verify_input` / `candidates` 还是 D 内部结构（`VerifyModels.kt`），没有进 `contracts/schemas/`。D 的口径是「等 B 说这版定了再升」——**本文 v1.2 就是 B 的定稿口径**，可以升契约了。
+- **白名单**：D 已落 `tools/allowlist.txt`（品牌官网、平台规则页、消协/市监查询三类共 10 条），本文 §5 的出处等级与它一致。
 - 抓取正文的裁剪策略由 D 决定（只喂相关段落），本提示词不假设正文长度。
