@@ -56,6 +56,7 @@ internal object BundleJson {
         meta.seq?.let { obj.put("seq", it) }
         meta.state?.let { obj.put("state", it) }
         meta.truncated?.let { obj.put("truncated", it) }
+        meta.maskedPath?.let { obj.put("masked_path", it) }
         file.parentFile?.mkdirs()
         file.writeText(obj.toString(2), Charsets.UTF_8)
     }
@@ -111,6 +112,7 @@ internal object BundleJson {
         rawPath = obj.optString("raw_path"),
         screenshotPath = obj.optString("screenshot_path").takeIf { it.isNotEmpty() },
         masked = obj.optInt("masked", 0),
+        maskedPath = obj.optString("masked_path").takeIf { it.isNotEmpty() },
         pageKind = obj.optString("page_kind").takeIf { it.isNotEmpty() },
         evidenceRing = obj.optString("evidence_ring").takeIf { it.isNotEmpty() },
         truncated = if (obj.has("truncated") && !obj.isNull("truncated")) obj.getBoolean("truncated") else null,

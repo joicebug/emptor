@@ -27,6 +27,8 @@ data class PipelineReport(
     val skipped: List<String> = emptyList(),
     /** 真失败了：`material_id: 错误码 消息`。有任何一条，job 就是 FAILED。 */
     val failures: List<String> = emptyList(),
+    /** 读屏树被截断过的材料：不影响成败，只提醒「这份可能漏看」。 */
+    val truncated: List<String> = emptyList(),
 ) {
 
     val ok: Boolean get() = failures.isEmpty()
@@ -40,6 +42,7 @@ data class PipelineReport(
         put("points", points)
         put("skipped", JSONArray(skipped))
         put("failures", JSONArray(failures))
+        put("truncated", JSONArray(truncated))
     }
 }
 
@@ -77,13 +80,15 @@ class Pipeline(
             }
         }
         val failures = ArrayList<String>()
+        val truncated = ArrayList<String>()
         var viewed = 0
         var analyzed = 0
 
         for (material in targets) {
             // ② 建 View
             try {
-                viewBuilder.build(material)
+                val view = viewBuilder.build(material)
+                if (view.truncated) truncated += material.materialId
                 viewed++
             } catch (e: EngineFailure) {
                 // 没配 OCR 的图片：这不算错，但 A 看到的会是「这份料没分析」
@@ -140,6 +145,7 @@ class Pipeline(
             points = points,
             skipped = skipped,
             failures = failures,
+            truncated = truncated,
         )
         write(report)
         return report
@@ -160,6 +166,7 @@ class Pipeline(
             points = root.optInt("points"),
             skipped = list("skipped"),
             failures = list("failures"),
+            truncated = list("truncated"),
         )
     }
 

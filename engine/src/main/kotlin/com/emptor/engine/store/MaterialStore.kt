@@ -265,6 +265,35 @@ class MaterialStore(
         readIndex().filter { it.sessionId == sessionId && it.state != STATE_DELETED }.sortedBy { it.seq }
 
     /** 补全元数据里的 `screenshot_path`：把截图拷进私有目录并回写 bundle。 */
+    /**
+     * 材料从 `STAGING` 提到 `PROMOTED`：② 建出 View、③ 出了点，结论可以引用它了。
+     *
+     * 为什么要有这一步：`STAGING` 的含义是「字节已收下，但还不知道能不能用」——
+     * 一张没配 OCR 的图、一份模型两次都读崩的材料，都停在这里。确认可用了才提升，
+     * 这样 ① 的「收下了」和 ⑤ 的「能当出处」不是一回事。
+     *
+     * 幂等；已删除的材料不许再提升（`E_INVALID_ACTION`）。
+     */
+    @Synchronized
+    fun promote(materialId: String): Material {
+        val rows = readIndex()
+        val at = rows.indexOfFirst { it.materialId == materialId }
+        if (at < 0) throw EngineFailure(ErrorCode.NOT_FOUND, "材料不存在：$materialId")
+        val row = rows[at]
+        if (row.state == STATE_PROMOTED) return row
+        if (row.state == STATE_DELETED) {
+            throw EngineFailure(ErrorCode.INVALID_ACTION, "已删除的材料不能提升：$materialId")
+        }
+        val next = row.copy(state = STATE_PROMOTED)
+        writeIndex(rows.toMutableList().also { it[at] = next })
+        // bundle 文件里的 state 一起改，免得索引和元数据两处对不上
+        val metaFile = File(sessionDir(row.sessionId), "$materialId.bundle.json")
+        if (metaFile.isFile) {
+            runCatching { BundleJson.write(BundleJson.read(metaFile).copy(state = STATE_PROMOTED), metaFile) }
+        }
+        return next
+    }
+
     private fun attachScreenshot(bundleFile: File, path: String, material: Material) {
         val shot = resolveRaw(bundleFile, path)
         if (!shot.isFile) return // 截图是可选的，缺了不影响材料本身；A 拿到 E_NO_IMAGE 会走文字兜底
@@ -300,6 +329,18 @@ class MaterialStore(
         }
         val dir = sessionDir(sessionId)
         dir.mkdirs()
+
+        // 「遮过了」必须拿得出遮盖件：声明和实物对不上，宁可拒收也不装看不见（P23、E_MASK_INCOMPLETE）
+        if (meta.masked == 1 && meta.maskedPath.isNullOrBlank()) {
+            throw EngineFailure(
+                ErrorCode.MASK_INCOMPLETE,
+                "masked=1 但 bundle 没给 masked_path：遮没遮无法核验，按未遮盖处理",
+            )
+        }
+        // 正文被截断就没有「完整原文」，之后的每一条引用都可能失真（E_TRUNCATED）
+        if (meta.truncated == true && meta.sourceKind == KIND_TEXT) {
+            throw EngineFailure(ErrorCode.TRUNCATED, "TEXT 材料被截断，正文不完整，不能作为出处")
+        }
         val incoming = File(dir, ".incoming-${System.nanoTime()}.$extension")
         val digest: String
         val rawBytes: Long

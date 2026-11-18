@@ -1,4 +1,4 @@
-﻿package com.emptor.engine.pipeline
+package com.emptor.engine.pipeline
 
 import com.emptor.engine.analyze.AnalysisService
 import com.emptor.engine.analyze.Analyzer
@@ -103,6 +103,30 @@ class PipelineTest {
         assertEquals(1, report.analyzed)
         assertTrue(report.failures.toString(), report.ok)
         assertTrue(File(root, "materials/ses_test/$id.points.json").isFile)
+    }
+
+    @Test
+    fun `读屏树被截断时进报告的 truncated 列，不影响成败`() = runBlocking {
+        val tree = """
+            {"root":{"cls":"android.widget.FrameLayout","vid":"","text":"","desc":"",
+            "box":[0,0,100,100],"click":false,"children":[]},"truncated":true}
+        """.trimIndent()
+        val id = store.stageBytes(
+            "ses_test",
+            "com.emptor.app",
+            MaterialStore.KIND_A11Y_TREE,
+            "json",
+            tree.toByteArray(Charsets.UTF_8),
+            "AUTO_CAPTURE",
+        ).materialId
+
+        val report = pipeline().run("ses_test", "job_trunc")
+
+        assertEquals(1, report.viewed)
+        assertEquals(listOf(id), report.truncated)
+        assertTrue(report.failures.toString(), report.ok)
+        // 报告落盘后读回来也要带着，不然 A 重启 App 就丢了
+        assertEquals(listOf(id), pipeline().loadReport("job_trunc", "ses_test")!!.truncated)
     }
 
     @Test

@@ -80,9 +80,11 @@ engine/src/test/kotlin/com/emptor/engine/pipeline/                   ⑥ 串链�
 | seq | 按会话各自从 1 递增 | 单测覆盖 1,2,3 |
 | 错误码 | 会话缺失 / 超 20 MB / 哈希不符；超限不留半截文件 | 单测覆盖三条 |
 | A 送料 | `submitMaterials` → `stageText` / `stageImage` → 同一 `register` | 待装机验（需 Android 运行时） |
+| 两道闸 | `masked = 1` 无 `masked_path` → `E_MASK_INCOMPLETE`；TEXT 且 `truncated = true` → `E_TRUNCATED` | 3 例单测（缺遮盖件、有遮盖件放行、截断正文拒收） |
+| 状态机 | `promote()` 把 STAGING 提到 PROMOTED，幂等，已删除的报 `E_INVALID_ACTION`；②③ 成功且 job 不失败才提升 | 2 例单测（翻转＋幂等、未知材料 NOT_FOUND） |
 | C 送料 | `ingestPending()` 扫 `materials/<session_id>/*.bundle.json` 逐条 `ingest`；触发点 `submitMaterials` 与 `getMaterials` | 3 例单测：入库、幂等、坏包跳过 |
 
-未做：Room 索引（P15）、pHash 近似去重、`E_TRUNCATED` / `E_MASK_INCOMPLETE` 的抛出处（截断判定归 ②、分级遮盖归 ⑥，到那两步才用得上）、`PROMOTED` 状态等出站流程（`export_pkg`）再启用。
+未做：Room 索引（P15）、pHash 近似去重、真机 OCR 回放 `mt_0002`（P20）。`E_TRUNCATED` / `E_MASK_INCOMPLETE` 已于 2026-11-18 接上（见上表两道闸），`PROMOTED` 也随 `promote()` 启用。
 
 数据表（Room，单数小写）：`material` / `point` / `finding` / `user_event` / `export_pkg`，外加一张 `dup_counter` 计数表。字段以 `contracts/schemas/` 与《项目约定》4.1 为准。
 
@@ -169,6 +171,7 @@ val engine: EngineApi = EngineApiImpl(
 - 对齐只有一条规则（`AlignRule`）：`x1 >= 50` → RIGHT；宽度 ≥ 50% 且中心离中线 ≤ 15% → CENTER；其余 LEFT。
 - OCR 依赖 `com.google.mlkit:text-recognition-chinese:16.0.1`（捆绑模型，不依赖 GMS），**APK 会因此增大约 20 MB**；真实现只能在 Android 上跑，单测走 `OcrEngine` 注入假实现。
 - 契约 fixture 里 `views/mt_0001`、`views/mt_0003` 已能被 ② **逐字段复现**（单测直接比 golden）；`views/mt_0002` 是手写的理想样本（`vid = price_tv`、`depth = 3`、全 LEFT 对齐），OCR 产不出来，见 `docs/plan/待决问题.md` P20。
+- 读屏树被采集侧截过（`truncated = true`，>5000 节点或 >60 层）时**不报错**：照常建 View，`ViewDoc.truncated` 往下传到 job 报告的 `truncated` 列，供 ⑤ 在摘要里注「可能漏看」。这条字段不进 View JSON——契约里没有它。
 
 ## 接口③ 分析的当前实现状态（2026-11-16，代码在 `d-engine`）
 
@@ -260,7 +263,7 @@ val engine: EngineApi = EngineApiImpl(
 
 **真机跑过**（2026-11-18）：`LivePipelineTest` 用真模型＋真抓取跑了三份 fixture 材料——TEXT 出点、两张图记 `skipped`、job 无失败、报告能读回。跑法见 `docs/plan/工程初始化.md` §7（带 `-Pemptor.live=true`，没配 key 自动跳过）。同一份材料在 ② 和 ④ 各被跳过一次时，报告里合成一行（`mt_0002: E_NO_IMAGE …；③ 还没出点`），不让 A 看见同一个 id 两遍。
 
-**未做**：并发（一份会话内串行，跨会话才会并行）；`scene` 由调用方传（缺省 `UNKNOWN`）。`AnchorImage.rect` 的像素换算已于 2026-11-18 补上（百分比 → 像素，宽高未知或框不合法退回整图），见 `anchorImage` 的注释。
+**2026-11-18 补**：跨会话并发已做——`EngineApiImpl.sessionLocks` 给每个 session 一把 `Mutex`，同一会话按次序入库（seq／去重／索引都是会话内的），不同会话不互相等；job 报告多一列 `truncated`（读屏树被截过的材料号，不影响成败）。**未做**：`scene` 仍由调用方传（缺省 `UNKNOWN`，D 不猜）。`AnchorImage.rect` 的像素换算已于 2026-11-18 补上（百分比 → 像素，宽高未知或框不合法退回整图），见 `anchorImage` 的注释。
 
 ## 首日任务（半天）
 

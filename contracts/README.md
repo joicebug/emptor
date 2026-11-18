@@ -81,8 +81,8 @@
 | `E_SESSION_MISSING` | 没有会话，或 `session_id` 为空 | 入库前 |
 | `E_TOO_LARGE` | 单文件超过 20 MB | 落盘前 |
 | `E_HASH_MISMATCH` | 写盘后重算 sha256 与记录不一致 | 落盘后 |
-| `E_TRUNCATED` | 节点树超限，已截断并写 `truncated: true` | 序列化时 |
-| `E_MASK_INCOMPLETE` | L3 字段遮盖未完成，禁止上传 | 上传前 |
+| `E_TRUNCATED` | 正文类材料（`TEXT`）标了 `truncated: true`：原文不完整，不能当出处 | 入库时（`MaterialStore.register`）。节点树超限**不报**此错，只写 `truncated` 并往下传 |
+| `E_MASK_INCOMPLETE` | 标了 `masked: 1` 却没给 `masked_path`：声称遮过而拿不出遮盖件 | 入库时（`MaterialStore.register`） |
 | `E_QUOTE_MISS` | `quote` 在 View 里核不上 | 校验时，计入丢弃率 |
 | `E_SCHEMA_INVALID` | 模型输出不合 ③ 的结构 | 解析时，重试一次后丢弃 |
 | `E_NOT_FOUND` | 会话 / 确认点 / 材料不存在 | 查询时，回给 A 显示 ERROR 态 |

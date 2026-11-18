@@ -217,6 +217,105 @@ class MaterialStoreTest {
         assertEquals(listOf("bad.bundle.json"), scan.failed)
     }
 
+    @Test
+    fun maskedWithoutMaskedPathIsRejected() {
+        val store = store()
+        val session = "ses_20261112_a1"
+        val dir = File(tmp.root, "materials/materials/$session").apply { mkdirs() }
+        File(dir, "shot.png").writeBytes(byteArrayOf(1, 2, 3))
+        // 声明「遮过了」，却拿不出遮盖件：宁可拒收，也不假装它安全
+        File(dir, "shot.bundle.json").writeText(
+            bundleJson(session, "shot.png", sourceKind = "IMAGE")
+                .replace("\"masked\": 0", "\"masked\": 1"),
+            Charsets.UTF_8,
+        )
+
+        val scan = store.ingestPending()
+
+        // ingestPending 把坏包收进 failed，不中断整轮；这份材料不进索引
+        assertEquals(0, scan.ingested)
+        assertEquals(listOf("shot.bundle.json"), scan.failed)
+        assertEquals(0, store.bySession(session).size)
+    }
+
+    @Test
+    fun maskedWithMaskedPathIsAccepted() {
+        val store = store()
+        val session = "ses_20261112_a1"
+        val dir = File(tmp.root, "materials/materials/$session").apply { mkdirs() }
+        File(dir, "shot.png").writeBytes(byteArrayOf(1, 2, 3))
+        File(dir, "shot.masked.png").writeBytes(byteArrayOf(9))
+        File(dir, "shot.bundle.json").writeText(
+            bundleJson(session, "shot.png", sourceKind = "IMAGE")
+                .replace("\"masked\": 0", "\"masked\": 1,\n  \"masked_path\": \"shot.masked.png\""),
+            Charsets.UTF_8,
+        )
+
+        val scan = store.ingestPending()
+
+        assertEquals(1, scan.ingested)
+        assertEquals("mt_0001", store.bySession(session).single().materialId)
+    }
+
+    @Test
+    fun truncatedTextIsRejected() {
+        val store = store()
+        val session = "ses_20261112_a1"
+        val dir = File(tmp.root, "materials/materials/$session").apply { mkdirs() }
+        File(dir, "shot.txt").writeText("只截了一半的正文", Charsets.UTF_8)
+        File(dir, "shot.bundle.json").writeText(
+            bundleJson(session, "shot.txt").replace("\"masked\": 0", "\"masked\": 0,\n  \"truncated\": true"),
+            Charsets.UTF_8,
+        )
+
+        val scan = store.ingestPending()
+
+        assertEquals(0, scan.ingested)
+        assertEquals(listOf("shot.bundle.json"), scan.failed)
+        assertEquals(0, store.bySession(session).size)
+    }
+
+    @Test
+    fun truncatedTreeIsAccepted() {
+        val store = store()
+        val session = "ses_20261112_a1"
+        val dir = File(tmp.root, "materials/materials/$session").apply { mkdirs() }
+        File(dir, "shot.json").writeText("""{"root":{"cls":"View","children":[]},"truncated":true}""", Charsets.UTF_8)
+        File(dir, "shot.bundle.json").writeText(
+            bundleJson(session, "shot.json", sourceKind = "A11Y_TREE")
+                .replace("\"masked\": 0", "\"masked\": 0,\n  \"truncated\": true"),
+            Charsets.UTF_8,
+        )
+
+        val scan = store.ingestPending()
+
+        // 读屏树被截断是正常的（5000 节点上限），不拦；只在 ② 的 View 与 job 报告里标出来
+        assertEquals(1, scan.ingested)
+    }
+
+    @Test
+    fun promoteFlipsStateAndIsIdempotent() {
+        val store = store()
+        val material = store.stageText("ses_20261112_a1", "com.tencent.mm", "卖家说包邮", "USER_PASTE")
+        assertEquals(MaterialStore.STATE_STAGING, material.state)
+
+        val promoted = store.promote(material.materialId)
+
+        assertEquals(MaterialStore.STATE_PROMOTED, promoted.state)
+        assertEquals(MaterialStore.STATE_PROMOTED, store.material(material.materialId)!!.state)
+        val bundle = BundleJson.read(File(sessionDir(material.sessionId), "${material.materialId}.bundle.json"))
+        assertEquals(MaterialStore.STATE_PROMOTED, bundle.state)
+        // 再提一次不出错、不改别的
+        assertEquals(MaterialStore.STATE_PROMOTED, store.promote(material.materialId).state)
+    }
+
+    @Test
+    fun promoteUnknownMaterialIsNotFound() {
+        val store = store()
+        val failure = assertThrowsEngine { store.promote("mt_9999") }
+        assertEquals(ErrorCode.NOT_FOUND, failure.code)
+    }
+
     /** 模拟 C：把原件与 `<stem>.bundle.json` 一起写进共享私有根，不碰 D 的代码。 */
     private fun collectorBundle(sessionId: String, stem: String, text: String): File {
         val dir = File(tmp.root, "materials/materials/$sessionId").apply { mkdirs() }

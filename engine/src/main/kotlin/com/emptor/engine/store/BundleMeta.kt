@@ -17,6 +17,12 @@ data class BundleMeta(
     val rawPath: String = "",
     val screenshotPath: String? = null,
     val masked: Int = 0,
+    /**
+     * 遮盖副本的路径。`masked = 1` 时必须有它——声明「遮过了」却拿不出遮盖件，
+     * 要么只遮了预览没落盘、要么根本没收（见 P23、`E_MASK_INCOMPLETE`）。
+     * 可选字段，C 不遮就不用写。
+     */
+    val maskedPath: String? = null,
     val pageKind: String? = null,
     val evidenceRing: String? = null,
     val truncated: Boolean? = null,

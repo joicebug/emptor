@@ -56,6 +56,11 @@
       "enum": [0, 1],
       "description": "0 = 未遮盖，1 = 已遮盖；L3 材料未遮盖禁止上传（E_MASK_INCOMPLETE）。D 生成并核验遮盖副本后回填 1，C 只写 0。"
     },
+    "masked_path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "可选：遮盖副本的路径。`masked = 1` 时必须有它——声明「遮过了」却拿不出遮盖件，D 按未遮盖拒收（E_MASK_INCOMPLETE）。"
+    },
     "page_kind": { "enum": ["PRODUCT", "CHAT", "PAYMENT", "OTHER"] },
     "evidence_ring": { "enum": ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"] },
     "sha256": {

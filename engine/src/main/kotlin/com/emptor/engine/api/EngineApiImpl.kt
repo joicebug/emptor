@@ -1,4 +1,4 @@
-﻿package com.emptor.engine.api
+package com.emptor.engine.api
 
 import com.emptor.engine.store.EngineFailure
 import com.emptor.engine.store.ErrorCode
@@ -11,8 +11,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 把 A 手上那个 `content://` / `file://` 读成字节。
@@ -55,6 +58,13 @@ class EngineApiImpl(
     private val sessions = SessionStore(rootDir)
     private val materials = MaterialStore(rootDir, sessions::exists)
     private val jobs = JobStore(rootDir)
+
+    /**
+     * 一个会话一把锁：同一会话的材料必须按次序入库（seq、去重、索引都是会话内的），
+     * 不同会话互不阻塞。用 [java.util.concurrent.ConcurrentHashMap] 而不是全局 synchronized，
+     * 就是为了不让甲会话等乙会话的模型调用。
+     */
+    private val sessionLocks = ConcurrentHashMap<String, Mutex>()
 
     init {
         // 上次进程被杀时还挂着的任务，这次启动统一判死，不让 A 一直转圈
@@ -205,6 +215,11 @@ class EngineApiImpl(
     // ---- 内部 ----
 
     private suspend fun runIngest(job: Job, sessionId: String, items: List<SubmitItem>) {
+        val lock = sessionLocks.computeIfAbsent(sessionId) { Mutex() }
+        lock.withLock { runIngestLocked(job, sessionId, items) }
+    }
+
+    private suspend fun runIngestLocked(job: Job, sessionId: String, items: List<SubmitItem>) {
         jobs.running(job.jobId)
         try {
             val ingested = items.map { ingestItem(sessionId, it).materialId }
@@ -214,6 +229,8 @@ class EngineApiImpl(
             }
             val report = chain.run(sessionId, job.jobId, ingested)
             if (report.ok) {
+                // ② 建出 View、③ 出了点、整条链没失败：这份材料这才算「能当出处」
+                ingested.forEach { id -> runCatching { materials.promote(id) } }
                 jobs.done(job.jobId)
             } else {
                 // 失败码从第一条例外里捞：report 里存的是给人看的「材料号: 码 消息」

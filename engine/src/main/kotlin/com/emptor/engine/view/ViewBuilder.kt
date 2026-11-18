@@ -36,13 +36,17 @@ class ViewBuilder(
                 text = raw.readText(Charsets.UTF_8),
             )
 
-            Kind.A11Y_TREE -> A11yViewBuilder.build(
-                materialId = material.materialId,
-                pageKind = pageKind,
-                width = material.width ?: 0,
-                height = material.height ?: 0,
-                tree = A11yTreeParser.parse(raw.readText(Charsets.UTF_8)),
-            )
+            Kind.A11Y_TREE -> {
+                val tree = A11yTreeParser.parse(raw.readText(Charsets.UTF_8))
+                // 树被截断不是错误，但下游必须知道「可能漏看」
+                A11yViewBuilder.build(
+                    materialId = material.materialId,
+                    pageKind = pageKind,
+                    width = material.width ?: 0,
+                    height = material.height ?: 0,
+                    tree = tree,
+                ).copy(truncated = tree.truncated)
+            }
 
             Kind.IMAGE -> {
                 val engine = ocr ?: throw EngineFailure(

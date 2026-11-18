@@ -34,6 +34,11 @@ data class ViewDoc(
     val extractorVersion: String,
     val pageKind: String?,
     val items: List<ViewItem>,
+    /**
+     * 读屏树被采集侧截断过（超过 5000 节点 / 60 层）。不写进 JSON——View 契约没有这个字段，
+     * 只在引擎内部往下传：⑤ 据此在摘要里注明「可能漏看」，失败与否不受影响。
+     */
+    val truncated: Boolean = false,
 ) {
 
     fun toJson(): JSONObject {
