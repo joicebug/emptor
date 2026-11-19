@@ -187,9 +187,16 @@ class CaptureBundleWriterTest {
         val reopened = service.start(firstSession)
         assertNull(service.onTreeCaptured(firstRead, source.sourceApp, source.capturedAt, node))
         assertTrue(service.onTreeCaptured(reopened, source.sourceApp, source.capturedAt, node)!!.file.isFile)
-        service.onSessionChanged("ses_20261113_c2")
+        val secondSession = "ses_20261113_c2"
+        service.onSessionChanged(secondSession)
         assertFalse(service.screenReadEnabled)
         assertNull(service.onTreeCaptured(reopened, source.sourceApp, source.capturedAt, node))
+        val secondRead = service.start(secondSession)
+        assertNull(service.onTreeCaptured(reopened, source.sourceApp, source.capturedAt, node))
+        val bundle = requireNotNull(service.onTreeCaptured(secondRead, source.sourceApp, source.capturedAt, node))
+        assertEquals(secondSession, metadata(bundle).getString("session_id"))
+        assertEquals("AUTO_OBSERVE", metadata(bundle).getString("trigger"))
+        assertEquals(secondSession, requireNotNull(bundle.file.parentFile).name)
     }
 
     private fun metadata(bundle: CaptureBundle) = JSONObject(bundle.file.readText())

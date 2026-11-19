@@ -91,6 +91,7 @@ internal fun CaptureHome(
     onAccessibilitySettings: () -> Unit,
     onNotificationSettings: () -> Unit,
     onStartRead: () -> Unit,
+    onWatchScreenshot: () -> Unit,
     onSaveAutoCapture: (AutoCaptureOptions) -> Unit,
 ) {
     var newSession by rememberSaveable { mutableStateOf(false) }
@@ -207,6 +208,17 @@ internal fun CaptureHome(
                                     modifier = Modifier.weight(1f), enabled = !preview.busy,
                                     onClick = { addText = true },
                                 ) { Text("添加文本") }
+                            }
+                            if (preview.reading) {
+                                OutlinedButton(
+                                    enabled = preview.awaitingScreenshot || !preview.busy,
+                                    onClick = if (preview.awaitingScreenshot) preview::cancelScreenshotWatch else onWatchScreenshot,
+                                ) {
+                                    Text(if (preview.awaitingScreenshot) "取消接收截图" else "接收下一张系统截图")
+                                }
+                                if (preview.awaitingScreenshot) {
+                                    Text("请在 60 秒内截取要保存的画面。", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                                }
                             }
                             if (preview.materials.isEmpty()) Text("保存页面原文，或添加你已有的截图和聊天文本。")
                         }

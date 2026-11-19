@@ -60,6 +60,9 @@ class CaptureService : AccessibilityService() {
     private var resample = false
     private var receiverRegistered = false
 
+    /** A connected service can be idle. This is true only while a read is active. */
+    val isReading: Boolean get() = readToken != null
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         host?.captureService = this
