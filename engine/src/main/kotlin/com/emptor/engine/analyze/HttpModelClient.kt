@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
 /**
  * OpenAI 兼容的 `/chat/completions` 客户端（DeepSeek / Moonshot / 自建 vLLM 都是这个形状）。
  *
- * 失败口径（契约只有十个错误码，这里全部归到 `E_SCHEMA_INVALID`）：
+ * 失败口径（契约错误码里没有「调用失败」这一项，这里全部归到 `E_SCHEMA_INVALID`）：
  * - 网络不通 / 超时 / 非 2xx：`E_SCHEMA_INVALID`，message 以「模型调用失败」开头，带 HTTP 状态或异常摘要
  * - 输出被截断（`finish_reason=length`）：同样报 `E_SCHEMA_INVALID`
  * - 输出不是 JSON：交给 [Analyzer] 的 schema 校验兜底

@@ -4,9 +4,13 @@ import com.emptor.engine.analyze.AnalysisService
 import com.emptor.engine.analyze.Analyzer
 import com.emptor.engine.analyze.DirTextSource
 import com.emptor.engine.analyze.FakeModelClient
+import com.emptor.engine.analyze.ModelClient
 import com.emptor.engine.analyze.PromptRepository
 import com.emptor.engine.analyze.SchemaRepository
 import com.emptor.engine.store.MaterialStore
+import com.emptor.engine.verify.Finding
+import com.emptor.engine.verify.FindingsStore
+import com.emptor.engine.verify.MaterialRef
 import com.emptor.engine.verify.Verifier
 import com.emptor.engine.verify.VerifyService
 import com.emptor.engine.view.Fixtures
@@ -136,7 +140,10 @@ class PipelineTest {
         val report = pipeline(analysis = analysis()).run("ses_test", "job_img")
 
         assertEquals(0, report.viewed)
-        assertTrue(report.skipped.toString(), report.skipped.any { it.contains("E_NO_IMAGE") })
+        // P38：这句会原样进 A 的 JobStatus，必须是人话——不带错误码、不甩内部术语
+        val reason = report.skipped.single()
+        assertTrue(reason, reason.contains("图片暂时读不了"))
+        assertFalse(reason, reason.contains("E_"))
         assertTrue(report.ok)
     }
 
@@ -182,5 +189,47 @@ class PipelineTest {
         assertEquals(0, report.viewed)
         assertEquals(0, report.findings)
         assertTrue(report.ok)
+    }
+
+    @Test
+    fun `补料时 ④ 仍覆盖本会话所有出过点的材料`() = runBlocking {
+        val fixture = File(Fixtures.repoRoot, "contracts/fixtures/used-camera/texts/mt_0003.txt")
+            .readText(Charsets.UTF_8).trim()
+        val first = stageText(text = fixture)
+        val analysis = analysis { view, _ -> goldenFor(view) }
+        val verify = VerifyService(
+            materialsDir = root,
+            viewBuilder = viewBuilder,
+            analysis = analysis,
+            client = verifyClient(),
+            prompts = prompts,
+            verifier = Verifier(),
+        )
+        val firstJob = pipeline(analysis = analysis, verify = verify).run("ses_test", "job_1")
+
+        val second = store.stageText("ses_test", "com.emptor.app", fixture, "USER_PASTE").materialId
+        val secondJob = pipeline(analysis = analysis, verify = verify)
+            .run("ses_test", "job_2", materialIds = listOf(second))
+
+        // 旧口径：④ 只看本批，第一份材料算出的结论被整批标成 SUPERSEDED，首屏凭空少一条（P33）
+        val active = FindingsStore(root).load("ses_test").filter { it.state == Finding.ACTIVE }
+        assertTrue("$firstJob / $secondJob / $active", active.any { row ->
+            row.refs.any { (it as? MaterialRef)?.materialId == first }
+        })
+    }
+
+    /** ④ 的假模型：只对 `groups[0]` 那份材料出一条结论。 */
+    private fun verifyClient() = object : ModelClient {
+        override suspend fun extractPoints(viewJson: String, prompt: String): String = goldenFor(viewJson)
+        override suspend fun verify(pointsJson: String, sourcesJson: String, prompt: String): String =
+            candidateOn(pointsJson)
+    }
+
+    /** 引用 `groups[0]` 那份材料：④ 看到哪些材料，这条结论就落在谁头上，正好用来验覆盖面。 */
+    private fun candidateOn(payload: String): String {
+        val group = org.json.JSONObject(payload).getJSONArray("groups").getJSONObject(0)
+        val id = group.getString("material_id")
+        return """{"candidates":[{"type":"ABSENCE","statement":"没有约定发票与开票方式","impact":"MONEY",
+            "refs":[{"kind":"material","material_id":"$id","quote":"运费到付","box":null}]}]}"""
     }
 }

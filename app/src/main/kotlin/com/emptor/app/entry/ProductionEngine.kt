@@ -92,7 +92,8 @@ internal fun createProductionEngine(context: Context): EngineApi {
     val prompts = PromptRepository(AssetBundleTextSource(assets, BuildConfig.PROMPT_DIR))
     val schemas = SchemaRepository(AssetBundleTextSource(assets, ""))
     val banned = readLines(assets, "rules/banned_words.txt")
-    val allowlist = Allowlist.parse(readText(assets, "allowlist.txt").orEmpty())
+    // 白名单没打包进来时退到「一律拒」而不是「一律放行」（P38）：宁可 ④ 说站点不在白名单
+    val allowlist = Allowlist.parseOrDeny(readText(assets, "allowlist.txt").orEmpty())
     val masker = OutboundMasker(root, materials)
 
     val analysis = AnalysisService(root, viewBuilder, Analyzer(client, prompts, schemas), masker)

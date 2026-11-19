@@ -100,7 +100,8 @@ class CompareService(
             )
         }
         store.save(sessionId, points)
-        return CompareResult(sessionId, points, rejections)
+        // 回读盘上的结果：重跑时同一个问题会复用旧 `cp_` 号，返回新号会让 A 手上打开着的详情页跳空
+        return CompareResult(sessionId, store.load(sessionId), rejections)
     }
 
     /** 只放 `verify_input` 里该有字段：模型不需要 `finding_id` / `version` / `state`。 */

@@ -6,6 +6,8 @@ import com.emptor.engine.store.Material
 import com.emptor.engine.store.MaterialStore
 import com.emptor.engine.view.ViewDoc
 import com.emptor.engine.view.ViewItem
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 
 /**
@@ -40,6 +42,10 @@ class OutboundMasker(
 
         val doc = view.copy(items = maskedItems)
         val path = writeCopy(material, doc)
+        // 留一份「遮过的 → 原文」对照（P35）：模型引用的是遮过的字，A 要看到原文。
+        // 遮盖保长度，所以同一段文字的偏移在两侧一致，回填时只换字不改位置。
+        writeMap(material, view.items.zip(maskedItems).filter { (a, b) -> a.text != b.text }
+            .map { (a, b) -> b.text to a.text })
         if (path != null && material.masked != 1) {
             runCatching { materials.markMasked(material.materialId, path) }
         }
@@ -53,6 +59,31 @@ class OutboundMasker(
             ErrorCode.MASK_INCOMPLETE,
             "出站内容仍有未遮盖的敏感串，已拒绝发送（遮盖规则漏了，先补 Redactor 再重试）",
         )
+    }
+
+    /** `<materialId>.maskmap.json`：`items:[{masked, original}]`，只记被改过的条目，给 [QuoteRestorer] 用。 */
+    private fun writeMap(material: Material, pairs: List<Pair<String, String>>) {
+        if (pairs.isEmpty()) return
+        val dir = File(materialsDir, MaterialStore.META_ROOT + "/" + material.sessionId)
+        dir.mkdirs()
+        val items = JSONArray().apply {
+            pairs.forEach { (masked, original) ->
+                put(JSONObject().apply { put("masked", masked); put("original", original) })
+            }
+        }
+        val root = JSONObject().apply {
+            put("material_id", material.materialId)
+            put("items", items)
+        }
+        val target = File(dir, "${material.materialId}.maskmap.json")
+        val tmp = File(dir, ".maskmap-${System.nanoTime()}.json")
+        runCatching {
+            tmp.writeText(root.toString(2), Charsets.UTF_8)
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+        }.onFailure { tmp.delete() }
     }
 
     private fun writeCopy(material: Material, doc: ViewDoc): String? {
