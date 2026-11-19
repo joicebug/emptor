@@ -37,7 +37,7 @@
 | `getSessionSummary(sessionId)` | 会话 ID | `SessionSummary`：未确认条数 ＋ 每条一句话标题 ＋ `has_more` | 首屏 |
 | `getPointDetail(pointId)` | 确认点 ID | `ConfirmPoint` 全文 | 详情页 |
 | `listPoints(sessionId)` | 会话 ID | `List<ConfirmPoint>`：**全部**，不折叠、不分页 | 「查看全部 N 条」 |
-| `getMaterialText(materialId)` | 材料 ID | `String` 原文；`TEXT`/`A11Y_TREE` 可用，`IMAGE` 回 `E_NO_IMAGE` | 「看全文」 |
+| `getMaterialText(materialId)` | 材料 ID | `String` 原文；`TEXT`/`A11Y_TREE` 可用，`IMAGE` 回 `E_NO_TEXT` | 「看全文」 |
 | `getAnchorImage(materialId, box?)` | 材料 ID ＋ 框（可空） | `AnchorImage(imagePath, rect?)` | 点开原文；`box` 是 0–100 的百分比，`rect` 由 D 按图片真实宽高换成**像素** `[left, top, right, bottom]`，框缺失或不合法时 `rect = null`（整图） |
 | `submitMaterials(sessionId, items)` | 会话 ID ＋ `List<SubmitItem>` | `jobId`（立刻返回，解析异步） | 用户送料 |
 | `recordAction(pointId, action)` | 确认点 ID ＋ 动作 | 更新后的 `ConfirmPoint` | 确认 / 跳过 / 误报 / 补充 |
@@ -48,6 +48,7 @@
 - `box=null` 表示要整张图；TEXT 材料没有图，D 回 `E_NO_IMAGE`。
 - 状态枚举只有四个：`LOADING / EMPTY / ERROR / READY`，A 不许自编第五个。
 - `has_more=true`：首屏被折叠（>10 条只给前 3 条），A 显示「查看全部 N 条」，点进去调 `listPoints`。
+- **重跑不重号**：用户补一份材料重跑 ⑤ 时，同一个问题（`dim` ＋ 首个锚点引用相同）沿用原来的 `cp_` 号，A 打开着的详情页不会突然 404；已经处理过（非 `PENDING`）的点原样保留，重跑不会把它变回未答。`cp_` 号只在出现**新问题**时往后发。
 - `JobStatus.state=DONE` **只代表没失败**：`skipped[]`（`{materialId, reason}`）是没分析到的材料，`truncated[]` 是读屏树被截断、结论可能漏看的材料；两者都空才是「全都分析到且没漏看」。
 - A 不直接读数据库、不触发分析、不改结论字段；唯一写入口是 `submitMaterials` 与 `recordAction`。
 
@@ -90,7 +91,8 @@
 | `E_SCHEMA_INVALID` | 模型输出不合 ③ 的结构 | 解析时，重试一次后丢弃 |
 | `E_NOT_FOUND` | 会话 / 确认点 / 材料不存在 | 查询时，回给 A 显示 ERROR 态 |
 | `E_NO_IMAGE` | 对 TEXT 材料要图，或图片已删 | `getAnchorImage` |
-| `E_INVALID_ACTION` | 动作不在枚举内，或该点已关闭 | `recordAction` |
+| `E_NO_TEXT` | 对图片（OCR）材料要原文：它没有可读全文，让用户自己看截图 | `getMaterialText` |
+| `E_INVALID_ACTION` | 动作不在枚举内，或该点已关闭（已 `SKIPPED`/`CONFIRMED` 的点不能直接改别的状态，要改先撤销） | `recordAction` |
 
 ## 7. fixture（并行的前提）
 

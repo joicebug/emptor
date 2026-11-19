@@ -2,6 +2,7 @@ package com.emptor.engine.compare
 
 import com.emptor.engine.store.EngineFailure
 import com.emptor.engine.store.ErrorCode
+import com.emptor.engine.verify.CitationValidator
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -15,6 +16,8 @@ import java.io.File
  * `status` 只有用户动作能改（`recordAction`），A 不能自己写。
  */
 class ConfirmPointsStore(private val materialsDir: File) {
+
+    private val normalizer = CitationValidator()
 
     fun load(sessionId: String): List<ConfirmedPoint> {
         val file = fileOf(sessionId)
@@ -31,10 +34,30 @@ class ConfirmPointsStore(private val materialsDir: File) {
     fun nextSeq(sessionId: String): Int =
         (load(sessionId).map { it.pointId.removePrefix("cp_").toIntOrNull() ?: 0 }.maxOrNull() ?: 0) + 1
 
-    /** 追加一轮结果；同 `point_id` 不会重复写（重跑时会发新号）。 */
-    fun save(sessionId: String, points: List<ConfirmedPoint>) {
-        if (points.isEmpty()) return
-        val all = load(sessionId).filter { old -> points.none { it.pointId == old.pointId } } + points
+    /**
+     * 落一轮结果。
+     *
+     * **待办整批替换、历史原样保留**（P34）：上一轮还没人处理的 `PENDING` 点如果本轮不再产出，
+     * 说明那条问题已经不在材料里了——留着会让首屏出现两条一模一样的问题、`unconfirmed_count` 翻倍。
+     * 用户已经处理过的点（`CONFIRMED`/`SKIPPED`/`FALSE_POSITIVE`/`SUPPLEMENTED`）不重开、不删除：
+     * 那是「用户已经答过的题」，重跑不该把它变回未答。
+     *
+     * 同一个问题（`dim` + 首个锚点引用相同）在本轮复用旧 `cp_` 号，A 打开着的详情页不会跳号。
+     */
+    fun save(sessionId: String, points: List<ConfirmedPoint>): List<ConfirmedPoint> {
+        if (points.isEmpty()) return load(sessionId)
+        val previous = load(sessionId)
+        val decided = previous.filter { it.status != STATUS_PENDING }
+        val decidedKeys = decided.map { key(it) }.toSet()
+        val oldPending = previous.filter { it.status == STATUS_PENDING }.associateBy { key(it) }
+
+        val fresh = points.asSequence()
+            .filter { key(it) !in decidedKeys }
+            .map { it.copy(pointId = oldPending[key(it)]?.pointId ?: it.pointId) }
+            .distinctBy { key(it) }
+            .toList()
+
+        val all = decided + fresh
         val root = JSONObject().apply {
             put("session_id", sessionId)
             put("confirm_points", JSONArray(all.map { it.toJson() }))
@@ -42,7 +65,12 @@ class ConfirmPointsStore(private val materialsDir: File) {
         val file = fileOf(sessionId)
         file.parentFile?.mkdirs()
         file.writeText(root.toString(2), Charsets.UTF_8)
+        return all
     }
+
+    /** 去重用的「这是同一个问题」判据：维度 + 首个锚点引用（归一化后）。 */
+    private fun key(p: ConfirmedPoint): String =
+        p.dim + "|" + normalizer.normalize(p.anchors.firstOrNull()?.quote ?: p.title)
 
     /** 用户动作：只改状态，不动内容。找不到返回 null，由调用方报 `E_NOT_FOUND`。 */
     fun updateStatus(sessionId: String, pointId: String, status: String): ConfirmedPoint? {
@@ -51,6 +79,14 @@ class ConfirmPointsStore(private val materialsDir: File) {
         }
         val points = load(sessionId)
         val target = points.firstOrNull { it.pointId == pointId } ?: return null
+        // 只允许「待办 → 任意」与「重复提交同一状态」（A 连点两下不该报错）；
+        // 已处理过的点不能再改成另一种结论——要改先把它改回 PENDING（P38）。
+        if (target.status != STATUS_PENDING && target.status != status) {
+            throw EngineFailure(
+                ErrorCode.INVALID_ACTION,
+                "确认点 $pointId 已经是 ${target.status}，不能再改成 $status；要改先撤销",
+            )
+        }
         val updated = target.copy(status = status)
         val root = JSONObject().apply {
             put("session_id", sessionId)
@@ -68,7 +104,8 @@ class ConfirmPointsStore(private val materialsDir: File) {
             ?.filter { it.isDirectory }
             ?.firstOrNull { dir ->
                 val f = File(dir, "confirm_points.json")
-                f.isFile && f.readText(Charsets.UTF_8).contains("\"$pointId\"")
+                // 解析后比 point_id 字段，不用整串 contains：引用文字里也可能出现 "cp_0001"（P38）
+                f.isFile && runCatching { load(dir.name).any { it.pointId == pointId } }.getOrDefault(false)
             }
             ?.name
     }

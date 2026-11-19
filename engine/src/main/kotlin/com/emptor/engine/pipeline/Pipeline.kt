@@ -93,7 +93,8 @@ class Pipeline(
             } catch (e: EngineFailure) {
                 // 没配 OCR 的图片：这不算错，但 A 看到的会是「这份料没分析」
                 if (e.code == com.emptor.engine.store.ErrorCode.NO_IMAGE) {
-                    skip(material.materialId, "${e.code} ${e.message}")
+                    // 这句会原样出现在 A 的 JobStatus 里，写人话不写错误码（P38）
+                    skip(material.materialId, "图片暂时读不了（这台机器没配 OCR），可以补一份文字说明")
                     continue
                 }
                 failures += "${material.materialId}: ${e.code} ${e.message}"
@@ -111,12 +112,16 @@ class Pipeline(
         }
 
         // ④ 查证（可选）
+        // 覆盖范围是「本会话所有已经出过点的材料」，不是只有本批（P33）：④ 的 save 会整轮替换
+        // ACTIVE 结论，若只看本批，用户补第二份料时第一份算出的矛盾会被静默清空。
+        // ②③ 仍然只跑本批，所以这里的范围扩大不会重复调模型出点。
         var findings = 0
-        if (verify != null) {
+        if (verify != null && analysis != null) {
+            val scope = materialsOf(sessionId).filter { analysis.loadPoints(it) != null }
             try {
-                val result = verify.verifySession(sessionId, targets)
+                val result = verify.verifySession(sessionId, scope)
                 findings = result.findings.size
-                result.skipped.forEach { skip(it, "③ 还没出点") }
+                result.skipped.forEach { skip(it, "还没分析出要点，先不查它") }
                 if (result.rejectedRefs > 0) {
                     // 丢弃有记录，不改变成功与否
                     skipped += "查证丢弃 ${result.dropped} 条候选（${result.rejectedRefs} 处出处）"

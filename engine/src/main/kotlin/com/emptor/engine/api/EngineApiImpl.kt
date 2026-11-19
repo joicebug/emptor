@@ -59,6 +59,28 @@ class EngineApiImpl(
     private val materials = MaterialStore(rootDir, sessions::exists)
     private val jobs = JobStore(rootDir)
 
+    /** 出站是遮过的，A 要看原文：引用在归 A 的那一层回填（P35）。 */
+    private val restorer = com.emptor.engine.privacy.QuoteRestorer(rootDir)
+
+    /** ⑤ 的落盘结构 → 给 A 的接口结构；`quote` 顺带从「遮过的」换回原文。 */
+    private fun com.emptor.engine.compare.ConfirmedPoint.toApi(): ConfirmPoint = ConfirmPoint(
+        pointId = pointId,
+        sessionId = sessionId,
+        title = title,
+        dim = dim,
+        risk = risk,
+        severity = severity,
+        suggestion = suggestion,
+        status = status,
+        anchors = anchors.map {
+            Anchor(
+                materialId = it.materialId,
+                box = it.box,
+                quote = restorer.restore(sessionId, it.materialId, it.quote),
+            )
+        },
+    )
+
     /**
      * 一个会话一把锁：同一会话的材料必须按次序入库（seq、去重、索引都是会话内的），
      * 不同会话互不阻塞。用 [java.util.concurrent.ConcurrentHashMap] 而不是全局 synchronized，
@@ -133,9 +155,10 @@ class EngineApiImpl(
                 if (!raw.isFile) throw EngineFailure(ErrorCode.NOT_FOUND, "原文件不在了：$materialId")
                 raw.readText(Charsets.UTF_8)
             }
-            // 图片的字来自 OCR，给原文没有意义；要看得看截图（getAnchorImage）
+            // 图片的字来自 OCR，给原文没有意义；要看得看截图（getAnchorImage）。
+            // 注意这里报 `E_NO_TEXT` 而不是 `E_NO_IMAGE`：材料确实有图，只是图里没有可读正文（P36）。
             else -> throw EngineFailure(
-                ErrorCode.NO_IMAGE,
+                ErrorCode.NO_TEXT,
                 "图片材料没有可读原文，请用 getAnchorImage 看截图：$materialId",
             )
         }
@@ -241,14 +264,16 @@ class EngineApiImpl(
         )
     }
 
-    /** `mt_0002: E_NO_IMAGE …` → (mt_0002, "E_NO_IMAGE …")；没有冒号的整行当原因。 */
+    /** `mt_0002: 原因` → (mt_0002, "原因")；前缀不是材料号的整行都当信息行，`materialId` 留空。 */
     private fun splitSkip(line: String): JobSkip {
         val at = line.indexOf('：').takeIf { it > 0 } ?: line.indexOf(':').takeIf { it > 0 }
-        return if (at == null) {
-            JobSkip(materialId = "", reason = line)
-        } else {
-            JobSkip(materialId = line.substring(0, at).trim(), reason = line.substring(at + 1).trim())
+        if (at == null) return JobSkip(materialId = "", reason = line)
+        val head = line.substring(0, at).trim()
+        // 「查证丢弃 3 条候选…」这类整条信息没有材料号，别把前半句当 materialId（P38）
+        if (!head.matches(Regex("""mt_\d{4,}"""))) {
+            return JobSkip(materialId = "", reason = line)
         }
+        return JobSkip(materialId = head, reason = line.substring(at + 1).trim())
     }
 
     // ---- 内部 ----
@@ -339,15 +364,4 @@ class EngineApiImpl(
     }
 }
 
-/** ⑤ 的落盘结构 → 给 A 的接口结构。两边的 `anchors` 字段名一致，只差包名。 */
-private fun com.emptor.engine.compare.ConfirmedPoint.toApi(): ConfirmPoint = ConfirmPoint(
-    pointId = pointId,
-    sessionId = sessionId,
-    title = title,
-    dim = dim,
-    risk = risk,
-    severity = severity,
-    suggestion = suggestion,
-    status = status,
-    anchors = anchors.map { Anchor(materialId = it.materialId, box = it.box, quote = it.quote) },
-)
+/** ⑤ 的落盘结构 → 给 A 的接口结构。实现在 [EngineApiImpl] 里（要读遮盖对照表回填原文）。 */

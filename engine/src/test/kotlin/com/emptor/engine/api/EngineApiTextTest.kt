@@ -44,7 +44,9 @@ class EngineApiTextTest {
         val result = api.getMaterialText(material.materialId)
 
         assertTrue(result is EngineResult.Err)
-        assertEquals("E_NO_IMAGE", (result as EngineResult.Err).code)
+        // P36：图片不是「没有图」而是「没有可读的原文」，故用 E_NO_TEXT——A 据此提示
+        // 「这张图得你自己看」，而不是「图丢了，重新传」。
+        assertEquals("E_NO_TEXT", (result as EngineResult.Err).code)
     }
 
     @Test

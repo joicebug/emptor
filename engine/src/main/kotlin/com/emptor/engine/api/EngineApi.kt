@@ -118,7 +118,7 @@ interface EngineApi {
     fun listPoints(sessionId: String): EngineResult<List<ConfirmPoint>>
 
     /**
-     * 材料全文。只有 `TEXT` / `A11Y_TREE` 能取（文本或节点树原文），`IMAGE` 报 `E_NO_IMAGE`
+     * 材料全文。只有 `TEXT` / `A11Y_TREE` 能取（文本或节点树原文），`IMAGE` 报 `E_NO_TEXT`
      * —— 图片的字来自 OCR，要原文用 [getAnchorImage] 看截图。
      */
     fun getMaterialText(materialId: String): EngineResult<String>

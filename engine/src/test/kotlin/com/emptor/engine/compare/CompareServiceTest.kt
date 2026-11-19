@@ -106,14 +106,31 @@ class CompareServiceTest {
     }
 
     @Test
-    fun `重跑时 cp 号继续往后发，不覆盖上一轮`() = runBlocking {
+    fun `重跑时同一批点不重复发号`() = runBlocking {
         seedFindings()
-        service().compare(session)
+        val first = service().compare(session)
+        assertEquals(listOf("cp_0001", "cp_0002"), first.points.map { it.pointId })
+
+        // P34：模型每轮都会把同一件事再说一遍。上一轮还没人处理的点整批换新（号不变），
+        // 而不是每次追加一批——否则首屏会出现两条「包邮还是到付」。
         val second = service().compare(session)
-        assertEquals(listOf("cp_0003", "cp_0004"), second.points.map { it.pointId })
+        assertEquals(listOf("cp_0001", "cp_0002"), second.points.map { it.pointId })
 
         val all = service().points(session)
-        assertEquals(4, all.size)
+        assertEquals(2, all.size)
+    }
+
+    @Test
+    fun `重跑不动已经处理过的点`() = runBlocking {
+        seedFindings()
+        service().compare(session)
+        service().recordAction("cp_0001", "CONFIRMED")
+
+        val second = service().compare(session)
+
+        val kept = second.points.single { it.pointId == "cp_0001" }
+        assertEquals("CONFIRMED", kept.status)
+        assertEquals(1, second.points.count { it.status == "PENDING" })
     }
 
     @Test
