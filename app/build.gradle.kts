@@ -26,6 +26,9 @@ android {
 
 dependencies {
     implementation(project(":engine"))
+    // 读屏服务（com.emptor.collect.service.CaptureService）必须打进宿主 APK 的清单，
+    // 否则系统「设置 → 无障碍」里根本列不出本应用（2026-11-21 真机反馈）。
+    implementation(project(":collect"))
     implementation(platform("androidx.compose:compose-bom:2024.10.01"))
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.3")
