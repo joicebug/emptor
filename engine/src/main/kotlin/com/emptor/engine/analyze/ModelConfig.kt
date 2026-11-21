@@ -19,7 +19,7 @@ data class ModelConfig(
     val apiKey: String,
     val model: String,
     val timeoutSeconds: Long = 60,
-    val maxTokens: Int = 4096,
+    val maxTokens: Int = 8192,
     /** 有的厂商不认 `response_format`，兜底关掉也能用（提示词已经要求只输出 JSON）。 */
     val jsonMode: Boolean = true,
 ) {
