@@ -38,6 +38,24 @@ class OutboundMaskerTest {
         val after = store.material(material.materialId)!!
         assertEquals(1, after.masked)
         assertTrue(after.maskedPath!!.endsWith(".masked.view.json"))
+        assertTrue(File(root, "materials/ses_20261118_a1/${material.materialId}.maskmap.json").isFile)
+    }
+
+    @Test
+    fun `遮过的引用能按对照表换回原文`() {
+        val material = store.stageText("ses_20261118_a1", "com.test", "电话 13812345678", "USER_PASTE")
+        val view = textView(material.materialId, "电话 13812345678")
+        val masked = OutboundMasker(root, store).prepare(view, material).items.single().text
+        assertTrue(masked, masked.contains("█"))
+
+        // 模型看到的是遮过的字，它引用的也就是遮过的字；A 要看到原文（P35）
+        val restored = QuoteRestorer(root).restore("ses_20261118_a1", material.materialId, masked)
+        assertEquals("电话 13812345678", restored)
+    }
+
+    @Test
+    fun `没有对照表就原样返回，不猜`() {
+        assertEquals("4500包邮", QuoteRestorer(root).restore("ses_20261118_a1", "mt_0001", "4500包邮"))
     }
 
     @Test

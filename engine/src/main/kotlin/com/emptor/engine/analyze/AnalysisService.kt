@@ -28,7 +28,14 @@ class AnalysisService(
         if (masker != null) analyzer.outboundCheck = masker::assertClean
     }
 
-    suspend fun analyze(material: Material): PointsDoc {
+    /**
+     * 出一份材料的点。
+     *
+     * **已经出过就直接复用**（P37）：`material_id` 是内容的 sha256，同一份材料重跑不该再扣一次模型钱，
+     * 更不该用新结果覆盖旧点——旧点可能已经被 ④⑤ 引用过。要重算就显式 `force = true`（调试入口）。
+     */
+    suspend fun analyze(material: Material, force: Boolean = false): PointsDoc {
+        if (!force) loadPoints(material)?.let { return it }
         val built = viewBuilder.build(material)
         // 出站前先遮：模型能看到的一切都来自这份 View
         val view = masker?.prepare(built, material) ?: built

@@ -33,13 +33,11 @@ fun DecisionWelcomeScreen(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 EditEyebrow("BEFORE YOU BUY", EditPalette.Forest)
                 EditHeadline("先问清楚，\n再做决定。")
-                Text("把一次交易中的信息整理清楚，再逐项核对。",
-                    fontSize = 13.sp, color = EditPalette.Subtext)
             }
         }
         item {
             CalmNote("还没有开始的交易",
-                "创建一笔交易会话，添加商品信息或聊天截图后，就可以在这里查看待确认事项。")
+                "创建会话，添加商品介绍或聊天截图，就能看到需要确认的事。")
         }
         item {
             EditAction("创建交易会话", onSession, Modifier.fillMaxWidth())
@@ -50,7 +48,7 @@ fun DecisionWelcomeScreen(
             CalmRow("查看会话", "管理正在核对的交易", onSession, leading = "▤")
         }
         item {
-            CalmMeta("这里提供核对辅助信息，不能代替你对交易的最终判断。")
+            CalmMeta("结果仅供参考，最后决定在你。")
         }
     }
 }

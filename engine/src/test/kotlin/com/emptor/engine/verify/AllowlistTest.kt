@@ -45,4 +45,33 @@ class AllowlistTest {
         assertTrue(list.allows("rule.tmall.com"))
         assertFalse(list.allows("weibo.com"))
     }
+
+    @Test
+    fun `每条都是合法主机名 不会粘成一行`() {
+        // P32：末行少一个换行，`samr.gov.cn` 和 `ccca.org.cn` 粘成了 `samr.gov.cnccca.org.cn`
+        val file = File(com.emptor.engine.view.Fixtures.repoRoot, "tools/allowlist.txt")
+        val list = Allowlist.load(file)
+        val bad = list.entries.filterNot { it.matches(Regex("""[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+""")) }
+        assertEquals("白名单里有不合法的条目：$bad", emptyList<String>(), bad)
+        assertEquals(false, list.isEmpty)
+    }
+
+    @Test
+    fun `官方查询的三家都在白名单里`() {
+        // 12315 / 市场监管总局 / 消协——④ 抓官方页面的三条线，缺一条就等于少一条证据来源
+        val list = Allowlist.load(File(com.emptor.engine.view.Fixtures.repoRoot, "tools/allowlist.txt"))
+        listOf("www.12315.cn", "samr.gov.cn", "www.samr.gov.cn", "ccca.org.cn").forEach {
+            assertTrue("$it 不在白名单里", list.allows(it))
+        }
+    }
+
+    @Test
+    fun `白名单没打包进来时一律拒 不是一律放行`() {
+        // P38：漏打包成 assets 时，`load` 曾经静默退化成 ALLOW_ALL，等于把请求发给任意站点
+        val missing = Allowlist.load(File(com.emptor.engine.view.Fixtures.repoRoot, "tools/不存在.txt"))
+        assertTrue(missing.isEmpty)
+        assertFalse(missing.allows("weibo.com"))
+        assertFalse(Allowlist.parseOrDeny("").allows("weibo.com"))
+        assertTrue(Allowlist.parseOrDeny(" ").isEmpty)
+    }
 }

@@ -71,9 +71,9 @@ fun CalmRow(
             Text(leading, color = EditPalette.Forest, fontSize = 17.sp)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium,
                 color = EditPalette.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(supporting, fontSize = 12.sp, lineHeight = 17.sp,
+            Text(supporting, fontSize = 13.sp, lineHeight = 19.sp,
                 color = EditPalette.Subtext, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         Text("›", fontSize = 27.sp, color = EditPalette.Subtext)
@@ -101,12 +101,12 @@ fun CalmNote(
         Text(title, color = EditPalette.Ink,
             fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         Text(supporting, color = EditPalette.Subtext,
-            fontSize = 12.sp, lineHeight = 19.sp)
+            fontSize = 14.sp, lineHeight = 21.sp)
         content?.invoke(this)
     }
 }
 
 @Composable
 fun CalmMeta(text: String) {
-    Text(text, fontSize = 11.sp, lineHeight = 17.sp, color = EditPalette.Subtext)
+    Text(text, fontSize = 12.sp, lineHeight = 18.sp, color = EditPalette.Subtext)
 }

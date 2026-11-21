@@ -35,7 +35,7 @@ fun TaskRecoverySection(
             val description = when (result.value?.state) {
                 JobState.QUEUED -> "已进入等待队列"
                 JobState.RUNNING -> "正在处理材料"
-                JobState.DONE -> "材料已保存到本机。核验分析尚未接通；决策清单为空不代表交易安全。"
+                JobState.DONE -> "已保存到本机，核验已完成。"
                 JobState.FAILED -> "处理失败：${result.message ?: "请检查材料"}"
                 null -> result.message ?: "正在向服务查询任务进度"
             }
@@ -52,7 +52,7 @@ fun TaskRecoverySection(
             CalmSection("任务恢复", "仅保存任务编号")
             CalmNote(
                 "上次受理的任务",
-                "任务编号：${recoverableJob.jobId}。退出 App 后可继续查询，查询前不代表任务已完成。",
+                "任务 ${recoverableJob.jobId}，稍后可再查。",
             )
             val polling = job?.status == UiStatus.LOADING ||
                 (job?.status == UiStatus.READY &&

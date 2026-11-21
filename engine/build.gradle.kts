@@ -42,6 +42,8 @@ android {
     sourceSets.getByName("main").assets.srcDir(rootProject.file("prompts"))
     // 运行期也要校验模型输出，schema 必须随包走（与 contracts/schemas 同一份，不另抄一遍）
     sourceSets.getByName("main").assets.srcDir(rootProject.file("contracts/schemas"))
+    // ⑥ 抓网页用的白名单要跟包走：装到手机上不该再依赖仓库里的 tools/allowlist.txt
+    sourceSets.getByName("main").assets.srcDir(rootProject.file("tools"))
 }
 
 // 真模型的冒烟用例（LiveModelSmokeTest）默认跳过：只有 `-Pemptor.live=true` 才跑，
@@ -60,7 +62,10 @@ dependencies {
     // 接口② 的 IMAGE 路径：中文 OCR（捆绑模型，不依赖 GMS；APK 会因此增大约 20 MB）
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     // 接口③ 的模型调用：OpenAI 兼容 /chat/completions
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // api 而不是 implementation：`HttpModelClient(config)` 的默认参数里有 `OkHttpClient`，
+    // :app 在 `createProductionEngine` 里调它时必须看得见这个类型，否则编译期报
+    // “Cannot access class 'okhttp3.OkHttpClient'”。
+    api("com.squareup.okhttp3:okhttp:4.12.0")
     // ⑥ 出站：把白名单网页的 HTML 去标签成可回原文的正文
     implementation("org.jsoup:jsoup:1.18.1")
 

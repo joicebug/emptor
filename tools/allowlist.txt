@@ -34,5 +34,6 @@ service.pinduoduo.com
 
 # ── 消协/官方查询（维权与资质核验）
 12315.cn
-samr.gov.cnccca.org.cn
+samr.gov.cn
+ccca.org.cn
 nmpa.gov.cn

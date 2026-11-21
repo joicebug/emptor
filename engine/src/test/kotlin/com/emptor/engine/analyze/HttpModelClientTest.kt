@@ -93,18 +93,42 @@ class HttpModelClientTest {
     }
 
     @Test
-    fun `输出被截断时拒绝而不是把半个 JSON 交给下游`() {
+    fun `截断后翻倍预算重试一次，第二次拿全就用它`() {
         server.enqueue(
             MockResponse().setBody(
                 """{"choices":[{"finish_reason":"length","message":{"content":"{\"schema_version\":\"1.0\","}}]}""",
             ),
         )
+        server.enqueue(
+            MockResponse().setBody(
+                """{"choices":[{"finish_reason":"stop","message":{"content":"{\"ok\":true}"}}]}""",
+            ),
+        )
+
+        val answer = runBlocking { client().extractPoints("{}", "p") }
+
+        assertEquals("""{"ok":true}""", answer)
+        val first = JSONObject(server.takeRequest().body.readUtf8()).getInt("max_tokens")
+        val second = JSONObject(server.takeRequest().body.readUtf8()).getInt("max_tokens")
+        assertEquals(first * 2, second)
+    }
+
+    @Test
+    fun `一直截断就报 E_SCHEMA_INVALID，不把半个 JSON 交给下游`() {
+        repeat(6) {
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"choices":[{"finish_reason":"length","message":{"content":"{\"schema_version\":\"1.0\","}}]}""",
+                ),
+            )
+        }
 
         val failure = assertThrows(EngineFailure::class.java) {
             runBlocking { client().extractPoints("{}", "p") }
         }
 
         assertTrue(failure.message.orEmpty().contains("截断"))
+        assertTrue(failure.code == com.emptor.engine.store.ErrorCode.SCHEMA_INVALID)
     }
 
     @Test

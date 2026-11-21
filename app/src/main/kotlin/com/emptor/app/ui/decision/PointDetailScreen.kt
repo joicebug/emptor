@@ -137,7 +137,7 @@ fun PointDetailScreen(
         item {
             CalmSection("处理这条问题")
             if (point.status == "PENDING") {
-                CalmMeta("处理方式只有在服务确认后才会更新；原始材料不会改变。")
+                CalmMeta("记录处理结果，不改动原始材料。")
                 EditAction(
                     if (actionSubmitting) "正在记录，请稍候" else "已确认",
                     { onRecordAction(PointAction.CONFIRMED) },
