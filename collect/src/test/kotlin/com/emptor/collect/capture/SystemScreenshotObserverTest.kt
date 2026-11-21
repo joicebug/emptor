@@ -6,10 +6,16 @@ import org.junit.Test
 
 class SystemScreenshotObserverTest {
     @Test fun requiresACompleteScreenshotsDirectorySegment() {
-        assertTrue(isScreenshotDirectory("Pictures/Screenshots/"))
-        assertTrue(isScreenshotDirectory("DCIM/screenshots"))
-        assertFalse(isScreenshotDirectory("Pictures/ScreenshotsBackup/"))
-        assertFalse(isScreenshotDirectory("Pictures/MyScreenshots/"))
-        assertFalse(isScreenshotDirectory(null))
+        val owner = "com.android.systemui"
+        assertTrue(isSystemScreenshot(owner, "Pictures/Screenshots/"))
+        assertTrue(isSystemScreenshot(owner, "DCIM/screenshots"))
+        assertFalse(isSystemScreenshot(owner, "Pictures/ScreenshotsBackup/"))
+        assertFalse(isSystemScreenshot(owner, "Pictures/MyScreenshots/"))
+        assertFalse(isSystemScreenshot(owner, null))
+    }
+
+    @Test fun requiresAnExplicitSystemUiOwner() {
+        assertFalse(isSystemScreenshot("com.android.shell", "Pictures/Screenshots/"))
+        assertFalse(isSystemScreenshot(null, "Pictures/Screenshots/"))
     }
 }

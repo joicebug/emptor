@@ -38,7 +38,7 @@ class AccessibilityTreeReader(
 
         val bounds = Rect()
         node.getBoundsInScreen(bounds)
-        if (!bounds.intersect(screen)) return null
+        if (bounds.isEmpty || !bounds.intersect(screen)) return null
 
         val cls = retain(node.className)
         val vid = retain(node.viewIdResourceName)

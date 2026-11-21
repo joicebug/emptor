@@ -55,17 +55,18 @@ class SystemScreenshotObserver(private val resolver: ContentResolver) {
         val date = MediaStore.MediaColumns.DATE_ADDED
         val owner = MediaStore.MediaColumns.OWNER_PACKAGE_NAME
         val pending = MediaStore.MediaColumns.IS_PENDING
+        // Filtering on OWNER_PACKAGE_NAME in SQL can hide other apps' rows in MediaProvider.
         return resolver.query(
-            IMAGES, arrayOf(id, volume, path, date),
-            "$owner = ? AND $pending = 0 AND $date >= ?", arrayOf(SYSTEM_UI, epochSeconds.toString()),
+            IMAGES, arrayOf(id, volume, owner, path, date),
+            "$pending = 0 AND $date >= ?", arrayOf(epochSeconds.toString()),
             "$date ASC, $id ASC",
         )?.use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
-                    if (!isScreenshotDirectory(cursor.getString(2))) continue
+                    if (!isSystemScreenshot(cursor.getString(2), cursor.getString(3))) continue
                     val volumeName = cursor.getString(1) ?: continue
                     val collection = MediaStore.Images.Media.getContentUri(volumeName)
-                    add(SystemScreenshot(ContentUris.withAppendedId(collection, cursor.getLong(0)), cursor.getLong(3) * 1_000))
+                    add(SystemScreenshot(ContentUris.withAppendedId(collection, cursor.getLong(0)), cursor.getLong(4) * 1_000))
                 }
             }
         }.orEmpty()
@@ -85,5 +86,5 @@ class SystemScreenshotObserver(private val resolver: ContentResolver) {
     }
 }
 
-internal fun isScreenshotDirectory(path: String?): Boolean =
-    path?.split('/')?.any { it.equals("Screenshots", ignoreCase = true) } == true
+internal fun isSystemScreenshot(owner: String?, path: String?): Boolean =
+    owner == SYSTEM_UI && path?.split('/')?.any { it.equals("Screenshots", ignoreCase = true) } == true
