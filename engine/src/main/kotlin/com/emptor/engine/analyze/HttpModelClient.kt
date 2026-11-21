@@ -34,6 +34,28 @@ class HttpModelClient(
         complete(system = prompt, user = "【points】\n$pointsJson\n\n【检索正文】\n$sourcesJson")
 
     private suspend fun complete(system: String, user: String): String = withContext(Dispatchers.IO) {
+        // 截断不是「模型不会写」：推理型模型的思考也吃 max_tokens，预算一满就切半句。
+        // 先按配置跑，真被截断就翻倍重来一次，最多到 MAX_TOKENS_CAP。
+        var budget = config.maxTokens
+        var content: String? = null
+        while (content == null) {
+            content = try {
+                callOnce(system, user, budget)
+            } catch (truncated: Truncated) {
+                if (budget >= MAX_TOKENS_CAP) {
+                    throw EngineFailure(
+                        ErrorCode.SCHEMA_INVALID,
+                        "模型输出被 max_tokens（$budget）截断，未拿到完整 JSON",
+                    )
+                }
+                budget = minOf(budget * 2, MAX_TOKENS_CAP)
+                null
+            }
+        }
+        content
+    }
+
+    private fun callOnce(system: String, user: String, maxTokens: Int): String {
         val payload = JSONObject().apply {
             put("model", config.model)
             put(
@@ -44,7 +66,7 @@ class HttpModelClient(
                 },
             )
             put("temperature", 0)
-            put("max_tokens", config.maxTokens)
+            put("max_tokens", maxTokens)
             if (config.jsonMode) {
                 put("response_format", JSONObject().put("type", "json_object"))
             }
@@ -66,7 +88,7 @@ class HttpModelClient(
             )
         }
 
-        response.use { result ->
+        return response.use { result ->
             val body = result.body?.string().orEmpty()
             if (!result.isSuccessful) {
                 throw EngineFailure(
@@ -84,9 +106,7 @@ class HttpModelClient(
         } catch (broken: Exception) {
             throw EngineFailure(ErrorCode.SCHEMA_INVALID, "模型响应不是 chat/completions 形状：${broken.message}", broken)
         }
-        if (choice.optString("finish_reason") == "length") {
-            throw EngineFailure(ErrorCode.SCHEMA_INVALID, "模型输出被 max_tokens 截断，未拿到完整 JSON")
-        }
+        if (choice.optString("finish_reason") == "length") throw Truncated()
         val content = choice.optJSONObject("message")?.optString("content").orEmpty()
         if (content.isBlank()) {
             throw EngineFailure(ErrorCode.SCHEMA_INVALID, "模型返回空内容")
@@ -94,7 +114,11 @@ class HttpModelClient(
         return content
     }
 
+    /** finish_reason=length 的内部信号，由 [complete] 决定是否翻倍重试。 */
+    private class Truncated : Exception()
+
     private companion object {
+        const val MAX_TOKENS_CAP = 32768
         val JSON = "application/json; charset=utf-8".toMediaType()
 
         fun defaultClient(config: ModelConfig): OkHttpClient = OkHttpClient.Builder()
