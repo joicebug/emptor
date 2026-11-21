@@ -47,6 +47,10 @@ class MainActivity : ComponentActivity() {
                 materialsViewModel, sessionViewModel)
         }
         if (savedInstanceState == null) handleIncoming(intent)
+        if (savedInstanceState == null && sessionViewModel.ui.value.sessionId.isNullOrBlank()) {
+            // 冷启自动接回上一次交易，避免一进来就停在「还没有开始的交易」。
+            sessionViewModel.restoreSavedSession()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

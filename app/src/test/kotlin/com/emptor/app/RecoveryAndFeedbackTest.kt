@@ -93,7 +93,7 @@ class RecoveryAndFeedbackTest {
 
             session.restoreSavedSession()
             assertEquals("ses-1", active.id.value)
-            assertTrue(session.ui.value.sessionNotice!!.contains("核对"))
+            assertNull(session.ui.value.sessionNotice)
 
             val materials = MaterialsViewModel(engine, active, FeatureEvents(), journal)
             assertEquals("job-1", materials.ui.value.recoverableJob?.jobId)

@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.sp
 /** 杂志编辑式视觉系统：轻盈、留白、有强弱对照；不改变已有 Dock 的视觉 Token。 */
 object EditPalette {
     val Ink = Color(0xFF242321)
-    val Subtext = Color(0xFF77716D)
+    val Subtext = Color(0xFF5F5A55)
     val Butter = Color(0xFFFFE9AD)
     val Lilac = Color(0xFFECE4F8)
     val Peach = Color(0xFFF8DCD0)
@@ -43,14 +43,15 @@ val EditRound = RoundedCornerShape(24.dp)
 val EditSmallRound = RoundedCornerShape(15.dp)
 
 @Composable
-fun EditEyebrow(text: String, color: Color = EditPalette.Coral) {
-    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontSize = 11.sp,
-        fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp, color = color)
+fun EditEyebrow(text: String, color: Color = EditPalette.Subtext) {
+    // 英文眉标对中文读者是噪音，统一不渲染；保留调用点便于以后需要时恢复。
+    @Suppress("UNUSED_PARAMETER", "UNUSED_EXPRESSION")
+    text
 }
 
 @Composable
 fun EditHeadline(text: String, modifier: Modifier = Modifier, color: Color = EditPalette.Ink) {
-    Text(text, modifier = modifier, color = color, fontSize = 31.sp, lineHeight = 38.sp,
+    Text(text, modifier = modifier, color = color, fontSize = 28.sp, lineHeight = 35.sp,
         fontWeight = FontWeight.Normal, fontFamily = FontFamily.Serif)
 }
 

@@ -221,7 +221,7 @@ fun FeatureSidebar(
                     }
                     Text(
                         feature + "  /  " + (items.firstOrNull { it.id == selectedId }?.title ?: ""),
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         color = EditPalette.Subtext,
                         maxLines = 1,
                     )

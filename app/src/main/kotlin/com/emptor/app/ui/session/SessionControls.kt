@@ -53,8 +53,6 @@ fun SessionControls(
         Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
             EditEyebrow("CURRENT TRANSACTION", EditPalette.Forest)
             EditHeadline("会话")
-            Text("一笔交易对应一个会话，由你决定何时开始。",
-                color = EditPalette.Subtext, fontSize = 13.sp)
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -83,7 +81,7 @@ fun SessionControls(
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             CalmSection("新建交易会话")
-            Text("每笔交易独立记录，退出 App 不代表这笔交易已结束。",
+            Text("一笔交易一个会话，退出 App 不会结束它。",
                 color = EditPalette.Subtext, fontSize = 12.sp)
             OutlinedTextField(
                 value = title, onValueChange = { title = it },
