@@ -98,7 +98,7 @@ class SessionViewModel(
         journal.saveSession(sessionId)
         mutableUi.value = SessionUiState(
             sessionId = sessionId,
-            sessionNotice = "已载入本机保存的会话编号，请到材料或决策页核对是否仍可访问。",
+            sessionNotice = null,
             recoverableSessionId = suggestedPreviousSession(sessionId),
         )
     }

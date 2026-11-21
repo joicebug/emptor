@@ -82,7 +82,7 @@ fun HomeScreen(
                 item {
                     CalmNote(
                         "当前没有待确认事项",
-                        "材料核验分析暂未接通，目前没有可展示的确认点；没有提示不代表交易一定安全。",
+                        "补充材料后，这里会列出要先问清的事。",
                     )
                 }
                 item { EditAction("添加交易材料", onAddMaterial, Modifier.fillMaxWidth()) }
