@@ -31,7 +31,7 @@
 
 ## 当前 v0.7 协作占位（替代旧 Fixture 默认展示）
 本地 D 仍是旧版四方法 EngineApi；A 本地调试用 app/.local-debug/engine-api/EngineApi.kt 镜像九方法签名，正式构建仍须使用 D 的源模块。
-MainActivity 现默认注入 AwaitingEngineApi，并且不设置演示 sessionId。进入 App 不再展示二手相机三条确认点、三份材料或虚假会话；仅显示“由 A/B/C/D 组负责添加”的协作占位和设计页面导航。
+MainActivity 现默认注入 AwaitingEngineApi，并且不设置演示 sessionId。进入 App 不再展示示例 fixture 的三条确认点（相机场景）、三份材料或虚假会话；仅显示“由 A/B/C/D 组负责添加”的协作占位和设计页面导航。
 旧 FixtureEngineApi 仅保留在代码中，供隔离测试使用，不再是默认数据源；设计预览使用独立 DesignPage 导航，绝不伪造 ConfirmPoint、MaterialInfo、jobId。参见 [A_FRONTEND_COMPLETENESS.md](A_FRONTEND_COMPLETENESS.md)。
 真实材料提交与读屏还需 C/D 接通；界面仍明确提示未接入。
 

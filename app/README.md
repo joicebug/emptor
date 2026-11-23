@@ -100,7 +100,7 @@
 - **视觉**：Instagram 式杂志编辑排版：衬线标题、奶油黄/丁香紫/暖桃/薄荷绿拼贴、不对称双栏、混合字号与照片墙式材料卡。顶栏使用用户提供的透明购物袋放大镜 Logo，图标及「交易有据」在屏幕顶部正中固定显示（`res/drawable-nodpi/emptor_logo.webp`）；页面重排但没有改动 `navigation/BottomDock.kt` 或 `navigation/LiquidGlass.kt`，原有 Liquid Glass 外观、拖动与实时背景采样保留。
 - **真正联动**：决策 → 详情 → 原文；详情反馈调用 D 的 `recordAction` 后刷新待确认清单；材料列表调用 `getMaterials` 且可看整图；材料/会话/决策支持跨模块快速跳转；提交后通过 `getJobStatus` 追踪任务（在正式 D 可用时）。
 - **最新接口目标**：按 GitHub `origin/main`（2026-11-12）《项目约定》v0.4 的 **九方法 EngineApi**，统一 `EngineResult`，材料改 `SubmitItem`，确认点带 `status`，摘要带 `hasMore`。当前工作分支 D 文件尚未同步，上述新类型的本机调试镜像放在忽略目录 `app/.local-debug/engine-api/`，不修改 D 的源码或契约。
-- **演示边界**：`FixtureEngineApi` 只对仓库二手相机 Fixture 做内存反馈/演示会话；真实材料上传和读屏必须等 D/C 接入，Demo 明确回 `E_NOT_CONNECTED`，不伪造上传任务或授权。正式工程整合时必须使用 D 的最新 `engine/api/EngineApi.kt`。
+- **演示边界**：`FixtureEngineApi` 只对仓库的示例 Fixture（二手相机场景，产品不限品类）做内存反馈/演示会话；真实材料上传和读屏必须等 D/C 接入，Demo 明确回 `E_NOT_CONNECTED`，不伪造上传任务或授权。正式工程整合时必须使用 D 的最新 `engine/api/EngineApi.kt`。
 - **设计及交互说明**：见 [docs/INS_EDITORIAL_V1.md](docs/INS_EDITORIAL_V1.md)。
 - **交付完整度核查**：见 [docs/A_FRONTEND_COMPLETENESS.md](docs/A_FRONTEND_COMPLETENESS.md)；页面原型已能演示，但正式 D/C 对接、读屏、真实提交和任务进度尚未端到端验收。
 
@@ -166,7 +166,7 @@ app/src/main/kotlin/com/emptor/app/
 
 ## 已完成的 A 本地功能骨架
 
-1. 已用官方二手相机 Fixture（3 条确认点）实现首页、详情和原图高亮；错误态/空态在 A 的 Fixture 中可切换。
+1. 已用官方示例 Fixture（二手相机场景，3 条确认点）实现首页、详情和原图高亮；错误态/空态在 A 的 Fixture 中可切换。
 2. 选图、系统分享、粘贴和直接输入文字均转换为 v0.4 `SubmitItem`；D 未接入时报错，不伪造 jobId。
 3. 新建演示会话通过 FixtureEngineApi 的 `createSession` 返回 ID；读屏通过正式 `setScreenRead` 请求，未接 C 时明确报错。材料墙来自 `getMaterials`，确认点动作通过 `recordAction` 更新 Fixture 内存状态。
 4. 包名 `com.emptor.app`，旧原型接口模型没有迁移为另一套正式接口。

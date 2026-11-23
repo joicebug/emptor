@@ -36,7 +36,7 @@
 
 ## 上一版默认展示（v0.7）
 
-- **不再自动加载测试交易**：MainActivity 默认注入 AwaitingEngineApi，initialSessionId=null。没有测试会话编号、三条二手相机确认点或三份假材料；所有业务方法在 D/C 未接通时明确返回 E_NOT_CONNECTED。
+- **不再自动加载测试交易**：MainActivity 默认注入 AwaitingEngineApi，initialSessionId=null。没有测试会话编号、示例 fixture 的三条确认点（相机场景）或三份假材料；所有业务方法在 D/C 未接通时明确返回 E_NOT_CONNECTED。
 - **正式 Fixture 保留在源码供测试**：FixtureEngineApi 与 contracts/fixtures 没有删除，但生产启动流程不再使用它们；A 的设计页面不冒充后端真实数据。
 - **品牌与 Dock（v0.9 更新）**：透明 Logo 只在滚到页面顶端后继续下拉时出现，松手自动隐藏；名称与固定顶栏移除。Liquid Glass Dock 源文件不修改。
 - **页面可达**：通过决策首页“页面设计入口”、材料页“材料页面预览”、会话页“相关页面设计入口”进入所有设计子页面。界面原有布局继续使用 INS Editorial 的配色和排版。

@@ -119,7 +119,7 @@ python tools\check_contracts.py
 |---|---|
 | 四段工作区 | ✅ 已划分，说明在 `team/*` |
 | 四个接口契约 | ✅ schema ＋ fixture 已冻结（v1.0） |
-| 演示 fixture | ✅ 三份材料 + 3 个确认点（二手相机场景） |
+| 演示 fixture | ✅ 三份材料 + 3 个确认点（示例用二手相机，产品不限品类） |
 | 提示词 | 🟡 只有骨架与 TODO，B 接手 |
 | Android 工程 | ✅ 四模块已建；本机 `:app:assembleDebug` 通过（2026-11-12，APK 24 MB，`assets/prompts/*` 已打进包）；装模拟器/真机验收见 `docs/plan/工程初始化.md` §8 |
 | 契约层数据类 | 🟡 `contracts-kotlin` 已建空模块，四接口数据类第二步迁入（`待决问题.md` P14） |
