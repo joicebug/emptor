@@ -63,7 +63,22 @@ switch ($Command.ToLower()) {
         Assert-Device
         $apk = $Arg1
         if (-not $apk) {
-            $apk = Join-Path $repo "app\build\outputs\apk\debug\app-debug.apk"
+            # 按 ABI 分包后没有 app-debug.apk 了（P20）：
+            # 先读设备的 ro.product.cpu.abi，再选 arm64-v8a / x86_64 的包。
+            $abi = (Invoke-Adb @("shell", "getprop", "ro.product.cpu.abi") | Out-String).Trim()
+            $outDir = Join-Path $repo "app\build\outputs\apk\debug"
+            $candidates = @()
+            if ($abi -match "arm64") { $candidates += "app-arm64-v8a-debug.apk" }
+            elseif ($abi -match "x86_64") { $candidates += "app-x86_64-debug.apk" }
+            $candidates += "app-debug.apk"   # 万一又切回整包，仍能装
+            foreach ($name in $candidates) {
+                $candidate = Join-Path $outDir $name
+                if (Test-Path $candidate) { $apk = $candidate; break }
+            }
+            if (-not $apk) {
+                throw "找不到与设备 ABI（$abi）匹配的 APK：$outDir\（先构建 :app:assembleDebug）"
+            }
+            "设备 ABI：$abi"
         }
         if (-not (Test-Path $apk)) { throw "找不到 APK：$apk（先构建 :app:assembleDebug）" }
         "安装 $apk"

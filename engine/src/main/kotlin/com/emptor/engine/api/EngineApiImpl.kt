@@ -225,7 +225,9 @@ class EngineApiImpl(
 
     /**
      * A 唯一能写的地方。立刻返回 jobId；材料在 [scope] 里落盘，A 用 [getJobStatus] 轮询。
-     * `DONE` 的含义到此为止是「材料全部入库」，分析接进来之后才会前移。
+     *
+     * `DONE` 的口径（P18，2026-11-22 前移）：接了 [Pipeline] 时 = ②–⑤ 都跑完、确认点可读；
+     * 没接时（离线/单测）仍只是「材料全部入库」——两条分支都在 [runIngestLocked] 里。
      */
     override suspend fun submitMaterials(sessionId: String, items: List<SubmitItem>): EngineResult<String> {
         val job = try {

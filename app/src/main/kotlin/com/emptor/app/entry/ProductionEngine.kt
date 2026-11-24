@@ -16,6 +16,7 @@ import com.emptor.engine.api.EngineApiImpl
 import com.emptor.engine.api.UriReader
 import com.emptor.engine.compare.CompareService
 import com.emptor.engine.compare.ConfirmRules
+import com.emptor.engine.config.ModelConfigStore
 import com.emptor.engine.outbound.HttpPageFetcher
 import com.emptor.engine.pipeline.Pipeline
 import com.emptor.engine.privacy.OutboundMasker
@@ -77,7 +78,9 @@ internal fun createProductionEngine(context: Context): EngineApi {
         },
     )
 
-    val config = ModelConfig.fromBuildConfig()
+    // P31：设置页填的运行期配置优先，没有再退回打包时的 BuildConfig。
+    // 两者都没有就是离线包（只跑 ① 落盘 + ② 建 View）。
+    val config = ModelConfigStore(app).load() ?: ModelConfig.fromBuildConfig()
     if (config == null) {
         // 离线包：只有 ① 落盘 + ② 建 View。不假装分析过。
         val viewOnly = Pipeline(
