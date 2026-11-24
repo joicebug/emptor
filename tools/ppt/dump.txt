@@ -1,0 +1,694 @@
+size: 12192000 x 6858000 EMU (13.33 x 7.50 in)
+slides: 17
+layouts: ['Title Slide', 'Section Header', 'Title and Body', 'Title and Two Column', 'Title and One Column', 'Blank']
+====================================================================================================
+
+### Slide 1  layout=Blank
+  - [AUTO_SHAPE (1)] name='青柠色标记' box=0.83,0.94 0.35x0.05
+  - [AUTO_SHAPE (1)] name='课程' box=0.83,1.16 5.73x0.30
+      lvl0 sz={16.5} | 密码学课程汇报
+  - [AUTO_SHAPE (1)] name='主标题' box=0.76,1.95 6.94x0.30
+      lvl0 sz={84.0} | 交易有据
+  - [AUTO_SHAPE (1)] name='副标题' box=0.83,3.61 6.75x0.30
+      lvl0 sz={32.25} | 让买前追问有出处
+  - [AUTO_SHAPE (1)] name='项目定位' box=0.85,4.65 6.67x0.30
+      lvl0 sz={18.75} | 面向全品类的购物决策助手
+  - [AUTO_SHAPE (1)] name='材料轮廓一' box=8.26,2.00 3.14x3.50
+  - [AUTO_SHAPE (1)] name='材料轮廓二' box=8.58,1.68 3.15x3.50
+  - [AUTO_SHAPE (1)] name='材料正面' box=8.91,1.34 3.15x3.50
+  - [AUTO_SHAPE (1)] name='文档标记' box=9.26,1.77 0.47x0.07
+  - [AUTO_SHAPE (1)] name='文档线一' box=9.26,2.34 2.30x0.09
+  - [AUTO_SHAPE (1)] name='文档线二' box=9.26,2.74 1.85x0.09
+  - [AUTO_SHAPE (1)] name='文档线三' box=9.26,3.14 2.15x0.09
+  - [AUTO_SHAPE (1)] name='圆形焦点外环' box=10.34,3.66 1.21x0.81
+  - [AUTO_SHAPE (1)] name='圆形焦点内点' box=10.82,3.94 0.25x0.25
+  - [AUTO_SHAPE (1)] name='页脚分隔线' box=0.83,6.77 11.71x0.01
+  - [AUTO_SHAPE (1)] name='参赛信息' box=0.83,6.95 10.42x0.30
+      lvl0 sz={12.0} | 第二十届全国大学生软件创新大赛 · 赛题 2
+  - [AUTO_SHAPE (1)] name='页码' box=12.08,6.94 0.44x0.30
+      lvl0 sz={12.75} | 01
+  NOTES: 建议用时 20 秒  ·  00:00–00:20
+
+大家好，我们汇报的项目叫「交易有据」。网购时，一条「包安装」看起来很明确，等你去找客服、翻报价单，才发现说法可能对不上。这个项目帮买家在付款前理清还要问什么，并带着原话去问。
+
+来源
+https://github.com/joicebug/emptor/blob/c70553a56972cf01520f77e193a3c708bfca6b75/README.md
+https://github.com/joicebug/emptor/blob/c70553a56972cf01520f77e193a3c708bfca6b75/docs/plan/%E9%A1%B9%E7%9B%AE%E7%BA%A6%E5%AE%9A.docx
+
+### Slide 2  layout=Blank
+  - [AUTO_SHAPE (1)] name='' box=0.79,0.51 0.39x0.04
+  - [AUTO_SHAPE (1)] name='交易有据' box=1.31,0.41 10.94x0.27
+      lvl0 sz={12.0} | 交易有据
+  - [AUTO_SHAPE (1)] name='Slide title' box=0.79,0.79 11.75x0.69
+      lvl0 sz={35.25} | 汇报目录
+  - [AUTO_SHAPE (1)] name='' box=0.79,6.85 11.75x0.01
+  - [AUTO_SHAPE (1)] name='02' box=11.98,6.96 0.56x0.26
+      lvl0 sz={11.25} | 02
+  - [AUTO_SHAPE (1)] name='' box=0.79,2.70 11.75x0.01
+  - [AUTO_SHAPE (1)] name='01' box=1.02,1.98 0.70x0.48
+      lvl0 sz={22.5} | 01
+  - [AUTO_SHAPE (1)] name='市场调研' box=1.86,1.94 4.42x0.54
+      lvl0 sz={24.75} | 市场调研
+  - [AUTO_SHAPE (1)] name='为什么做' box=6.35,1.99 5.09x0.43
+      lvl0 sz={15.75} | 为什么做
+  - [AUTO_SHAPE (1)] name='03–04' box=11.40,1.97 0.89x0.45
+      lvl0 sz={15.0} | 03–04
+  - [AUTO_SHAPE (1)] name='' box=0.79,3.69 11.75x0.01
+  - [AUTO_SHAPE (1)] name='02' box=1.02,2.97 0.70x0.48
+      lvl0 sz={22.5} | 02
+  - [AUTO_SHAPE (1)] name='项目定位与使用流程' box=1.86,2.93 4.42x0.54
+      lvl0 sz={24.75} | 项目定位与使用流程
+  - [AUTO_SHAPE (1)] name='是什么、有什么用' box=6.35,2.98 5.09x0.43
+      lvl0 sz={15.75} | 是什么、有什么用
+  - [AUTO_SHAPE (1)] name='05–07' box=11.40,2.96 0.89x0.45
+      lvl0 sz={15.0} | 05–07
+  - [AUTO_SHAPE (1)] name='' box=0.79,3.76 11.75x0.90
+  - [AUTO_SHAPE (1)] name='03' box=1.02,3.96 0.70x0.48
+      lvl0 sz={22.5} | 03
+  - [AUTO_SHAPE (1)] name='网络安全设计' box=1.86,3.92 4.42x0.54
+      lvl0 sz={24.75} | 网络安全设计
+  - [AUTO_SHAPE (1)] name='材料完整性、隐私、输出校验与凭证' box=6.35,3.97 5.09x0.43
+      lvl0 sz={15.75} | 材料完整性、隐私、输出校验与凭证
+  - [AUTO_SHAPE (1)] name='08–13' box=11.40,3.95 0.89x0.45
+      lvl0 sz={15.0} | 08–13
+  - [AUTO_SHAPE (1)] name='' box=0.79,5.67 11.75x0.01
+  - [AUTO_SHAPE (1)] name='04' box=1.02,4.95 0.70x0.48
+      lvl0 sz={22.5} | 04
+  - [AUTO_SHAPE (1)] name='总结' box=1.86,4.91 4.42x0.54
+      lvl0 sz={24.75} | 总结
+  - [AUTO_SHAPE (1)] name='买家带走什么' box=6.35,4.96 5.09x0.43
+      lvl0 sz={15.75} | 买家带走什么
+  - [AUTO_SHAPE (1)] name='14–15' box=11.40,4.94 0.89x0.45
+      lvl0 sz={15.0} | 14–15
+  - [AUTO_SHAPE (1)] name='附录  ·  实测复现与资料来源' box=1.02,5.98 9.48x0.39
+      lvl0 sz={13.5} | 附录  ·  实测复现与资料来源
+  - [AUTO_SHAPE (1)] name='16–17' box=11.40,5.98 0.89x0.39
+      lvl0 sz={13.5} | 16–17
+  NOTES: 建议用时 25 秒  ·  00:20–00:45
+
+今天分四部分。先用三个公开案例说明为什么做，再用一笔净水器订单讲清项目怎么用。接下来用大约四分半钟讲网络安全，依次看材料怎么校验、请求怎么保护、模型结果怎么核对，以及 API Key 怎么保存。最后回到这笔订单。
+
+### Slide 3  layout=Blank
+  - [AUTO_SHAPE (1)] name='' box=0.79,1.07 0.57x0.06
+  - [AUTO_SHAPE (1)] name='第 01 部分' box=0.79,1.48 6.67x0.40
+      lvl0 sz={16.5} | 第 01 部分
+  - [AUTO_SHAPE (1)] name='Section title' box=0.79,2.38 8.54x1.06
+      lvl0 sz={49.5} | 市场调研
+  - [AUTO_SHAPE (1)] name='买家下单前，还有哪些条件需要问清？' box=0.82,3.76 8.75x0.57
+      lvl0 sz={22.5} | 买家下单前，还有哪些条件需要问清？
+  - [AUTO_SHAPE (1)] name='' box=9.58,1.95 2.58x2.85
+  - [AUTO_SHAPE (1)] name='' box=9.84,2.21 2.58x2.85
+  - [AUTO_SHAPE (1)] name='' box=10.11,2.48 2.34x2.65
+  - [AUTO_SHAPE (1)] name='01' box=10.23,2.73 2.08x1.89
+      lvl0 sz={92.25} | 01
+  - [AUTO_SHAPE (1)] name='' box=0.79,6.85 11.75x0.01
+  - [AUTO_SHAPE (1)] name='03' box=11.98,6.96 0.56x0.26
+      lvl0 sz={11.25} | 03
+  NOTES: 建议用时 15 秒  ·  00:45–01:00
+
+先看市场调研。我们挑了三种常见购物情境，想知道公开页面已经说明了哪些条件，买家针对自己的订单还得问什么。
+
+### Slide 4  layout=Blank
+  - [AUTO_SHAPE (1)] name='' box=0.79,0.51 0.39x0.04
+  - [AUTO_SHAPE (1)] name='01  市场调研' box=1.31,0.41 10.94x0.27
+      lvl0 sz={12.0} | 01  市场调研
+  - [AUTO_SHAPE (1)] name='Slide title' box=0.79,0.79 11.75x0.69
+      lvl0 sz={35.25} | 买家容易漏看哪些交易条件？
+  - [AUTO_SHAPE (1)] name='从三个公开案例看，下单前还需要核对什么' box=0.81,1.53 11.69x0.38
+      lvl0 sz={16.5} | 从三个公开案例看，下单前还需要核对什么
+  - [AUTO_SHAPE (1)] name='' box=0.79,6.85 11.75x0.01
+  - [AUTO_SHAPE (1)] name='04' box=11.98,6.96 0.56x0.26
+      lvl0 sz={11.25} | 04
+  - [AUTO_SHAPE (1)] name='公开资料' box=1.03,2.14 3.49x0.36
+      lvl0 sz={13.5} | 公开资料
+  - [AUTO_SHAPE (1)] name='页面上的条件' box=4.88,2.14 3.28x0.36
+      lvl0 sz={13.5} | 页面上的条件
+  - [AUTO_SHAPE (1)] name='下单前要问' box=8.59,2.14 3.54x0.36
+      lvl0 sz={13.5} | 下单前要问
+  - [AUTO_SHAPE (1)] name='' box=0.79,2.58 11.75x0.01
+  - [AUTO_SHAPE (1)] name='小米商城 · 净水器 1A' box=1.03,2.69 3.67x0.62
+      lvl0 sz={18.0} | 小米商城 · 净水器 1A
+  - [AUTO_SHAPE (1)] name='基础安装有范围，配件可能另收费' box=4.88,2.69 3.70x0.62
+      lvl0 sz={15.0} | 基础安装有范围，配件可能另收费
+  - [AUTO_SHAPE (1)] name='安装包到哪一步？' box=8.59,2.69 3.67x0.62
+      lvl0 sz={18.0} | 安装包到哪一步？
+  - [AUTO_SHAPE (1)] name='' box=0.79,3.46 11.75x0.01
+  - [AUTO_SHAPE (1)] name='京东帮助中心 · 价保' box=1.03,3.56 3.67x0.62
+      lvl0 sz={18.0} | 京东帮助中心 · 价保
+  - [AUTO_SHAPE (1)] name='周期和起算点因商品、订单而异' box=4.88,3.56 3.70x0.62
+      lvl0 sz={15.0} | 周期和起算点因商品、订单而异
+  - [AUTO_SHAPE (1)] name='这笔订单从哪天起算？' box=8.59,3.56 3.67x0.62
+      lvl0 sz={18.0} | 这笔订单从哪天起算？
+  - [AUTO_SHAPE (1)] name='' box=0.79,4.33 11.75x0.01
+  - [AUTO_SHAPE (1)] name='美团规则中心 · 团购' box=1.03,4.44 3.67x0.62
+      lvl0 sz={18.0} | 美团规则中心 · 团购
+  - [AUTO_SHAPE (1)] name='需要核对有效期、预约及退款' box=4.88,4.44 3.70x0.62
+      lvl0 sz={15.0} | 需要核对有效期、预约及退款
+  - [AUTO_SHAPE (1)] name='约不到时，能退吗？' box=8.59,4.44 3.67x0.62
+      lvl0 sz={18.0} | 约不到时，能退吗？
+  - [AUTO_SHAPE (1)] name='' box=0.79,5.21 11.75x0.01
+  - [AUTO_SHAPE (1)] name='' box=0.79,5.62 11.75x0.62
+  - [AUTO_SHAPE (1)] name='把分散的条款和答复对到同一笔订单，才能问清具体条件。' box=1.02,5.71 11.29x0.46
+      lvl0 sz={18.0} | 把分散的条款和答复对到同一笔订单，才能问清具体条件。
+  - [AUTO_SHAPE (1)] name='3 个公开资料样本 · 2026-11-23 查阅' box=0.81,6.44 11.46x0.25
+      lvl0 sz={11.25} | 3 个公开资料样本 · 2026-11-23 查阅
+  NOTES: 建议用时 45 秒  ·  01:00–01:45
+
+第一行是净水器安装。商品页写了安装服务，但免费范围有边界，额外配件可能收费，买家要问的是「我家这种情况包到哪一步」。第二行是京东价保，周期要看商品，起算点也跟订单类型有关。第三行是团购，能不能按时预约、约不上怎么退，得结合具体团购条款看。我们用这三个公开材料样本梳理问题类型。共同点是规则虽然能查到，买家还得把它和商品及客服答复对到自己这笔订单上。
+
+来源
+https://www.mi.com/water1a
+https://help.jd.com/user/issue/291-4537.html
+https://rules-center.meituan.com/m/detail/guize/1?activeRule=1
+
+### Slide 5  layout=Blank
+  - [AUTO_SHAPE (1)] name='' box=0.79,1.07 0.57x0.06
+  - [AUTO_SHAPE (1)] name='第 02 部分' box=0.79,1.48 6.67x0.40
+      lvl0 sz={16.5} | 第 02 部分
+  - [AUTO_SHAPE (1)] name='Section title' box=0.79,2.38 8.54x1.06
+      lvl0 sz={49.5} | 项目定位与使用流程
+  - [AUTO_SHAPE (1)] name='几份零散的材料，怎样变成一句可发送的追问？' box=0.82,3.76 8.75x0.57
+      lvl0 sz={22.5} | 几份零散的材料，怎样变成一句可发送的追问？
+  - [AUTO_SHAPE (1)] name='' box=9.58,1.95 2.58x2.85
+  - [AUTO_SHAPE (1)] name='' box=9.84,2.21 2.58x2.85
+  - [AUTO_SHAPE (1)] name='' box=10.11,2.48 2.34x2.65
+  - [AUTO_SHAPE (1)] name='02' box=10.23,2.73 2.08x1.89
+      lvl0 sz={92.25} | 02
+  - [AUTO_SHAPE (1)] name='' box=0.79,6.85 11.75x0.01
+  - [AUTO_SHAPE (1)] name='05' box=11.98,6.96 0.56x0.26
+      lvl0 sz={11.25} | 05
+  NOTES: 建议用时 15 秒  ·  01:45–02:00
+
+有了这类问题，我们把项目做成买前核验助手。下面只看一条使用流程，再看买家最后拿到的那一句话。
+
+### Slide 6  layout=Blank
+  - [AUTO_SHAPE (1)] name='' box=0.79,0.51 0.39x0.04
+  - [AUTO_SHAPE (1)] name='02  项目定位与使用流程' box=1.31,0.41 10.94x0.27
+      lvl0 sz={12.0} | 02  项目定位与使用流程
+  - [AUTO_SHAPE (1)] name='Slide title' box=0.79,0.79 11.75x0.69
+      lvl0 sz={35.25} | 买前核验与决策助手
+  - [AUTO_SHAPE (1)] name='把商品页、聊天记录和报价单整理成有出处的待确认事项。' box=0.81,1.53 11.69x0.38
+      lvl0 sz={16.5} | 把商品页、聊天记录和报价单整理成有出处的待确认事项。
+  - [AUTO_SHAPE (1)] name='' box=0.79,6.85 11.75x0.01
+  - [AUTO_SHAPE (1)] name='06' box=11.98,6.96 0.56x0.26
+      lvl0 sz={11.25} | 06
+  - [AUTO_SHAPE (1)] name='' box=0.81,2.56 2.69x0.04
+  - [AUTO_SHAPE (1)] name='01' box=0.81,2.78 2.48x0.47
+      lvl0 sz={21.0} | 01
+  - [AUTO_SHAPE (1)] name='导入材料' box=0.81,3.35 2.68x0.57
+      lvl0 sz={26.25} | 导入材料
+  - [AUTO_SHAPE (1)] name='截图或文字' box=0.81,4.07 2.68x0.38
+      lvl0 sz={18.0} | 截图或文字
+  - [AUTO_SHAPE (1)] name='放进同一笔交易' box=0.81,4.52 2.78x0.44
+      lvl0 sz={16.5} | 放进同一笔交易
+  - [AUTO_SHAPE (1)] name='' box=3.46,3.51 0.25x0.18
+  - [AUTO_SHAPE (1)] name='' box=3.81,2.56 2.69x0.04
+  - [AUTO_SHAPE (1)] name='02' box=3.81,2.78 2.48x0.47
+      lvl0 sz={21.0} | 02
+  - [AUTO_SHAPE (1)] name='整理信息' box=3.81,3.35 2.68x0.57
+      lvl0 sz={26.25} | 整理信息
+  - [AUTO_SHAPE (1)] name='提取文字' box=3.81,4.07 2.68x0.38
+      lvl0 sz={18.0} | 提取文字
+  - [AUTO_SHAPE (1)] name='保留可回看的出处' box=3.81,4.52 2.78x0.44
+      lvl0 sz={16.5} | 保留可回看的出处
+  - [AUTO_SHAPE (1)] name='' box=6.46,3.51 0.25x0.18
+  - [AUTO_SHAPE (1)] name='' box=6.81,2.56 2.69x0.04
+  - [AUTO_SHAPE (1)] name='03' box=6.81,2.78 2.48x0.47
+      lvl0 sz={21.0} | 03
+  - [AUTO_SHAPE (1)] name='核对说法' box=6.81,3.35 2.68x0.57
+      lvl0 sz={26.25} | 核对说法
+  - [AUTO_SHAPE (1)] name='找冲突和遗漏' box=6.81,4.07 2.68x0.38
+      lvl0 sz={18.0} | 找冲突和遗漏
+  - [AUTO_SHAPE (1)] name='关键字段由规则比对' box=6.81,4.52 2.78x0.44
+      lvl0 sz={16.5} | 关键字段由规则比对
+  - [AUTO_SHAPE (1)] name='' box=9.46,3.51 0.25x0.18
+  - [AUTO_SHAPE (1)] name='' box=9.81,2.56 2.69x0.04
+  - [AUTO_SHAPE (1)] name='04' box=9.81,2.78 2.48x0.47
+      lvl0 sz={21.0} | 04
+  - [AUTO_SHAPE (1)] name='生成问法' box=9.81,3.35 2.68x0.57
+      lvl0 sz={26.25} | 生成问法
+  - [AUTO_SHAPE (1)] name='查看待确认项' box=9.81,4.07 2.68x0.38
+      lvl0 sz={18.0} | 查看待确认项
+  - [AUTO_SHAPE (1)] name='复制问法或回查原文' box=9.81,4.52 2.78x0.44
+      lvl0 sz={16.5} | 复制问法或回查原文
+  - [AUTO_SHAPE (1)] name='' box=0.79,5.64 11.75x0.62
+  - [AUTO_SHAPE (1)] name='买家先看到该问什么，点开就能核对原文。' box=1.02,5.72 11.29x0.46
+      lvl0 sz={18.0} | 买家先看到该问什么，点开就能核对原文。
+  NOTES: 建议用时 35 秒  ·  02:00–02:35
+
+使用时，先把商品页、聊天记录和报价单作为截图或文字导进同一笔交易。系统整理出可引用的文字，并保留出处。接着核对不同材料里的说法，找出有冲突、遗漏或还不够明确的条件。最后把需要确认的事项排给买家，每条给一句可以复制的问法，也能点回原文看上下文。这个流程同样适用于需要先付款的服务订单。
+
+来源
+https://github.com/joicebug/emptor/blob/c70553a56972cf01520f77e193a3c708bfca6b75/README.md
+https://github.com/joicebug/emptor/blob/c70553a56972cf01520f77e193a3c708bfca6b75/contracts/README.md
+https://github.com/joicebug/emptor/blob/c70553a56972cf01520f77e193a3c708bfca6b75/docs/plan/%E9%A1%B9%E7%9B%AE%E7%BA%A6%E5%AE%9A.docx
+
+### Slide 7  layout=Blank
+  - [AUTO_SHAPE (1)] name='' box=0.79,0.51 0.39x0.04
+  - [AUTO_SHAPE (1)] name='02  项目定位与使用流程' box=1.31,0.41 10.94x0.27
+      lvl0 sz={12.0} | 02  项目定位与使用流程
+  - [AUTO_SHAPE (1)] name='Slide title' box=0.79,0.79 11.75x0.69
+      lvl0 sz={35.25} | 买净水器时，先问清安装费
+  - [AUTO_SHAPE (1)] name='课堂示例 · 一笔订单的三份材料' box=0.81,1.53 11.69x0.38
+      lvl0 sz={16.5} | 课堂示例 · 一笔订单的三份材料
+  - [AUTO_SHAPE (1)] name='' box=0.79,6.85 11.75x0.01
+  - [AUTO_SHAPE (1)] name='07' box=11.98,6.96 0.56x0.26
+      lvl0 sz={11.25} | 07
+  - [AUTO_SHAPE (1)] name='' box=0.79,2.35 3.81x1.31
+  - [AUTO_SHAPE (1)] name='商品页' box=1.02,2.56 3.38x0.36
+      lvl0 sz={14.25} | 商品页
+  - [AUTO_SHAPE (1)] name='¥1,799 包安装' box=1.02,2.98 3.38x0.52
+      lvl0 sz={22.5} | ¥1,799 包安装
+  - [AUTO_SHAPE (1)] name='' box=4.76,2.35 3.81x1.31
+  - [AUTO_SHAPE (1)] name='客服聊天' box=4.99,2.56 3.38x0.36
+      lvl0 sz={14.25} | 客服聊天
+  - [AUTO_SHAPE (1)] name='上门安装另收费' box=4.99,2.98 3.38x0.52
+      lvl0 sz={22.5} | 上门安装另收费
+  - [AUTO_SHAPE (1)] name='' box=8.73,2.35 3.81x1.31
+  - [AUTO_SHAPE (1)] name='报价单' box=8.96,2.56 3.38x0.36
+      lvl0 sz={14.25} | 报价单
+  - [AUTO_SHAPE (1)] name='安装费一栏空着' box=8.96,2.98 3.38x0.52
+      lvl0 sz={22.5} | 安装费一栏空着
+  - [AUTO_SHAPE (1)] name='' box=0.79,4.14 11.75x0.01
+  - [AUTO_SHAPE (1)] name='待确认   安装是否包含在总价内' box=0.79,4.32 11.75x0.54
+      lvl0 sz={18.75} | 待确认   安装是否包含在总价内
+  - [AUTO_SHAPE (1)] name='' box=0.79,5.09 11.75x1.08
+  - [AUTO_SHAPE (1)] name='1,799 元包含上门安装吗？哪些项目还要另外收费？' box=1.03,5.33 11.25x0.58
+      lvl0 sz={26.25} | 1,799 元包含上门安装吗？哪些项目还要另外收费？
+  NOTES: 建议用时 40 秒  ·  02:35–03:15
+
+看一个课堂示例。商品页写着一千七百九十九元包安装，客服说上门安装另收费，报价单又把安装费留空。这里先核对两处说法是不是同一项服务。比如商品页说的可能是基础安装，客服说的可能是额外上门或配件。这时系统把分歧和出处放到一起，给买家一句话。「一千七百九十九元包含上门安装吗？哪些项目还要另外收费？」买家直接发给客服，就能把问题问到这笔订单上。
+
+来源
+https://github.com/joicebug/emptor/blob/c70553a56972cf01520f77e193a3c708bfca6b75/docs/plan/%E9%A1%B9%E7%9B%AE%E7%BA%A6%E5%AE%9A.docx
+
+### Slide 8  layout=Blank
+  - [AUTO_SHAPE (1)] name='' box=0.79,1.07 0.57x0.06
+  - [AUTO_SHAPE (1)] name='第 03 部分' box=0.79,1.48 6.67x0.40
+      lvl0 sz={16.5} | 第 03 部分
+  - [AUTO_SHAPE (1)] name='Section title' box=0.79,2.38 8.54x1.06
+      lvl0 sz={49.5} | 网络安全设计
+  - [AUTO_SHAPE (1)] name='从材料导入到结果展示，每一步怎样核验？' box=0.82,3.76 8.75x0.57
+      lvl0 sz={22.5} | 从材料导入到结果展示，每一步怎样核验？
+  - [AUTO_SHAPE (1)] name='' box=9.58,1.95 2.58x2.85
+  - [AUTO_SHAPE (1)] name='' box=9.84,2.21 2.58x2.85
+  - [AUTO_SHAPE (1)] name='' box=10.11,2.48 2.34x2.65
+  - [AUTO_SHAPE (1)] name='03' box=10.23,2.73 2.08x1.89
+      lvl0 sz={92.25} | 03
+  - [AUTO_SHAPE (1)] name='' box=0.79,6.85 11.75x0.01
+  - [AUTO_SHAPE (1)] name='08' box=11.98,6.96 0.56x0.26
+      lvl0 sz={11.25} | 08
+  NOTES: 建议用时 20 秒  ·  03:15–03:35
+
+刚才那一句追问，需要核对材料和模型给出的线索。接下来重点看这条链路上的四件事。怎样查原件有没有变化，怎样控制发给模型的信息，怎样核对模型给出的引用，以及怎样保存模型的接入凭证。
+
+### Slide 9  layout=Blank
+  - [AUTO_SHAPE (1)] name='' box=0.79,0.51 0.39x0.04
+  - [AUTO_SHAPE (1)] name='03  网络安全设计' box=1.31,0.41 10.94x0.27
+      lvl0 sz={12.0} | 03  网络安全设计
+  - [AUTO_SHAPE (1)] name='Slide title' box=0.79,0.79 11.75x0.69
+      lvl0 sz={35.25} | SHA-256 校验与同会话去重
+  - [AUTO_SHAPE (1)] name='对文件原始字节计算 256 位摘要，保存后可重算比对。' box=0.81,1.53 11.69x0.38
+      lvl0 sz={16.5} | 对文件原始字节计算 256 位摘要，保存后可重算比对。
+  - [AUTO_SHAPE (1)] name='' box=0.79,6.85 11.75x0.01
+  - [AUTO_SHAPE (1)] name='09' box=11.98,6.96 0.56x0.26
+      lvl0 sz={11.25} | 09
+  - [AUTO_SHAPE (1)] name='第 1 次' box=0.96,2.50 1.09x0.50
+      lvl0 sz={14.25} | 第 1 次
+  - [AUTO_SHAPE (1)] name='商品页' box=2.10,2.50 2.29x0.50
+      lvl0 sz={18.0} | 商品页
+  - [AUTO_SHAPE (1)] name='db88d79c…31501c' box=4.40,2.50 2.58x0.50
+      lvl0 sz={16.5} | db88d79c…31501c
+  - [AUTO_SHAPE (1)] name='新增' box=7.12,2.50 0.89x0.50
+      lvl0 sz={16.5} | 新增
+  - [AUTO_SHAPE (1)] name='' box=0.79,3.09 7.50x0.01
+  - [AUTO_SHAPE (1)] name='第 2 次' box=0.96,3.28 1.09x0.50
+      lvl0 sz={14.25} | 第 2 次
+  - [AUTO_SHAPE (1)] name='客服聊天' box=2.10,3.28 2.29x0.50
+      lvl0 sz={18.0} | 客服聊天
+  - [AUTO_SHAPE (1)] name='b36a94b7…9476e0' box=4.40,3.28 2.58x0.50
+      lvl0 sz={16.5} | b36a94b7…9476e0
+  - [AUTO_SHAPE (1)] name='新增' box=7.12,3.28 0.89x0.50
+      lvl0 sz={16.5} | 新增
+  - [AUTO_SHAPE (1)] name='' box=0.79,3.88 7.50x0.01
+  - [AUTO_SHAPE (1)] name='' box=0.79,3.98 7.50x0.67
+  - [AUTO_SHAPE (1)] name='第 3 次' box=0.96,4.06 1.09x0.50
+      lvl0 sz={14.25} | 第 3 次
+  - [AUTO_SHAPE (1)] name='重复交商品页' box=2.10,4.06 2.29x0.50
+      lvl0 sz={18.0} | 重复交商品页
+  - [AUTO_SHAPE (1)] name='db88d79c…31501c' box=4.40,4.06 2.58x0.50
+      lvl0 sz={16.5} | db88d79c…31501c
+  - [AUTO_SHAPE (1)] name='复用' box=7.12,4.06 0.89x0.50
+      lvl0 sz={16.5} | 复用
+  - [AUTO_SHAPE (1)] name='' box=8.64,2.39 3.91x2.74
+  - [PICTURE (13)] name='' box=8.74,2.49 3.70x2.53
+      IMAGE (1080, 739)
+  - [AUTO_SHAPE (1)] name='Android 15 模拟器实拍 · 清单局部' box=8.62,5.24 3.93x0.41
+      lvl0 sz={12.75} | Android 15 模拟器实拍 · 清单局部
+  - [AUTO_SHAPE (1)] name='' box=0.79,5.76 11.75x0.62
+  - [AUTO_SHAPE (1)] name='三次提交只留下两条。校验文件变化需要可信的参考摘要。' box=1.02,5.84 11.29x0.46
+      lvl0 sz={18.0} | 三次提交只留下两条。校验文件变化需要可信的参考摘要。
+  NOTES: 建议用时 55 秒  ·  03:35–04:30
+
+材料导入时，引擎对文件的原始字节计算 SHA-256，得到一串固定长度的摘要。在同一个会话里，如果提交的内容对应已经保存的摘要，系统就复用原有条目。请看表里的第一和第三行。第一次导入商品页，第二次导入客服文字，第三次又导入同一份商品页。第一和第三行摘要相同，所以右侧模拟器截图里仍然只有两项。我们也在电脑上重算了摘要，与设备记录一致。之后如果要检查一个文件是否改变，要把当前结果和可信的参考摘要比。它回答的是材料的字节有没有变化，安装到底包不包仍需要向商家确认。
+
+来源
+https://github.com/joicebug/emptor/blob/520698144fc0cf917a2678a3e78a3f147b3f7458/engine/src/main/kotlin/com/emptor/engine/store/MaterialStore.kt
+https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf
+
+### Slide 10  layout=Blank
+  - [AUTO_SHAPE (1)] name='' box=0.79,0.51 0.39x0.04
+  - [AUTO_SHAPE (1)] name='03  网络安全设计' box=1.31,0.41 10.94x0.27
+      lvl0 sz={12.0} | 03  网络安全设计
+  - [AUTO_SHAPE (1)] name='Slide title' box=0.79,0.79 11.75x0.69
+      lvl0 sz={35.25} | 改一个字，摘要会变多少？
+  - [AUTO_SHAPE (1)] name='用二手相机样例观察 SHA-256 的扩散现象' box=0.81,1.53 11.69x0.38
+      lvl0 sz={16.5} | 用二手相机样例观察 SHA-256 的扩散现象
+  - [AUTO_SHAPE (1)] name='' box=0.79,6.85 11.75x0.01
+  - [AUTO_SHAPE (1)] name='10' box=11.98,6.96 0.56x0.26
+      lvl0 sz={11.25} | 10
+  - [AUTO_SHAPE (1)] name='输入变化' box=1.00,2.25 2.73x0.36
+      lvl0 sz={14.25} | 输入变化
+  - [AUTO_SHAPE (1)] name='文件长度' box=3.78,2.25 1.43x0.36
+      lvl0 sz={14.25} | 文件长度
+  - [AUTO_SHAPE (1)] name='摘要（节选）' box=5.38,2.25 3.62x0.36
+      lvl0 sz={14.25} | 摘要（节选）
+  - [AUTO_SHAPE (1)] name='相对原文件' box=9.32,2.25 2.99x0.36
+      lvl0 sz={14.25} | 相对原文件
+  - [AUTO_SHAPE (1)] name='' box=0.79,2.74 11.75x0.01
+  - [AUTO_SHAPE (1)] name='原文件' box=1.00,2.81 2.74x0.65
+      lvl0 sz={18.0} | 原文件
+  - [AUTO_SHAPE (1)] name='57 B' box=3.82,2.81 1.31x0.65
+      lvl0 sz={18.0} | 57 B
+  - [AUTO_SHAPE (1)] name='6155289452c9…90a04e9a' box=5.38,2.81 3.75x0.65
+      lvl0 sz={17.25} | 6155289452c9…90a04e9a
+  - [AUTO_SHAPE (1)] name='基准' box=9.32,2.81 2.97x0.65
+      lvl0 sz={21.0} | 基准
+  - [AUTO_SHAPE (1)] name='' box=0.79,3.54 11.75x0.01
+  - [AUTO_SHAPE (1)] name='改一字  到 → 预' box=1.00,3.61 2.74x0.65
+      lvl0 sz={18.0} | 改一字  到 → 预
+  - [AUTO_SHAPE (1)] name='57 B' box=3.82,3.61 1.31x0.65
+      lvl0 sz={18.0} | 57 B
+  - [AUTO_SHAPE (1)] name='fea5a848c7db…5904a27' box=5.38,3.61 3.75x0.65
+      lvl0 sz={17.25} | fea5a848c7db…5904a27
+  - [AUTO_SHAPE (1)] name='113 / 256 位' box=9.32,3.61 2.97x0.65
+      lvl0 sz={21.0} | 113 / 256 位
+  - [AUTO_SHAPE (1)] name='' box=0.79,4.34 11.75x0.01
+  - [AUTO_SHAPE (1)] name='追加换行  LF' box=1.00,4.42 2.74x0.65
+      lvl0 sz={18.0} | 追加换行  LF
+  - [AUTO_SHAPE (1)] name='58 B' box=3.82,4.42 1.31x0.65
+      lvl0 sz={18.0} | 58 B
+  - [AUTO_SHAPE (1)] name='8adafe0d4695…f8ac2' box=5.38,4.42 3.75x0.65
+      lvl0 sz={17.25} | 8adafe0d4695…f8ac2
+  - [AUTO_SHAPE (1)] name='129 / 256 位' box=9.32,4.42 2.97x0.65
+      lvl0 sz={21.0} | 129 / 256 位
+  - [AUTO_SHAPE (1)] name='' box=0.79,5.15 11.75x0.01
+  - [AUTO_SHAPE (1)] name='' box=0.79,5.75 11.75x0.62
+  - [AUTO_SHAPE (1)] name='对两份摘要逐位异或，数出结果中 1 的个数。' box=1.02,5.83 11.29x0.46
+      lvl0 sz={18.0} | 对两份摘要逐位异或，数出结果中 1 的个数。
+  NOTES: 建议用时 50 秒  ·  04:30–05:20
+
+下面把摘要变化做成一个小实验。基准材料是仓库里一份五十七字节的相机样例。第一组把「到」改成「预」，输入长度还是五十七字节。第二组保留文字，只在末尾增加一个换行，长度变为五十八字节。我们分别把新旧摘要逐位异或，再数结果里有多少个一。请看右侧，改一个字有一百一十三位不同，增加换行有一百二十九位不同。输入的改动很小，摘要变化分布在很多位上，这就是这里要展示的扩散现象。具体差异位数取决于输入，复现实验写在附录备注里。
+
+来源
+https://github.com/joicebug/emptor/blob/c70553a56972cf01520f77e193a3c708bfca6b75/contracts/fixtures/used-camera/texts/mt_0003.txt
+https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf
+
+### Slide 11  layout=Blank
+  - [AUTO_SHAPE (1)] name='' box=0.79,0.51 0.39x0.04
+  - [AUTO_SHAPE (1)] name='03  网络安全设计' box=1.31,0.41 10.94x0.27
+      lvl0 sz={12.0} | 03  网络安全设计
+  - [AUTO_SHAPE (1)] name='Slide title' box=0.79,0.79 11.75x0.69
+      lvl0 sz={35.25} | 模型请求中的隐私保护
+  - [AUTO_SHAPE (1)] name='核对安装费只需要费用原话。先控制发什么，再保护传输。' box=0.81,1.53 11.69x0.38
+      lvl0 sz={16.5} | 核对安装费只需要费用原话。先控制发什么，再保护传输。
+  - [AUTO_SHAPE (1)] name='' box=0.79,6.85 11.75x0.01
+  - [AUTO_SHAPE (1)] name='11' box=11.98,6.96 0.56x0.26
+      lvl0 sz={11.25} | 11
+  - [AUTO_SHAPE (1)] name='' box=0.79,2.29 5.62x1.33
+  - [AUTO_SHAPE (1)] name='' box=6.92,2.29 5.62x1.33
+  - [AUTO_SHAPE (1)] name='设备内原文' box=1.02,2.47 5.05x0.36
+      lvl0 sz={14.25} | 设备内原文
+  - [AUTO_SHAPE (1)] name='准备发送的文本' box=7.15,2.47 5.10x0.36
+      lvl0 sz={14.25} | 准备发送的文本
+  - [AUTO_SHAPE (1)] name='邮箱 user@example.com，安装另收费' box=1.02,2.96 5.16x0.46
+      lvl0 sz={16.5} | 邮箱 user@example.com，安装另收费
+  - [AUTO_SHAPE (1)] name='邮箱 ████████████████，安装另收费' box=7.15,2.96 5.15x0.46
+      lvl0 sz={16.5} | 邮箱 ████████████████，安装另收费
+  - [AUTO_SHAPE (1)] name='' box=6.51,2.91 0.31x0.18
+  - [AUTO_SHAPE (1)] name='' box=0.79,4.04 5.62x0.01
+  - [AUTO_SHAPE (1)] name='端上脱敏' box=0.79,4.19 5.62x0.51
+      lvl0 sz={21.75} | 端上脱敏
+  - [AUTO_SHAPE (1)] name='遮盖命中规则的邮箱和手机号。' box=0.79,4.83 5.62x0.40
+      lvl0 sz={17.25} | 遮盖命中规则的邮箱和手机号。
+  - [AUTO_SHAPE (1)] name='请求发送前再次检查，命中即拦截。' box=0.79,5.27 5.62x0.40
+      lvl0 sz={17.25} | 请求发送前再次检查，命中即拦截。
+  - [AUTO_SHAPE (1)] name='' box=6.92,4.04 5.62x0.01
+  - [AUTO_SHAPE (1)] name='HTTPS 传输' box=6.92,4.19 5.62x0.51
+      lvl0 sz={21.75} | HTTPS 传输
+  - [AUTO_SHAPE (1)] name='用 TLS 认证服务端并加密传输。' box=6.92,4.83 5.62x0.40
+      lvl0 sz={17.25} | 用 TLS 认证服务端并加密传输。
+  - [AUTO_SHAPE (1)] name='服务端仍可读取实际发出的文本。' box=6.92,5.27 5.62x0.40
+      lvl0 sz={17.25} | 服务端仍可读取实际发出的文本。
+  - [AUTO_SHAPE (1)] name='规则可能漏过姓名或地址，示例为说明流程所构造。' box=0.79,6.11 11.75x0.43
+      lvl0 sz={15.0} | 规则可能漏过姓名或地址，示例为说明流程所构造。
+  NOTES: 建议用时 55 秒  ·  05:20–06:15
+
+再看材料离开手机前的隐私保护。核对安装费只需要费用原话。所以左侧收到的文字里虽然有邮箱，右侧准备发送的副本会遮盖命中规则的邮箱，保留「安装另收费」。真正发请求之前还会再扫一次，发现仍有命中的敏感内容就拦住。另一个环节是传输。通过 HTTPS 接入时，TLS 用服务端认证和加密保护传输链路，服务端收到请求后仍然会读到发送的内容。因此我们既要管传输，也要管发什么。姓名和地址有可能漏过规则，这一点决定了脱敏的覆盖范围。屏幕上的邮箱是为了讲解准备的示例。
+
+来源
+https://github.com/joicebug/emptor/blob/520698144fc0cf917a2678a3e78a3f147b3f7458/engine/src/main/kotlin/com/emptor/engine/privacy/Redactor.kt
+https://github.com/joicebug/emptor/blob/520698144fc0cf917a2678a3e78a3f147b3f7458/engine/src/main/kotlin/com/emptor/engine/privacy/OutboundMasker.kt
+https://github.com/joicebug/emptor/blob/520698144fc0cf917a2678a3e78a3f147b3f7458/engine/src/main/kotlin/com/emptor/engine/analyze/AnalysisService.kt
+https://www.rfc-editor.org/rfc/rfc8446.html
+
+### Slide 12  layout=Blank
+  - [AUTO_SHAPE (1)] name='' box=0.79,0.51 0.39x0.04
+  - [AUTO_SHAPE (1)] name='03  网络安全设计' box=1.31,0.41 10.94x0.27
+      lvl0 sz={12.0} | 03  网络安全设计
+  - [AUTO_SHAPE (1)] name='Slide title' box=0.79,0.79 11.75x0.69
+      lvl0 sz={35.25} | 模型线索如何变成确认点？
+  - [AUTO_SHAPE (1)] name='程序检查原文和适用条件，再决定能否展示。' box=0.81,1.53 11.69x0.38
+      lvl0 sz={16.5} | 程序检查原文和适用条件，再决定能否展示。
+  - [AUTO_SHAPE (1)] name='' box=0.79,6.85 11.75x0.01
+  - [AUTO_SHAPE (1)] name='12' box=11.98,6.96 0.56x0.26
+      lvl0 sz={11.25} | 12
+  - [AUTO_SHAPE (1)] name='' box=0.79,2.29 11.75x0.01
+  - [AUTO_SHAPE (1)] name='模型给线索' box=0.99,2.40 2.74x0.68
+      lvl0 sz={21.75} | 模型给线索
+  - [AUTO_SHAPE (1)] name='从材料提取候选字段与引文。' box=3.80,2.40 4.74x0.68
+      lvl0 sz={17.25} | 从材料提取候选字段与引文。
+  - [AUTO_SHAPE (1)] name='例如找到「1,799 元」和「另收费」。' box=8.54,2.40 3.96x0.68
+      lvl0 sz={14.25} | 例如找到「1,799 元」和「另收费」。
+  - [AUTO_SHAPE (1)] name='' box=0.79,3.27 11.75x0.01
+  - [AUTO_SHAPE (1)] name='逐条找原文' box=0.99,3.38 2.74x0.68
+      lvl0 sz={21.75} | 逐条找原文
+  - [AUTO_SHAPE (1)] name='引文须在对应材料中逐字匹配。' box=3.80,3.38 4.74x0.68
+      lvl0 sz={17.25} | 引文须在对应材料中逐字匹配。
+  - [AUTO_SHAPE (1)] name='找不到出处就舍弃。' box=8.54,3.38 3.96x0.68
+      lvl0 sz={14.25} | 找不到出处就舍弃。
+  - [AUTO_SHAPE (1)] name='' box=0.79,4.25 11.75x0.01
+  - [AUTO_SHAPE (1)] name='规则核对' box=0.99,4.35 2.74x0.68
+      lvl0 sz={21.75} | 规则核对
+  - [AUTO_SHAPE (1)] name='核对金额、日期、条款等可复算项。' box=3.80,4.35 4.74x0.68
+      lvl0 sz={17.25} | 核对金额、日期、条款等可复算项。
+  - [AUTO_SHAPE (1)] name='认定矛盾前，要求同一事项的两处出处。' box=8.54,4.35 3.96x0.68
+      lvl0 sz={14.25} | 认定矛盾前，要求同一事项的两处出处。
+  - [AUTO_SHAPE (1)] name='' box=0.79,5.17 11.75x0.01
+  - [AUTO_SHAPE (1)] name='' box=0.79,5.69 11.75x0.62
+  - [AUTO_SHAPE (1)] name='对得上原话、又关系到同一笔订单，买家才有依据继续问。' box=1.02,5.77 11.29x0.46
+      lvl0 sz={18.0} | 对得上原话、又关系到同一笔订单，买家才有依据继续问。
+  NOTES: 建议用时 50 秒  ·  06:15–07:05
+
+第三个问题是，能不能直接把模型的话展示给买家？这里采用两步校验。第一步找出处。模型先提取候选字段和引文，程序再回到对应材料找原句。假如模型写「上门费另收」，实际原文写的是「上门安装另收费」，改写的这一句就不能当成引文。第二步是规则核对。金额、日期等可复算的字段由程序比，认定矛盾还要有同一事项的两处出处。回到净水器例子，买家看到的应是两个能点回去的说法，然后针对本单确认安装范围。
+
+来源
+https://github.com/joicebug/emptor/blob/c70553a56972cf01520f77e193a3c708bfca6b75/contracts/README.md
+https://github.com/joicebug/emptor/blob/520698144fc0cf917a2678a3e78a3f147b3f7458/engine/src/main/kotlin/com/emptor/engine/verify/CitationValidator.kt
+https://github.com/joicebug/emptor/blob/520698144fc0cf917a2678a3e78a3f147b3f7458/engine/src/main/kotlin/com/emptor/engine/verify/Verifier.kt
+https://github.com/joicebug/emptor/blob/520698144fc0cf917a2678a3e78a3f147b3f7458/engine/src/main/kotlin/com/emptor/engine/outbound/PageFetcher.kt
+
+### Slide 13  layout=Blank
+  - [AUTO_SHAPE (1)] name='' box=0.79,0.51 0.39x0.04
+  - [AUTO_SHAPE (1)] name='03  网络安全设计' box=1.31,0.41 10.94x0.27
+      lvl0 sz={12.0} | 03  网络安全设计
+  - [AUTO_SHAPE (1)] name='Slide title' box=0.79,0.79 11.75x0.69
+      lvl0 sz={35.25} | 模型 API Key 如何存放？
+  - [AUTO_SHAPE (1)] name='开发分支使用 Android Keystore 与 AES-256-GCM 保护运行时配置。' box=0.81,1.53 11.69x0.38
+      lvl0 sz={16.5} | 开发分支使用 Android Keystore 与 AES-256-GCM 保护运行时配置。
+  - [AUTO_SHAPE (1)] name='' box=0.79,6.85 11.75x0.01
+  - [AUTO_SHAPE (1)] name='13' box=11.98,6.96 0.56x0.26
+      lvl0 sz={11.25} | 13
+  - [AUTO_SHAPE (1)] name='' box=0.79,2.45 3.81x1.33
+  - [AUTO_SHAPE (1)] name='运行时配置' box=1.00,2.64 3.42x0.47
+      lvl0 sz={20.25} | 运行时配置
+  - [AUTO_SHAPE (1)] name='服务地址、API Key、模型名' box=1.00,3.19 3.42x0.43
+      lvl0 sz={15.75} | 服务地址、API Key、模型名
+  - [AUTO_SHAPE (1)] name='' box=4.55,3.02 0.21x0.18
+  - [AUTO_SHAPE (1)] name='' box=4.76,2.45 3.81x1.33
+  - [AUTO_SHAPE (1)] name='Android Keystore' box=4.97,2.64 3.42x0.47
+      lvl0 sz={20.25} | Android Keystore
+  - [AUTO_SHAPE (1)] name='保存用于加解密的 AES 密钥' box=4.97,3.19 3.42x0.43
+      lvl0 sz={15.75} | 保存用于加解密的 AES 密钥
+  - [AUTO_SHAPE (1)] name='' box=8.52,3.02 0.21x0.18
+  - [AUTO_SHAPE (1)] name='' box=8.73,2.45 3.81x1.33
+  - [AUTO_SHAPE (1)] name='设备本地存储' box=8.94,2.64 3.42x0.47
+      lvl0 sz={20.25} | 设备本地存储
+  - [AUTO_SHAPE (1)] name='保存 IV、密文与认证标签' box=8.94,3.19 3.42x0.43
+      lvl0 sz={15.75} | 保存 IV、密文与认证标签
+  - [AUTO_SHAPE (1)] name='' box=0.79,4.32 11.75x0.01
+  - [AUTO_SHAPE (1)] name='读取时校验认证标签' box=0.79,4.49 11.75x0.36
+      lvl0 sz={21.75} | 读取时校验认证标签
+  - [AUTO_SHAPE (1)] name='认证通过才返回配置，解密异常时清理无效记录。' box=0.79,5.05 11.75x0.45
+      lvl0 sz={18.0} | 认证通过才返回配置，解密异常时清理无效记录。
+  - [AUTO_SHAPE (1)] name='当前状态 · 引擎分支已实现，设置页待接入，仍保留构建配置兜底。' box=0.79,6.05 11.75x0.47
+      lvl0 sz={15.75} | 当前状态 · 引擎分支已实现，设置页待接入，仍保留构建配置兜底。
+  NOTES: 建议用时 45 秒  ·  07:05–07:50
+
+最后看模型 API Key。引擎开发分支使用 Android Keystore 管理用于加解密的二百五十六位 AES 密钥。服务地址、API Key 和模型名由 AES-GCM 一起加密，本地保存初始化向量、密文和认证标签。再次读取时，标签校验通过才返回配置，解密异常会清理无效记录。这项能力保护的是设备上的运行时配置。当前逻辑已经进入引擎开发分支，设置页还待接入，构建配置也保留了兜底。
+
+来源
+https://github.com/joicebug/emptor/blob/520698144fc0cf917a2678a3e78a3f147b3f7458/engine/src/main/kotlin/com/emptor/engine/config/ModelConfigStore.kt
+https://github.com/joicebug/emptor/blob/520698144fc0cf917a2678a3e78a3f147b3f7458/app/src/main/kotlin/com/emptor/app/entry/ProductionEngine.kt
+
+### Slide 14  layout=Blank
+  - [AUTO_SHAPE (1)] name='' box=0.79,1.07 0.57x0.06
+  - [AUTO_SHAPE (1)] name='第 04 部分' box=0.79,1.48 6.67x0.40
+      lvl0 sz={16.5} | 第 04 部分
+  - [AUTO_SHAPE (1)] name='Section title' box=0.79,2.38 8.54x1.06
+      lvl0 sz={49.5} | 总结
+  - [AUTO_SHAPE (1)] name='核对完成后，买家下一步做什么？' box=0.82,3.76 8.75x0.57
+      lvl0 sz={22.5} | 核对完成后，买家下一步做什么？
+  - [AUTO_SHAPE (1)] name='' box=9.58,1.95 2.58x2.85
+  - [AUTO_SHAPE (1)] name='' box=9.84,2.21 2.58x2.85
+  - [AUTO_SHAPE (1)] name='' box=10.11,2.48 2.34x2.65
+  - [AUTO_SHAPE (1)] name='04' box=10.23,2.73 2.08x1.89
+      lvl0 sz={92.25} | 04
+  - [AUTO_SHAPE (1)] name='' box=0.79,6.85 11.75x0.01
+  - [AUTO_SHAPE (1)] name='14' box=11.98,6.96 0.56x0.26
+      lvl0 sz={11.25} | 14
+  NOTES: 建议用时 10 秒  ·  07:50–08:00
+
+最后回到净水器这一单，看看买家核对完材料后，下一步具体做什么。
+
+### Slide 15  layout=Blank
+  - [AUTO_SHAPE (1)] name='' box=0.79,0.51 0.39x0.04
+  - [AUTO_SHAPE (1)] name='04  总结' box=1.31,0.41 10.94x0.27
+      lvl0 sz={12.0} | 04  总结
+  - [AUTO_SHAPE (1)] name='Slide title' box=0.79,0.79 11.75x0.69
+      lvl0 sz={35.25} | 从核对材料到确认安装费
+  - [AUTO_SHAPE (1)] name='回到净水器这一单' box=0.81,1.53 11.69x0.38
+      lvl0 sz={16.5} | 回到净水器这一单
+  - [AUTO_SHAPE (1)] name='' box=0.79,6.85 11.75x0.01
+  - [AUTO_SHAPE (1)] name='15' box=11.98,6.96 0.56x0.26
+      lvl0 sz={11.25} | 15
+  - [AUTO_SHAPE (1)] name='带上商品页和客服的原话，确认这笔订单的安装范围。' box=0.79,2.47 11.75x0.51
+      lvl0 sz={21.75} | 带上商品页和客服的原话，确认这笔订单的安装范围。
+  - [AUTO_SHAPE (1)] name='' box=0.79,3.21 11.75x1.38
+  - [AUTO_SHAPE (1)] name='1,799 元包含上门安装吗？' box=1.09,3.32 11.09x0.62
+      lvl0 sz={33.75} | 1,799 元包含上门安装吗？
+  - [AUTO_SHAPE (1)] name='哪些项目还要另外收费？' box=1.09,3.94 11.09x0.52
+      lvl0 sz={28.5} | 哪些项目还要另外收费？
+  - [AUTO_SHAPE (1)] name='Android 实测覆盖材料导入、原文查看与去重。上方问法为课堂示例。' box=0.79,5.66 11.75x0.50
+      lvl0 sz={17.25} | Android 实测覆盖材料导入、原文查看与去重。上方问法为课堂示例。
+  NOTES: 建议用时 30 秒  ·  08:00–08:30
+
+买家可以带着两句原话去问，一千七百九十九元是否含上门安装，还有哪些项目另外收费。收到明确答复后，他再根据总价和条件决定要不要下单。实测中我们验证了 Android 的材料导入、查看和去重，屏幕上的追问是课堂示例。技术复现和调研来源放在附录。谢谢大家。
+
+来源
+https://github.com/joicebug/emptor/blob/c70553a56972cf01520f77e193a3c708bfca6b75/docs/plan/%E9%A1%B9%E7%9B%AE%E7%BA%A6%E5%AE%9A.docx
+https://github.com/joicebug/emptor/blob/520698144fc0cf917a2678a3e78a3f147b3f7458/engine/src/main/kotlin/com/emptor/engine/store/MaterialStore.kt
+
+### Slide 16  layout=Blank
+  - [AUTO_SHAPE (1)] name='' box=0.79,0.51 0.39x0.04
+  - [AUTO_SHAPE (1)] name='附录' box=1.31,0.41 10.94x0.27
+      lvl0 sz={12.0} | 附录
+  - [AUTO_SHAPE (1)] name='Slide title' box=0.79,0.79 11.75x0.69
+      lvl0 sz={35.25} | 实测范围与摘要复现
+  - [AUTO_SHAPE (1)] name='Android 15 模拟器与仓库样例' box=0.81,1.53 11.69x0.38
+      lvl0 sz={16.5} | Android 15 模拟器与仓库样例
+  - [AUTO_SHAPE (1)] name='' box=0.79,6.85 11.75x0.01
+  - [AUTO_SHAPE (1)] name='16' box=11.98,6.96 0.56x0.26
+      lvl0 sz={11.25} | 16
+  - [AUTO_SHAPE (1)] name='' box=0.79,2.33 11.75x0.01
+  - [AUTO_SHAPE (1)] name='Android 实测' box=0.79,2.53 11.25x0.57
+      lvl0 sz={24.0} | Android 实测
+  - [AUTO_SHAPE (1)] name='调试包 d-engine 5206981 · 验证文字与图片导入、查看原文、同会话去重。' box=0.79,3.26 11.75x0.46
+      lvl0 sz={18.0} | 调试包 d-engine 5206981 · 验证文字与图片导入、查看原文、同会话去重。
+  - [AUTO_SHAPE (1)] name='本次调试包无模型凭证，确认点采用课堂示例。' box=0.79,3.81 11.75x0.44
+      lvl0 sz={16.5} | 本次调试包无模型凭证，确认点采用课堂示例。
+  - [AUTO_SHAPE (1)] name='' box=0.79,4.48 11.75x0.01
+  - [AUTO_SHAPE (1)] name='SHA-256 实验复现' box=0.79,4.65 11.25x0.57
+      lvl0 sz={24.0} | SHA-256 实验复现
+  - [AUTO_SHAPE (1)] name='读入样例原始字节，分别改一字、加一个换行，再计算三组摘要。' box=0.79,5.35 11.75x0.46
+      lvl0 sz={18.0} | 读入样例原始字节，分别改一字、加一个换行，再计算三组摘要。
+  - [AUTO_SHAPE (1)] name='完整摘要、输入文件和 Python 步骤见本页备注。' box=0.79,5.90 11.75x0.44
+      lvl0 sz={16.5} | 完整摘要、输入文件和 Python 步骤见本页备注。
+  NOTES: 净水器文字实测摘要
+商品页  db88d79c92f16c7022544bd9d2fc0c8e3dcbda7f7637c9f749af769c1331501c
+客服聊天  b36a94b78b399f5bf77247ff12886edaa7b2f50aaedd42e639dc021f3e9476e0
+
+仓库根目录，Python 3.11+
+from hashlib import sha256
+from pathlib import Path
+raw = Path("contracts/fixtures/used-camera/texts/mt_0003.txt").read_bytes()
+edit = raw.replace("到".encode(), "预".encode(), 1)
+ref = int.from_bytes(sha256(raw).digest(), "big")
+for item in (raw, edit, raw + b"\n"):
+    d = sha256(item)
+    print(len(item), d.hexdigest(), (ref ^ int.from_bytes(d.digest(), "big")).bit_count())
+
+原文件  6155289452c9c0af7ebc7da56e8248deb46eecade5f8312594997abd90a04e9a
+改一字  fea5a848c7db639d98527729b1f845ef808c983765fbbf00f68b178515904a27
+追加 LF  8adafe0d469567908c86c226338a825b5cadc011dc837857bdb57fb8221f8ac2
+
+来源
+https://github.com/joicebug/emptor/blob/c70553a56972cf01520f77e193a3c708bfca6b75/contracts/fixtures/used-camera/texts/mt_0003.txt
+https://github.com/joicebug/emptor/blob/520698144fc0cf917a2678a3e78a3f147b3f7458/engine/src/main/kotlin/com/emptor/engine/store/MaterialStore.kt
+
+### Slide 17  layout=Blank
+  - [AUTO_SHAPE (1)] name='' box=0.79,0.51 0.39x0.04
+  - [AUTO_SHAPE (1)] name='附录' box=1.31,0.41 10.94x0.27
+      lvl0 sz={12.0} | 附录
+  - [AUTO_SHAPE (1)] name='Slide title' box=0.79,0.79 11.75x0.69
+      lvl0 sz={35.25} | 调研与技术来源
+  - [AUTO_SHAPE (1)] name='点击标题可查看原始资料' box=0.81,1.53 11.69x0.38
+      lvl0 sz={16.5} | 点击标题可查看原始资料
+  - [AUTO_SHAPE (1)] name='' box=0.79,6.85 11.75x0.01
+  - [AUTO_SHAPE (1)] name='17' box=11.98,6.96 0.56x0.26
+      lvl0 sz={11.25} | 17
+  - [AUTO_SHAPE (1)] name='公开资料调研' box=0.79,2.41 5.62x0.52
+      lvl0 sz={21.75} | 公开资料调研
+  - [AUTO_SHAPE (1)] name='' box=0.79,3.09 5.62x0.01
+  - [AUTO_SHAPE (1)] name='小米商城 · 净水器 1A' box=0.79,3.19 5.62x0.67
+      lvl0 sz={18.75} | 小米商城 · 净水器 1A
+  - [AUTO_SHAPE (1)] name='' box=0.79,3.99 5.62x0.01
+  - [AUTO_SHAPE (1)] name='京东帮助中心 · 价格保护' box=0.79,4.08 5.62x0.67
+      lvl0 sz={18.75} | 京东帮助中心 · 价格保护
+  - [AUTO_SHAPE (1)] name='' box=0.79,4.89 5.62x0.01
+  - [AUTO_SHAPE (1)] name='美团规则中心 · 团购条款' box=0.79,4.98 5.62x0.67
+      lvl0 sz={18.75} | 美团规则中心 · 团购条款
+  - [AUTO_SHAPE (1)] name='' box=0.79,5.78 5.62x0.01
+  - [AUTO_SHAPE (1)] name='项目与密码学' box=6.92,2.41 5.62x0.52
+      lvl0 sz={21.75} | 项目与密码学
+  - [AUTO_SHAPE (1)] name='' box=6.92,3.09 5.62x0.01
+  - [AUTO_SHAPE (1)] name='SHA-256 · NIST FIPS 180-4' box=6.92,3.19 5.62x0.67
+      lvl0 sz={18.75} | SHA-256 · NIST FIPS 180-4
+  - [AUTO_SHAPE (1)] name='' box=6.92,3.99 5.62x0.01
+  - [AUTO_SHAPE (1)] name='TLS 1.3 · IETF RFC 8446' box=6.92,4.08 5.62x0.67
+      lvl0 sz={18.75} | TLS 1.3 · IETF RFC 8446
+  - [AUTO_SHAPE (1)] name='' box=6.92,4.89 5.62x0.01
+  - [AUTO_SHAPE (1)] name='项目约定 · v0.9' box=6.92,4.98 5.62x0.67
+      lvl0 sz={18.75} | 项目约定 · v0.9
+  - [AUTO_SHAPE (1)] name='' box=6.92,5.78 5.62x0.01
+  - [AUTO_SHAPE (1)] name='公开资料查阅日期 2026-11-23' box=0.79,6.16 11.75x0.36
+      lvl0 sz={13.5} | 公开资料查阅日期 2026-11-23
+  NOTES: 调研页面是目的性案例，课件中的净水器报价和聊天是构造材料。工程实现、实测与技术出处见对应页讲稿备注。
+
+来源
+https://www.mi.com/water1a
+https://help.jd.com/user/issue/291-4537.html
+https://rules-center.meituan.com/m/detail/guize/1?activeRule=1
+https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf
+https://www.rfc-editor.org/rfc/rfc8446.html
+https://github.com/joicebug/emptor/blob/c70553a56972cf01520f77e193a3c708bfca6b75/docs/plan/%E9%A1%B9%E7%9B%AE%E7%BA%A6%E5%AE%9A.docx

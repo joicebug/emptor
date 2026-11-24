@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "backend": "native",
+  "rasterEngine": "libreoffice",
+  "source": "saved",
+  "inputPath": "D:\\emptor\\output\\交易有据-密码学课程汇报-网安重点-8分钟.pptx",
+  "sourceSha256": "80ecf42c2eeaf19af6744be5ec6d16dbda20af038a24bc913d0e863254354b65",
+  "dpi": 144,
+  "pageCount": 15,
+  "images": [
+    {
+      "index": 1,
+      "page": 2,
+      "path": "D:\\emptor\\.dsh-office-deck\\v4\\page-0001.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 95994
+    },
+    {
+      "index": 2,
+      "page": 11,
+      "path": "D:\\emptor\\.dsh-office-deck\\v4\\page-0002.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 142909
+    },
+    {
+      "index": 3,
+      "page": 13,
+      "path": "D:\\emptor\\.dsh-office-deck\\v4\\page-0003.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 114046
+    },
+    {
+      "index": 4,
+      "page": 15,
+      "path": "D:\\emptor\\.dsh-office-deck\\v4\\page-0004.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 86761
+    }
+  ],
+  "missingFonts": []
+}

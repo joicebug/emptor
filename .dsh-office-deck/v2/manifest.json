@@ -1,0 +1,223 @@
+{
+  "schemaVersion": 1,
+  "backend": "native",
+  "rasterEngine": "libreoffice",
+  "source": "saved",
+  "inputPath": "D:\\emptor\\output\\交易有据-密码学课程汇报-网安重点-8分钟.pptx",
+  "sourceSha256": "d3a546326f0cbe7e6a81c973f701b05771da111592627d2abef0e0485d5cc911",
+  "dpi": 144,
+  "pageCount": 15,
+  "images": [
+    {
+      "index": 1,
+      "page": 1,
+      "path": "D:\\emptor\\.dsh-office-deck\\v2\\page-0001.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 85673
+    },
+    {
+      "index": 2,
+      "page": 2,
+      "path": "D:\\emptor\\.dsh-office-deck\\v2\\page-0002.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 96015
+    },
+    {
+      "index": 3,
+      "page": 3,
+      "path": "D:\\emptor\\.dsh-office-deck\\v2\\page-0003.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 135498
+    },
+    {
+      "index": 4,
+      "page": 4,
+      "path": "D:\\emptor\\.dsh-office-deck\\v2\\page-0004.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 133305
+    },
+    {
+      "index": 5,
+      "page": 5,
+      "path": "D:\\emptor\\.dsh-office-deck\\v2\\page-0005.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 128553
+    },
+    {
+      "index": 6,
+      "page": 6,
+      "path": "D:\\emptor\\.dsh-office-deck\\v2\\page-0006.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 80790
+    },
+    {
+      "index": 7,
+      "page": 7,
+      "path": "D:\\emptor\\.dsh-office-deck\\v2\\page-0007.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 149595
+    },
+    {
+      "index": 8,
+      "page": 8,
+      "path": "D:\\emptor\\.dsh-office-deck\\v2\\page-0008.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 157708
+    },
+    {
+      "index": 9,
+      "page": 9,
+      "path": "D:\\emptor\\.dsh-office-deck\\v2\\page-0009.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 108800
+    },
+    {
+      "index": 10,
+      "page": 10,
+      "path": "D:\\emptor\\.dsh-office-deck\\v2\\page-0010.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 123346
+    },
+    {
+      "index": 11,
+      "page": 11,
+      "path": "D:\\emptor\\.dsh-office-deck\\v2\\page-0011.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 141549
+    },
+    {
+      "index": 12,
+      "page": 12,
+      "path": "D:\\emptor\\.dsh-office-deck\\v2\\page-0012.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 147627
+    },
+    {
+      "index": 13,
+      "page": 13,
+      "path": "D:\\emptor\\.dsh-office-deck\\v2\\page-0013.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 113301
+    },
+    {
+      "index": 14,
+      "page": 14,
+      "path": "D:\\emptor\\.dsh-office-deck\\v2\\page-0014.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 98496
+    },
+    {
+      "index": 15,
+      "page": 15,
+      "path": "D:\\emptor\\.dsh-office-deck\\v2\\page-0015.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 88382
+    }
+  ],
+  "missingFonts": []
+}

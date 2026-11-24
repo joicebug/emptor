@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "backend": "native",
+  "rasterEngine": "libreoffice",
+  "source": "saved",
+  "inputPath": "D:\\emptor\\output\\交易有据-密码学课程汇报-网安重点-8分钟.pptx",
+  "sourceSha256": "5d77247e24faf9e31af83fd0fe0c88f07299c84eb0021a6777381efcdefac115",
+  "dpi": 144,
+  "pageCount": 15,
+  "images": [
+    {
+      "index": 1,
+      "page": 13,
+      "path": "D:\\emptor\\.dsh-office-deck\\v5\\page-0001.png",
+      "width": 1920,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 720.0666666666667
+      },
+      "byteLength": 118338
+    }
+  ],
+  "missingFonts": []
+}

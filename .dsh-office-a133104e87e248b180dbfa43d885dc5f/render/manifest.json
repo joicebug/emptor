@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 1,
+  "backend": "native",
+  "rasterEngine": "libreoffice",
+  "source": "saved",
+  "inputPath": "D:\\Codex\\home\\visualizations\\2026\\11\\23\\01a20797-f046-7022-87ea-2260818f1d73\\交易有据-密码学课程汇报-网安重点讲演版.pptx",
+  "sourceSha256": "73b52281950b449ea676086214d61024c0a4a56575dc1b7d924394d74bc20636",
+  "dpi": 144,
+  "pageCount": 17,
+  "images": [
+    {
+      "index": 1,
+      "page": 1,
+      "path": "D:\\emptor\\.dsh-office-a133104e87e248b180dbfa43d885dc5f\\render\\page-0001.png",
+      "width": 1921,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280.0666666666666,
+        "height": 720.0666666666667
+      },
+      "byteLength": 86639
+    },
+    {
+      "index": 2,
+      "page": 2,
+      "path": "D:\\emptor\\.dsh-office-a133104e87e248b180dbfa43d885dc5f\\render\\page-0002.png",
+      "width": 1921,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280.0666666666666,
+        "height": 720.0666666666667
+      },
+      "byteLength": 99931
+    },
+    {
+      "index": 3,
+      "page": 4,
+      "path": "D:\\emptor\\.dsh-office-a133104e87e248b180dbfa43d885dc5f\\render\\page-0003.png",
+      "width": 1921,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280.0666666666666,
+        "height": 720.0666666666667
+      },
+      "byteLength": 153450
+    },
+    {
+      "index": 4,
+      "page": 6,
+      "path": "D:\\emptor\\.dsh-office-a133104e87e248b180dbfa43d885dc5f\\render\\page-0004.png",
+      "width": 1921,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280.0666666666666,
+        "height": 720.0666666666667
+      },
+      "byteLength": 129355
+    },
+    {
+      "index": 5,
+      "page": 7,
+      "path": "D:\\emptor\\.dsh-office-a133104e87e248b180dbfa43d885dc5f\\render\\page-0005.png",
+      "width": 1921,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280.0666666666666,
+        "height": 720.0666666666667
+      },
+      "byteLength": 116998
+    },
+    {
+      "index": 6,
+      "page": 9,
+      "path": "D:\\emptor\\.dsh-office-a133104e87e248b180dbfa43d885dc5f\\render\\page-0006.png",
+      "width": 1921,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280.0666666666666,
+        "height": 720.0666666666667
+      },
+      "byteLength": 147669
+    },
+    {
+      "index": 7,
+      "page": 10,
+      "path": "D:\\emptor\\.dsh-office-a133104e87e248b180dbfa43d885dc5f\\render\\page-0007.png",
+      "width": 1921,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280.0666666666666,
+        "height": 720.0666666666667
+      },
+      "byteLength": 116729
+    },
+    {
+      "index": 8,
+      "page": 12,
+      "path": "D:\\emptor\\.dsh-office-a133104e87e248b180dbfa43d885dc5f\\render\\page-0008.png",
+      "width": 1921,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280.0666666666666,
+        "height": 720.0666666666667
+      },
+      "byteLength": 149039
+    },
+    {
+      "index": 9,
+      "page": 13,
+      "path": "D:\\emptor\\.dsh-office-a133104e87e248b180dbfa43d885dc5f\\render\\page-0009.png",
+      "width": 1921,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280.0666666666666,
+        "height": 720.0666666666667
+      },
+      "byteLength": 139726
+    },
+    {
+      "index": 10,
+      "page": 15,
+      "path": "D:\\emptor\\.dsh-office-a133104e87e248b180dbfa43d885dc5f\\render\\page-0010.png",
+      "width": 1921,
+      "height": 1081,
+      "rectangle": {
+        "x": 0,
+        "y": 0,
+        "width": 1280.0666666666666,
+        "height": 720.0666666666667
+      },
+      "byteLength": 111292
+    }
+  ],
+  "missingFonts": []
+}
