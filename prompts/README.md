@@ -13,7 +13,7 @@ B 只交文件，不写代码，不参与运行时。D 在调模型前加载这�
 | `rules/banned_words.txt` | 违禁词表（拦），38 词 + 灰名单 + 放行词 | v1.0 |
 | `rules/trade-signals.md` | 交易信号词表与三级筛选阈值（清单 #8） | v1.0 |
 | `phrasing/sendable.md` | 可发送话术：六维 × 两场景 30 组 + 兜底 | v1.0 |
-| `tests/cases.md` | 14 组边界用例与期望输出（补充 fixture） | v1.0 |
+| `tests/cases.md` | 16 组边界用例与期望输出（补充 fixture，含服务预付） | v1.1 |
 
 ## 三条硬规矩
 
