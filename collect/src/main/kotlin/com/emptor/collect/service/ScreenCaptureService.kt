@@ -1,11 +1,14 @@
 package com.emptor.collect.service
 
+import android.content.ContentResolver
 import com.emptor.collect.capture.CaptureBundle
 import com.emptor.collect.capture.CaptureBundleWriter
 import com.emptor.collect.capture.CaptureException
 import com.emptor.collect.capture.CaptureNode
 import com.emptor.collect.capture.CaptureSource
 import com.emptor.collect.capture.CaptureTree
+import com.emptor.collect.capture.SystemScreenshot
+import com.emptor.collect.capture.Trigger
 import com.emptor.collect.capture.requireSessionId
 import java.io.InputStream
 
@@ -62,5 +65,12 @@ class ScreenCaptureService(private val writer: CaptureBundleWriter) {
     ): CaptureBundle? {
         if (window !== activeRead) return null
         return writer.writeTree(CaptureSource(window.sessionId, sourceApp, capturedAt), tree, openScreenshot)
+    }
+
+    @Synchronized
+    fun onScreenshotCaptured(window: ReadWindow, resolver: ContentResolver, screenshot: SystemScreenshot): CaptureBundle? {
+        if (window !== activeRead) return null
+        val source = CaptureSource(window.sessionId, screenshot.sourceApp, screenshot.addedAt)
+        return writer.writeImage(source, resolver, screenshot.uri, Trigger.USER_CAPTURE)
     }
 }

@@ -1,6 +1,7 @@
 package com.emptor.collect.preview
 
 import android.app.Application
+import android.database.SQLException
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -8,6 +9,7 @@ import androidx.compose.runtime.setValue
 import com.emptor.collect.capture.CaptureBundle
 import com.emptor.collect.capture.CaptureException
 import com.emptor.collect.capture.CaptureSource
+import com.emptor.collect.capture.SystemScreenshotObserver
 import com.emptor.collect.capture.Trigger
 import com.emptor.collect.service.AutoCaptureOptions
 import com.emptor.collect.service.AutoTarget
@@ -18,6 +20,7 @@ import com.emptor.collect.service.ScreenCaptureService
 import com.emptor.collect.service.isExternalAppPackage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,6 +54,8 @@ class CapturePreviewApp : Application(), CaptureServiceHost {
     private var savedFrame: CaptureFrame? = null
     private var readWindow: ScreenCaptureService.ReadWindow? = null
     private var lastAutoSave: Pair<String, String>? = null
+    private var screenshotWatch by mutableStateOf<Job?>(null)
+    internal val awaitingScreenshot: Boolean get() = screenshotWatch != null
 
     override fun onCreate() {
         super.onCreate()
@@ -136,6 +141,7 @@ class CapturePreviewApp : Application(), CaptureServiceHost {
     }
 
     override fun onCaptureStopped(reason: String?) {
+        if (awaitingScreenshot) cancelScreenshotWatch()
         gate.stop()
         readWindow = null
         reading = false
@@ -143,6 +149,38 @@ class CapturePreviewApp : Application(), CaptureServiceHost {
         savedFrame = null
         autoReadingTarget = null
         if (reason != null) message = reason
+    }
+
+    internal fun watchScreenshot(sessionId: String?) {
+        val active = current?.takeIf { it.id == sessionId } ?: return show("会话已切换，请重新接收截图")
+        val service = captureService?.takeIf { it.isReading && it.canNotify() }
+        val window = readWindow
+        if (service == null || window == null) return show("请先开启当前会话的读屏和采集通知")
+        if (awaitingScreenshot || busy) return
+        if (!SystemScreenshotObserver.hasFullImageAccess(this)) {
+            return show("接收系统截图需要完整照片访问权限，也可以手动添加图片或分享截图")
+        }
+        message = null
+        screenshotWatch = scope.launch {
+            try {
+                val screenshot = SystemScreenshotObserver(contentResolver).awaitNext()
+                    ?: return@launch show("未收到系统截图，可以手动添加图片或分享截图")
+                service.checkNotificationSetting()
+                if (!service.isReading) return@launch
+                persist(active) { gate.onScreenshotCaptured(window, contentResolver, screenshot) }
+            } catch (_: SecurityException) {
+                show("照片访问权限已失效，请手动添加图片或分享截图")
+            } catch (_: SQLException) {
+                show("系统图库暂时无法读取，请手动添加图片或分享截图")
+            } finally {
+                screenshotWatch = null
+            }
+        }
+    }
+
+    internal fun cancelScreenshotWatch() {
+        screenshotWatch?.cancel()
+        show("已停止接收截图")
     }
 
     override fun onManualFrame(next: CaptureFrame?) {

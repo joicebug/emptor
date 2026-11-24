@@ -18,7 +18,7 @@ C 把用户选定或授权采集的商品页面、沟通原文和付款材料交
 |---|---|
 | `USER_SHARE` | `writeImage` 或 `writeText` 可接收已授权的单份材料。正式 App 的系统分享继续走 A 的 `ACTION_SEND` → D 的 `submitMaterials`。 |
 | `USER_PASTE` | `writeText` 接收用户主动提供的原文。正式 App 的粘贴入口由 A 送 D。 |
-| `USER_CAPTURE` | `writeImage` 接收手动截图 URI。 |
+| `USER_CAPTURE` | `writeImage` 接收手动截图 URI，也可由试用版在用户开启 MediaStore 监听后接收下一张系统截图。 |
 | `AUTO_OBSERVE` | `ScreenCaptureService.onTreeCaptured` 接收节点树。 |
 | `AUTO_CAPTURE` | `writeImage` 接收用户单独授权的截屏结果。 |
 
@@ -28,11 +28,17 @@ C 把用户选定或授权采集的商品页面、沟通原文和付款材料交
 
 宿主用 `ScreenCaptureService.onSessionChanged` 同步 D 的会话，再调用 `start` 或 `stop` 控制写入。关闭、切换会话或重开读屏后，旧回调的 `ReadWindow` 失效。无操作 10 分钟关闭读屏，会话仍可接收主动提交的材料。可用 C 侧[采集试用版](preview/README.md)验证系统读屏。
 
+### 正式 App 联调
+
+1. A 根据 `CaptureServiceHost.captureService` 判断服务是否已连接。未连接时引导用户开启无障碍；已连接但 `canNotify()` 返回 `false` 时，引导用户开启采集通知。用 `CaptureService.isReading` 显示实际读屏状态，并在 `onCaptureStopped`、服务断开和页面恢复时刷新。
+2. A 用 D 返回的当前会话 ID 建立 `ReadWindow`。切换会话时停止旧读屏并同步新的会话 ID；用户再次开启后才接受新材料。自动帧在写盘的工作线程上先检查 `stillActive()`，再交给 `onTreeCaptured`，由其核对当前 `ReadWindow`。
+3. 宿主的 `CaptureBundleWriter` 和 D 使用同一个私有根，当前为 `filesDir/engine`。验收时分别在两个会话采一帧，刷新各自的 `getMaterials`，确认各有一份 `A11Y_TREE` 且互不串入；关闭后或切换前排队的旧帧应被丢弃。
+
 ## 协作边界
 
 - A 的选图、分享和粘贴走 `submitMaterials`，由 D 自行落盘。C 和 D 使用同一目录、命名和八个必填字段，依赖方向见[待决问题 P11](../docs/plan/待决问题.md)。
 - C 交付原始材料。字段解析、页面类型判定、入库去重和材料指纹由 D 负责。试用版的相邻帧指纹只用于减少本机重复写盘，独立于接口①的 `sha256`。
-- 读屏由系统权限和用户的采集开关控制，采集时显示通知，离开目标或锁屏时自动采集停止。C 禁止开机自启、后台保活和无提示采集。自动截屏与 MediaStore 监听待接入。
+- 读屏由系统权限和用户的采集开关控制，采集时显示通知，离开目标或锁屏时自动采集停止。C 禁止开机自启、后台保活和无提示采集。试用版已接 MediaStore 监听，程序自动截屏仍按 P8 排期。
 
 ### P23 交接确认（2026-11-18）
 

@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import com.emptor.collect.capture.SystemScreenshotObserver
 import com.emptor.collect.capture.Trigger
 
 internal sealed interface SharedMaterial {
@@ -27,6 +28,7 @@ class MainActivity : ComponentActivity() {
     private val preview get() = application as CapturePreviewApp
     private var sharedMaterial by mutableStateOf<SharedMaterial?>(null)
     private var pickedForSession: String? = null
+    private var screenshotSession: String? = null
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val expectedSession = pickedForSession
@@ -46,10 +48,17 @@ class MainActivity : ComponentActivity() {
         else preview.startRead()
     }
 
+    private val allowScreenshotAccess = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val sessionId = screenshotSession
+        screenshotSession = null
+        preview.watchScreenshot(sessionId)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pickedForSession = savedInstanceState?.getString("pickedForSession")
+        screenshotSession = savedInstanceState?.getString("screenshotSession")
         readShare(intent)
         setContent {
             CaptureHome(
@@ -67,6 +76,7 @@ class MainActivity : ComponentActivity() {
                         .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
                 },
                 onStartRead = ::requestRead,
+                onWatchScreenshot = ::requestScreenshot,
                 onSaveAutoCapture = { options ->
                     preview.configureAutoCapture(options)
                     if (notificationPermissionNeeded()) allowNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -82,6 +92,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("pickedForSession", pickedForSession)
+        outState.putString("screenshotSession", screenshotSession)
         super.onSaveInstanceState(outState)
     }
 
@@ -94,6 +105,21 @@ class MainActivity : ComponentActivity() {
     private fun requestRead() {
         if (notificationPermissionNeeded()) allowNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         else preview.startRead()
+    }
+
+    private fun requestScreenshot() {
+        val sessionId = preview.current?.id ?: return
+        if (SystemScreenshotObserver.hasFullImageAccess(this)) {
+            preview.watchScreenshot(sessionId)
+            return
+        }
+        screenshotSession = sessionId
+        val permissions = when {
+            Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+            Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        allowScreenshotAccess.launch(permissions)
     }
 
     private fun notificationPermissionNeeded(): Boolean = Build.VERSION.SDK_INT >= 33 &&
