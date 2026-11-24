@@ -47,6 +47,22 @@
 
 **P13 表态**：`verify.md` v1.2 即 B 的定稿口径，`verify_input` / `candidates` 可以升契约，剩下的在 D。
 
+## 自验记录（2026-11-21，按 `docs/plan/本机模拟器环境_20261121.md` §5 的 B 行）
+
+环境：本机装的（不依赖 D 那台）——`D:\android-sdk`（cmdline-tools + platform-tools + emulator + `system-images;android-35;google_apis;x86_64`）、`D:\toolchain\jdk17`（Temurin 17.0.21）、AVD `emptor35`（Pixel 6 / API 35）。
+
+| 检查 | 结果 |
+|---|---|
+| `.\gradlew :engine:testDebugUnitTest` | **BUILD SUCCESSFUL**，24 个测试类 / **180 例 / 0 失败**（含 `PromptRepositoryTest` 4 例、`SchemaValidatorTest` 10 例、`VerifierTest` 22 例、`ConfirmRulesTest` 11 例） |
+| `.\gradlew :app:assembleDebug` + `adb install` | 71.3 MB，装机启动到「决策总览」首页（截图留档） |
+| 提示词是否打进 APK | 是：`assets/extract.md`、`assets/verify.md`、`assets/confirm_points.md`、`assets/rules/*`、`assets/phrasing/sendable.md`、`assets/tests/cases.md`，文件名与仓库一致 |
+| 模拟器 | `emulator-5554 device`，开机约 30 s，`-gpu host` 可用 |
+
+**没做完的一条**：真模型跑 ③ 还要 `local.properties` 里的 `emptor.model.baseUrl/apiKey/name`，本机没有 key，所以「quote 命中率 + 能否过 `SchemaValidator`」这一半没验。等拿到 key 再补，验完把数字填进这张表。
+
+> 踩坑记录（别人装时会遇到，可并进主文档）：`services.gradle.org` 和 Adoptium 在这台机器上都很慢（Gradle 发行包 20 s 只走了 0 字节、JDK 10 分钟 17 MB）；换 `mirrors.cloud.tencent.com/gradle/` 与 `mirrors.tuna.tsinghua.edu.cn/Adoptium/17/jdk/x64/windows/` 后分别是 8 s / 13 s。
+
+
 
 ## 首日（半天）
 
