@@ -52,6 +52,7 @@ fun DecisionRoute(
         feature = "决策",
         items = DecisionSection.entries.map(DecisionSection::navItem),
         selectedId = ui.selectedSection.name,
+        showSections = screen == DecisionScreen.Summary,
         onSelect = { id ->
             model.selectSection(DecisionSection.valueOf(id))
             if (screen != DecisionScreen.Summary) onRoot()

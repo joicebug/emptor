@@ -20,6 +20,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -136,6 +142,7 @@ fun FeatureSidebar(
     selectedId: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    showSections: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -205,13 +212,13 @@ fun FeatureSidebar(
             // No permanent left rail. The feature owns a full-width content canvas;
             // a single compact menu control remains at the top for discoverability.
             Column(Modifier.fillMaxSize()) {
-                Row(
+                if (showSections) Row(
                     Modifier.fillMaxWidth().padding(start = 15.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Box(
-                        Modifier.size(42.dp)
+                        Modifier.size(48.dp)
                             .background(Color(0xFFFAF9F7), RoundedCornerShape(12.dp))
                             .clickable(role = Role.Button) { motion.open() }
                             .semantics { contentDescription = "展开" + feature + "侧边栏" },
@@ -219,12 +226,20 @@ fun FeatureSidebar(
                     ) {
                         Text("☰", fontSize = 23.sp, color = EditPalette.Forest)
                     }
-                    Text(
-                        feature + "  /  " + (items.firstOrNull { it.id == selectedId }?.title ?: ""),
-                        fontSize = 11.sp,
-                        color = EditPalette.Subtext,
-                        maxLines = 1,
-                    )
+                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        items.forEach { item ->
+                            val active = selectedId == item.id
+                            Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
+                                .background(if (active) EditPalette.Mint else Color.Transparent)
+                                .selectable(selected = active, role = Role.Tab, onClick = { onSelect(item.id) })
+                                .padding(horizontal = 11.dp), contentAlignment = Alignment.Center) {
+                                Text(item.title, color = if (active) EditPalette.Forest else EditPalette.Subtext,
+                                    fontSize = 14.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1)
+                            }
+                        }
+                    }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) { content() }
             }
@@ -267,7 +282,6 @@ fun FeatureSidebar(
                             feature, fontSize = 23.sp, fontWeight = FontWeight.SemiBold,
                             color = EditPalette.Ink,
                         )
-                        Text("功能导航", fontSize = 12.sp, color = EditPalette.Subtext)
                     }
                     Box(
                         Modifier.size(38.dp)
@@ -285,7 +299,7 @@ fun FeatureSidebar(
                     Row(
                         Modifier.fillMaxWidth()
                             .background(
-                                if (active) Color(0xFFECECEB) else Color.Transparent,
+                                if (active) EditPalette.Mint else Color.Transparent,
                                 RoundedCornerShape(13.dp),
                             )
                             .clickable(role = Role.Button) {

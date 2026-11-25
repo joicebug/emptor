@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -36,11 +40,11 @@ fun CalmSection(title: String, detail: String? = null) {
     ) {
         Text(
             title,
-            fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+            fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
             color = EditPalette.Ink,
         )
         if (detail != null) {
-            Text(detail, fontSize = 11.sp, color = EditPalette.Subtext)
+            Text(detail, fontSize = 12.sp, color = EditPalette.Subtext)
         }
     }
 }
@@ -56,34 +60,34 @@ fun CalmRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .heightIn(min = 72.dp)
-            .padding(vertical = 13.dp, horizontal = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 64.dp)
+            .padding(vertical = 10.dp, horizontal = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .background(EditPalette.Cream, RoundedCornerShape(12.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .size(34.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(leading, color = EditPalette.Forest, fontSize = 17.sp)
+            Text(leading, color = EditPalette.Forest, fontSize = 16.sp, fontWeight = FontWeight.Medium)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium,
                 color = EditPalette.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(supporting, fontSize = 13.sp, lineHeight = 19.sp,
+            Text(supporting, fontSize = 14.sp, lineHeight = 20.sp,
                 color = EditPalette.Subtext, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
-        Text("›", fontSize = 27.sp, color = EditPalette.Subtext)
+        Text("›", fontSize = 22.sp, color = EditPalette.Subtext)
     }
     CalmDivider()
 }
 
 @Composable
 fun CalmDivider() {
-    Box(Modifier.fillMaxWidth().padding(start = 50.dp).background(EditPalette.Outline).heightIn(min = .7.dp))
+    Box(Modifier.fillMaxWidth().padding(start = 48.dp).background(EditPalette.Outline).heightIn(min = 1.dp))
 }
 
 @Composable
@@ -94,9 +98,9 @@ fun CalmNote(
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     Column(
-        modifier.fillMaxWidth().background(EditPalette.Cream, RoundedCornerShape(18.dp))
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp),
+        modifier.fillMaxWidth().background(EditPalette.Cream, RoundedCornerShape(14.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(title, color = EditPalette.Ink,
             fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -108,5 +112,5 @@ fun CalmNote(
 
 @Composable
 fun CalmMeta(text: String) {
-    Text(text, fontSize = 12.sp, lineHeight = 18.sp, color = EditPalette.Subtext)
+    Text(text, fontSize = 13.sp, lineHeight = 19.sp, color = EditPalette.Subtext)
 }

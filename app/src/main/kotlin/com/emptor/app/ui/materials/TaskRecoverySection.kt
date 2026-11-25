@@ -3,6 +3,7 @@ package com.emptor.app.ui.materials
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -14,6 +15,7 @@ import com.emptor.app.ui.components.CalmNote
 import com.emptor.app.ui.components.CalmRow
 import com.emptor.app.ui.components.CalmSection
 import com.emptor.app.ui.components.EditAction
+import com.emptor.app.ui.components.EditPalette
 import com.emptor.engine.api.JobState
 import com.emptor.engine.api.JobStatus
 
@@ -32,10 +34,11 @@ fun TaskRecoverySection(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         job?.let { result ->
+            val state = result.value?.state
             val description = when (result.value?.state) {
                 JobState.QUEUED -> "已进入等待队列"
                 JobState.RUNNING -> "正在处理材料"
-                JobState.DONE -> "已保存到本机，核验已完成。"
+                JobState.DONE -> "本次任务已结束，可前往决策页查看结果。"
                 JobState.FAILED -> "处理失败：${result.message ?: "请检查材料"}"
                 null -> result.message ?: "正在向服务查询任务进度"
             }
@@ -43,31 +46,39 @@ fun TaskRecoverySection(
                 when (result.status) {
                     UiStatus.LOADING -> "正在查询任务"
                     UiStatus.ERROR -> "任务查询未完成"
-                    else -> "任务进度"
+                    else -> when (state) {
+                        JobState.QUEUED -> "等待处理"
+                        JobState.RUNNING -> "正在核对"
+                        JobState.DONE -> "处理完成"
+                        JobState.FAILED -> "处理未完成"
+                        null -> "任务进度"
+                    }
                 },
                 description,
-            )
+            ) {
+                if (result.status == UiStatus.LOADING || state in listOf(JobState.QUEUED, JobState.RUNNING)) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth(), color = EditPalette.Forest,
+                        trackColor = EditPalette.Outline)
+                }
+            }
         }
         if (recoverableJob != null && recoverableJob.sessionId == sessionId) {
-            CalmSection("任务恢复", "仅保存任务编号")
-            CalmNote(
-                "上次受理的任务",
-                "任务 ${recoverableJob.jobId}，稍后可再查。",
-            )
             val polling = job?.status == UiStatus.LOADING ||
                 (job?.status == UiStatus.READY &&
                     job.value?.state in listOf(JobState.QUEUED, JobState.RUNNING))
             if (!polling) {
+                CalmSection("任务恢复")
+                CalmMeta("可继续查询上次提交的任务。")
                 EditAction(
                     if (job?.status == UiStatus.ERROR) "重新查询任务状态" else "继续查询任务状态",
                     onResume, Modifier.fillMaxWidth(),
                 )
-            }
-            CalmRow(
+                CalmRow(
                 "忽略本机任务记录",
                 "只清除本机记录，不会取消后台任务",
                 onDismiss, leading = "×",
-            )
+                )
+            }
         }
         recoveryNotice?.let { CalmMeta(it) }
     }
