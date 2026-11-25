@@ -46,6 +46,7 @@ fun MaterialInputSection(
     recoverableJob: PendingJobRef?,
     recoveryNotice: String?,
     pendingShareCount: Int = 0,
+    preparingImages: Boolean = false,
     onSubmitPendingShare: () -> Unit = {},
     onDiscardPendingShare: () -> Unit = {},
     onChooseImages: () -> Unit,
@@ -62,6 +63,7 @@ fun MaterialInputSection(
     analysis: DataState<AnalysisStatus> = DataState(UiStatus.EMPTY),
     recentJobs: List<JobStatus> = emptyList(),
     onModelSettings: () -> Unit = onOpenSession,
+    sessionTitle: String? = null,
 ) {
     var draft by remember { mutableStateOf("") }
     val scrollState = rememberScrollState()
@@ -89,16 +91,18 @@ fun MaterialInputSection(
             CalmNote("先创建交易会话", "新材料需要归属到一笔交易。")
             EditAction("创建交易会话", onOpenSession, Modifier.fillMaxWidth())
         }
+        if (preparingImages) CalmNote("正在准备图片", "图片先暂存于本机，完成后请确认所属交易。")
         if (pendingShareCount > 0) {
             CalmNote(
-                "有 $pendingShareCount 份分享待提交",
-                if (hasSession) "已经可以提交到当前交易会话。"
+                "有 $pendingShareCount 份材料待提交",
+                if (hasSession) "请确认归属：${sessionTitle?.takeIf { it.isNotBlank() } ?: sessionId}。确认后才会提交并核对。"
                 else "分享内容暂留在本次打开的页面中；请先创建会话，再返回这里提交。离开应用后可能丢失。",
             )
             if (hasSession) {
-                EditAction("提交待处理分享", onSubmitPendingShare, Modifier.fillMaxWidth(), enabled = !busy && !readOnly)
+                EditAction("提交待处理材料", onSubmitPendingShare, Modifier.fillMaxWidth(), enabled = !busy && !readOnly && !preparingImages)
+                EditAction("更换交易", onOpenSession, Modifier.fillMaxWidth(), secondary = true)
             }
-            CalmRow("放弃这次分享", "清除临时待提交内容", onDiscardPendingShare, leading = "×")
+            if (!busy && !preparingImages) CalmRow("放弃待提交材料", "清除临时待提交内容", onDiscardPendingShare, leading = "×")
         }
         if (!hasSession) return@Column
         if (readOnly && section in listOf(MaterialsSection.ADD, MaterialsSection.TEXT)) {
@@ -116,7 +120,7 @@ fun MaterialInputSection(
                 EditCard(Modifier.fillMaxWidth()) {
                     CalmSection("添加截图或图片")
                     CalmMeta("商品页、报价单、聊天截图均可")
-                    EditAction("从相册选择", onChooseImages, Modifier.fillMaxWidth(), enabled = !busy)
+                    EditAction("从相册选择", onChooseImages, Modifier.fillMaxWidth(), enabled = !busy && !preparingImages)
                 }
                 CalmSection("其他导入方式")
                 CalmRow("读取应用页面", "读取屏幕文字或接收截图",

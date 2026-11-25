@@ -34,6 +34,7 @@ fun MaterialsRoute(
     onRoot: () -> Unit,
     onReadScreen: () -> Unit = onSession,
     onModelSettings: () -> Unit = onSession,
+    sessionTitle: String? = null,
 ) {
     val state by model.ui.collectAsState()
     val sessionId by session.id.collectAsState()
@@ -41,7 +42,6 @@ fun MaterialsRoute(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
             model.submitImages(uris.map { it.toString() }, "USER_CAPTURE")
-            model.selectSection(MaterialsSection.TASKS)
         }
     }
     val paste: () -> Unit = {
@@ -77,6 +77,7 @@ fun MaterialsRoute(
                 analysis = state.analysis,
                 recentJobs = state.recentJobs,
                 pendingShareCount = state.pendingShare.size,
+                preparingImages = state.preparingImages > 0,
                 onSubmitPendingShare = model::submitPendingShare,
                 onDiscardPendingShare = model::discardPendingShare,
                 onChooseImages = { picker.launch(arrayOf("image/*")) },
@@ -91,12 +92,13 @@ fun MaterialsRoute(
                     model.loadMaterialImage(material)
                     onOpenMaterial(material.materialId)
                 },
-                onRefresh = model::refreshMaterials,
+                onRefresh = model::refreshVisible,
                 onResumePendingJob = model::retryPendingJob,
                 onForgetPendingJob = model::dismissPendingJob,
                 onAnalyzePending = model::analyzePending,
                 onReadScreen = onReadScreen,
                 onModelSettings = onModelSettings,
+                sessionTitle = sessionTitle,
             )
             is MaterialsScreen.Preview -> Column(Modifier.fillMaxSize()) {
                 BackRow("材料清单", onBack)

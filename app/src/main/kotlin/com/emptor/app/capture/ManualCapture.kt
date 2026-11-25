@@ -18,6 +18,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 /** Process-owned manual capture; the user chooses the target and confirms each saved page. */
@@ -28,6 +30,11 @@ class ManualCapture(private val app: EmptorApplication) {
     private var window: ScreenCaptureService.ReadWindow? = null
     private var target: String? = null
     private var watch: Job? = null
+    private var generation = 0L
+    private val flagMutex = Mutex()
+
+    private suspend fun setReadFlag(id: String, enabled: Boolean): EngineResult<Unit> =
+        flagMutex.withLock { withContext(Dispatchers.IO) { app.engine.setScreenRead(id, enabled) } }
     var frame by mutableStateOf<CaptureFrame?>(null)
         private set
     var reading by mutableStateOf(false)
@@ -57,11 +64,12 @@ class ManualCapture(private val app: EmptorApplication) {
             notice = "请选择有效的目标应用"; return
         }
         busy = true
+        val attempt = ++generation
         scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) { app.engine.setScreenRead(id, true) }
-                if (sessionId != id) {
-                    withContext(Dispatchers.IO) { app.engine.setScreenRead(id, false) }
+                val result = setReadFlag(id, true)
+                if (sessionId != id || generation != attempt || app.captureService !== service) {
+                    if (result is EngineResult.Ok) setReadFlag(id, false)
                     return@launch
                 }
                 if (result !is EngineResult.Ok) { notice = "无法开启当前会话的读屏"; return@launch }
@@ -74,7 +82,7 @@ class ManualCapture(private val app: EmptorApplication) {
             } catch (_: Exception) {
                 if (service.isReading) service.stop("读屏启动失败，请检查系统权限")
                 else onStopped("读屏启动失败，请检查系统权限")
-                withContext(Dispatchers.IO) { app.engine.setScreenRead(id, false) }
+                setReadFlag(id, false)
             } finally { busy = false }
         }
     }
@@ -89,6 +97,7 @@ class ManualCapture(private val app: EmptorApplication) {
     }
 
     fun onStopped(reason: String?) {
+        generation++
         val wasActive = window != null
         val id = sessionId
         watch?.cancel()
@@ -100,7 +109,7 @@ class ManualCapture(private val app: EmptorApplication) {
         reading = false
         frame = null
         if (wasActive && id != null) scope.launch {
-            withContext(Dispatchers.IO) { app.engine.setScreenRead(id, false) }
+            setReadFlag(id, false)
         }
         if (reason != null) notice = reason
     }

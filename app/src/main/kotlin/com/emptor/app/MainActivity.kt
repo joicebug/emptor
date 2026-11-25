@@ -10,6 +10,7 @@ import androidx.compose.runtime.LaunchedEffect
 import com.emptor.app.domain.PrivateRecoveryJournal
 import com.emptor.app.entry.EntryPoint
 import com.emptor.app.entry.IncomingShare
+import com.emptor.app.entry.TemporaryImageMaterial
 import com.emptor.engine.api.SubmitItem
 import com.emptor.app.ui.AppScopeViewModel
 import com.emptor.app.ui.DecisionApp
@@ -25,13 +26,15 @@ import com.emptor.app.ui.session.SessionViewModel
 class MainActivity : ComponentActivity() {
     private val engine by lazy { (application as EmptorApplication).engine }
     private val recoveryJournal by lazy { PrivateRecoveryJournal(applicationContext) }
+    private val temporaryImages by lazy { TemporaryImageMaterial(applicationContext) }
     private val appScope: AppScopeViewModel by viewModels()
 
     private val decisionViewModel: DecisionViewModel by viewModels {
         DecisionViewModel.factory(engine, appScope.activeSession, appScope.events)
     }
     private val materialsViewModel: MaterialsViewModel by viewModels {
-        MaterialsViewModel.factory(engine, appScope.activeSession, appScope.events, recoveryJournal)
+        MaterialsViewModel.factory(engine, appScope.activeSession, appScope.events, recoveryJournal,
+            stageImages = temporaryImages::stage, releaseImages = temporaryImages::release)
     }
     private val sessionViewModel: SessionViewModel by viewModels {
         SessionViewModel.factory(engine, appScope.activeSession, recoveryJournal)
@@ -80,9 +83,7 @@ class MainActivity : ComponentActivity() {
         appScope.navigator.selectTab(MainTab.MATERIALS)
         when (incoming) {
             is IncomingShare.UriFiles ->
-                materialsViewModel.receiveSharedItems(
-                    EntryPoint.shareItems(incoming.uris.map { it.toString() }),
-                )
+                materialsViewModel.prepareImages(incoming.uris.map { it.toString() }, "USER_SHARE")
             is IncomingShare.PlainText ->
                 materialsViewModel.receiveSharedItems(
                     listOf(SubmitItem(kind = "TEXT", text = incoming.text, trigger = "USER_SHARE")),
