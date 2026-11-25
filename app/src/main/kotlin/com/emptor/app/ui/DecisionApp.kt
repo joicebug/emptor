@@ -1,6 +1,5 @@
 package com.emptor.app.ui
 
-import android.content.pm.ApplicationInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -19,14 +18,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.emptor.app.domain.ActiveSession
 import com.emptor.app.ui.decision.DecisionRoute
 import com.emptor.app.ui.decision.DecisionScreen
 import com.emptor.app.ui.decision.DecisionViewModel
-import com.emptor.app.ui.design.DesignRoute
 import com.emptor.app.ui.materials.MaterialsRoute
 import com.emptor.app.ui.materials.MaterialsScreen
 import com.emptor.app.ui.materials.MaterialsViewModel
@@ -92,7 +89,6 @@ fun DecisionApp(
             ) {
                 PullLogoOverlay(pullLogoState, logoHeightPx) {
                     when (page) {
-                        is AppPage.Design -> DesignRoute(page, navigator)
                         is AppPage.Point -> DecisionSection(
                             DecisionScreen.Detail(page.id), navigator, decisions, activeSession,
                         )
@@ -166,8 +162,6 @@ private fun SessionSection(
     model: SessionViewModel,
     onCaptured: (String) -> Unit,
 ) {
-    val context = LocalContext.current
-    val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     SessionRoute(
         screen = screen,
         model = model,
@@ -176,8 +170,5 @@ private fun SessionSection(
         onPermissions = nav::openSessionPermissions,
         onBack = { nav.back() },
         onCaptured = { id -> onCaptured(id); nav.selectTab(MainTab.MATERIALS) },
-        onOpenDesignTools = if (debuggable) {
-            { nav.openDesign(DesignPage.CATALOG) }
-        } else null,
     )
 }

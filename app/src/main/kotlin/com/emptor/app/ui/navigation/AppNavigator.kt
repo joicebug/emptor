@@ -3,7 +3,6 @@ package com.emptor.app.ui.navigation
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.emptor.app.ui.DesignPage
 
 /** Navigation owns destinations only. It knows nothing about EngineApi or data loading. */
 sealed interface AppPage {
@@ -12,7 +11,6 @@ sealed interface AppPage {
     data object Evidence : AppPage
     data object SessionPermissions : AppPage
     data class Material(val id: String) : AppPage
-    data class Design(val page: DesignPage) : AppPage
 }
 
 class AppNavigator {
@@ -49,10 +47,6 @@ class AppNavigator {
     fun openSessionPermissions() {
         tab = MainTab.SESSION
         trail = listOf(AppPage.SessionPermissions)
-    }
-
-    fun openDesign(page: DesignPage) {
-        trail = trail + AppPage.Design(page)
     }
 
     /** Back pops only the current feature page; never erases business state. */
