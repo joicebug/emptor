@@ -17,6 +17,7 @@ import com.emptor.engine.api.EngineApi
 import com.emptor.engine.api.EngineResult
 import com.emptor.engine.api.SessionSummary
 import com.emptor.engine.api.SummaryState
+import com.emptor.engine.api.AnalysisStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +30,7 @@ import kotlinx.coroutines.withContext
 data class DecisionUiState(
     val selectedSection: DecisionSection = DecisionSection.OVERVIEW,
     val summary: DataState<SessionSummary> = DataState(UiStatus.EMPTY),
+    val analysis: DataState<AnalysisStatus> = DataState(UiStatus.EMPTY),
     val points: DataState<List<ConfirmPoint>> = DataState(UiStatus.EMPTY),
     val pointId: String? = null,
     val detail: DataState<ConfirmPoint> = DataState(UiStatus.EMPTY),
@@ -79,8 +81,14 @@ class DecisionViewModel(
     fun refreshSummary() {
         val sessionId = activeSession.id.value ?: return
         summaryJob?.cancel()
-        mutableUi.value = mutableUi.value.copy(summary = DataState(), points = DataState())
+        mutableUi.value = mutableUi.value.copy(summary = DataState(), points = DataState(), analysis = DataState())
         summaryJob = viewModelScope.launch {
+            when (val result = withContext(Dispatchers.IO) { engine.getAnalysisStatus(sessionId) }) {
+                is EngineResult.Ok -> if (activeSession.id.value == sessionId)
+                    mutableUi.value = mutableUi.value.copy(analysis = DataState(UiStatus.READY, result.data))
+                is EngineResult.Err -> if (activeSession.id.value == sessionId)
+                    mutableUi.value = mutableUi.value.copy(analysis = DataState(UiStatus.ERROR, message = result.userFacingMessage()))
+            }
             when (val result = withContext(Dispatchers.IO) { engine.getSessionSummary(sessionId) }) {
                 is EngineResult.Ok -> if (activeSession.id.value == sessionId) {
                     val summary = result.data
@@ -110,6 +118,7 @@ class DecisionViewModel(
 
     fun loadPoint(pointId: String) {
         if (pointId.isBlank()) return
+        val sessionId = activeSession.id.value ?: return
         detailJob?.cancel()
         anchorJob?.cancel()
         mutableUi.value = mutableUi.value.copy(
@@ -118,11 +127,11 @@ class DecisionViewModel(
             actionSubmitting = false, actionError = false,
         )
         detailJob = viewModelScope.launch {
-            when (val result = withContext(Dispatchers.IO) { engine.getPointDetail(pointId) }) {
-                is EngineResult.Ok -> if (mutableUi.value.pointId == pointId) {
+            when (val result = withContext(Dispatchers.IO) { engine.getPointDetail(sessionId, pointId) }) {
+                is EngineResult.Ok -> if (activeSession.id.value == sessionId && mutableUi.value.pointId == pointId) {
                     mutableUi.value = mutableUi.value.copy(detail = DataState(UiStatus.READY, result.data))
                 }
-                is EngineResult.Err -> if (mutableUi.value.pointId == pointId) {
+                is EngineResult.Err -> if (activeSession.id.value == sessionId && mutableUi.value.pointId == pointId) {
                     mutableUi.value = mutableUi.value.copy(
                         detail = DataState(UiStatus.ERROR, message = result.userFacingMessage()),
                     )
@@ -171,7 +180,7 @@ class DecisionViewModel(
             actionSubmitting = true, actionNotice = null, actionError = false,
         )
         viewModelScope.launch {
-            when (val result = withContext(Dispatchers.IO) { engine.recordAction(pointId, action.name) }) {
+            when (val result = withContext(Dispatchers.IO) { engine.recordAction(sessionId, pointId, action.name) }) {
                 is EngineResult.Ok -> {
                     if (activeSession.id.value != sessionId) return@launch
                     if (mutableUi.value.pointId == pointId) {
@@ -185,7 +194,7 @@ class DecisionViewModel(
                     }
                     refreshSummary()
                 }
-                is EngineResult.Err -> if (mutableUi.value.pointId == pointId) {
+                is EngineResult.Err -> if (activeSession.id.value == sessionId && mutableUi.value.pointId == pointId) {
                     mutableUi.value = mutableUi.value.copy(
                         actionNotice = result.userFacingMessage(),
                         actionSubmitting = false,

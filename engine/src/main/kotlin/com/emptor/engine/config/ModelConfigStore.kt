@@ -18,10 +18,10 @@ import javax.crypto.spec.GCMParameterSpec
  * 装包的人不该为了换一次 key 重新打包：`local.properties` 里的 `emptor.model.*` 在构建期
  * 被写进 BuildConfig，APK 一出门就等于把 key 交出去了。这里改成运行期填：
  *
- * - 界面（A 的设置页）调 [save]，下一个任务起生效（`EmptorApplication.reloadEngine()`）；
+ * - 界面（A 的设置页）调 [save]，下一个任务读取配置快照，无需重建引擎；
  * - 值用 Android Keystore 的 AES-256-GCM 加密后落 SharedPreferences，明文不进磁盘；
  * - Keystore 里的密钥被系统清掉（恢复出厂、锁屏密码变更导致的失效）时 [load] 返回 null，
- *   退回 BuildConfig 或离线包，**不抛异常、不崩**。
+ *   回到未配置状态，**不抛异常、不崩**。
  *
  * 这一层不碰 [com.emptor.engine.api.EngineApi]：它不属于四接口契约，改它不需要升 schema_version。
  * 密钥材料与 `ModelConfig` 字段一一对应，`timeoutSeconds/maxTokens/jsonMode` 仍用默认值——
@@ -48,21 +48,18 @@ class ModelConfigStore(context: Context) {
             return null
         }
         val config = runCatching { parse(plain) }.getOrNull() ?: return null
-        return config.takeIf { it.configured }
+        return config.takeIf { it.runtimeValid() }
     }
 
     /** 存一份配置；空串字段按「没填」处理，三个都空等于 [clear]。 */
     fun save(config: ModelConfig) {
-        if (!config.configured) {
-            clear()
-            return
-        }
+        require(config.runtimeValid()) { "需要有效 HTTPS 地址、模型名称及密钥" }
         val plain = buildString {
             append(FIELD_BASE_URL).append('=').append(config.baseUrl.trim()).append('\n')
             append(FIELD_API_KEY).append('=').append(config.apiKey.trim()).append('\n')
             append(FIELD_MODEL).append('=').append(config.model.trim()).append('\n')
         }
-        prefs.edit().putString(KEY_BLOB, encrypt(plain)).apply()
+        check(prefs.edit().putString(KEY_BLOB, encrypt(plain)).commit()) { "无法保存配置" }
     }
 
     fun save(baseUrl: String, apiKey: String, model: String) {
@@ -70,7 +67,7 @@ class ModelConfigStore(context: Context) {
     }
 
     fun clear() {
-        prefs.edit().remove(KEY_BLOB).apply()
+        check(prefs.edit().remove(KEY_BLOB).commit()) { "无法清除配置" }
     }
 
     // ---- 加解密 ----

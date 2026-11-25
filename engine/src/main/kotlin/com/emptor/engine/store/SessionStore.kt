@@ -12,6 +12,7 @@ data class Session(
     val createdAt: Long,
     /** 读屏是独立开关，默认关；每次进入会话都要显式打开（项目约定 §2.3）。 */
     val screenRead: Boolean = false,
+    val endedAt: Long? = null,
 )
 
 /**
@@ -29,8 +30,9 @@ class SessionStore(private val dir: File) {
     fun create(title: String, now: Long = System.currentTimeMillis()): Session {
         val rows = read()
         var sessionId: String
+        var candidate = now
         do {
-            sessionId = newSessionId(now)
+            sessionId = newSessionId(candidate++)
         } while (rows.any { it.sessionId == sessionId }) // 同一天同一秒内连点两次也不撞
         val session = Session(sessionId = sessionId, title = title.trim(), createdAt = now)
         write(rows + session)
@@ -43,6 +45,14 @@ class SessionStore(private val dir: File) {
     @Synchronized
     fun all(): List<Session> = read().sortedBy { it.createdAt }
 
+    @Synchronized
+    fun end(sessionId: String, now: Long = System.currentTimeMillis()) {
+        val rows = read()
+        val target = rows.firstOrNull { it.sessionId == sessionId }
+            ?: throw EngineFailure(ErrorCode.SESSION_MISSING, "会话不存在")
+        write(rows.map { if (it.sessionId == sessionId) target.copy(screenRead = false, endedAt = target.endedAt ?: now) else it })
+    }
+
     /** 读屏开关；会话不存在报 E_SESSION_MISSING，不顺手建会话。 */
     @Synchronized
     fun setScreenRead(sessionId: String, enabled: Boolean): Session {
@@ -50,6 +60,7 @@ class SessionStore(private val dir: File) {
         val target = rows.firstOrNull { it.sessionId == sessionId }
             ?: throw EngineFailure(ErrorCode.SESSION_MISSING, "会话不存在：$sessionId")
         val updated = target.copy(screenRead = enabled)
+        if (enabled && target.endedAt != null) throw EngineFailure(ErrorCode.SESSION_ENDED, "交易已结束")
         write(rows.map { if (it.sessionId == sessionId) updated else it })
         return updated
     }
@@ -84,6 +95,7 @@ class SessionStore(private val dir: File) {
                         title = row.optString("title"),
                         createdAt = row.optLong("created_at"),
                         screenRead = row.optBoolean("screen_read", false),
+                        endedAt = row.optLong("ended_at").takeIf { it > 0 },
                     ),
                 )
             }
@@ -98,7 +110,8 @@ class SessionStore(private val dir: File) {
                     .put("session_id", row.sessionId)
                     .put("title", row.title)
                     .put("created_at", row.createdAt)
-                    .put("screen_read", row.screenRead),
+                    .put("screen_read", row.screenRead)
+                    .put("ended_at", row.endedAt ?: JSONObject.NULL),
             )
         }
         dir.mkdirs()

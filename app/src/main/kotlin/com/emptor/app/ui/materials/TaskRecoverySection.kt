@@ -38,7 +38,9 @@ fun TaskRecoverySection(
             val description = when (result.value?.state) {
                 JobState.QUEUED -> "已进入等待队列"
                 JobState.RUNNING -> "正在处理材料"
-                JobState.DONE -> "本次任务已结束，可前往决策页查看结果。"
+                JobState.DONE -> if (result.value?.skipped.orEmpty().isNotEmpty() || result.value?.truncated.orEmpty().isNotEmpty())
+                    "任务已结束，但部分材料未分析或内容不完整。"
+                    else "本次任务已结束，可前往决策页查看结果。"
                 JobState.FAILED -> "处理失败：${result.message ?: "请检查材料"}"
                 null -> result.message ?: "正在向服务查询任务进度"
             }
@@ -49,7 +51,7 @@ fun TaskRecoverySection(
                     else -> when (state) {
                         JobState.QUEUED -> "等待处理"
                         JobState.RUNNING -> "正在核对"
-                        JobState.DONE -> "处理完成"
+                        JobState.DONE -> if (result.value?.skipped.orEmpty().isNotEmpty() || result.value?.truncated.orEmpty().isNotEmpty()) "部分完成" else "处理完成"
                         JobState.FAILED -> "处理未完成"
                         null -> "任务进度"
                     }
@@ -60,6 +62,16 @@ fun TaskRecoverySection(
                     LinearProgressIndicator(Modifier.fillMaxWidth(), color = EditPalette.Forest,
                         trackColor = EditPalette.Outline)
                 }
+            }
+            val skipped = result.value?.skipped.orEmpty()
+            if (skipped.isNotEmpty()) {
+                CalmSection("未完整处理", "${skipped.size} 项")
+                skipped.forEach { CalmMeta(listOf(it.materialId, it.reason).filter(String::isNotBlank).joinToString(" · ")) }
+            }
+            val truncated = result.value?.truncated.orEmpty()
+            if (truncated.isNotEmpty()) {
+                CalmSection("内容可能截断", "${truncated.size} 份")
+                truncated.forEach { CalmMeta("$it · 请核对原文，必要时补充材料") }
             }
         }
         if (recoverableJob != null && recoverableJob.sessionId == sessionId) {

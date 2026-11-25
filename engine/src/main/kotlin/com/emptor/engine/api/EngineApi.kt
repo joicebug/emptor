@@ -92,12 +92,23 @@ data class JobStatus(
     val truncated: List<String> = emptyList(),  // 读屏树被截断的材料 id：结论可能漏看
 )
 
+data class SessionInfo(val sessionId: String, val title: String, val createdAt: Long, val endedAt: Long? = null)
+enum class AnalysisPhase { NO_MATERIALS, MODEL_REQUIRED, PROCESSING, INCOMPLETE, COMPLETE }
+data class AnalysisStatus(val phase: AnalysisPhase, val materialCount: Int, val pendingCount: Int,
+    val latestJob: JobStatus? = null, val ended: Boolean = false)
+
 interface EngineApi {
 
     // ---- 会话 ----
 
     /** 用户点「新建会话」才调；返回 session_id。不做自动建会话。 */
     fun createSession(title: String): EngineResult<String>
+
+    fun listSessions(): EngineResult<List<SessionInfo>> = EngineResult.Ok(emptyList())
+    fun endSession(sessionId: String): EngineResult<Unit> = EngineResult.Err("E_INVALID_ACTION", "不支持结束会话")
+    fun getAnalysisStatus(sessionId: String): EngineResult<AnalysisStatus> =
+        EngineResult.Ok(AnalysisStatus(AnalysisPhase.NO_MATERIALS, 0, 0))
+    fun listJobs(sessionId: String): EngineResult<List<JobStatus>> = EngineResult.Ok(emptyList())
 
     /** 读屏是独立开关，默认关；每次进入会话都要显式打开（项目约定 §2.3）。 */
     fun setScreenRead(sessionId: String, enabled: Boolean): EngineResult<Unit>
@@ -110,6 +121,7 @@ interface EngineApi {
     fun getSessionSummary(sessionId: String): EngineResult<SessionSummary>
 
     fun getPointDetail(pointId: String): EngineResult<ConfirmPoint>
+    fun getPointDetail(sessionId: String, pointId: String): EngineResult<ConfirmPoint> = getPointDetail(pointId)
 
     /**
      * 本会话的**全部**确认点，按 severity 降序、同 severity 按生成顺序。
@@ -138,8 +150,11 @@ interface EngineApi {
     suspend fun analyzeCapturedMaterials(sessionId: String): EngineResult<String> =
         EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持采集分析")
 
+    suspend fun retryAnalysis(sessionId: String): EngineResult<String> = analyzeCapturedMaterials(sessionId)
+
     /** 用户对确认点的动作（确认 / 跳过 / 误报 / 补充）。A 只传动作，不传内容结论。 */
     fun recordAction(pointId: String, action: String): EngineResult<ConfirmPoint>
+    fun recordAction(sessionId: String, pointId: String, action: String): EngineResult<ConfirmPoint> = recordAction(pointId, action)
 
     // ---- job ----
 

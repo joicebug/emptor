@@ -31,8 +31,11 @@ class ConfirmPointsStore(private val materialsDir: File) {
         return (0 until arr.length()).map { parse(arr.getJSONObject(it)) }
     }
 
-    fun nextSeq(sessionId: String): Int =
-        (load(sessionId).map { it.pointId.removePrefix("cp_").toIntOrNull() ?: 0 }.maxOrNull() ?: 0) + 1
+    fun nextSeq(sessionId: String): Int {
+        val file = fileOf(sessionId)
+        val previousMax = if (file.isFile) JSONObject(file.readText(Charsets.UTF_8)).optInt("last_seq") else 0
+        return maxOf(previousMax, load(sessionId).maxOfOrNull { it.pointId.removePrefix("cp_").toIntOrNull() ?: 0 } ?: 0) + 1
+    }
 
     /**
      * 落一轮结果。
@@ -44,8 +47,11 @@ class ConfirmPointsStore(private val materialsDir: File) {
      *
      * 同一个问题（`dim` + 首个锚点引用相同）在本轮复用旧 `cp_` 号，A 打开着的详情页不会跳号。
      */
-    fun save(sessionId: String, points: List<ConfirmedPoint>): List<ConfirmedPoint> {
-        if (points.isEmpty()) return load(sessionId)
+    fun save(sessionId: String, points: List<ConfirmedPoint>, completeRound: Boolean = false,
+        preserveUnmatched: Boolean = false): List<ConfirmedPoint> {
+        if (points.isEmpty() && !completeRound) return load(sessionId)
+        val lastSeq = maxOf(nextSeq(sessionId) - 1,
+            points.maxOfOrNull { it.pointId.removePrefix("cp_").toIntOrNull() ?: 0 } ?: 0)
         val previous = load(sessionId)
         val decided = previous.filter { it.status != STATUS_PENDING }
         val decidedKeys = decided.map { key(it) }.toSet()
@@ -57,14 +63,15 @@ class ConfirmPointsStore(private val materialsDir: File) {
             .distinctBy { key(it) }
             .toList()
 
-        val all = decided + fresh
+        val freshKeys = fresh.map(::key).toSet()
+        val retained = if (preserveUnmatched) oldPending.values.filter { key(it) !in freshKeys } else emptyList()
+        val all = decided + fresh + retained
         val root = JSONObject().apply {
             put("session_id", sessionId)
+            put("last_seq", lastSeq)
             put("confirm_points", JSONArray(all.map { it.toJson() }))
         }
-        val file = fileOf(sessionId)
-        file.parentFile?.mkdirs()
-        file.writeText(root.toString(2), Charsets.UTF_8)
+        write(sessionId, root)
         return all
     }
 
@@ -90,10 +97,22 @@ class ConfirmPointsStore(private val materialsDir: File) {
         val updated = target.copy(status = status)
         val root = JSONObject().apply {
             put("session_id", sessionId)
+            put("last_seq", nextSeq(sessionId) - 1)
             put("confirm_points", JSONArray(points.map { if (it.pointId == pointId) updated else it }.map { it.toJson() }))
         }
-        fileOf(sessionId).writeText(root.toString(2), Charsets.UTF_8)
+        write(sessionId, root)
         return updated
+    }
+
+    private fun write(sessionId: String, root: JSONObject) {
+        val file = fileOf(sessionId)
+        file.parentFile?.mkdirs()
+        val tmp = File(file.parentFile, ".confirm-${System.nanoTime()}.json")
+        tmp.writeText(root.toString(2), Charsets.UTF_8)
+        try {
+            java.nio.file.Files.move(tmp.toPath(), file.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally { tmp.delete() }
     }
 
     /** 解出某个 `point_id` 属于哪个会话——`recordAction` 只拿到 id。 */
@@ -102,12 +121,12 @@ class ConfirmPointsStore(private val materialsDir: File) {
         if (!root.isDirectory) return null
         return root.listFiles()
             ?.filter { it.isDirectory }
-            ?.firstOrNull { dir ->
+            ?.filter { dir ->
                 val f = File(dir, "confirm_points.json")
                 // 解析后比 point_id 字段，不用整串 contains：引用文字里也可能出现 "cp_0001"（P38）
                 f.isFile && runCatching { load(dir.name).any { it.pointId == pointId } }.getOrDefault(false)
             }
-            ?.name
+            ?.singleOrNull()?.name
     }
 
     fun fileOf(sessionId: String): File = File(File(materialsDir, "materials/$sessionId"), "confirm_points.json")

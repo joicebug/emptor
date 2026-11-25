@@ -28,4 +28,6 @@ object ErrorCode {
     const val NO_IMAGE = "E_NO_IMAGE"
     const val NO_TEXT = "E_NO_TEXT"
     const val INVALID_ACTION = "E_INVALID_ACTION"
+    const val JOB_BUSY = "E_JOB_BUSY"
+    const val SESSION_ENDED = "E_SESSION_ENDED"
 }

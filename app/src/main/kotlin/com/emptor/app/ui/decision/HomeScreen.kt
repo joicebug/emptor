@@ -35,6 +35,8 @@ import com.emptor.app.ui.theme.severityLabel
 import com.emptor.engine.api.SessionSummary
 import com.emptor.engine.api.ConfirmPoint
 import com.emptor.engine.api.Anchor
+import com.emptor.engine.api.AnalysisStatus
+import com.emptor.engine.api.AnalysisPhase
 
 /**
  * A single responsibility per left-navigation destination. Real summary data only;
@@ -54,6 +56,8 @@ fun HomeScreen(
     pointsState: DataState<List<ConfirmPoint>> = DataState(UiStatus.EMPTY),
     onOpenAnchor: (Anchor) -> Unit = {},
     onCopySuggestion: (String) -> Unit = {},
+    analysisState: DataState<AnalysisStatus> = DataState(UiStatus.EMPTY),
+    onModelSettings: () -> Unit = onOpenSession,
 ) {
     LaunchedEffect(section) { listState.scrollToItem(0) }
     val summary = summaryState.value
@@ -80,7 +84,26 @@ fun HomeScreen(
                 CalmNote("还没有开始的交易", "先创建会话，才能查看这笔交易的核对内容。")
             }
             item { EditAction("创建交易会话", onOpenSession, Modifier.fillMaxWidth()) }
-        } else if (section != DecisionSection.OVERVIEW) {
+        } else {
+        val phase = analysisState.value?.phase
+        if (analysisState.value?.ended == true) item { CalmMeta("历史交易 · 只读") }
+        if (analysisState.status == UiStatus.ERROR || phase in listOf(AnalysisPhase.MODEL_REQUIRED, AnalysisPhase.INCOMPLETE, AnalysisPhase.PROCESSING)) {
+            item {
+                when (phase) {
+                    AnalysisPhase.MODEL_REQUIRED -> {
+                        CalmNote("尚未配置模型", "材料保存在本机，尚不能完成核对。")
+                        EditAction("配置模型", onModelSettings, Modifier.fillMaxWidth())
+                    }
+                    AnalysisPhase.PROCESSING -> CalmNote("正在核对", "现有结果可能不是最新结果，请查看材料进度。")
+                    AnalysisPhase.INCOMPLETE -> {
+                        CalmNote("核对尚不完整", "存在未分析、失败或可能截断的材料，请查看材料与处理进度。")
+                        EditAction("查看材料", onAddMaterial, Modifier.fillMaxWidth(), secondary = true)
+                    }
+                    else -> CalmNote("核对状态不可用", analysisState.message ?: "请刷新后重试。")
+                }
+            }
+        }
+        if (section != DecisionSection.OVERVIEW) {
             when (pointsState.status) {
                 UiStatus.LOADING -> item { CalmMeta("正在读取…") }
                 UiStatus.ERROR -> {
@@ -137,8 +160,11 @@ fun HomeScreen(
             UiStatus.EMPTY -> {
                 item {
                     CalmNote(
-                        "当前没有待确认事项",
-                        "补充材料后，这里会列出要先问清的事。",
+                        if (phase == AnalysisPhase.COMPLETE) "本轮没有待确认事项"
+                        else if (phase == AnalysisPhase.NO_MATERIALS) "尚未添加交易材料"
+                        else "暂无可展示的确认点",
+                        if (phase == AnalysisPhase.COMPLETE) "仅代表本轮材料中没有生成待确认事项，不代表交易安全。"
+                        else "补充材料或完成核对后，这里会显示结果。",
                     )
                 }
                 item { EditAction("添加交易材料", onAddMaterial, Modifier.fillMaxWidth()) }
@@ -182,6 +208,7 @@ fun HomeScreen(
                     CalmRow("补充材料", "添加截图、页面记录或文字", onAddMaterial, leading = "+")
                 }
             }
+        }
         }
     }
 }

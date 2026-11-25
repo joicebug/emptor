@@ -40,8 +40,10 @@ fun CalmSection(title: String, detail: String? = null) {
     ) {
         Text(
             title,
+            modifier = Modifier.weight(1f),
             fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
             color = EditPalette.Ink,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         if (detail != null) {
             Text(detail, fontSize = 12.sp, color = EditPalette.Subtext)

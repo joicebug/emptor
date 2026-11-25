@@ -36,6 +36,7 @@ fun DecisionRoute(
     onSession: () -> Unit,
     onBack: () -> Unit,
     onRoot: () -> Unit,
+    onModelSettings: () -> Unit = onSession,
 ) {
     val ui by model.ui.collectAsState()
     val sessionId by session.id.collectAsState()
@@ -63,6 +64,8 @@ fun DecisionRoute(
                 section = ui.selectedSection,
                 sessionId = sessionId,
                 summaryState = ui.summary,
+                analysisState = ui.analysis,
+                onModelSettings = onModelSettings,
                 onOpenPoint = { id ->
                     model.loadPoint(id)
                     onOpenPoint(id)
@@ -84,6 +87,7 @@ fun DecisionRoute(
                     actionNotice = ui.actionNotice,
                     actionSubmitting = ui.actionSubmitting,
                     actionError = ui.actionError,
+                    readOnly = ui.analysis.value?.ended == true,
                     onOpenAnchor = { anchor ->
                         model.loadAnchor(anchor)
                         onOpenEvidence()

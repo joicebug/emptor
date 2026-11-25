@@ -12,7 +12,7 @@ import com.emptor.engine.BuildConfig
  * emptor.model.apiKey=sk-...
  * emptor.model.name=deepseek-chat
  * ```
- * 三个键都为空时 [fromBuildConfig] 返回 null，此时引擎只能跑 [FakeModelClient]（离线演示 / 单测）。
+ * 生产环境只读取运行期 Keystore 配置；APK 的 BuildConfig 字段保持为空。
  */
 data class ModelConfig(
     val baseUrl: String,
@@ -26,13 +26,20 @@ data class ModelConfig(
 
     /** 兼容 `https://host/v1` 与 `https://host/v1/chat/completions` 两种写法。 */
     val endpoint: String
-        get() = when {
-            baseUrl.endsWith("/chat/completions") -> baseUrl
-            else -> baseUrl.trimEnd('/') + "/chat/completions"
+        get() = baseUrl.trimEnd('/').let {
+            if (it.endsWith("/chat/completions")) it else "$it/chat/completions"
         }
 
     val configured: Boolean
         get() = baseUrl.isNotBlank() && model.isNotBlank()
+
+    fun runtimeValid(): Boolean = runCatching {
+        val uri = java.net.URI(baseUrl)
+        uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank() &&
+            uri.userInfo == null && uri.query == null && uri.fragment == null &&
+            apiKey.isNotBlank() && model.isNotBlank() &&
+            listOf(baseUrl, apiKey, model).none { it.any(Char::isISOControl) }
+    }.getOrDefault(false)
 
     companion object {
 

@@ -133,7 +133,7 @@ class MaterialStore(
      * 超限）不会中断整次扫描，记进 [PendingScan.failed] 等 C 修好重写。
      */
     @Synchronized
-    fun ingestPending(): PendingScan {
+    fun ingestPending(sessionId: String? = null): PendingScan {
         val root = File(materialsDir, META_ROOT)
         if (!root.isDirectory) return PendingScan(0, 0, emptyList())
         val indexed = readIndex().mapTo(HashSet()) { it.materialId }
@@ -141,6 +141,7 @@ class MaterialStore(
         var skipped = 0
         val failed = mutableListOf<String>()
         root.listFiles { dir -> dir.isDirectory }
+            ?.filter { sessionId == null || it.name == sessionId }
             ?.sortedBy { it.name }
             ?.forEach { dir ->
                 dir.listFiles { file -> file.isFile && file.name.endsWith(BUNDLE_SUFFIX) }

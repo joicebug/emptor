@@ -10,14 +10,19 @@ plugins {
 //   emptor.model.baseUrl=https://api.deepseek.com/v1
 //   emptor.model.apiKey=sk-...
 //   emptor.model.name=deepseek-chat
-// 三个键都缺时 BuildConfig 里是空串，引擎侧 ModelConfig.fromBuildConfig() 返回 null，
-// 此时只能跑 FakeModelClient（离线演示 / 单测）。
+// local.properties 只供显式开启的 JVM 真模型测试使用，不进入 APK。
 val localProps = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.isFile) file.inputStream().use { load(it) }
 }
 
 fun prop(key: String): String = localProps.getProperty(key).orEmpty()
+
+val allowlistAssets = layout.buildDirectory.dir("generated/allowlistAssets")
+val copyAllowlistAsset by tasks.registering(Sync::class) {
+    from(rootProject.file("tools/allowlist.txt"))
+    into(allowlistAssets)
+}
 
 android {
     namespace = "com.emptor.engine"
@@ -26,9 +31,9 @@ android {
         minSdk = 29
         // AGP 8 默认关闭 BuildConfig（见下面 buildFeatures）
         buildConfigField("String", "PROMPT_DIR", "\"prompts\"")
-        buildConfigField("String", "MODEL_BASE_URL", "\"${prop("emptor.model.baseUrl")}\"")
-        buildConfigField("String", "MODEL_API_KEY", "\"${prop("emptor.model.apiKey")}\"")
-        buildConfigField("String", "MODEL_NAME", "\"${prop("emptor.model.name")}\"")
+        buildConfigField("String", "MODEL_BASE_URL", "\"\"")
+        buildConfigField("String", "MODEL_API_KEY", "\"\"")
+        buildConfigField("String", "MODEL_NAME", "\"\"")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -43,8 +48,10 @@ android {
     // 运行期也要校验模型输出，schema 必须随包走（与 contracts/schemas 同一份，不另抄一遍）
     sourceSets.getByName("main").assets.srcDir(rootProject.file("contracts/schemas"))
     // ⑥ 抓网页用的白名单要跟包走：装到手机上不该再依赖仓库里的 tools/allowlist.txt
-    sourceSets.getByName("main").assets.srcDir(rootProject.file("tools"))
+    sourceSets.getByName("main").assets.srcDir(allowlistAssets)
 }
+
+tasks.named("preBuild") { dependsOn(copyAllowlistAsset) }
 
 // 真模型的冒烟用例（LiveModelSmokeTest）默认跳过：只有 `-Pemptor.live=true` 才跑，
 // 且要 local.properties 里有 key，否则用例自己 assumeTrue 跳过，CI 不会红。
@@ -52,6 +59,9 @@ android {
 tasks.withType<Test>().configureEach {
     val live = (project.findProperty("emptor.live") ?: System.getenv("EMPTOR_LIVE") ?: "false").toString()
     systemProperty("emptor.live", live)
+    if (live == "true") listOf("baseUrl", "apiKey", "name").forEach { key ->
+        systemProperty("emptor.model.$key", prop("emptor.model.$key"))
+    }
 }
 
 dependencies {

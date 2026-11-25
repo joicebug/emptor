@@ -41,7 +41,11 @@ class LivePipelineTest {
     @Test
     fun `三份 fixture 材料跑完整条链`() = runBlocking {
         assumeTrue("没开 -Pemptor.live=true，跳过真机联调", live)
-        val maybe = ModelConfig.fromBuildConfig()
+        val maybe = ModelConfig(
+            System.getProperty("emptor.model.baseUrl").orEmpty(),
+            System.getProperty("emptor.model.apiKey").orEmpty(),
+            System.getProperty("emptor.model.name").orEmpty(),
+        ).takeIf { it.runtimeValid() }
         assumeTrue("local.properties 没配模型端点或 key，跳过", maybe != null)
         val config = maybe ?: return@runBlocking
 

@@ -9,7 +9,11 @@ import com.emptor.app.domain.MemoryRecoveryJournal
 import com.emptor.app.ui.userFacingMessage
 import com.emptor.engine.api.EngineApi
 import com.emptor.engine.api.EngineResult
+import com.emptor.engine.api.SessionInfo
+import com.emptor.app.ui.DataState
+import com.emptor.app.ui.UiStatus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -23,6 +27,8 @@ data class SessionUiState(
     val screenReadEnabled: Boolean = false,
     val screenReadNotice: String? = null,
     val recoverableSessionId: String? = null,
+    val history: DataState<List<SessionInfo>> = DataState(UiStatus.LOADING),
+    val changing: Boolean = false,
 )
 
 class SessionViewModel(
@@ -42,6 +48,7 @@ class SessionViewModel(
         return candidate?.takeIf { it != current }
     }
     val ui = mutableUi.asStateFlow()
+    private var historyJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -50,23 +57,59 @@ class SessionViewModel(
                     mutableUi.value = SessionUiState(
                         sessionId = id,
                         recoverableSessionId = suggestedPreviousSession(id),
+                        history = mutableUi.value.history,
                     )
                 }
             }
         }
+        refreshHistory()
+    }
+
+    fun refreshHistory() {
+        historyJob?.cancel()
+        historyJob = viewModelScope.launch {
+            when (val result = withContext(Dispatchers.IO) { engine.listSessions() }) {
+                is EngineResult.Ok -> mutableUi.value = mutableUi.value.copy(history = DataState(UiStatus.READY, result.data))
+                is EngineResult.Err -> mutableUi.value = mutableUi.value.copy(history = DataState(UiStatus.ERROR, message = result.userFacingMessage()))
+            }
+        }
+    }
+
+    fun selectSession(id: String) {
+        if (mutableUi.value.changing || mutableUi.value.history.value.orEmpty().none { it.sessionId == id }) return
+        journal.saveSession(id)
+        activeSession.activate(id)
+        mutableUi.value = mutableUi.value.copy(sessionId = id, sessionNotice = null)
+    }
+
+    fun endCurrentSession() {
+        val id = activeSession.id.value ?: return
+        if (mutableUi.value.changing) return
+        mutableUi.value = mutableUi.value.copy(changing = true)
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { engine.endSession(id) }
+            mutableUi.value = mutableUi.value.copy(changing = false,
+                sessionNotice = when (result) {
+                    is EngineResult.Ok -> "交易已结束，历史记录仍可查看"
+                    is EngineResult.Err -> result.userFacingMessage()
+                })
+            refreshHistory()
+        }
     }
 
     fun createSession(title: String) {
+        if (mutableUi.value.changing) return
         if (title.isBlank()) {
             mutableUi.value = mutableUi.value.copy(sessionNotice = "请填写交易名称")
             return
         }
+        mutableUi.value = mutableUi.value.copy(changing = true)
         viewModelScope.launch {
             when (val result = withContext(Dispatchers.IO) { engine.createSession(title) }) {
                 is EngineResult.Ok -> {
                     if (result.data.isBlank()) {
                         mutableUi.value = mutableUi.value.copy(
-                            sessionNotice = "创建会话未返回有效编号，请稍后重试",
+                            sessionNotice = "创建会话未返回有效编号，请稍后重试", changing = false,
                         )
                         return@launch
                     }
@@ -76,16 +119,19 @@ class SessionViewModel(
                         sessionId = result.data,
                         sessionNotice = "会话已创建，可继续添加材料",
                         recoverableSessionId = suggestedPreviousSession(result.data),
+                        history = mutableUi.value.history,
                     )
+                    refreshHistory()
                 }
                 is EngineResult.Err -> {
-                    mutableUi.value = mutableUi.value.copy(sessionNotice = result.userFacingMessage())
+                    mutableUi.value = mutableUi.value.copy(sessionNotice = result.userFacingMessage(), changing = false)
                 }
             }
         }
     }
 
     fun restoreSavedSession() {
+        if (mutableUi.value.changing) return
         val sessionId = suggestedPreviousSession(activeSession.id.value)
         if (sessionId == null) {
             mutableUi.value = mutableUi.value.copy(
@@ -100,7 +146,9 @@ class SessionViewModel(
             sessionId = sessionId,
             sessionNotice = null,
             recoverableSessionId = suggestedPreviousSession(sessionId),
+            history = mutableUi.value.history,
         )
+        refreshHistory()
     }
 
     fun toggleScreenRead() {

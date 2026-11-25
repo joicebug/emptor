@@ -72,7 +72,9 @@ class ManualCapture(private val app: EmptorApplication) {
                 reading = true
                 notice = "请切换到目标应用，浏览要采集的页面，再返回这里预览。"
             } catch (_: Exception) {
-                onStopped("读屏启动失败，请检查系统权限")
+                if (service.isReading) service.stop("读屏启动失败，请检查系统权限")
+                else onStopped("读屏启动失败，请检查系统权限")
+                withContext(Dispatchers.IO) { app.engine.setScreenRead(id, false) }
             } finally { busy = false }
         }
     }
@@ -149,7 +151,10 @@ class ManualCapture(private val app: EmptorApplication) {
     }
 
     private fun finishSave(id: String, saved: CaptureBundle?, onSaved: (String) -> Unit) {
-        if (saved == null || sessionId != id) return
+        if (saved == null || sessionId != id) {
+            if (sessionId == id) notice = "采集已停止或会话已切换，请重新读取"
+            return
+        }
         // Clear the running watcher before stop(), otherwise it cancels its own completion.
         watch = null
         stop()

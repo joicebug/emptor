@@ -53,10 +53,13 @@ class EngineApiImpl(
      * 只代表「材料全部入库」（2026-11-12 之前的旧口径）。
      */
     private val pipeline: com.emptor.engine.pipeline.Pipeline? = null,
+    private val runtimePipeline: (() -> com.emptor.engine.pipeline.Pipeline?)? = null,
+    private val modelConfigured: (() -> Boolean)? = null,
+    materialStore: MaterialStore? = null,
 ) : EngineApi {
 
     private val sessions = SessionStore(rootDir)
-    private val materials = MaterialStore(rootDir, sessions::exists)
+    private val materials = materialStore ?: MaterialStore(rootDir, sessions::exists)
     private val jobs = JobStore(rootDir)
 
     /** 出站是遮过的，A 要看原文：引用在归 A 的那一层回填（P35）。 */
@@ -99,6 +102,45 @@ class EngineApiImpl(
         sessions.create(title).sessionId
     }
 
+    override fun listSessions(): EngineResult<List<SessionInfo>> = guard {
+        sessions.all().asReversed().map { SessionInfo(it.sessionId, it.title, it.createdAt, it.endedAt) }
+    }
+
+    @Synchronized
+    override fun endSession(sessionId: String): EngineResult<Unit> = guard {
+        requireSession(sessionId)
+        if (jobs.hasActive(sessionId)) throw EngineFailure(ErrorCode.JOB_BUSY, "请等待处理任务完成")
+        sessions.end(sessionId)
+    }
+
+    override fun listJobs(sessionId: String): EngineResult<List<JobStatus>> = guard {
+        requireSession(sessionId)
+        jobs.forSession(sessionId).asReversed().map { it.toStatus() }
+    }
+
+    override fun getAnalysisStatus(sessionId: String): EngineResult<AnalysisStatus> = guard {
+        requireSession(sessionId)
+        val scan = materials.ingestPending(sessionId)
+        val rows = materials.bySession(sessionId)
+        val pending = rows.count { needsAnalysis(it) }
+        val latest = jobs.forSession(sessionId).lastOrNull()?.toStatus()
+        val phase = when {
+            jobs.hasActive(sessionId) -> AnalysisPhase.PROCESSING
+            scan.failed.isNotEmpty() || latest?.state == JobState.FAILED -> AnalysisPhase.INCOMPLETE
+            rows.isEmpty() -> AnalysisPhase.NO_MATERIALS
+            modelConfigured?.invoke() == false -> AnalysisPhase.MODEL_REQUIRED
+            pending > 0 ||
+                latest?.skipped?.isNotEmpty() == true || latest?.truncated?.isNotEmpty() == true ||
+                latest == null -> AnalysisPhase.INCOMPLETE
+            else -> AnalysisPhase.COMPLETE
+        }
+        AnalysisStatus(phase, rows.size, pending, latest, sessions.get(sessionId)?.endedAt != null)
+    }
+
+    private fun needsAnalysis(material: Material): Boolean =
+        material.state == "STAGING" || (runtimePipeline != null &&
+            !File(File(rootDir, material.rawPath).parentFile, "${material.materialId}.points.json").isFile)
+
     override fun setScreenRead(sessionId: String, enabled: Boolean): EngineResult<Unit> = guard {
         sessions.setScreenRead(sessionId, enabled)
         Unit
@@ -107,7 +149,7 @@ class EngineApiImpl(
     override fun getMaterials(sessionId: String): EngineResult<List<MaterialInfo>> = guard {
         requireSession(sessionId)
         // A 每次拉清单时顺手把 C 刚写进私有根的 bundle 收进来，这样采集与前端不需要互相通知
-        materials.ingestPending()
+        materials.ingestPending(sessionId)
         materials.bySession(sessionId).map {
             MaterialInfo(
                 materialId = it.materialId,
@@ -138,6 +180,12 @@ class EngineApiImpl(
         val point = compare?.pointDetail(pointId)
             ?: throw EngineFailure(ErrorCode.NOT_FOUND, "确认点不存在：$pointId")
         point.toApi()
+    }
+
+    override fun getPointDetail(sessionId: String, pointId: String): EngineResult<ConfirmPoint> = guard {
+        requireSession(sessionId)
+        compare?.pointDetail(sessionId, pointId)?.toApi()
+            ?: throw EngineFailure(ErrorCode.NOT_FOUND, "确认点不存在")
     }
 
     override fun listPoints(sessionId: String): EngineResult<List<ConfirmPoint>> = guard {
@@ -231,13 +279,13 @@ class EngineApiImpl(
      */
     override suspend fun submitMaterials(sessionId: String, items: List<SubmitItem>): EngineResult<String> {
         val job = try {
-            requireSession(sessionId)
+            requireWritableSession(sessionId)
             if (items.isEmpty()) {
                 throw EngineFailure(ErrorCode.INVALID_ACTION, "没有要送的材料")
             }
             // 先把 C 已经写进私有根的材料收进来，A 这一批与采集侧的料在同一份索引里
-            materials.ingestPending()
-            jobs.create(sessionId)
+            materials.ingestPending(sessionId)
+            createSubmissionJob(sessionId)
         } catch (failure: EngineFailure) {
             return EngineResult.Err(failure.code, failure.message.orEmpty())
         } catch (throwable: Throwable) {
@@ -247,22 +295,33 @@ class EngineApiImpl(
         return EngineResult.Ok(job.jobId)
     }
 
-    override fun recordAction(pointId: String, action: String): EngineResult<ConfirmPoint> = guard {
-        val updated = compare?.recordAction(pointId, action)
-            ?: throw EngineFailure(ErrorCode.NOT_FOUND, "确认点不存在：$pointId")
-        updated.toApi()
+    override fun recordAction(pointId: String, action: String): EngineResult<ConfirmPoint> =
+        when (val point = getPointDetail(pointId)) {
+            is EngineResult.Ok -> recordAction(point.data.sessionId, pointId, action)
+            is EngineResult.Err -> point
+        }
+
+    @Synchronized
+    override fun recordAction(sessionId: String, pointId: String, action: String): EngineResult<ConfirmPoint> = guard {
+        requireWritableSession(sessionId)
+        if (jobs.hasActive(sessionId)) throw EngineFailure(ErrorCode.JOB_BUSY, "请等待本轮核对完成")
+        compare?.recordAction(sessionId, pointId, action)?.toApi()
+            ?: throw EngineFailure(ErrorCode.NOT_FOUND, "确认点不存在")
     }
 
-    override suspend fun analyzeCapturedMaterials(sessionId: String): EngineResult<String> {
+    override suspend fun analyzeCapturedMaterials(sessionId: String): EngineResult<String> = submitCaptured(sessionId, false)
+
+    override suspend fun retryAnalysis(sessionId: String): EngineResult<String> = submitCaptured(sessionId, true)
+
+    private fun submitCaptured(sessionId: String, force: Boolean): EngineResult<String> {
         val job = try {
-            requireSession(sessionId)
-            jobs.create(sessionId)
+            createSubmissionJob(sessionId)
         } catch (failure: EngineFailure) {
             return EngineResult.Err(failure.code, failure.message.orEmpty())
         } catch (_: Exception) {
             return EngineResult.Err(ErrorCode.INVALID_ACTION, "任务没能创建")
         }
-        scope.launch { runIngest(job, sessionId, emptyList()) }
+        scope.launch { runIngest(job, sessionId, emptyList(), force) }
         return EngineResult.Ok(job.jobId)
     }
 
@@ -270,14 +329,17 @@ class EngineApiImpl(
 
     override fun getJobStatus(jobId: String): EngineResult<JobStatus> = guard {
         val job = jobs.get(jobId) ?: throw EngineFailure(ErrorCode.NOT_FOUND, "任务不存在：$jobId")
-        JobStatus(
-            jobId = job.jobId,
-            state = JobState.valueOf(job.state),
-            error = job.error,
-            skipped = job.skipped.map { splitSkip(it) },
-            truncated = job.truncated,
-        )
+        job.toStatus()
     }
+
+    private fun Job.toStatus(): JobStatus =
+        JobStatus(
+            jobId = jobId,
+            state = JobState.valueOf(state),
+            error = error,
+            skipped = skipped.map { splitSkip(it) },
+            truncated = truncated,
+        )
 
     /** `mt_0002: 原因` → (mt_0002, "原因")；前缀不是材料号的整行都当信息行，`materialId` 留空。 */
     private fun splitSkip(line: String): JobSkip {
@@ -293,30 +355,47 @@ class EngineApiImpl(
 
     // ---- 内部 ----
 
-    private suspend fun runIngest(job: Job, sessionId: String, items: List<SubmitItem>) {
+    private suspend fun runIngest(job: Job, sessionId: String, items: List<SubmitItem>, force: Boolean = false) {
         val lock = sessionLocks.computeIfAbsent(sessionId) { Mutex() }
-        lock.withLock { runIngestLocked(job, sessionId, items) }
+        lock.withLock { runIngestLocked(job, sessionId, items, force) }
     }
 
-    private suspend fun runIngestLocked(job: Job, sessionId: String, items: List<SubmitItem>) {
+    private suspend fun runIngestLocked(job: Job, sessionId: String, items: List<SubmitItem>, force: Boolean) {
         jobs.running(job.jobId)
         try {
             val ingested = if (items.isEmpty()) {
-                materials.ingestPending()
-                materials.bySession(sessionId).filter { it.state == "STAGING" }.map { it.materialId }
-            } else items.map { ingestItem(sessionId, it).materialId }
+                val scan = materials.ingestPending(sessionId)
+                if (scan.failed.isNotEmpty()) throw EngineFailure(ErrorCode.SCHEMA_INVALID, "采集包入库失败")
+                materials.bySession(sessionId).filter { force || needsAnalysis(it) }.map { it.materialId }
+            } else {
+                val added = items.map { ingestItem(sessionId, it).materialId }
+                if (runtimePipeline != null) (added + materials.bySession(sessionId).filter(::needsAnalysis).map { it.materialId }).distinct()
+                else added
+            }
             if (ingested.isEmpty()) {
-                jobs.done(job.jobId)
+                if (force) throw EngineFailure(ErrorCode.NOT_FOUND, "没有可核对的材料")
+                val previous = jobs.forSession(sessionId).filterNot { it.jobId == job.jobId }.lastOrNull()
+                if (previous?.state == "FAILED") jobs.failed(job.jobId, previous.error ?: ErrorCode.INVALID_ACTION)
+                else jobs.done(job.jobId, skipped = previous?.skipped.orEmpty(), truncated = previous?.truncated.orEmpty())
                 return
             }
-            val chain = pipeline ?: run {
+            val chain = if (runtimePipeline != null) runtimePipeline.invoke() else pipeline
+            if (runtimePipeline != null && chain == null) {
+                val report = pipeline?.run(sessionId, job.jobId, ingested)
+                if (report != null && !report.ok) jobs.failed(job.jobId, codeOf(report.failures.first()))
+                else jobs.done(job.jobId, skipped = report?.skipped.orEmpty() +
+                    ingested.map { "$it: 尚未配置模型，原始材料已保存" }, truncated = report?.truncated.orEmpty())
+                return
+            }
+            if (chain == null) {
                 jobs.done(job.jobId)
                 return
             }
             val report = chain.run(sessionId, job.jobId, ingested)
             if (report.ok) {
                 // ② 建出 View、③ 出了点、整条链没失败：这份材料这才算「能当出处」
-                ingested.forEach { id -> runCatching { materials.promote(id) } }
+                val missed = report.skipped.map { splitSkip(it).materialId }.toSet()
+                ingested.filterNot { it in missed }.forEach { id -> materials.promote(id) }
                 // DONE 也要把这些带回去：跑完 ≠ 每份都分析到了
                 jobs.done(job.jobId, skipped = report.skipped, truncated = report.truncated)
             } else {
@@ -361,6 +440,18 @@ class EngineApiImpl(
         if (sessionId.isBlank() || !sessions.exists(sessionId)) {
             throw EngineFailure(ErrorCode.SESSION_MISSING, "会话不存在：$sessionId；会话只能由 createSession 建立")
         }
+    }
+
+    private fun requireWritableSession(sessionId: String) {
+        requireSession(sessionId)
+        if (sessions.get(sessionId)?.endedAt != null) throw EngineFailure(ErrorCode.SESSION_ENDED, "交易已结束")
+    }
+
+    @Synchronized
+    private fun createSubmissionJob(sessionId: String): Job {
+        requireWritableSession(sessionId)
+        if (jobs.hasActive()) throw EngineFailure(ErrorCode.JOB_BUSY, "已有任务正在处理")
+        return jobs.create(sessionId)
     }
 
     /** 节点树材料入库时另存了一份截图，命名 `<material_id>.shot.<ext>`。 */

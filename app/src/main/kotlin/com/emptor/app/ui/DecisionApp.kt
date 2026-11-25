@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -55,6 +56,7 @@ import com.emptor.app.ui.theme.Mono
 private val sessionMenu = listOf(
     FeatureNavItem("overview", "会话", "○", "管理当前交易"),
     FeatureNavItem("permissions", "读屏", "▧", "读取页面与授权"),
+    FeatureNavItem("model", "设置", "⚙", "模型服务与密钥"),
 )
 
 /** The shell owns full-screen navigation, the Dock and pull-to-reveal Logo. */
@@ -86,7 +88,11 @@ fun DecisionApp(
         val selectedSection = when (tab) {
             MainTab.DECISIONS -> decisionUi.selectedSection.name
             MainTab.MATERIALS -> materialUi.selectedSection.name
-            MainTab.SESSION -> if (page == AppPage.SessionPermissions) "permissions" else "overview"
+            MainTab.SESSION -> when (page) {
+                AppPage.SessionPermissions -> "permissions"
+                AppPage.SessionModel -> "model"
+                else -> "overview"
+            }
         }
 
         LaunchedEffect(tab, page) { pullLogoState.reset() }
@@ -98,12 +104,16 @@ fun DecisionApp(
                 when (tab) {
                     MainTab.DECISIONS -> { decisions.selectSection(DecisionSection.valueOf(id)); navigator.selectTab(tab) }
                     MainTab.MATERIALS -> { materials.selectSection(MaterialsSection.valueOf(id)); navigator.selectTab(tab) }
-                    MainTab.SESSION -> if (id == "permissions") navigator.openSessionPermissions() else navigator.selectTab(tab)
+                    MainTab.SESSION -> when (id) {
+                        "permissions" -> navigator.openSessionPermissions()
+                        "model" -> navigator.openSessionModel()
+                        else -> navigator.selectTab(tab)
+                    }
                 }
             },
         ) {
         Scaffold(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().imePadding(),
             containerColor = Mono.Paper,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
@@ -141,6 +151,11 @@ fun DecisionApp(
                         )
                         AppPage.SessionPermissions -> SessionSection(
                             SessionScreen.Permissions, navigator, sessions, materials::analyzeCaptured,
+                            { decisions.refreshSummary(); materials.refreshMaterials() },
+                        )
+                        AppPage.SessionModel -> SessionSection(
+                            SessionScreen.Model, navigator, sessions, materials::analyzeCaptured,
+                            { decisions.refreshSummary(); materials.refreshMaterials() },
                         )
                         AppPage.Root -> when (tab) {
                             MainTab.DECISIONS -> DecisionSection(
@@ -153,9 +168,10 @@ fun DecisionApp(
                                 feature = "会话",
                                 items = sessionMenu,
                                 selectedId = "overview",
-                                onSelect = { if (it == "permissions") navigator.openSessionPermissions() },
+                                onSelect = { if (it == "permissions") navigator.openSessionPermissions() else if (it == "model") navigator.openSessionModel() },
                             ) {
-                                SessionSection(SessionScreen.Overview, navigator, sessions, materials::analyzeCaptured)
+                                SessionSection(SessionScreen.Overview, navigator, sessions, materials::analyzeCaptured,
+                                    { decisions.refreshSummary(); materials.refreshMaterials() })
                             }
                         }
                     }
@@ -200,6 +216,7 @@ private fun DecisionSection(
     onOpenEvidence = nav::openEvidence,
     onMaterials = { nav.selectTab(MainTab.MATERIALS) },
     onSession = { nav.selectTab(MainTab.SESSION) },
+    onModelSettings = nav::openSessionModel,
     onBack = { nav.back() },
     onRoot = { nav.selectTab(MainTab.DECISIONS) },
 )
@@ -217,6 +234,7 @@ private fun MaterialsSection(
     onOpenMaterial = nav::openMaterial,
     onDecisions = { nav.selectTab(MainTab.DECISIONS) },
     onSession = { nav.selectTab(MainTab.SESSION) },
+    onModelSettings = nav::openSessionModel,
     onBack = { nav.back() },
     onRoot = { nav.selectTab(MainTab.MATERIALS) },
     onReadScreen = nav::openSessionPermissions,
@@ -228,6 +246,7 @@ private fun SessionSection(
     nav: AppNavigator,
     model: SessionViewModel,
     onCaptured: (String) -> Unit,
+    onModelChanged: () -> Unit,
 ) {
     SessionRoute(
         screen = screen,
@@ -237,5 +256,7 @@ private fun SessionSection(
         onPermissions = nav::openSessionPermissions,
         onBack = { nav.back() },
         onCaptured = { id -> onCaptured(id); nav.selectTab(MainTab.MATERIALS) },
+        onModelChanged = onModelChanged,
+        onModelSettings = nav::openSessionModel,
     )
 }

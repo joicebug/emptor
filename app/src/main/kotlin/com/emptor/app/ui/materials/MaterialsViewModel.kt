@@ -19,6 +19,7 @@ import com.emptor.engine.api.JobState
 import com.emptor.engine.api.JobStatus
 import com.emptor.engine.api.MaterialInfo
 import com.emptor.engine.api.SubmitItem
+import com.emptor.engine.api.AnalysisStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -41,6 +42,8 @@ data class MaterialsUiState(
     val recoveryNotice: String? = null,
     /** Ephemeral share payload; never persist another app's text or URIs in preferences. */
     val pendingShare: List<SubmitItem> = emptyList(),
+    val analysis: DataState<AnalysisStatus> = DataState(UiStatus.EMPTY),
+    val recentJobs: List<JobStatus> = emptyList(),
 )
 
 class MaterialsViewModel(
@@ -72,7 +75,10 @@ class MaterialsViewModel(
                         ?.takeIf { it.sessionId == sessionId },
                     pendingShare = previous.pendingShare,
                 )
-                if (!sessionId.isNullOrBlank()) refreshMaterials()
+                if (!sessionId.isNullOrBlank()) {
+                    refreshMaterials()
+                    restoreJobs(sessionId)
+                }
             }
         }
     }
@@ -99,8 +105,39 @@ class MaterialsViewModel(
                     )
                 }
             }
+            val status = withContext(Dispatchers.IO) { engine.getAnalysisStatus(sessionId) }
+            if (activeSession.id.value == sessionId) mutableUi.value = mutableUi.value.copy(analysis = when (status) {
+                is EngineResult.Ok -> DataState(UiStatus.READY, status.data)
+                is EngineResult.Err -> DataState(UiStatus.ERROR, message = status.userFacingMessage())
+            })
         }
     }
+
+    private fun restoreJobs(sessionId: String) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { engine.listJobs(sessionId) }
+            if (activeSession.id.value != sessionId || result !is EngineResult.Ok) return@launch
+            val rows = result.data
+            mutableUi.value = mutableUi.value.copy(recentJobs = rows)
+            if (submitJob?.isActive == true || pollingJob?.isActive == true) return@launch
+            val running = rows.firstOrNull { it.state in listOf(JobState.QUEUED, JobState.RUNNING) }
+            if (running != null) {
+                val pending = PendingJobRef(sessionId, running.jobId)
+                journal.savePendingJob(pending)
+                mutableUi.value = mutableUi.value.copy(recoverableJob = pending)
+                pollJob(sessionId, running.jobId)
+            } else if (rows.isNotEmpty() && mutableUi.value.job == null) {
+                val latest = rows.first()
+                mutableUi.value = mutableUi.value.copy(job = DataState(UiStatus.READY, latest,
+                    latest.error?.let { EngineResult.Err(it, "").userFacingMessage() }))
+                journal.clearPendingJob(latest.jobId)
+                mutableUi.value = mutableUi.value.copy(recoverableJob = null)
+            }
+        }
+    }
+
+    private fun submitting(): Boolean = submitJob?.isActive == true || pollingJob?.isActive == true ||
+        mutableUi.value.job?.value?.state in listOf(JobState.QUEUED, JobState.RUNNING)
 
     fun loadMaterialImage(material: MaterialInfo) {
         imageJob?.cancel()
@@ -148,7 +185,8 @@ class MaterialsViewModel(
     }
 
     fun analyzePending() {
-        activeSession.id.value?.let(::analyzeCaptured)
+        mutableUi.value = mutableUi.value.copy(selectedSection = MaterialsSection.TASKS)
+        submitItems(emptyList(), captured = true, retryAll = true)
     }
 
     fun submitText(text: String, trigger: String = "USER_PASTE") {
@@ -164,15 +202,16 @@ class MaterialsViewModel(
     /** A share arriving before session creation must remain visible, not be discarded. */
     fun receiveSharedItems(items: List<SubmitItem>) {
         if (items.isEmpty()) return
-        if (activeSession.id.value.isNullOrBlank()) {
+        if (activeSession.id.value.isNullOrBlank() || submitting()) {
             mutableUi.value = mutableUi.value.copy(
-                pendingShare = items,
+                pendingShare = (mutableUi.value.pendingShare + items).distinct(),
                 selectedSection = MaterialsSection.ADD,
                 submission = null,
             )
         } else {
-            mutableUi.value = mutableUi.value.copy(selectedSection = MaterialsSection.TASKS)
-            submitItems(items)
+            mutableUi.value = mutableUi.value.copy(selectedSection = MaterialsSection.TASKS,
+                pendingShare = (mutableUi.value.pendingShare + items).distinct())
+            submitItems(mutableUi.value.pendingShare)
         }
     }
 
@@ -187,7 +226,7 @@ class MaterialsViewModel(
         mutableUi.value = mutableUi.value.copy(pendingShare = emptyList())
     }
 
-    private fun submitItems(items: List<SubmitItem>, captured: Boolean = false) {
+    private fun submitItems(items: List<SubmitItem>, captured: Boolean = false, retryAll: Boolean = false) {
         val sessionId = activeSession.id.value
         if (sessionId.isNullOrBlank()) {
             mutableUi.value = mutableUi.value.copy(
@@ -196,12 +235,16 @@ class MaterialsViewModel(
             return
         }
         if (items.isEmpty() && !captured) return
-        submitJob?.cancel()
-        pollingJob?.cancel()
+        if (submitting()) {
+            mutableUi.value = mutableUi.value.copy(recoveryNotice = "已有材料正在处理，请等待任务结束再提交。")
+            if (captured) refreshMaterials()
+            return
+        }
         mutableUi.value = mutableUi.value.copy(submission = DataState(), job = null)
         submitJob = viewModelScope.launch {
             when (val result = withContext(Dispatchers.IO) {
-                if (captured) engine.analyzeCapturedMaterials(sessionId)
+                if (retryAll) engine.retryAnalysis(sessionId)
+                else if (captured) engine.analyzeCapturedMaterials(sessionId)
                 else engine.submitMaterials(sessionId, items)
             }) {
                 is EngineResult.Ok -> if (activeSession.id.value == sessionId) {
@@ -220,10 +263,11 @@ class MaterialsViewModel(
                         submission = DataState(UiStatus.READY, result.data),
                         recoverableJob = pending,
                         recoveryNotice = null,
-                        pendingShare = if (mutableUi.value.pendingShare == items) emptyList()
-                            else mutableUi.value.pendingShare,
+                        pendingShare = mutableUi.value.pendingShare.filterNot { it in items },
                     )
                     pollJob(sessionId, result.data)
+                    refreshMaterials()
+                    events.publish(FeatureEvent.MaterialsProcessed(sessionId))
                 }
                 is EngineResult.Err -> if (activeSession.id.value == sessionId) {
                     mutableUi.value = mutableUi.value.copy(
@@ -292,12 +336,18 @@ class MaterialsViewModel(
                                 journal.clearPendingJob(jobId)
                                 mutableUi.value = mutableUi.value.copy(recoverableJob = null)
                                 refreshMaterials()
+                                mutableUi.value = mutableUi.value.copy(recentJobs =
+                                    listOf(result.data) + mutableUi.value.recentJobs.filterNot { it.jobId == jobId })
                                 events.publish(FeatureEvent.MaterialsProcessed(sessionId))
                                 return@launch
                             }
                             JobState.FAILED -> {
                                 journal.clearPendingJob(jobId)
                                 mutableUi.value = mutableUi.value.copy(recoverableJob = null)
+                                refreshMaterials()
+                                mutableUi.value = mutableUi.value.copy(recentJobs =
+                                    listOf(result.data) + mutableUi.value.recentJobs.filterNot { it.jobId == jobId })
+                                events.publish(FeatureEvent.MaterialsProcessed(sessionId))
                                 return@launch
                             }
                             else -> Unit

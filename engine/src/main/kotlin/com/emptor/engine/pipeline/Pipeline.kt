@@ -116,16 +116,24 @@ class Pipeline(
         // ACTIVE 结论，若只看本批，用户补第二份料时第一份算出的矛盾会被静默清空。
         // ②③ 仍然只跑本批，所以这里的范围扩大不会重复调模型出点。
         var findings = 0
+        var verifiedComplete = false
         if (verify != null && analysis != null) {
-            val scope = materialsOf(sessionId).filter { analysis.loadPoints(it) != null }
+            val allMaterials = materialsOf(sessionId)
+            val scope = allMaterials.filter { analysis.loadPoints(it) != null }
             try {
-                val result = verify.verifySession(sessionId, scope)
+                val result = verify.verifySession(sessionId, allMaterials)
                 findings = result.findings.size
                 result.skipped.forEach { skip(it, "还没分析出要点，先不查它") }
-                if (result.rejectedRefs > 0) {
+                if (result.dropped > 0) {
                     // 丢弃有记录，不改变成功与否
                     skipped += "查证丢弃 ${result.dropped} 条候选（${result.rejectedRefs} 处出处）"
                 }
+                // A prior truncated read also makes this round incomplete.
+                for (material in scope.filter { it.sourceKind == "A11Y_TREE" && it.materialId !in truncated }) {
+                    if (viewBuilder.build(material).truncated) truncated += material.materialId
+                }
+                verifiedComplete = scope.isNotEmpty() && scope.size == allMaterials.size &&
+                    skipped.isEmpty() && failures.isEmpty() && truncated.isEmpty() && result.dropped == 0
             } catch (e: EngineFailure) {
                 failures += "verify: ${e.code} ${e.message}"
             }
@@ -135,10 +143,15 @@ class Pipeline(
         var points = 0
         if (compare != null && findings > 0) {
             try {
-                points = compare.compare(sessionId).points.size
+                val result = compare.compare(sessionId, preserveUnmatched = !verifiedComplete)
+                points = result.points.size
+                if (result.rejections.isNotEmpty()) skipped += "确认点校验丢弃 ${result.rejections.size} 条候选，保留既有待办"
             } catch (e: EngineFailure) {
                 failures += "compare: ${e.code} ${e.message}"
             }
+        }
+        if (compare != null && findings == 0 && verifiedComplete) {
+            compare.resolveEmptyRound(sessionId)
         }
 
         val report = PipelineReport(
