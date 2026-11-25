@@ -223,7 +223,7 @@ class CapturePreviewApp : Application(), CaptureServiceHost {
                 }
                 val session = current ?: return@launch
                 if (!stillActive()) return@launch
-                val window = gate.start(session.id)
+                val window = gate.start(session.id, Trigger.AUTO_OBSERVE)
                 val result = withContext(Dispatchers.IO) {
                     if (!stillActive()) null else readSavedMaterial(session) {
                         gate.onTreeCaptured(window, target.pkg, captured.capturedAt, captured.tree)

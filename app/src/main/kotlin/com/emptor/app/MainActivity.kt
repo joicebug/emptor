@@ -6,6 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import com.emptor.app.domain.PrivateRecoveryJournal
 import com.emptor.app.entry.EntryPoint
 import com.emptor.app.entry.IncomingShare
@@ -46,6 +48,9 @@ class MainActivity : ComponentActivity() {
             DecisionApp(appScope.navigator, appScope.activeSession, decisionViewModel,
                 materialsViewModel, sessionViewModel)
         }
+        lifecycleScope.launch {
+            appScope.activeSession.id.collect { (application as EmptorApplication).manualCapture.bind(it) }
+        }
         if (savedInstanceState == null) handleIncoming(intent)
         if (savedInstanceState == null && sessionViewModel.ui.value.sessionId.isNullOrBlank()) {
             // 冷启自动接回上一次交易，避免一进来就停在「还没有开始的交易」。
@@ -59,9 +64,20 @@ class MainActivity : ComponentActivity() {
         handleIncoming(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        (application as EmptorApplication).captureService?.checkNotificationSetting()
+    }
+
     /** System sharing targets Materials. It cannot change Decision or Session internals. */
     private fun handleIncoming(intent: Intent?) {
-        val incoming = EntryPoint.parse(intent) ?: return
+        val incoming = try {
+            EntryPoint.parse(intent)
+        } catch (_: RuntimeException) {
+            appScope.navigator.selectTab(MainTab.MATERIALS)
+            materialsViewModel.showInputError("这份分享无法读取，请重新分享或在应用内选图。")
+            return
+        } ?: return
         appScope.navigator.selectTab(MainTab.MATERIALS)
         when (incoming) {
             is IncomingShare.UriFiles ->

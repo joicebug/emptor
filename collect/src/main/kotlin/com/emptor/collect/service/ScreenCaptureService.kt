@@ -17,7 +17,7 @@ import java.io.InputStream
  * Call the file-writing method from the capture worker.
  */
 class ScreenCaptureService(private val writer: CaptureBundleWriter) {
-    class ReadWindow internal constructor(internal val sessionId: String)
+    class ReadWindow internal constructor(internal val sessionId: String, internal val trigger: Trigger)
 
     private var sessionId: String? = null
     private var activeRead: ReadWindow? = null
@@ -35,11 +35,11 @@ class ScreenCaptureService(private val writer: CaptureBundleWriter) {
     }
 
     @Synchronized
-    fun start(sessionId: String): ReadWindow {
+    fun start(sessionId: String, trigger: Trigger = Trigger.USER_CAPTURE): ReadWindow {
         if (sessionId != this.sessionId) {
             throw CaptureException("E_SESSION_MISSING", "读屏需要 D 的当前会话")
         }
-        return ReadWindow(sessionId).also { activeRead = it }
+        return ReadWindow(sessionId, trigger).also { activeRead = it }
     }
 
     @Synchronized
@@ -64,7 +64,7 @@ class ScreenCaptureService(private val writer: CaptureBundleWriter) {
         openScreenshot: (() -> InputStream)? = null,
     ): CaptureBundle? {
         if (window !== activeRead) return null
-        return writer.writeTree(CaptureSource(window.sessionId, sourceApp, capturedAt), tree, openScreenshot)
+        return writer.writeTree(CaptureSource(window.sessionId, sourceApp, capturedAt), tree, window.trigger, openScreenshot)
     }
 
     @Synchronized

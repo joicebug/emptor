@@ -120,13 +120,14 @@ class CaptureBundleWriter(private val privateRoot: File) {
         source: CaptureSource,
         root: CaptureNode,
         openScreenshot: (() -> InputStream)? = null,
-    ): CaptureBundle = writeTree(source, CaptureTree(root), openScreenshot)
+    ): CaptureBundle = writeTree(source, CaptureTree(root), openScreenshot = openScreenshot)
 
     fun writeTree(
         source: CaptureSource,
         observed: CaptureTree,
+        trigger: Trigger = Trigger.AUTO_OBSERVE,
         openScreenshot: (() -> InputStream)? = null,
-    ): CaptureBundle = writeBundle(source, SourceKind.A11Y_TREE, Trigger.AUTO_OBSERVE, "json", openScreenshot) { raw ->
+    ): CaptureBundle = writeBundle(source, SourceKind.A11Y_TREE, trigger, "json", openScreenshot) { raw ->
         val tree = CaptureTreeJson().serialize(observed.root)
         if (observed.truncated) tree.put("truncated", true)
         writeUtf8(raw, tree.toString())

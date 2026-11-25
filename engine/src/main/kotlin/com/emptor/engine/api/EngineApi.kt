@@ -134,6 +134,10 @@ interface EngineApi {
      */
     suspend fun submitMaterials(sessionId: String, items: List<SubmitItem>): EngineResult<String>
 
+    /** Analyze already-imported CaptureBundles, preserving original source and coordinates. */
+    suspend fun analyzeCapturedMaterials(sessionId: String): EngineResult<String> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持采集分析")
+
     /** 用户对确认点的动作（确认 / 跳过 / 误报 / 补充）。A 只传动作，不传内容结论。 */
     fun recordAction(pointId: String, action: String): EngineResult<ConfirmPoint>
 

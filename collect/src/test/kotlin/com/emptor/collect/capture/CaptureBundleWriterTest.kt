@@ -195,7 +195,10 @@ class CaptureBundleWriterTest {
         assertNull(service.onTreeCaptured(reopened, source.sourceApp, source.capturedAt, node))
         val bundle = requireNotNull(service.onTreeCaptured(secondRead, source.sourceApp, source.capturedAt, node))
         assertEquals(secondSession, metadata(bundle).getString("session_id"))
-        assertEquals("AUTO_OBSERVE", metadata(bundle).getString("trigger"))
+        assertEquals("USER_CAPTURE", metadata(bundle).getString("trigger"))
+        val automatic = service.start(secondSession, Trigger.AUTO_OBSERVE)
+        val autoBundle = requireNotNull(service.onTreeCaptured(automatic, source.sourceApp, source.capturedAt, node))
+        assertEquals("AUTO_OBSERVE", metadata(autoBundle).getString("trigger"))
         assertEquals(secondSession, requireNotNull(bundle.file.parentFile).name)
     }
 

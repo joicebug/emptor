@@ -71,6 +71,9 @@ fun DecisionRoute(
                 onAddMaterial = onMaterials,
                 onOpenSession = onSession,
                 listState = listState,
+                pointsState = ui.points,
+                onOpenAnchor = { anchor -> model.loadAnchor(anchor); onOpenEvidence() },
+                onCopySuggestion = copySuggestion,
             )
             is DecisionScreen.Detail -> Column(Modifier.fillMaxSize()) {
             BackRow("决策清单", onBack = onBack)
@@ -92,11 +95,11 @@ fun DecisionRoute(
             }
         }
             DecisionScreen.Evidence -> Column(Modifier.fillMaxSize()) {
-            BackRow("确认点详情", onBack = onBack)
+            BackRow("返回", onBack = onBack)
             Box(Modifier.weight(1f)) {
                 val anchor = ui.anchor
                 if (anchor != null) {
-                    EvidenceScreen(anchor, ui.image)
+                    EvidenceScreen(anchor, ui.image, ui.anchorText)
                 } else {
                     com.emptor.app.ui.components.CalmNote(
                         "暂无原文信息", "请返回确认点详情，重新选择出处。",

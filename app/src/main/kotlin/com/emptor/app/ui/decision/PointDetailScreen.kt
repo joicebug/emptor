@@ -106,7 +106,7 @@ fun PointDetailScreen(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 120.dp),
+        contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(15.dp),
     ) {
         item {
@@ -126,13 +126,16 @@ fun PointDetailScreen(
         item {
             CalmSection("查看原文依据", "最多 3 处")
         }
-        itemsIndexed(point.anchors.take(3)) { index, anchor ->
-            CalmRow(
-                title = if (anchor.box == null) "文字出处" else "截图出处",
-                supporting = anchor.quote,
-                onClick = { onOpenAnchor(anchor) },
-                leading = (index + 1).toString().padStart(2, '0'),
-            )
+        point.anchors.take(3).groupBy { it.materialId }.forEach { (materialId, anchors) ->
+            item { CalmSection("材料 $materialId") }
+            itemsIndexed(anchors) { index, anchor ->
+                CalmRow(
+                    title = if (anchor.box == null) "文字出处" else "定位原文",
+                    supporting = anchor.quote,
+                    onClick = { onOpenAnchor(anchor) },
+                    leading = (index + 1).toString().padStart(2, '0'),
+                )
+            }
         }
         item {
             CalmSection("处理这条问题")

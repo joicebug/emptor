@@ -9,6 +9,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
+import com.emptor.engine.pipeline.Pipeline
+import com.emptor.engine.view.ViewBuilder
+import org.json.JSONObject
 
 /**
  * 接口④ 的两条新增读接口与任务摘要（2026-11-18，按 A 的 `A_TO_D_DECISIONS` 落地）。
@@ -65,6 +71,32 @@ class EngineApiTextTest {
     fun `listPoints 校验会话存在`() {
         val result = api.listPoints("ses_20260101_zz")
         assertEquals("E_SESSION_MISSING", (result as EngineResult.Err).code)
+    }
+
+    @Test
+    fun `C 手动读屏包入库并进入分析任务`() = runBlocking {
+        val store = MaterialStore(root)
+        val pipeline = Pipeline(ViewBuilder(root), store::bySession, root)
+        val engine = EngineApiImpl(root, uriReader = { null }, pipeline = pipeline)
+        val sid = ok(engine.createSession("采集测试"))
+        val folder = File(root, "materials/$sid").apply { mkdirs() }
+        val raw = File(folder, "cap_test.json")
+        raw.writeText("""{"root":{"cls":"android.widget.TextView","vid":"","text":"包邮","desc":"","box":[0,0,100,100],"click":false,"children":[]},"truncated":false}""")
+        File(folder, "cap_test.bundle.json").writeText(JSONObject()
+            .put("schema_version", "1.0").put("session_id", sid)
+            .put("source_app", "com.android.chrome").put("captured_at", 1L)
+            .put("source_kind", "A11Y_TREE").put("trigger", "USER_CAPTURE")
+            .put("raw_path", "materials/$sid/${raw.name}").put("masked", 0).toString())
+        val jobId = ok(engine.analyzeCapturedMaterials(sid))
+        withTimeout(5_000) {
+            while (ok(engine.getJobStatus(jobId)).state in listOf(JobState.QUEUED, JobState.RUNNING)) delay(20)
+        }
+        assertEquals(JobState.DONE, ok(engine.getJobStatus(jobId)).state)
+        val material = ok(engine.getMaterials(sid)).single()
+        assertEquals("A11Y_TREE", material.kind)
+        assertEquals("PROMOTED", material.state)
+        assertEquals(1, pipeline.loadReport(jobId, sid)?.viewed)
+        assertTrue(ok(engine.getMaterialText(material.materialId)).contains("包邮"))
     }
 
     @Test
