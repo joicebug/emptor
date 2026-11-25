@@ -42,6 +42,7 @@ data class MaterialsUiState(
     val recoveryNotice: String? = null,
     /** Ephemeral share payload; never persist another app's text or URIs in preferences. */
     val pendingShare: List<SubmitItem> = emptyList(),
+    val preparingImages: Int = 0,
     val analysis: DataState<AnalysisStatus> = DataState(UiStatus.EMPTY),
     val recentJobs: List<JobStatus> = emptyList(),
 )
@@ -51,6 +52,8 @@ class MaterialsViewModel(
     private val activeSession: ActiveSession,
     private val events: FeatureEvents,
     private val journal: RecoveryJournal = MemoryRecoveryJournal(),
+    private val stageImages: (List<String>) -> List<String> = { it },
+    private val releaseImages: (List<String>) -> Unit = {},
 ) : ViewModel() {
     private val mutableUi = MutableStateFlow(MaterialsUiState())
     val ui = mutableUi.asStateFlow()
@@ -59,6 +62,8 @@ class MaterialsViewModel(
     private var imageJob: Job? = null
     private var submitJob: Job? = null
     private var pollingJob: Job? = null
+    private var restoreJob: Job? = null
+    private val acceptedInputs = mutableMapOf<String, List<SubmitItem>>()
 
     init {
         viewModelScope.launch {
@@ -67,6 +72,7 @@ class MaterialsViewModel(
                 imageJob?.cancel()
                 submitJob?.cancel()
                 pollingJob?.cancel()
+                restoreJob?.cancel()
                 val previous = mutableUi.value
                 mutableUi.value = MaterialsUiState(
                     selectedSection = if (previous.pendingShare.isNotEmpty()) MaterialsSection.ADD
@@ -74,6 +80,7 @@ class MaterialsViewModel(
                     recoverableJob = journal.pendingJob()
                         ?.takeIf { it.sessionId == sessionId },
                     pendingShare = previous.pendingShare,
+                    preparingImages = previous.preparingImages,
                 )
                 if (!sessionId.isNullOrBlank()) {
                     refreshMaterials()
@@ -113,12 +120,20 @@ class MaterialsViewModel(
         }
     }
 
+    fun refreshVisible() {
+        refreshMaterials()
+        activeSession.id.value?.let(::restoreJobs)
+    }
+
     private fun restoreJobs(sessionId: String) {
-        viewModelScope.launch {
+        restoreJob?.cancel()
+        restoreJob = viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { engine.listJobs(sessionId) }
             if (activeSession.id.value != sessionId || result !is EngineResult.Ok) return@launch
             val rows = result.data
             mutableUi.value = mutableUi.value.copy(recentJobs = rows)
+            rows.filter { it.state == JobState.DONE || it.state == JobState.FAILED }
+                .forEach { finishInputs(it) }
             if (submitJob?.isActive == true || pollingJob?.isActive == true) return@launch
             val running = rows.firstOrNull { it.state in listOf(JobState.QUEUED, JobState.RUNNING) }
             if (running != null) {
@@ -126,7 +141,7 @@ class MaterialsViewModel(
                 journal.savePendingJob(pending)
                 mutableUi.value = mutableUi.value.copy(recoverableJob = pending)
                 pollJob(sessionId, running.jobId)
-            } else if (rows.isNotEmpty() && mutableUi.value.job == null) {
+            } else if (rows.isNotEmpty()) {
                 val latest = rows.first()
                 mutableUi.value = mutableUi.value.copy(job = DataState(UiStatus.READY, latest,
                     latest.error?.let { EngineResult.Err(it, "").userFacingMessage() }))
@@ -138,6 +153,16 @@ class MaterialsViewModel(
 
     private fun submitting(): Boolean = submitJob?.isActive == true || pollingJob?.isActive == true ||
         mutableUi.value.job?.value?.state in listOf(JobState.QUEUED, JobState.RUNNING)
+
+    private fun finishInputs(status: JobStatus) {
+        val inputs = acceptedInputs.remove(status.jobId).orEmpty()
+        if (inputs.isEmpty()) return
+        if (status.state == JobState.DONE) {
+            viewModelScope.launch(Dispatchers.IO) { releaseImages(inputs.mapNotNull { it.uri }) }
+        } else if (status.state == JobState.FAILED) {
+            mutableUi.value = mutableUi.value.copy(pendingShare = (inputs + mutableUi.value.pendingShare).distinct())
+        }
+    }
 
     fun loadMaterialImage(material: MaterialInfo) {
         imageJob?.cancel()
@@ -175,7 +200,26 @@ class MaterialsViewModel(
     }
 
     fun submitImages(uris: List<String>, trigger: String = "USER_SHARE") {
-        submitItems(uris.map { SubmitItem(kind = "IMAGE", uri = it, trigger = trigger) })
+        prepareImages(uris, trigger)
+    }
+
+    fun prepareImages(uris: List<String>, trigger: String) {
+        if (uris.isEmpty()) return
+        mutableUi.value = mutableUi.value.copy(preparingImages = mutableUi.value.preparingImages + 1,
+            selectedSection = MaterialsSection.ADD)
+        viewModelScope.launch {
+            try {
+                val staged = withContext(Dispatchers.IO) { stageImages(uris) }
+                receiveSharedItems(staged.map { SubmitItem(kind = "IMAGE", uri = it, trigger = trigger) })
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                mutableUi.value = mutableUi.value.copy(selectedSection = MaterialsSection.ADD)
+                showInputError("图片无法暂存：请检查访问权限、文件大小（每张不超过 20 MB）或剩余空间，再重新选择。")
+            } finally {
+                mutableUi.value = mutableUi.value.copy(preparingImages = (mutableUi.value.preparingImages - 1).coerceAtLeast(0))
+            }
+        }
     }
 
     fun analyzeCaptured(sessionId: String) {
@@ -202,20 +246,16 @@ class MaterialsViewModel(
     /** A share arriving before session creation must remain visible, not be discarded. */
     fun receiveSharedItems(items: List<SubmitItem>) {
         if (items.isEmpty()) return
-        if (activeSession.id.value.isNullOrBlank() || submitting()) {
-            mutableUi.value = mutableUi.value.copy(
-                pendingShare = (mutableUi.value.pendingShare + items).distinct(),
-                selectedSection = MaterialsSection.ADD,
-                submission = null,
-            )
-        } else {
-            mutableUi.value = mutableUi.value.copy(selectedSection = MaterialsSection.TASKS,
-                pendingShare = (mutableUi.value.pendingShare + items).distinct())
-            submitItems(mutableUi.value.pendingShare)
-        }
+        // An incoming share is not approval to attach it to whichever transaction
+        // happened to be open (or send it to a configured model).
+        mutableUi.value = mutableUi.value.copy(
+            pendingShare = (mutableUi.value.pendingShare + items).distinct(),
+            selectedSection = MaterialsSection.ADD,
+        )
     }
 
     fun submitPendingShare() {
+        if (mutableUi.value.preparingImages > 0) return
         val items = mutableUi.value.pendingShare
         if (items.isEmpty()) return
         mutableUi.value = mutableUi.value.copy(selectedSection = MaterialsSection.TASKS)
@@ -223,7 +263,10 @@ class MaterialsViewModel(
     }
 
     fun discardPendingShare() {
+        if (submitting() || mutableUi.value.preparingImages > 0) return
+        val uris = mutableUi.value.pendingShare.mapNotNull { it.uri }
         mutableUi.value = mutableUi.value.copy(pendingShare = emptyList())
+        viewModelScope.launch(Dispatchers.IO) { releaseImages(uris) }
     }
 
     private fun submitItems(items: List<SubmitItem>, captured: Boolean = false, retryAll: Boolean = false) {
@@ -258,6 +301,8 @@ class MaterialsViewModel(
                         return@launch
                     }
                     val pending = PendingJobRef(sessionId, result.data)
+                    val staged = items.filter { it in mutableUi.value.pendingShare }
+                    if (staged.isNotEmpty()) acceptedInputs[result.data] = staged
                     journal.savePendingJob(pending)
                     mutableUi.value = mutableUi.value.copy(
                         submission = DataState(UiStatus.READY, result.data),
@@ -333,6 +378,7 @@ class MaterialsViewModel(
                         )
                         when (result.data.state) {
                             JobState.DONE -> {
+                                finishInputs(result.data)
                                 journal.clearPendingJob(jobId)
                                 mutableUi.value = mutableUi.value.copy(recoverableJob = null)
                                 refreshMaterials()
@@ -342,6 +388,7 @@ class MaterialsViewModel(
                                 return@launch
                             }
                             JobState.FAILED -> {
+                                finishInputs(result.data)
                                 journal.clearPendingJob(jobId)
                                 mutableUi.value = mutableUi.value.copy(recoverableJob = null)
                                 refreshMaterials()
@@ -374,11 +421,13 @@ class MaterialsViewModel(
             activeSession: ActiveSession,
             events: FeatureEvents,
             journal: RecoveryJournal = MemoryRecoveryJournal(),
+            stageImages: (List<String>) -> List<String> = { it },
+            releaseImages: (List<String>) -> Unit = {},
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass.isAssignableFrom(MaterialsViewModel::class.java))
-                return MaterialsViewModel(engine, activeSession, events, journal) as T
+                return MaterialsViewModel(engine, activeSession, events, journal, stageImages, releaseImages) as T
             }
         }
     }

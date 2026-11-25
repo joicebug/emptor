@@ -80,6 +80,21 @@ fun DecisionApp(
         val tab = navigator.tab
         val decisionUi by decisions.ui.collectAsState()
         val materialUi by materials.ui.collectAsState()
+        val sessionUi by sessions.ui.collectAsState()
+        val currentSessionTitle = sessionUi.history.value.orEmpty().firstOrNull {
+            it.sessionId == sessionUi.sessionId
+        }?.title
+        val currentSessionEndedAt = sessionUi.history.value.orEmpty().firstOrNull {
+            it.sessionId == sessionUi.sessionId
+        }?.endedAt
+
+        LaunchedEffect(tab, currentSessionEndedAt) {
+            when (tab) {
+                MainTab.DECISIONS -> decisions.refreshSummary()
+                MainTab.MATERIALS -> materials.refreshVisible()
+                MainTab.SESSION -> sessions.refreshHistory()
+            }
+        }
         val menuItems = when (tab) {
             MainTab.DECISIONS -> DecisionSection.entries.map { it.navItem() }
             MainTab.MATERIALS -> MaterialsSection.entries.map { it.navItem() }
@@ -147,7 +162,7 @@ fun DecisionApp(
                             DecisionScreen.Evidence, navigator, decisions, activeSession,
                         )
                         is AppPage.Material -> MaterialsSection(
-                            MaterialsScreen.Preview(page.id), navigator, materials, activeSession,
+                            MaterialsScreen.Preview(page.id), navigator, materials, activeSession, currentSessionTitle,
                         )
                         AppPage.SessionPermissions -> SessionSection(
                             SessionScreen.Permissions, navigator, sessions, materials::analyzeCaptured,
@@ -162,7 +177,7 @@ fun DecisionApp(
                                 DecisionScreen.Summary, navigator, decisions, activeSession,
                             )
                             MainTab.MATERIALS -> MaterialsSection(
-                                MaterialsScreen.List, navigator, materials, activeSession,
+                                MaterialsScreen.List, navigator, materials, activeSession, currentSessionTitle,
                             )
                             MainTab.SESSION -> FeatureSidebar(
                                 feature = "会话",
@@ -227,6 +242,7 @@ private fun MaterialsSection(
     nav: AppNavigator,
     model: MaterialsViewModel,
     session: ActiveSession,
+    sessionTitle: String?,
 ) = MaterialsRoute(
     screen = screen,
     model = model,
@@ -238,6 +254,7 @@ private fun MaterialsSection(
     onBack = { nav.back() },
     onRoot = { nav.selectTab(MainTab.MATERIALS) },
     onReadScreen = nav::openSessionPermissions,
+    sessionTitle = sessionTitle,
 )
 
 @Composable

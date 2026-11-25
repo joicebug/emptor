@@ -4,6 +4,7 @@ import com.emptor.app.ui.DataState
 import com.emptor.app.ui.UiStatus
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
 import com.emptor.app.data.PointAction
 import com.emptor.app.ui.components.CalmMeta
 import com.emptor.app.ui.components.CalmNote
@@ -53,6 +55,10 @@ private fun pointStatusLabel(status: String): String = when (status) {
     else -> "状态待核对"
 }
 
+/** A pinned footer must not consume the reading viewport in compact or enlarged-text layouts. */
+internal fun scrollPointActions(widthDp: Float, heightDp: Float, fontScale: Float): Boolean =
+    heightDp < 420f || widthDp < 340f || fontScale >= 1.3f
+
 /** 真实详情页统一列表式界面：可点击原文用 ›，动作是独立按钮，不伪装成导航。 */
 @Composable
 fun PointDetailScreen(
@@ -68,10 +74,10 @@ fun PointDetailScreen(
     onBackToList: () -> Unit,
 ) {
     val point = detail.value
-    var pendingConfirmation by remember(point?.pointId) {
+    var pendingConfirmation by remember(point?.sessionId, point?.pointId, readOnly) {
         mutableStateOf<PointAction?>(null)
     }
-    if (pendingConfirmation != null && !actionSubmitting) {
+    if (pendingConfirmation != null && !actionSubmitting && !readOnly && point?.status == "PENDING") {
         val choice = pendingConfirmation!!
         AlertDialog(
             onDismissRequest = { pendingConfirmation = null },
@@ -113,6 +119,9 @@ fun PointDetailScreen(
         return
     }
 
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val actionsInList = scrollPointActions(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
+    val actionable = point.status == "PENDING" && !readOnly
     Column(Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier.weight(1f),
@@ -179,16 +188,34 @@ fun PointDetailScreen(
         if (!readOnly) item {
             CalmRow("添加材料", "补充新的交易信息", onAddMaterial, leading = "+")
         }
-    }
-    if (point.status == "PENDING" && !readOnly) {
-        HorizontalDivider(color = EditPalette.Outline)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            EditAction("先跳过", { onRecordAction(PointAction.SKIPPED) }, Modifier.weight(1f),
-                enabled = !actionSubmitting, secondary = true)
-            EditAction(if (actionSubmitting) "正在记录…" else "已确认", { onRecordAction(PointAction.CONFIRMED) },
-                Modifier.weight(2f), enabled = !actionSubmitting)
+        if (actionsInList && actionable) item {
+            PointPrimaryActions(actionSubmitting, onRecordAction, stacked = true)
         }
     }
+    if (!actionsInList && actionable) {
+        HorizontalDivider(color = EditPalette.Outline)
+        PointPrimaryActions(actionSubmitting, onRecordAction, stacked = false)
+    }
+    }
+    }
+}
+
+@Composable
+private fun PointPrimaryActions(submitting: Boolean, onAction: (PointAction) -> Unit, stacked: Boolean) {
+    if (stacked) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            EditAction(if (submitting) "正在记录…" else "已确认", { onAction(PointAction.CONFIRMED) },
+                Modifier.fillMaxWidth(), enabled = !submitting)
+            EditAction("先跳过", { onAction(PointAction.SKIPPED) }, Modifier.fillMaxWidth(),
+                enabled = !submitting, secondary = true)
+        }
+    } else {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            EditAction("先跳过", { onAction(PointAction.SKIPPED) }, Modifier.weight(1f),
+                enabled = !submitting, secondary = true)
+            EditAction(if (submitting) "正在记录…" else "已确认", { onAction(PointAction.CONFIRMED) },
+                Modifier.weight(2f), enabled = !submitting)
+        }
     }
 }

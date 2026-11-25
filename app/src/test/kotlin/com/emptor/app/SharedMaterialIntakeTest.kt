@@ -21,6 +21,7 @@ import org.junit.Test
 class SharedMaterialIntakeTest {
     private class FakeEngine : EngineApi {
         var submitted: List<SubmitItem> = emptyList()
+        var terminalState = JobState.DONE
         override fun createSession(title: String) = EngineResult.Ok("ses_1")
         override fun setScreenRead(sessionId: String, enabled: Boolean) = EngineResult.Ok(Unit)
         override fun getMaterials(sessionId: String) = EngineResult.Ok(emptyList<MaterialInfo>())
@@ -41,7 +42,7 @@ class SharedMaterialIntakeTest {
         }
         override fun recordAction(pointId: String, action: String): EngineResult<ConfirmPoint> =
             EngineResult.Err("E_NOT_FOUND", "")
-        override fun getJobStatus(jobId: String) = EngineResult.Ok(JobStatus(jobId, JobState.DONE))
+        override fun getJobStatus(jobId: String) = EngineResult.Ok(JobStatus(jobId, terminalState))
     }
 
     @Test fun incomingShareWaitsForExplicitSessionAndSubmission() = runBlocking {
@@ -64,6 +65,68 @@ class SharedMaterialIntakeTest {
             assertEquals(MaterialsSection.TASKS, model.ui.value.selectedSection)
             withTimeout(3000L) { model.ui.first { it.pendingShare.isEmpty() && it.submission?.value == "job_1" } }
             assertEquals(share, engine.submitted)
+        } finally {
+            models.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun incomingShareNeverAutomaticallySubmitsToExistingTransaction() = runBlocking {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val models = TestViewModels()
+        try {
+            val active = ActiveSession("ses_1")
+            val engine = FakeEngine()
+            val model = models.track(MaterialsViewModel(engine, active, FeatureEvents()))
+            val share = listOf(SubmitItem("TEXT", text = "test-only", trigger = "USER_SHARE"))
+            model.receiveSharedItems(share)
+            assertEquals(share, model.ui.value.pendingShare)
+            assertTrue(engine.submitted.isEmpty())
+            active.activate("ses_2")
+            withTimeout(3000L) { model.ui.first { it.pendingShare == share } }
+            assertTrue(engine.submitted.isEmpty())
+            model.submitPendingShare()
+            withTimeout(3000L) { model.ui.first { it.submission?.value == "job_1" } }
+            assertEquals(share, engine.submitted)
+        } finally {
+            models.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun stagedImagesKeepTheirTriggerAndAreReleasedOnlyOnCompletedJob() = runBlocking {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val models = TestViewModels()
+        try {
+            val engine = FakeEngine()
+            val released = kotlinx.coroutines.CompletableDeferred<List<String>>()
+            val model = models.track(MaterialsViewModel(engine, ActiveSession("ses_1"), FeatureEvents(),
+                stageImages = { listOf("content://private/staged") },
+                releaseImages = { released.complete(it) }))
+            model.prepareImages(listOf("content://sender/image"), "USER_CAPTURE")
+            withTimeout(3000L) { model.ui.first { it.preparingImages == 0 && it.pendingShare.isNotEmpty() } }
+            assertTrue(engine.submitted.isEmpty())
+            assertTrue(!released.isCompleted)
+            model.submitPendingShare()
+            assertEquals(listOf("content://private/staged"), withTimeout(3000L) { released.await() })
+            assertEquals(listOf(SubmitItem("IMAGE", uri = "content://private/staged", trigger = "USER_CAPTURE")), engine.submitted)
+        } finally {
+            models.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun failedJobReturnsStagedInputsForExplicitRetry() = runBlocking {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val models = TestViewModels()
+        try {
+            val engine = FakeEngine().apply { terminalState = JobState.FAILED }
+            val model = models.track(MaterialsViewModel(engine, ActiveSession("ses_1"), FeatureEvents()))
+            val items = listOf(SubmitItem("IMAGE", uri = "content://private/staged", trigger = "USER_SHARE"))
+            model.receiveSharedItems(items)
+            model.submitPendingShare()
+            withTimeout(3000L) { model.ui.first { it.job?.value?.state == JobState.FAILED && it.pendingShare == items } }
+            assertEquals(items, model.ui.value.pendingShare)
         } finally {
             models.close()
             Dispatchers.resetMain()
