@@ -6,8 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
+import androidx.compose.runtime.LaunchedEffect
 import com.emptor.app.domain.PrivateRecoveryJournal
 import com.emptor.app.entry.EntryPoint
 import com.emptor.app.entry.IncomingShare
@@ -45,11 +44,11 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = true
         }
         setContent {
+            LaunchedEffect(Unit) {
+                appScope.activeSession.id.collect { (application as EmptorApplication).manualCapture.bind(it) }
+            }
             DecisionApp(appScope.navigator, appScope.activeSession, decisionViewModel,
                 materialsViewModel, sessionViewModel)
-        }
-        lifecycleScope.launch {
-            appScope.activeSession.id.collect { (application as EmptorApplication).manualCapture.bind(it) }
         }
         if (savedInstanceState == null) handleIncoming(intent)
         if (savedInstanceState == null && sessionViewModel.ui.value.sessionId.isNullOrBlank()) {
