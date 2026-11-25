@@ -1,6 +1,5 @@
 package com.emptor.app
 
-import androidx.lifecycle.ViewModelStore
 import com.emptor.app.domain.ActiveSession
 import com.emptor.app.domain.FeatureEvents
 import com.emptor.app.fixture.AwaitingEngineApi
@@ -10,6 +9,7 @@ import com.emptor.app.ui.materials.MaterialsSection
 import com.emptor.app.ui.materials.MaterialsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -21,17 +21,15 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class FeatureSidebarSectionTest {
     @Test
-    fun eachFeatureSelectsOnlyItsOwnSubpage() {
+    fun eachFeatureSelectsOnlyItsOwnSubpage() = runBlocking {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        val viewModelStore = ViewModelStore()
+        val models = TestViewModels()
         try {
             val active = ActiveSession()
             val events = FeatureEvents()
             val api = AwaitingEngineApi()
-            val decisions = DecisionViewModel(api, active, events)
-            val materials = MaterialsViewModel(api, active, events)
-            viewModelStore.put("decision", decisions)
-            viewModelStore.put("materials", materials)
+            val decisions = models.track(DecisionViewModel(api, active, events))
+            val materials = models.track(MaterialsViewModel(api, active, events))
             assertEquals(DecisionSection.OVERVIEW, decisions.ui.value.selectedSection)
             assertEquals(MaterialsSection.ADD, materials.ui.value.selectedSection)
 
@@ -54,7 +52,7 @@ class FeatureSidebarSectionTest {
             assertEquals(MaterialsSection.TASKS, materials.ui.value.selectedSection)
         } finally {
             // Cancel both infinite StateFlow subscriptions before restoring Main.
-            viewModelStore.clear()
+            models.close()
             Dispatchers.resetMain()
         }
     }

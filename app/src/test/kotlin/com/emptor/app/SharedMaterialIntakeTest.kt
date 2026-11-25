@@ -46,10 +46,11 @@ class SharedMaterialIntakeTest {
 
     @Test fun incomingShareWaitsForExplicitSessionAndSubmission() = runBlocking {
         Dispatchers.setMain(UnconfinedTestDispatcher())
+        val models = TestViewModels()
         try {
             val active = ActiveSession()
             val engine = FakeEngine()
-            val model = MaterialsViewModel(engine, active, FeatureEvents())
+            val model = models.track(MaterialsViewModel(engine, active, FeatureEvents()))
             val share = listOf(SubmitItem("IMAGE", uri = "content://share/1", trigger = "USER_SHARE"))
             model.receiveSharedItems(share)
             assertEquals(share, model.ui.value.pendingShare)
@@ -64,6 +65,7 @@ class SharedMaterialIntakeTest {
             withTimeout(3000L) { model.ui.first { it.pendingShare.isEmpty() && it.submission?.value == "job_1" } }
             assertEquals(share, engine.submitted)
         } finally {
+            models.close()
             Dispatchers.resetMain()
         }
     }

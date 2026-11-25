@@ -30,13 +30,14 @@ class DecisionNavigationTest {
         // JVM Android stubs do not have Looper.getMainLooper; ViewModel's scope
         // requires an explicit Main dispatcher even when no session exists.
         Dispatchers.setMain(UnconfinedTestDispatcher())
+        val models = TestViewModels()
         try {
             val active = ActiveSession()
             val events = FeatureEvents()
             val engine = AwaitingEngineApi()
-            val decision = DecisionViewModel(engine, active, events)
-            val materials = MaterialsViewModel(engine, active, events)
-            val session = SessionViewModel(engine, active)
+            val decision = models.track(DecisionViewModel(engine, active, events))
+            val materials = models.track(MaterialsViewModel(engine, active, events))
+            val session = models.track(SessionViewModel(engine, active))
 
             assertNull(active.id.value)
             assertEquals(UiStatus.EMPTY, decision.ui.value.summary.status)
@@ -49,6 +50,7 @@ class DecisionNavigationTest {
             assertEquals(UiStatus.EMPTY, decision.ui.value.summary.status)
             assertNull(active.id.value)
         } finally {
+            models.close()
             Dispatchers.resetMain()
         }
     }

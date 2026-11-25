@@ -3,6 +3,7 @@ package com.emptor.app
 import com.emptor.app.ui.components.FeatureDrawerMotion
 import com.emptor.app.ui.components.canStartDrawerSwipe
 import com.emptor.app.ui.components.shouldOpenDrawer
+import com.emptor.app.ui.components.drawerDepth
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,6 +11,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FeatureDrawerGestureTest {
+    @Test fun spatialCardTransformsContinuouslyAndReturnsToIdentity() {
+        val closed = drawerDepth(0f)
+        val halfway = drawerDepth(.5f)
+        val open = drawerDepth(1f)
+        assertEquals(0f, closed.translation, .001f)
+        assertEquals(1f, closed.scale, .001f)
+        assertEquals(0f, closed.rotation, .001f)
+        assertTrue(halfway.translation in 0f..open.translation)
+        assertTrue(halfway.scale in open.scale..closed.scale)
+        assertTrue(halfway.rotation in open.rotation..closed.rotation)
+        assertEquals(open, drawerDepth(2f))
+        assertEquals(closed, drawerDepth(-1f))
+    }
+
     @Test fun drawerFollowsFingerAndClampsWithoutAnimation() = runTest {
         val state = FeatureDrawerMotion(300f, this)
         assertEquals(-300f, state.offsetPx, 0.001f)
