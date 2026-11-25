@@ -32,6 +32,7 @@ fun MaterialsRoute(
     onSession: () -> Unit,
     onBack: () -> Unit,
     onRoot: () -> Unit,
+    onReadScreen: () -> Unit = onSession,
 ) {
     val state by model.ui.collectAsState()
     val sessionId by session.id.collectAsState()
@@ -89,6 +90,8 @@ fun MaterialsRoute(
                 onRefresh = model::refreshMaterials,
                 onResumePendingJob = model::retryPendingJob,
                 onForgetPendingJob = model::dismissPendingJob,
+                onAnalyzePending = model::analyzePending,
+                onReadScreen = onReadScreen,
             )
             is MaterialsScreen.Preview -> Column(Modifier.fillMaxSize()) {
                 BackRow("材料清单", onBack)
@@ -100,6 +103,7 @@ fun MaterialsRoute(
                         MaterialPreviewScreen(
                             material = material,
                             image = state.image,
+                            originalText = state.originalText,
                             onBack = onBack,
                             onDecisions = onDecisions,
                         )

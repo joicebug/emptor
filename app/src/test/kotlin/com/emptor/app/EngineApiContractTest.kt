@@ -21,7 +21,7 @@ class EngineApiContractTest {
         assertEquals(
             setOf("createSession", "setScreenRead", "getMaterials", "getSessionSummary",
                 "getPointDetail", "listPoints", "getMaterialText", "getAnchorImage",
-                "submitMaterials", "recordAction", "getJobStatus"),
+                "submitMaterials", "analyzeCapturedMaterials", "recordAction", "getJobStatus"),
             EngineApi::class.java.declaredMethods.map { it.name }.toSet(),
         )
     }

@@ -55,6 +55,8 @@ fun MaterialInputSection(
     onRefresh: () -> Unit,
     onResumePendingJob: () -> Unit,
     onForgetPendingJob: () -> Unit,
+    onAnalyzePending: () -> Unit = {},
+    onReadScreen: () -> Unit = onOpenSession,
 ) {
     var draft by remember { mutableStateOf("") }
     val scrollState = rememberScrollState()
@@ -62,7 +64,7 @@ fun MaterialInputSection(
     val hasSession = !sessionId.isNullOrBlank()
     Column(
         Modifier.verticalScroll(scrollState)
-            .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 108.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(17.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -97,6 +99,8 @@ fun MaterialInputSection(
                 EditAction(
                     "选择图片或截图", onChooseImages, Modifier.fillMaxWidth(), enabled = hasSession,
                 )
+                CalmRow("读取应用页面", "手动读屏或接收下一张截图",
+                    if (hasSession) onReadScreen else onOpenSession, leading = "▧")
                 CalmRow(
                     "粘贴剪贴板", "导入已复制的聊天内容",
                     if (hasSession) onPaste else onOpenSession, leading = "≡",
@@ -163,6 +167,9 @@ fun MaterialInputSection(
                     }
                 }
                 if (materials.status == UiStatus.READY) {
+                    if (materials.value.orEmpty().any { it.state == "STAGING" }) {
+                        EditAction("核对未处理材料", onAnalyzePending, Modifier.fillMaxWidth())
+                    }
                     CalmRow("刷新材料清单", "读取最新记录", onRefresh, leading = "↻")
                 }
             }

@@ -84,7 +84,7 @@ fun DecisionApp(
                     .nestedScroll(scrollCapture)
                     .nestedScroll(pullLogoState.nestedConnection)
                     .releasePullLogoOnPointerUp(pullLogoState)
-                    .padding(top = padding.calculateTopPadding())
+                    .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())
                     .statusBarsPadding()
                     .trackRootPosition { contentOriginInRoot = it }
                     .captureBackdrop(if (glassActive) backdropLayer else null, capturing)
@@ -103,7 +103,7 @@ fun DecisionApp(
                             MaterialsScreen.Preview(page.id), navigator, materials, activeSession,
                         )
                         AppPage.SessionPermissions -> SessionSection(
-                            SessionScreen.Permissions, navigator, sessions,
+                            SessionScreen.Permissions, navigator, sessions, materials::analyzeCaptured,
                         )
                         AppPage.Root -> when (tab) {
                             MainTab.DECISIONS -> DecisionSection(
@@ -113,7 +113,7 @@ fun DecisionApp(
                                 MaterialsScreen.List, navigator, materials, activeSession,
                             )
                             MainTab.SESSION -> SessionSection(
-                                SessionScreen.Overview, navigator, sessions,
+                                SessionScreen.Overview, navigator, sessions, materials::analyzeCaptured,
                             )
                         }
                     }
@@ -156,6 +156,7 @@ private fun MaterialsSection(
     onSession = { nav.selectTab(MainTab.SESSION) },
     onBack = { nav.back() },
     onRoot = { nav.selectTab(MainTab.MATERIALS) },
+    onReadScreen = nav::openSessionPermissions,
 )
 
 @Composable
@@ -163,6 +164,7 @@ private fun SessionSection(
     screen: SessionScreen,
     nav: AppNavigator,
     model: SessionViewModel,
+    onCaptured: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -173,6 +175,7 @@ private fun SessionSection(
         onDecisions = { nav.selectTab(MainTab.DECISIONS) },
         onPermissions = nav::openSessionPermissions,
         onBack = { nav.back() },
+        onCaptured = { id -> onCaptured(id); nav.selectTab(MainTab.MATERIALS) },
         onOpenDesignTools = if (debuggable) {
             { nav.openDesign(DesignPage.CATALOG) }
         } else null,

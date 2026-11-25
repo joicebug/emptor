@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
+import androidx.compose.runtime.LaunchedEffect
 import com.emptor.app.domain.PrivateRecoveryJournal
 import com.emptor.app.entry.EntryPoint
 import com.emptor.app.entry.IncomingShare
@@ -43,6 +44,9 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = true
         }
         setContent {
+            LaunchedEffect(Unit) {
+                appScope.activeSession.id.collect { (application as EmptorApplication).manualCapture.bind(it) }
+            }
             DecisionApp(appScope.navigator, appScope.activeSession, decisionViewModel,
                 materialsViewModel, sessionViewModel)
         }
@@ -59,9 +63,20 @@ class MainActivity : ComponentActivity() {
         handleIncoming(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        (application as EmptorApplication).captureService?.checkNotificationSetting()
+    }
+
     /** System sharing targets Materials. It cannot change Decision or Session internals. */
     private fun handleIncoming(intent: Intent?) {
-        val incoming = EntryPoint.parse(intent) ?: return
+        val incoming = try {
+            EntryPoint.parse(intent)
+        } catch (_: RuntimeException) {
+            appScope.navigator.selectTab(MainTab.MATERIALS)
+            materialsViewModel.showInputError("这份分享无法读取，请重新分享或在应用内选图。")
+            return
+        } ?: return
         appScope.navigator.selectTab(MainTab.MATERIALS)
         when (incoming) {
             is IncomingShare.UriFiles ->

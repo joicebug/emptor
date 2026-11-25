@@ -29,10 +29,12 @@ import kotlinx.coroutines.withContext
 data class DecisionUiState(
     val selectedSection: DecisionSection = DecisionSection.OVERVIEW,
     val summary: DataState<SessionSummary> = DataState(UiStatus.EMPTY),
+    val points: DataState<List<ConfirmPoint>> = DataState(UiStatus.EMPTY),
     val pointId: String? = null,
     val detail: DataState<ConfirmPoint> = DataState(UiStatus.EMPTY),
     val anchor: Anchor? = null,
     val image: DataState<AnchorImage> = DataState(UiStatus.EMPTY),
+    val anchorText: DataState<String> = DataState(UiStatus.EMPTY),
     val actionNotice: String? = null,
     val actionSubmitting: Boolean = false,
     val actionError: Boolean = false,
@@ -77,7 +79,7 @@ class DecisionViewModel(
     fun refreshSummary() {
         val sessionId = activeSession.id.value ?: return
         summaryJob?.cancel()
-        mutableUi.value = mutableUi.value.copy(summary = DataState())
+        mutableUi.value = mutableUi.value.copy(summary = DataState(), points = DataState())
         summaryJob = viewModelScope.launch {
             when (val result = withContext(Dispatchers.IO) { engine.getSessionSummary(sessionId) }) {
                 is EngineResult.Ok -> if (activeSession.id.value == sessionId) {
@@ -93,6 +95,16 @@ class DecisionViewModel(
                     )
                 }
             }
+            when (val result = withContext(Dispatchers.IO) { engine.listPoints(sessionId) }) {
+                is EngineResult.Ok -> if (activeSession.id.value == sessionId) {
+                    mutableUi.value = mutableUi.value.copy(points = DataState(
+                        if (result.data.isEmpty()) UiStatus.EMPTY else UiStatus.READY, result.data,
+                    ))
+                }
+                is EngineResult.Err -> if (activeSession.id.value == sessionId) {
+                    mutableUi.value = mutableUi.value.copy(points = DataState(UiStatus.ERROR, message = result.userFacingMessage()))
+                }
+            }
         }
     }
 
@@ -102,7 +114,7 @@ class DecisionViewModel(
         anchorJob?.cancel()
         mutableUi.value = mutableUi.value.copy(
             pointId = pointId, detail = DataState(),
-            anchor = null, image = DataState(UiStatus.EMPTY), actionNotice = null,
+            anchor = null, image = DataState(UiStatus.EMPTY), anchorText = DataState(UiStatus.EMPTY), actionNotice = null,
             actionSubmitting = false, actionError = false,
         )
         detailJob = viewModelScope.launch {
@@ -121,7 +133,7 @@ class DecisionViewModel(
 
     fun loadAnchor(anchor: Anchor) {
         anchorJob?.cancel()
-        mutableUi.value = mutableUi.value.copy(anchor = anchor, image = DataState())
+        mutableUi.value = mutableUi.value.copy(anchor = anchor, image = DataState(), anchorText = DataState())
         anchorJob = viewModelScope.launch {
             when (val result = withContext(Dispatchers.IO) {
                 engine.getAnchorImage(anchor.materialId, anchor.box)
@@ -136,6 +148,14 @@ class DecisionViewModel(
                         else DataState(UiStatus.ERROR, message = result.userFacingMessage()),
                     )
                 }
+            }
+            val text = withContext(Dispatchers.IO) { engine.getMaterialText(anchor.materialId) }
+            if (mutableUi.value.anchor == anchor) {
+                mutableUi.value = mutableUi.value.copy(anchorText = when (text) {
+                    is EngineResult.Ok -> DataState(UiStatus.READY, text.data)
+                    is EngineResult.Err -> if (text.code == "E_NO_TEXT") DataState(UiStatus.EMPTY)
+                    else DataState(UiStatus.ERROR, message = text.userFacingMessage())
+                })
             }
         }
     }

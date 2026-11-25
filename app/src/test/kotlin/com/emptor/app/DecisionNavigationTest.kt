@@ -105,6 +105,15 @@ class DecisionNavigationTest {
     }
 
     @Test
+    fun groupedEvidenceCanOpenFromDecisionRoot() {
+        val nav = AppNavigator()
+        nav.openEvidence()
+        assertEquals(AppPage.Evidence, nav.page)
+        nav.back()
+        assertEquals(AppPage.Root, nav.page)
+    }
+
+    @Test
     fun decisionAndMaterialsOwnDifferentChildRoutes() {
         val nav = AppNavigator()
         nav.openPoint("cp_from_D")

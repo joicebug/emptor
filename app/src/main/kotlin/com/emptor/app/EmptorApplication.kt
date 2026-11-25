@@ -1,6 +1,15 @@
 package com.emptor.app
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.emptor.collect.service.AutoCaptureOptions
+import com.emptor.collect.service.AutoTarget
+import com.emptor.collect.service.CaptureFrame
+import com.emptor.collect.service.CaptureService
+import com.emptor.collect.service.CaptureServiceHost
+import com.emptor.app.capture.ManualCapture
 import com.emptor.app.entry.createProductionEngine
 import com.emptor.engine.api.EngineApi
 
@@ -8,7 +17,14 @@ import com.emptor.engine.api.EngineApi
  * One engine per application process: jobs must survive Activity recreation.
  * Never create an EngineApiImpl in MainActivity (its init recovers unfinished jobs).
  */
-class EmptorApplication : Application() {
+class EmptorApplication : Application(), CaptureServiceHost {
+    val manualCapture by lazy { ManualCapture(this) }
+    override var captureService: CaptureService? by mutableStateOf(null)
+    override val autoCapture = AutoCaptureOptions()
+    override fun onCaptureStopped(reason: String?) = manualCapture.onStopped(reason)
+    override fun onManualFrame(frame: CaptureFrame?) = manualCapture.onFrame(frame)
+    override fun onAutomaticCapturePaused() = Unit
+    override fun onAutomaticFrame(target: AutoTarget, frame: CaptureFrame, fingerprint: String, stillActive: () -> Boolean) = Unit
 
     @Volatile
     private var cached: EngineApi? = null

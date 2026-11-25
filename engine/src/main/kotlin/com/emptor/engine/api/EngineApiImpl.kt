@@ -253,6 +253,19 @@ class EngineApiImpl(
         updated.toApi()
     }
 
+    override suspend fun analyzeCapturedMaterials(sessionId: String): EngineResult<String> {
+        val job = try {
+            requireSession(sessionId)
+            jobs.create(sessionId)
+        } catch (failure: EngineFailure) {
+            return EngineResult.Err(failure.code, failure.message.orEmpty())
+        } catch (_: Exception) {
+            return EngineResult.Err(ErrorCode.INVALID_ACTION, "任务没能创建")
+        }
+        scope.launch { runIngest(job, sessionId, emptyList()) }
+        return EngineResult.Ok(job.jobId)
+    }
+
     // ---- job ----
 
     override fun getJobStatus(jobId: String): EngineResult<JobStatus> = guard {
@@ -288,7 +301,14 @@ class EngineApiImpl(
     private suspend fun runIngestLocked(job: Job, sessionId: String, items: List<SubmitItem>) {
         jobs.running(job.jobId)
         try {
-            val ingested = items.map { ingestItem(sessionId, it).materialId }
+            val ingested = if (items.isEmpty()) {
+                materials.ingestPending()
+                materials.bySession(sessionId).filter { it.state == "STAGING" }.map { it.materialId }
+            } else items.map { ingestItem(sessionId, it).materialId }
+            if (ingested.isEmpty()) {
+                jobs.done(job.jobId)
+                return
+            }
             val chain = pipeline ?: run {
                 jobs.done(job.jobId)
                 return

@@ -36,7 +36,7 @@ class AppNavigator {
     }
 
     fun openEvidence() {
-        require(tab == MainTab.DECISIONS && trail.lastOrNull() is AppPage.Point)
+        require(tab == MainTab.DECISIONS && (trail.isEmpty() || trail.lastOrNull() is AppPage.Point))
         trail = trail + AppPage.Evidence
     }
 

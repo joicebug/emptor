@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.foundation.text.selection.SelectionContainer
+import com.emptor.app.ui.components.readableMaterialText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -23,21 +25,27 @@ import com.emptor.engine.api.AnchorImage
 
 /** Decision evidence source. It knows nothing about materials input or jobs. */
 @Composable
-fun EvidenceScreen(anchor: Anchor, state: DataState<AnchorImage>) {
+fun EvidenceScreen(anchor: Anchor, state: DataState<AnchorImage>, text: DataState<String> = DataState(UiStatus.EMPTY)) {
     Column(
         modifier = Modifier.verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, top = 13.dp, bottom = 110.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 13.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         EditEyebrow("BACK TO THE SOURCE", EditPalette.Violet)
-        EditHeadline("回到当时，\n看看原话。")
+        EditHeadline("原文依据")
         CalmSection("引用原文")
         CalmNote("材料 " + anchor.materialId, "“" + anchor.quote + "”")
-        if (state.status == UiStatus.READY || anchor.box != null) {
+        if (state.status == UiStatus.READY || state.status == UiStatus.LOADING) {
             CalmSection(if (anchor.box == null) "原始截图（无精确坐标）" else "原始截图")
             OriginalImageState(state)
-        } else {
-            CalmNote("文字出处", "当前仅能显示已核实的引用片段，完整正文暂不可查看。")
+        }
+        if (text.status == UiStatus.READY) {
+            CalmSection("完整原文")
+            SelectionContainer { Text(readableMaterialText(text.value.orEmpty())) }
+        } else if (text.status == UiStatus.LOADING) {
+            CalmNote("正在读取原文", "正在加载材料内容")
+        } else if (state.status != UiStatus.READY) {
+            CalmNote("文字出处", "目前仅能显示已核实的引用片段。")
         }
         Text("标记用于帮助定位引用内容，请以原始材料为准。",
             color = EditPalette.Subtext, fontSize = 11.sp)

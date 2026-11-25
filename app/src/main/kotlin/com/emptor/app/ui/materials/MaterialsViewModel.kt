@@ -34,6 +34,7 @@ data class MaterialsUiState(
     val materials: DataState<List<MaterialInfo>> = DataState(UiStatus.EMPTY),
     val previewMaterial: MaterialInfo? = null,
     val image: DataState<AnchorImage> = DataState(UiStatus.EMPTY),
+    val originalText: DataState<String> = DataState(UiStatus.EMPTY),
     val submission: DataState<String>? = null,
     val job: DataState<JobStatus>? = null,
     val recoverableJob: PendingJobRef? = null,
@@ -104,15 +105,22 @@ class MaterialsViewModel(
     fun loadMaterialImage(material: MaterialInfo) {
         imageJob?.cancel()
         mutableUi.value = mutableUi.value.copy(
-            previewMaterial = material, image = DataState(),
+            previewMaterial = material, image = DataState(), originalText = DataState(),
         )
-        if (material.kind == "TEXT") {
-            mutableUi.value = mutableUi.value.copy(
-                image = DataState(UiStatus.EMPTY, message = "纯文字材料没有图片"),
-            )
-            return
-        }
         imageJob = viewModelScope.launch {
+            if (material.kind != "IMAGE") {
+                val result = withContext(Dispatchers.IO) { engine.getMaterialText(material.materialId) }
+                if (mutableUi.value.previewMaterial?.materialId != material.materialId) return@launch
+                val textState = when (result) {
+                    is EngineResult.Ok -> DataState(UiStatus.READY, result.data)
+                    is EngineResult.Err -> DataState(UiStatus.ERROR, message = result.userFacingMessage())
+                }
+                mutableUi.value = mutableUi.value.copy(originalText = textState)
+            }
+            if (material.kind == "TEXT") {
+                mutableUi.value = mutableUi.value.copy(image = DataState(UiStatus.EMPTY))
+                return@launch
+            }
             when (val result = withContext(Dispatchers.IO) {
                 engine.getAnchorImage(material.materialId, null)
             }) {
@@ -121,7 +129,8 @@ class MaterialsViewModel(
                 }
                 is EngineResult.Err -> if (mutableUi.value.previewMaterial?.materialId == material.materialId) {
                     mutableUi.value = mutableUi.value.copy(
-                        image = DataState(UiStatus.ERROR, message = result.userFacingMessage()),
+                        image = if (result.code == "E_NO_IMAGE") DataState(UiStatus.EMPTY)
+                        else DataState(UiStatus.ERROR, message = result.userFacingMessage()),
                     )
                 }
             }
@@ -130,6 +139,16 @@ class MaterialsViewModel(
 
     fun submitImages(uris: List<String>, trigger: String = "USER_SHARE") {
         submitItems(uris.map { SubmitItem(kind = "IMAGE", uri = it, trigger = trigger) })
+    }
+
+    fun analyzeCaptured(sessionId: String) {
+        if (activeSession.id.value != sessionId) return
+        mutableUi.value = mutableUi.value.copy(selectedSection = MaterialsSection.TASKS)
+        submitItems(emptyList(), captured = true)
+    }
+
+    fun analyzePending() {
+        activeSession.id.value?.let(::analyzeCaptured)
     }
 
     fun submitText(text: String, trigger: String = "USER_PASTE") {
@@ -168,7 +187,7 @@ class MaterialsViewModel(
         mutableUi.value = mutableUi.value.copy(pendingShare = emptyList())
     }
 
-    private fun submitItems(items: List<SubmitItem>) {
+    private fun submitItems(items: List<SubmitItem>, captured: Boolean = false) {
         val sessionId = activeSession.id.value
         if (sessionId.isNullOrBlank()) {
             mutableUi.value = mutableUi.value.copy(
@@ -176,13 +195,14 @@ class MaterialsViewModel(
             )
             return
         }
-        if (items.isEmpty()) return
+        if (items.isEmpty() && !captured) return
         submitJob?.cancel()
         pollingJob?.cancel()
         mutableUi.value = mutableUi.value.copy(submission = DataState(), job = null)
         submitJob = viewModelScope.launch {
             when (val result = withContext(Dispatchers.IO) {
-                engine.submitMaterials(sessionId, items)
+                if (captured) engine.analyzeCapturedMaterials(sessionId)
+                else engine.submitMaterials(sessionId, items)
             }) {
                 is EngineResult.Ok -> if (activeSession.id.value == sessionId) {
                     if (result.data.isBlank()) {

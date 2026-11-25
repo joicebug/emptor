@@ -47,7 +47,7 @@ fun SessionControls(
 
     Column(
         Modifier.verticalScroll(rememberScrollState())
-            .padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 110.dp),
+            .padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -107,7 +107,7 @@ fun SessionControls(
             )
             if (hasSession) {
                 EditAction(
-                    if (screenReadEnabled) "关闭读屏" else "尝试开启读屏",
+                    if (screenReadEnabled) "查看读屏预览" else "读取页面",
                     onToggleScreenRead,
                     Modifier.fillMaxWidth(),
                 )
