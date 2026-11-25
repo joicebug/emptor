@@ -10,6 +10,8 @@ import com.emptor.app.ui.materials.MaterialsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -30,6 +32,7 @@ class FeatureSidebarSectionTest {
             val api = AwaitingEngineApi()
             val decisions = models.track(DecisionViewModel(api, active, events))
             val materials = models.track(MaterialsViewModel(api, active, events))
+            withTimeout(3000L) { materials.ui.first { it.intakeReady } }
             assertEquals(DecisionSection.OVERVIEW, decisions.ui.value.selectedSection)
             assertEquals(MaterialsSection.ADD, materials.ui.value.selectedSection)
 

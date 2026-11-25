@@ -2,6 +2,9 @@ package com.emptor.app
 
 import com.emptor.app.domain.ActiveSession
 import com.emptor.app.domain.FeatureEvents
+import com.emptor.app.domain.MemoryPendingMaterialStore
+import com.emptor.app.domain.PendingMaterials
+import com.emptor.app.domain.IntakeBatch
 import com.emptor.app.ui.materials.MaterialsSection
 import com.emptor.app.ui.materials.MaterialsViewModel
 import com.emptor.engine.api.*
@@ -54,6 +57,7 @@ class SharedMaterialIntakeTest {
             val model = models.track(MaterialsViewModel(engine, active, FeatureEvents()))
             val share = listOf(SubmitItem("IMAGE", uri = "content://share/1", trigger = "USER_SHARE"))
             model.receiveSharedItems(share)
+            withTimeout(3000L) { model.ui.first { it.pendingShare == share && it.preparingImages == 0 } }
             assertEquals(share, model.ui.value.pendingShare)
             assertEquals(MaterialsSection.ADD, model.ui.value.selectedSection)
             assertTrue(engine.submitted.isEmpty())
@@ -80,6 +84,7 @@ class SharedMaterialIntakeTest {
             val model = models.track(MaterialsViewModel(engine, active, FeatureEvents()))
             val share = listOf(SubmitItem("TEXT", text = "test-only", trigger = "USER_SHARE"))
             model.receiveSharedItems(share)
+            withTimeout(3000L) { model.ui.first { it.pendingShare == share && it.preparingImages == 0 } }
             assertEquals(share, model.ui.value.pendingShare)
             assertTrue(engine.submitted.isEmpty())
             active.activate("ses_2")
@@ -124,9 +129,34 @@ class SharedMaterialIntakeTest {
             val model = models.track(MaterialsViewModel(engine, ActiveSession("ses_1"), FeatureEvents()))
             val items = listOf(SubmitItem("IMAGE", uri = "content://private/staged", trigger = "USER_SHARE"))
             model.receiveSharedItems(items)
+            withTimeout(3000L) { model.ui.first { it.pendingShare == items && it.preparingImages == 0 } }
             model.submitPendingShare()
             withTimeout(3000L) { model.ui.first { it.job?.value?.state == JobState.FAILED && it.pendingShare == items } }
             assertEquals(items, model.ui.value.pendingShare)
+        } finally {
+            models.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun processRecreationRestoresUnassignedAndSessionBoundInputsWithoutSending() = runBlocking {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val models = TestViewModels()
+        try {
+            val store = MemoryPendingMaterialStore()
+            val image = SubmitItem("IMAGE", uri = "content://private/staged")
+            val text = SubmitItem("TEXT", text = "test-only")
+            store.save(PendingMaterials(listOf(image), listOf(IntakeBatch("local-1", "ses_1", listOf(text)))))
+            val active = ActiveSession("ses_2")
+            val engine = FakeEngine()
+            val model = models.track(MaterialsViewModel(engine, active, FeatureEvents(), pendingStore = store))
+            withTimeout(3000L) { model.ui.first { it.intakeReady && it.pendingOtherSessions == 1 } }
+            assertEquals(listOf(image), model.ui.value.pendingShare)
+            assertTrue(engine.submitted.isEmpty())
+            active.activate("ses_1")
+            withTimeout(3000L) { model.ui.first { it.uncertainSubmission && it.pendingShare.contains(text) } }
+            assertEquals(listOf(image, text), model.ui.value.pendingShare)
+            assertTrue(engine.submitted.isEmpty())
         } finally {
             models.close()
             Dispatchers.resetMain()

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -76,6 +77,7 @@ fun DecisionApp(
         val (capturing, scrollCapture) = rememberScrollAwareCapture()
         val pullLogoState = rememberPullLogoState()
         val logoHeightPx = with(LocalDensity.current) { 92.dp.toPx() }
+        val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         val page = navigator.page
         val tab = navigator.tab
         val decisionUi by decisions.ui.collectAsState()
@@ -132,7 +134,7 @@ fun DecisionApp(
             containerColor = Mono.Paper,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
-                BottomDock(
+                if (!keyboardVisible) BottomDock(
                     selected = tab,
                     onSelect = navigator::selectTab,
                     backdrop = if (glassActive) backdropLayer else null,

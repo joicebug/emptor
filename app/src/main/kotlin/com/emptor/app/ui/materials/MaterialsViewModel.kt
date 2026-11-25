@@ -7,6 +7,10 @@ import com.emptor.app.domain.ActiveSession
 import com.emptor.app.domain.RecoveryJournal
 import com.emptor.app.domain.MemoryRecoveryJournal
 import com.emptor.app.domain.PendingJobRef
+import com.emptor.app.domain.PendingMaterials
+import com.emptor.app.domain.IntakeBatch
+import com.emptor.app.domain.PendingMaterialStore
+import com.emptor.app.domain.MemoryPendingMaterialStore
 import com.emptor.app.domain.FeatureEvent
 import com.emptor.app.domain.FeatureEvents
 import com.emptor.app.ui.DataState
@@ -28,6 +32,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.UUID
 
 /** Materials alone owns loading, preview, submission and job polling. */
 data class MaterialsUiState(
@@ -40,8 +49,14 @@ data class MaterialsUiState(
     val job: DataState<JobStatus>? = null,
     val recoverableJob: PendingJobRef? = null,
     val recoveryNotice: String? = null,
-    /** Ephemeral share payload; never persist another app's text or URIs in preferences. */
+    /** Durable local intake, not yet confirmed as a D material. */
     val pendingShare: List<SubmitItem> = emptyList(),
+    val intakeReady: Boolean = false,
+    val intakeError: String? = null,
+    val pendingOtherSessions: Int = 0,
+    val uncertainSubmission: Boolean = false,
+    val taskRecoveryVerified: Boolean = false,
+    val textDraft: String = "",
     val preparingImages: Int = 0,
     val analysis: DataState<AnalysisStatus> = DataState(UiStatus.EMPTY),
     val recentJobs: List<JobStatus> = emptyList(),
@@ -54,6 +69,8 @@ class MaterialsViewModel(
     private val journal: RecoveryJournal = MemoryRecoveryJournal(),
     private val stageImages: (List<String>) -> List<String> = { it },
     private val releaseImages: (List<String>) -> Unit = {},
+    private val pendingStore: PendingMaterialStore = MemoryPendingMaterialStore(),
+    private val pruneImages: (List<String>) -> Unit = {},
 ) : ViewModel() {
     private val mutableUi = MutableStateFlow(MaterialsUiState())
     val ui = mutableUi.asStateFlow()
@@ -63,14 +80,64 @@ class MaterialsViewModel(
     private var submitJob: Job? = null
     private var pollingJob: Job? = null
     private var restoreJob: Job? = null
-    private val acceptedInputs = mutableMapOf<String, List<SubmitItem>>()
+    private val intakeMutex = Mutex()
+    private var intake: PendingMaterials? = null
+
+    private fun publishIntake(clearError: Boolean = false) {
+        val state = intake ?: return
+        val sessionId = activeSession.id.value
+        mutableUi.value = mutableUi.value.copy(
+            intakeReady = true,
+            intakeError = if (clearError) null else mutableUi.value.intakeError,
+            pendingShare = state.visible(sessionId),
+            pendingOtherSessions = state.batches.filter { it.sessionId != sessionId }.sumOf { it.items.size },
+            uncertainSubmission = state.retryable(sessionId).any { it.jobId == null && !it.failed },
+        )
+    }
+
+    private suspend fun loadIntake(): PendingMaterials {
+        intake?.let { return it }
+        val loaded = withContext(Dispatchers.IO) { pendingStore.load() }
+        intake = loaded
+        publishIntake(clearError = true)
+        withContext(Dispatchers.IO) { pruneImages(loaded.allItems().mapNotNull { it.uri }) }
+        return loaded
+    }
+
+    private suspend fun saveIntake(state: PendingMaterials) {
+        // The atomic disk transaction and its in-memory publication are one operation.
+        withContext(NonCancellable) {
+            withContext(Dispatchers.IO) { pendingStore.save(state) }
+            intake = state
+            publishIntake(clearError = true)
+        }
+    }
+
+    private fun intakeError() {
+        mutableUi.value = mutableUi.value.copy(
+            intakeError = "本机待提交记录暂不可用。请重新读取，不会自动覆盖或提交原记录。")
+    }
+
+    fun reloadIntake() {
+        viewModelScope.launch {
+            try {
+                intakeMutex.withLock {
+                    intake = null
+                    loadIntake()
+                }
+            }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { intakeError() }
+        }
+    }
 
     init {
+        reloadIntake()
         viewModelScope.launch {
             activeSession.id.collectLatest { sessionId ->
                 materialsJob?.cancel()
                 imageJob?.cancel()
-                submitJob?.cancel()
+                // An already sent request belongs to its original session. Do not cancel its acknowledgement.
                 pollingJob?.cancel()
                 restoreJob?.cancel()
                 val previous = mutableUi.value
@@ -80,8 +147,11 @@ class MaterialsViewModel(
                     recoverableJob = journal.pendingJob()
                         ?.takeIf { it.sessionId == sessionId },
                     pendingShare = previous.pendingShare,
+                    intakeReady = previous.intakeReady,
+                    intakeError = previous.intakeError,
                     preparingImages = previous.preparingImages,
                 )
+                publishIntake()
                 if (!sessionId.isNullOrBlank()) {
                     refreshMaterials()
                     restoreJobs(sessionId)
@@ -129,12 +199,33 @@ class MaterialsViewModel(
         restoreJob?.cancel()
         restoreJob = viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { engine.listJobs(sessionId) }
-            if (activeSession.id.value != sessionId || result !is EngineResult.Ok) return@launch
+            if (activeSession.id.value != sessionId) return@launch
+            if (result !is EngineResult.Ok) {
+                mutableUi.value = mutableUi.value.copy(taskRecoveryVerified = false,
+                    recoveryNotice = "任务记录暂不可用，请刷新处理进度后再尝试恢复材料。")
+                return@launch
+            }
             val rows = result.data
             mutableUi.value = mutableUi.value.copy(recentJobs = rows)
             rows.filter { it.state == JobState.DONE || it.state == JobState.FAILED }
-                .forEach { finishInputs(it) }
+                .forEach { finishInputs(sessionId, it) }
             if (submitJob?.isActive == true || pollingJob?.isActive == true) return@launch
+            // A disappeared job is not success; retain its original inputs as uncertain.
+            try {
+                intakeMutex.withLock {
+                    val state = loadIntake()
+                    val knownIds = rows.map { it.jobId }.toSet()
+                    val next = state.copy(batches = state.batches.map {
+                        if (it.sessionId == sessionId && !it.failed && it.jobId != null && it.jobId !in knownIds)
+                            it.copy(jobId = null)
+                        else it
+                    })
+                    if (next != state) saveIntake(next)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { intakeError() }
+            if (activeSession.id.value != sessionId) return@launch
+            mutableUi.value = mutableUi.value.copy(taskRecoveryVerified = true, recoveryNotice = null)
             val running = rows.firstOrNull { it.state in listOf(JobState.QUEUED, JobState.RUNNING) }
             if (running != null) {
                 val pending = PendingJobRef(sessionId, running.jobId)
@@ -144,7 +235,7 @@ class MaterialsViewModel(
             } else if (rows.isNotEmpty()) {
                 val latest = rows.first()
                 mutableUi.value = mutableUi.value.copy(job = DataState(UiStatus.READY, latest,
-                    latest.error?.let { EngineResult.Err(it, "").userFacingMessage() }))
+                    latest.error?.let(::jobErrorMessage)))
                 journal.clearPendingJob(latest.jobId)
                 mutableUi.value = mutableUi.value.copy(recoverableJob = null)
             }
@@ -154,14 +245,31 @@ class MaterialsViewModel(
     private fun submitting(): Boolean = submitJob?.isActive == true || pollingJob?.isActive == true ||
         mutableUi.value.job?.value?.state in listOf(JobState.QUEUED, JobState.RUNNING)
 
-    private fun finishInputs(status: JobStatus) {
-        val inputs = acceptedInputs.remove(status.jobId).orEmpty()
-        if (inputs.isEmpty()) return
-        if (status.state == JobState.DONE) {
-            viewModelScope.launch(Dispatchers.IO) { releaseImages(inputs.mapNotNull { it.uri }) }
-        } else if (status.state == JobState.FAILED) {
-            mutableUi.value = mutableUi.value.copy(pendingShare = (inputs + mutableUi.value.pendingShare).distinct())
-        }
+    private fun jobErrorMessage(code: String): String = when (code) {
+        "E_INVALID_ACTION", "E_SCHEMA_INVALID" ->
+            "本轮核对未完成。请检查模型服务设置、网络与材料格式，再重试；已入库原文仍可查看。"
+        else -> EngineResult.Err(code, "").userFacingMessage()
+    }
+
+    private suspend fun finishInputs(sessionId: String, status: JobStatus) {
+        try {
+            intakeMutex.withLock {
+                val state = loadIntake()
+                val matches = state.batches.filter { it.sessionId == sessionId && it.jobId == status.jobId }
+                if (matches.isEmpty()) return@withLock
+                if (status.state == JobState.DONE) {
+                    val next = state.copy(batches = state.batches - matches.toSet())
+                    saveIntake(next)
+                    val retained = next.allItems().mapNotNull { it.uri }.toSet()
+                    withContext(Dispatchers.IO) { releaseImages(matches.flatMap { it.items }.mapNotNull { it.uri }.filterNot { it in retained }) }
+                } else if (status.state == JobState.FAILED) {
+                    saveIntake(state.copy(batches = state.batches.map {
+                        if (it in matches) it.copy(failed = true) else it
+                    }))
+                }
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { intakeError() }
     }
 
     fun loadMaterialImage(material: MaterialInfo) {
@@ -209,8 +317,20 @@ class MaterialsViewModel(
             selectedSection = MaterialsSection.ADD)
         viewModelScope.launch {
             try {
-                val staged = withContext(Dispatchers.IO) { stageImages(uris) }
-                receiveSharedItems(staged.map { SubmitItem(kind = "IMAGE", uri = it, trigger = trigger) })
+                intakeMutex.withLock {
+                    val state = loadIntake()
+                    val staged = withContext(Dispatchers.IO) { stageImages(uris) }
+                    try {
+                        saveIntake(state.copy(drafts = (state.drafts + staged.map {
+                            SubmitItem(kind = "IMAGE", uri = it, trigger = trigger)
+                        }).distinct()))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        withContext(NonCancellable + Dispatchers.IO) { releaseImages(staged) }
+                        throw e
+                    }
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -240,7 +360,15 @@ class MaterialsViewModel(
             )
             return
         }
+        if (text.toByteArray(Charsets.UTF_8).size > 20 * 1024 * 1024) {
+            showInputError("单份文字不能超过 20 MB，请分段提交。")
+            return
+        }
         submitItems(listOf(SubmitItem(kind = "TEXT", text = text, trigger = trigger)))
+    }
+
+    fun updateTextDraft(text: String) {
+        mutableUi.value = mutableUi.value.copy(textDraft = text)
     }
 
     /** A share arriving before session creation must remain visible, not be discarded. */
@@ -248,15 +376,32 @@ class MaterialsViewModel(
         if (items.isEmpty()) return
         // An incoming share is not approval to attach it to whichever transaction
         // happened to be open (or send it to a configured model).
-        mutableUi.value = mutableUi.value.copy(
-            pendingShare = (mutableUi.value.pendingShare + items).distinct(),
-            selectedSection = MaterialsSection.ADD,
-        )
+        mutableUi.value = mutableUi.value.copy(selectedSection = MaterialsSection.ADD,
+            preparingImages = mutableUi.value.preparingImages + 1)
+        viewModelScope.launch {
+            try {
+                intakeMutex.withLock {
+                    val state = loadIntake()
+                    saveIntake(state.copy(drafts = (state.drafts + items).distinct()))
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { intakeError(); showInputError("未能保存待提交内容，请重新分享。") }
+            finally {
+                mutableUi.value = mutableUi.value.copy(preparingImages = (mutableUi.value.preparingImages - 1).coerceAtLeast(0))
+            }
+        }
     }
 
     fun submitPendingShare() {
-        if (mutableUi.value.preparingImages > 0) return
-        val items = mutableUi.value.pendingShare
+        if (mutableUi.value.preparingImages > 0 || !mutableUi.value.intakeReady || mutableUi.value.intakeError != null) return
+        val sessionId = activeSession.id.value ?: return
+        val state = intake ?: return
+        if (state.retryable(sessionId).any { it.jobId == null && !it.failed } &&
+            !mutableUi.value.taskRecoveryVerified) {
+            mutableUi.value = mutableUi.value.copy(recoveryNotice = "请先刷新任务状态，再重试上次未确认的提交。")
+            return
+        }
+        val items = state.visible(sessionId)
         if (items.isEmpty()) return
         mutableUi.value = mutableUi.value.copy(selectedSection = MaterialsSection.TASKS)
         submitItems(items)
@@ -264,9 +409,20 @@ class MaterialsViewModel(
 
     fun discardPendingShare() {
         if (submitting() || mutableUi.value.preparingImages > 0) return
-        val uris = mutableUi.value.pendingShare.mapNotNull { it.uri }
-        mutableUi.value = mutableUi.value.copy(pendingShare = emptyList())
-        viewModelScope.launch(Dispatchers.IO) { releaseImages(uris) }
+        val sessionId = activeSession.id.value
+        if (mutableUi.value.uncertainSubmission && !mutableUi.value.taskRecoveryVerified) return
+        viewModelScope.launch {
+            try {
+                intakeMutex.withLock {
+                    val state = loadIntake()
+                    val next = state.copy(drafts = emptyList(), batches = state.batches - state.retryable(sessionId).toSet())
+                    val retained = next.allItems().mapNotNull { it.uri }.toSet()
+                    saveIntake(next)
+                    withContext(Dispatchers.IO) { releaseImages(state.visible(sessionId).mapNotNull { it.uri }.filterNot { it in retained }) }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { intakeError() }
+        }
     }
 
     private fun submitItems(items: List<SubmitItem>, captured: Boolean = false, retryAll: Boolean = false) {
@@ -278,6 +434,11 @@ class MaterialsViewModel(
             return
         }
         if (items.isEmpty() && !captured) return
+        if (!captured && (!mutableUi.value.intakeReady || mutableUi.value.intakeError != null ||
+                    mutableUi.value.preparingImages > 0)) {
+            showInputError("本机待提交记录尚未准备好，请重新读取后再提交。")
+            return
+        }
         if (submitting()) {
             mutableUi.value = mutableUi.value.copy(recoveryNotice = "已有材料正在处理，请等待任务结束再提交。")
             if (captured) refreshMaterials()
@@ -285,14 +446,34 @@ class MaterialsViewModel(
         }
         mutableUi.value = mutableUi.value.copy(submission = DataState(), job = null)
         submitJob = viewModelScope.launch {
+            val batchId = UUID.randomUUID().toString()
+            if (!captured) {
+                try {
+                    intakeMutex.withLock {
+                        val state = loadIntake()
+                        val retry = state.retryable(sessionId).filter { batch -> batch.items.all { it in items } }
+                        saveIntake(state.copy(
+                            drafts = state.drafts.filterNot { it in items },
+                            batches = state.batches - retry.toSet() + IntakeBatch(batchId, sessionId, items),
+                        ))
+                    }
+                    if (activeSession.id.value == sessionId && items.any { it.kind == "TEXT" && it.text == mutableUi.value.textDraft })
+                        mutableUi.value = mutableUi.value.copy(textDraft = "")
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) {
+                    intakeError()
+                    if (activeSession.id.value == sessionId) showInputError("待提交内容未能保存，尚未发送。")
+                    return@launch
+                }
+            }
             when (val result = withContext(Dispatchers.IO) {
                 if (retryAll) engine.retryAnalysis(sessionId)
                 else if (captured) engine.analyzeCapturedMaterials(sessionId)
                 else engine.submitMaterials(sessionId, items)
             }) {
-                is EngineResult.Ok -> if (activeSession.id.value == sessionId) {
+                is EngineResult.Ok -> {
                     if (result.data.isBlank()) {
-                        mutableUi.value = mutableUi.value.copy(
+                        if (activeSession.id.value == sessionId) mutableUi.value = mutableUi.value.copy(
                             submission = DataState(
                                 UiStatus.ERROR,
                                 message = "提交未返回任务编号，请核对材料是否被受理。",
@@ -300,22 +481,42 @@ class MaterialsViewModel(
                         )
                         return@launch
                     }
+                    if (!captured) {
+                        try {
+                            intakeMutex.withLock {
+                                val state = loadIntake()
+                                saveIntake(state.copy(batches = state.batches.map {
+                                    if (it.localId == batchId) it.copy(jobId = result.data) else it
+                                }))
+                            }
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { intakeError() }
+                    }
                     val pending = PendingJobRef(sessionId, result.data)
-                    val staged = items.filter { it in mutableUi.value.pendingShare }
-                    if (staged.isNotEmpty()) acceptedInputs[result.data] = staged
                     journal.savePendingJob(pending)
+                    if (activeSession.id.value != sessionId) return@launch
                     mutableUi.value = mutableUi.value.copy(
                         submission = DataState(UiStatus.READY, result.data),
                         recoverableJob = pending,
                         recoveryNotice = null,
-                        pendingShare = mutableUi.value.pendingShare.filterNot { it in items },
                     )
                     pollJob(sessionId, result.data)
                     refreshMaterials()
                     events.publish(FeatureEvent.MaterialsProcessed(sessionId))
                 }
-                is EngineResult.Err -> if (activeSession.id.value == sessionId) {
-                    mutableUi.value = mutableUi.value.copy(
+                is EngineResult.Err -> {
+                    if (!captured) {
+                        try {
+                            intakeMutex.withLock {
+                                val state = loadIntake()
+                                saveIntake(state.copy(batches = state.batches.map {
+                                    if (it.localId == batchId) it.copy(failed = true) else it
+                                }))
+                            }
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { intakeError() }
+                    }
+                    if (activeSession.id.value == sessionId) mutableUi.value = mutableUi.value.copy(
                         submission = DataState(UiStatus.ERROR, message = result.userFacingMessage()),
                     )
                 }
@@ -324,7 +525,7 @@ class MaterialsViewModel(
     }
 
     fun retryPendingJob() {
-        val job = journal.pendingJob()
+        val job = mutableUi.value.recoverableJob ?: journal.pendingJob()
         if (job == null || job.sessionId != activeSession.id.value) {
             mutableUi.value = mutableUi.value.copy(
                 recoveryNotice = "请先恢复对应的交易会话，才能继续查询任务。",
@@ -370,15 +571,13 @@ class MaterialsViewModel(
                             )
                             return@launch
                         }
-                        val errorMessage = result.data.error?.let {
-                            EngineResult.Err(it, "").userFacingMessage()
-                        }
+                        val errorMessage = result.data.error?.let(::jobErrorMessage)
                         mutableUi.value = mutableUi.value.copy(
                             job = DataState(UiStatus.READY, result.data, errorMessage),
                         )
                         when (result.data.state) {
                             JobState.DONE -> {
-                                finishInputs(result.data)
+                                finishInputs(sessionId, result.data)
                                 journal.clearPendingJob(jobId)
                                 mutableUi.value = mutableUi.value.copy(recoverableJob = null)
                                 refreshMaterials()
@@ -388,7 +587,7 @@ class MaterialsViewModel(
                                 return@launch
                             }
                             JobState.FAILED -> {
-                                finishInputs(result.data)
+                                finishInputs(sessionId, result.data)
                                 journal.clearPendingJob(jobId)
                                 mutableUi.value = mutableUi.value.copy(recoverableJob = null)
                                 refreshMaterials()
@@ -423,11 +622,13 @@ class MaterialsViewModel(
             journal: RecoveryJournal = MemoryRecoveryJournal(),
             stageImages: (List<String>) -> List<String> = { it },
             releaseImages: (List<String>) -> Unit = {},
+            pendingStore: PendingMaterialStore = MemoryPendingMaterialStore(),
+            pruneImages: (List<String>) -> Unit = {},
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass.isAssignableFrom(MaterialsViewModel::class.java))
-                return MaterialsViewModel(engine, activeSession, events, journal, stageImages, releaseImages) as T
+                return MaterialsViewModel(engine, activeSession, events, journal, stageImages, releaseImages, pendingStore, pruneImages) as T
             }
         }
     }

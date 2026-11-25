@@ -9,14 +9,12 @@ import java.util.UUID
 /** Copy while the sender's temporary grant is valid. Only D assigns material IDs. */
 internal class TemporaryImageMaterial(context: Context) {
     private val app = context.applicationContext
-    private val directory = File(app.cacheDir, "pending_materials/images")
+    private val directory = File(app.filesDir, "pending_materials/images")
     private val authority = "${app.packageName}.fileprovider"
 
     fun stage(uris: List<String>): List<String> = synchronized(lock) {
         require(uris.isNotEmpty() && uris.size <= 20) { "每次最多选择 20 张图片" }
         check(directory.isDirectory || directory.mkdirs())
-        directory.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 24 * 60 * 60 * 1000L }
-            ?.forEach { it.delete() }
         var remaining = 100L * 1024 * 1024 - directory.listFiles().orEmpty().sumOf { it.length() }
         val created = mutableListOf<File>()
         try {
@@ -59,6 +57,15 @@ internal class TemporaryImageMaterial(context: Context) {
                 File(directory, name).delete()
             }
         }
+    }
+
+    /** Only prune unreferenced files after the durable journal was read successfully. */
+    fun prune(referenced: List<String>) = synchronized(lock) {
+        val names = referenced.mapNotNull { Uri.parse(it).lastPathSegment }.toSet()
+        directory.listFiles()?.filter {
+            it.name !in names && it.lastModified() < System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+        }?.forEach { it.delete() }
+        Unit
     }
 
     companion object { private val lock = Any() }
