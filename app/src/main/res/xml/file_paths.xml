@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="pending_materials" path="pending_materials/" />
+    <files-path name="durable_pending_images" path="pending_materials/images/" />
 </paths>

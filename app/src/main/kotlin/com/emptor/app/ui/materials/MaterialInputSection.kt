@@ -10,9 +10,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -64,14 +64,25 @@ fun MaterialInputSection(
     recentJobs: List<JobStatus> = emptyList(),
     onModelSettings: () -> Unit = onOpenSession,
     sessionTitle: String? = null,
+    intakeReady: Boolean = true,
+    intakeError: String? = null,
+    pendingOtherSessions: Int = 0,
+    uncertainSubmission: Boolean = false,
+    taskRecoveryVerified: Boolean = true,
+    onReloadIntake: () -> Unit = {},
+    draft: String = "",
+    onDraftChange: (String) -> Unit = {},
 ) {
-    var draft by remember { mutableStateOf("") }
+    var visibleMaterials by remember(sessionId) { mutableIntStateOf(20) }
     val scrollState = rememberScrollState()
     LaunchedEffect(section) { scrollState.scrollTo(0) }
     val hasSession = !sessionId.isNullOrBlank()
     val busy = submission?.status == UiStatus.LOADING || job?.status == UiStatus.LOADING ||
-        job?.value?.state in listOf(JobState.QUEUED, JobState.RUNNING)
+        job?.value?.state in listOf(JobState.QUEUED, JobState.RUNNING) ||
+        analysis.value?.phase == AnalysisPhase.PROCESSING
     val readOnly = analysis.value?.ended == true
+    val canSubmit = intakeReady && intakeError == null && !preparingImages && !busy && !readOnly &&
+        (!uncertainSubmission || taskRecoveryVerified)
     Column(
         Modifier.verticalScroll(scrollState)
             .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp),
@@ -91,18 +102,32 @@ fun MaterialInputSection(
             CalmNote("先创建交易会话", "新材料需要归属到一笔交易。")
             EditAction("创建交易会话", onOpenSession, Modifier.fillMaxWidth())
         }
-        if (preparingImages) CalmNote("正在准备图片", "图片先暂存于本机，完成后请确认所属交易。")
+        if (intakeError != null) {
+            CalmNote("待提交记录读取或保存失败", intakeError)
+            EditAction("重新读取本机记录", onReloadIntake, Modifier.fillMaxWidth(), secondary = true)
+        } else if (!intakeReady) CalmMeta("正在恢复本机待提交记录…")
+        if (preparingImages) CalmNote("正在准备材料", "材料先暂存于本机，完成后请确认所属交易。")
+        if (pendingOtherSessions > 0) {
+            CalmNote("其他交易还有待处理材料", "共 $pendingOtherSessions 份，请返回原交易查看。不会自动转入当前交易。")
+            EditAction("查看交易历史", onOpenSession, Modifier.fillMaxWidth(), secondary = true)
+        }
         if (pendingShareCount > 0) {
             CalmNote(
                 "有 $pendingShareCount 份材料待提交",
                 if (hasSession) "请确认归属：${sessionTitle?.takeIf { it.isNotBlank() } ?: sessionId}。确认后才会提交并核对。"
-                else "分享内容暂留在本次打开的页面中；请先创建会话，再返回这里提交。离开应用后可能丢失。",
+                else "材料暂存在应用私有空间，重新打开应用仍可恢复。请先创建会话。",
             )
+            if (uncertainSubmission) {
+                CalmNote("上次提交结果未确认", "请先检查当前交易的材料清单与处理进度。确认需要重试后再提交，不会自动发送。")
+                EditAction("核查处理进度", { onRefresh(); onSelectSection(MaterialsSection.TASKS) },
+                    Modifier.fillMaxWidth(), secondary = true)
+            }
             if (hasSession) {
-                EditAction("提交待处理材料", onSubmitPendingShare, Modifier.fillMaxWidth(), enabled = !busy && !readOnly && !preparingImages)
+                EditAction("提交待处理材料", onSubmitPendingShare, Modifier.fillMaxWidth(), enabled = canSubmit)
                 EditAction("更换交易", onOpenSession, Modifier.fillMaxWidth(), secondary = true)
             }
-            if (!busy && !preparingImages) CalmRow("放弃待提交材料", "清除临时待提交内容", onDiscardPendingShare, leading = "×")
+            if (!busy && !preparingImages && intakeReady && intakeError == null && (!uncertainSubmission || taskRecoveryVerified))
+                CalmRow("放弃待提交材料", "仅清除当前待提交内容，不删除已入库材料", onDiscardPendingShare, leading = "×")
         }
         if (!hasSession) return@Column
         if (readOnly && section in listOf(MaterialsSection.ADD, MaterialsSection.TEXT)) {
@@ -120,7 +145,7 @@ fun MaterialInputSection(
                 EditCard(Modifier.fillMaxWidth()) {
                     CalmSection("添加截图或图片")
                     CalmMeta("商品页、报价单、聊天截图均可")
-                    EditAction("从相册选择", onChooseImages, Modifier.fillMaxWidth(), enabled = !busy && !preparingImages)
+                    EditAction("从相册选择", onChooseImages, Modifier.fillMaxWidth(), enabled = canSubmit)
                 }
                 CalmSection("其他导入方式")
                 CalmRow("读取应用页面", "读取屏幕文字或接收截图",
@@ -141,7 +166,7 @@ fun MaterialInputSection(
             MaterialsSection.TEXT -> {
                 OutlinedTextField(
                     value = draft,
-                    onValueChange = { draft = it },
+                    onValueChange = onDraftChange,
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("交易文字") },
                     placeholder = { Text("粘贴商品描述或聊天记录") },
@@ -152,7 +177,7 @@ fun MaterialInputSection(
                     "提交文字材料",
                     { onSubmitText(draft) },
                     Modifier.fillMaxWidth(),
-                    enabled = draft.isNotBlank() && !busy,
+                    enabled = draft.isNotBlank() && canSubmit,
                 )
                 CalmMeta(
                     "提交后可在「进度」查看核对状态。",
@@ -175,7 +200,7 @@ fun MaterialInputSection(
                     }
                     UiStatus.READY -> {
                         CalmSection("已收材料", "${materials.value.orEmpty().size} 份")
-                        materials.value.orEmpty().forEach { material ->
+                        materials.value.orEmpty().take(visibleMaterials).forEach { material ->
                             CalmRow(
                             title = when (material.kind) {
                                 "IMAGE" -> "图片材料"
@@ -191,6 +216,9 @@ fun MaterialInputSection(
                             leading = if (material.kind == "IMAGE") "▧" else "≡",
                             )
                         }
+                        if (materials.value.orEmpty().size > visibleMaterials) {
+                            EditAction("显示更多材料", { visibleMaterials += 20 }, Modifier.fillMaxWidth(), secondary = true)
+                        }
                     }
                 }
                 if (materials.status == UiStatus.READY) {
@@ -204,6 +232,8 @@ fun MaterialInputSection(
                 }
             }
             MaterialsSection.TASKS -> {
+                if (recoveryNotice != null && job == null && recoverableJob == null) CalmMeta(recoveryNotice)
+                if (analysis.status == UiStatus.ERROR) CalmNote("核对状态暂不可用", analysis.message ?: "请刷新后重试")
                 if (submission == null && job == null && recoverableJob == null) {
                     CalmNote("暂无处理任务", "提交材料后，进度会显示在这里。")
                     EditAction(
@@ -248,6 +278,7 @@ fun MaterialInputSection(
                         }
                     }
                 }
+                EditAction("刷新处理进度", onRefresh, Modifier.fillMaxWidth(), secondary = true)
             }
         }
     }

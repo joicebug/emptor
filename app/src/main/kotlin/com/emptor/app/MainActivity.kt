@@ -8,6 +8,7 @@ import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import androidx.compose.runtime.LaunchedEffect
 import com.emptor.app.domain.PrivateRecoveryJournal
+import com.emptor.app.domain.PrivatePendingMaterialStore
 import com.emptor.app.entry.EntryPoint
 import com.emptor.app.entry.IncomingShare
 import com.emptor.app.entry.TemporaryImageMaterial
@@ -34,7 +35,8 @@ class MainActivity : ComponentActivity() {
     }
     private val materialsViewModel: MaterialsViewModel by viewModels {
         MaterialsViewModel.factory(engine, appScope.activeSession, appScope.events, recoveryJournal,
-            stageImages = temporaryImages::stage, releaseImages = temporaryImages::release)
+            stageImages = temporaryImages::stage, releaseImages = temporaryImages::release,
+            pendingStore = PrivatePendingMaterialStore(applicationContext), pruneImages = temporaryImages::prune)
     }
     private val sessionViewModel: SessionViewModel by viewModels {
         SessionViewModel.factory(engine, appScope.activeSession, recoveryJournal)

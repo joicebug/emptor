@@ -140,7 +140,7 @@ class FeatureIsolationTest {
             active.activate("ses_A")
             withTimeout(4_000L) {
                 decisions.ui.first { it.summary.status == UiStatus.READY }
-                materials.ui.first { it.materials.status == UiStatus.READY }
+                materials.ui.first { it.materials.status == UiStatus.READY && it.intakeReady }
             }
             val before = engine.summaryReads.get()
             materials.submitText("真实文字")

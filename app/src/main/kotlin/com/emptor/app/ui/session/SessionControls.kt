@@ -143,12 +143,16 @@ fun SessionControls(
             UiStatus.ERROR -> { CalmMeta(history.message ?: "读取失败"); EditAction("重新读取", onRefreshHistory, Modifier.fillMaxWidth(), secondary = true) }
             else -> {
                 if (history.value.orEmpty().isEmpty()) CalmMeta("暂无历史交易")
-                history.value.orEmpty().forEach { row ->
+                var visibleHistory by remember { mutableStateOf(20) }
+                history.value.orEmpty().take(visibleHistory).forEach { row ->
                     CalmRow(row.title.ifBlank { "未命名交易" },
                         (if (row.sessionId == sessionId) "当前 · " else "") +
                             (if (row.endedAt != null) "已结束" else "进行中") + " · " +
                             java.text.DateFormat.getDateInstance().format(java.util.Date(row.createdAt)),
                         { if (!changing) onSelectSession(row.sessionId) }, leading = if (row.sessionId == sessionId) "✓" else "○")
+                }
+                if (history.value.orEmpty().size > visibleHistory) {
+                    EditAction("显示更多交易", { visibleHistory += 20 }, Modifier.fillMaxWidth(), secondary = true)
                 }
             }
         }
