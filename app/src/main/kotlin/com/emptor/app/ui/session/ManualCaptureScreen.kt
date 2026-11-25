@@ -8,6 +8,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.emptor.app.ui.components.EditPalette
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -37,6 +51,7 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
     val context = LocalContext.current
     val capture = app.manualCapture
     var target by rememberSaveable { mutableStateOf("com.android.chrome") }
+    var customTarget by rememberSaveable { mutableStateOf(false) }
     val targets = listOf("Chrome" to "com.android.chrome", "京东" to "com.jingdong.app.mall",
         "淘宝" to "com.taobao.taobao", "闲鱼" to "com.taobao.idlefish", "微信" to "com.tencent.mm")
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
@@ -53,25 +68,45 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
         EditHeadline("读取页面")
         CalmNote(
             if (capture.reading) "读屏正在运行" else if (app.captureService != null) "已授权 · 等待开启" else "需要无障碍授权",
-            "仅读取你选定的应用。返回这里预览并保存一页，灭屏、切换交易或 10 分钟无操作即停止。",
+            "仅读取所选应用；灭屏、切换交易或 10 分钟无操作即停止。",
         )
         if (app.captureService == null) EditAction("开启系统无障碍权限", {
             context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }, Modifier.fillMaxWidth())
         if (!capture.reading) {
-            CalmSection("选择目标应用")
-            targets.forEach { (label, pkg) ->
-                CalmRow(label, if (target == pkg) "已选择" else "点击选择", { target = pkg },
-                    leading = if (target == pkg) "✓" else "○")
+            CalmSection("选择要读取的应用")
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                (targets + ("其他" to "")).chunked(2).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { (label, pkg) ->
+                            val active = if (pkg.isEmpty()) customTarget else !customTarget && target == pkg
+                            val shape = RoundedCornerShape(12.dp)
+                            Column(Modifier.weight(1f).heightIn(min = 52.dp).clip(shape)
+                                .background(if (active) EditPalette.Mint else EditPalette.Cream)
+                                .border(1.dp, if (active) EditPalette.Forest else EditPalette.Outline, shape)
+                                .selectable(selected = active, role = Role.RadioButton, onClick = {
+                                    customTarget = pkg.isEmpty()
+                                    target = pkg
+                                }).padding(12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center) {
+                                Text(if (active) "✓  $label" else label, fontSize = 15.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = EditPalette.Ink)
+                            }
+                        }
+                    }
+                }
             }
-            OutlinedTextField(value = target, onValueChange = { target = it }, label = { Text("应用包名") },
+            if (customTarget) OutlinedTextField(value = target, onValueChange = { target = it }, label = { Text("应用包名") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
             EditAction("开启读屏", {
                 val id = sessionId ?: return@EditAction
                 if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                     notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                 else capture.start(id, target.trim())
-            }, Modifier.fillMaxWidth(), enabled = sessionId != null && app.captureService != null && !capture.busy)
+            }, Modifier.fillMaxWidth(), enabled = sessionId != null && app.captureService != null && !capture.busy && target.isNotBlank())
+            CalmMeta("开启后切换到目标应用，返回这里预览并保存。")
         } else {
             CalmSection("页面预览")
             CalmNote("已读取的内容", capture.frame?.summary ?: "请切换到目标应用，滑动页面后返回。")
@@ -84,8 +119,8 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
                     Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
                     else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
                 })
-            }, Modifier.fillMaxWidth(), enabled = !capture.busy && !capture.watching)
-            EditAction("停止读屏", capture::stop, Modifier.fillMaxWidth(), enabled = !capture.busy)
+            }, Modifier.fillMaxWidth(), enabled = !capture.busy && !capture.watching, secondary = true)
+            EditAction("停止读屏", capture::stop, Modifier.fillMaxWidth(), enabled = !capture.busy, secondary = true)
         }
         if (sessionId == null) CalmMeta("请先创建交易会话。")
         capture.notice?.let { CalmMeta(it) }

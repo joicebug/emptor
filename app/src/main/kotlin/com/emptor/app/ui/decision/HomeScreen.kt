@@ -2,6 +2,14 @@ package com.emptor.app.ui.decision
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,6 +30,8 @@ import com.emptor.app.ui.components.EditAction
 import com.emptor.app.ui.components.EditEyebrow
 import com.emptor.app.ui.components.EditHeadline
 import com.emptor.app.ui.components.EditPalette
+import com.emptor.app.ui.components.EditCard
+import com.emptor.app.ui.theme.severityLabel
 import com.emptor.engine.api.SessionSummary
 import com.emptor.engine.api.ConfirmPoint
 import com.emptor.engine.api.Anchor
@@ -49,15 +59,14 @@ fun HomeScreen(
     val summary = summaryState.value
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(17.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                EditEyebrow("DECISIONS", EditPalette.Forest)
                 EditHeadline(
                     when (section) {
-                        DecisionSection.OVERVIEW -> "决策总览"
+                        DecisionSection.OVERVIEW -> "交易核对"
                         DecisionSection.CHECKLIST -> "待确认"
                         DecisionSection.EVIDENCE -> "原文依据"
                         DecisionSection.FEEDBACK -> "处理反馈"
@@ -101,7 +110,7 @@ fun HomeScreen(
                                 CalmMeta(if (section == DecisionSection.CHECKLIST) "没有待确认事项" else "暂无处理记录")
                             }
                             itemsIndexed(visible, key = { _, point -> point.pointId }) { index, point ->
-                                val supporting = if (section == DecisionSection.CHECKLIST) point.suggestion
+                                val supporting = if (section == DecisionSection.CHECKLIST) "${severityLabel(point.severity)} · ${point.suggestion}"
                                 else when (point.status) {
                                     "CONFIRMED" -> "已确认"
                                     "SKIPPED" -> "已跳过"
@@ -135,32 +144,43 @@ fun HomeScreen(
                 item { EditAction("添加交易材料", onAddMaterial, Modifier.fillMaxWidth()) }
             }
             UiStatus.READY -> {
-                        item {
-                            CalmNote(
-                                "还有 ${summary?.unconfirmedCount ?: 0} 件事待确认",
-                                "按重要程度核对。",
-                            )
+                item {
+                    EditCard(Modifier.fillMaxWidth(), background = EditPalette.Cream) {
+                        Text("待确认事项", color = EditPalette.Subtext, fontSize = 14.sp)
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Text((summary?.unconfirmedCount ?: 0).toString(), color = EditPalette.Forest,
+                                fontSize = 56.sp, lineHeight = 60.sp, fontWeight = FontWeight.Bold)
+                            Text("件", color = EditPalette.Subtext, fontSize = 18.sp,
+                                modifier = Modifier.padding(bottom = 8.dp))
                         }
-                        summary?.items?.firstOrNull()?.let { first ->
-                            item {
-                                CalmSection("先看这一件")
-                                CalmNote(first.title, first.suggestion?.takeIf { it.isNotBlank() } ?: "查看建议问法与原文")
-                                first.suggestion?.takeIf { it.isNotBlank() }?.let { question ->
-                                    EditAction("复制问法", { onCopySuggestion(question) }, Modifier.fillMaxWidth())
+                        CalmMeta("按重要程度逐项核对")
+                    }
+                }
+                summary?.items?.firstOrNull()?.let { first ->
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CalmSection("优先确认", severityLabel(first.severity))
+                            Text(first.title, color = EditPalette.Ink, fontSize = 19.sp,
+                                lineHeight = 27.sp, fontWeight = FontWeight.SemiBold)
+                            val question = first.suggestion?.takeIf { it.isNotBlank() }
+                            if (question != null) {
+                                Column(Modifier.fillMaxWidth().background(EditPalette.Cream, RoundedCornerShape(14.dp)).padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    CalmMeta("建议这样问")
+                                    Text(question, color = EditPalette.Ink, fontSize = 18.sp, lineHeight = 27.sp)
                                 }
-                                CalmRow("查看详情", "原文依据与处理方式", { onOpenPoint(first.pointId) }, leading = "01")
+                                EditAction("复制问法", { onCopySuggestion(question) }, Modifier.fillMaxWidth())
                             }
+                            EditAction("查看原文与详情", { onOpenPoint(first.pointId) }, Modifier.fillMaxWidth(),
+                                secondary = question != null)
                         }
-                        item {
-                            EditAction(
-                                "打开待确认清单",
-                                { onSelectSection(DecisionSection.CHECKLIST) },
-                                Modifier.fillMaxWidth(),
-                            )
-                        }
-                        item {
-                            CalmRow("添加交易材料", "继续补充截图或文字", onAddMaterial, leading = "+")
-                        }
+                    }
+                }
+                item {
+                    EditAction("查看全部待确认事项", { onSelectSection(DecisionSection.CHECKLIST) },
+                        Modifier.fillMaxWidth(), secondary = true)
+                    CalmRow("补充材料", "添加截图、页面记录或文字", onAddMaterial, leading = "+")
+                }
             }
         }
     }

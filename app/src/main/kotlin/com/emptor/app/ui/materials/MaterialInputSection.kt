@@ -24,9 +24,8 @@ import com.emptor.app.ui.components.CalmNote
 import com.emptor.app.ui.components.CalmRow
 import com.emptor.app.ui.components.CalmSection
 import com.emptor.app.ui.components.EditAction
-import com.emptor.app.ui.components.EditEyebrow
 import com.emptor.app.ui.components.EditHeadline
-import com.emptor.app.ui.components.EditPalette
+import com.emptor.app.ui.components.EditCard
 import com.emptor.engine.api.JobStatus
 import com.emptor.engine.api.MaterialInfo
 
@@ -64,11 +63,10 @@ fun MaterialInputSection(
     val hasSession = !sessionId.isNullOrBlank()
     Column(
         Modifier.verticalScroll(scrollState)
-            .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(17.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            EditEyebrow("MATERIALS", EditPalette.Forest)
             EditHeadline(
                 when (section) {
                     MaterialsSection.ADD -> "添加材料"
@@ -93,23 +91,26 @@ fun MaterialInputSection(
             }
             CalmRow("放弃这次分享", "清除临时待提交内容", onDiscardPendingShare, leading = "×")
         }
+        if (!hasSession) return@Column
         when (section) {
             MaterialsSection.ADD -> {
-                CalmSection("从哪里添加？")
-                EditAction(
-                    "选择图片或截图", onChooseImages, Modifier.fillMaxWidth(), enabled = hasSession,
-                )
-                CalmRow("读取应用页面", "手动读屏或接收下一张截图",
-                    if (hasSession) onReadScreen else onOpenSession, leading = "▧")
+                EditCard(Modifier.fillMaxWidth()) {
+                    CalmSection("添加截图或图片")
+                    CalmMeta("商品页、报价单、聊天截图均可")
+                    EditAction("从相册选择", onChooseImages, Modifier.fillMaxWidth())
+                }
+                CalmSection("其他导入方式")
+                CalmRow("读取应用页面", "读取屏幕文字或接收截图",
+                    onReadScreen, leading = "▧")
                 CalmRow(
                     "粘贴剪贴板", "导入已复制的聊天内容",
-                    if (hasSession) onPaste else onOpenSession, leading = "≡",
+                    onPaste, leading = "≡",
                 )
                 CalmRow(
                     "手动输入文字", "直接填写交易内容",
                     { onSelectSection(MaterialsSection.TEXT) }, leading = "✎",
                 )
-                CalmMeta("也可以从其他 App 的分享菜单中添加材料。")
+                CalmMeta("支持从其他应用直接分享图片或文字。")
                 if (submission?.status == UiStatus.ERROR) {
                     CalmNote("提交未成功", submission.message ?: "请稍后再试。")
                 }
@@ -123,23 +124,19 @@ fun MaterialInputSection(
                     placeholder = { Text("粘贴商品描述或聊天记录") },
                     minLines = 6,
                     maxLines = 12,
-                    enabled = hasSession,
                 )
                 EditAction(
                     "提交文字材料",
                     { onSubmitText(draft) },
                     Modifier.fillMaxWidth(),
-                    enabled = hasSession && draft.isNotBlank(),
+                    enabled = draft.isNotBlank(),
                 )
                 CalmMeta(
-                    if (hasSession) "提交后可在左侧「进度」查看处理状态。"
-                    else "创建会话后即可编辑并提交文字。",
+                    "提交后可在「进度」查看核对状态。",
                 )
             }
             MaterialsSection.LIST -> {
-                if (!hasSession) {
-                    CalmNote("暂无材料清单", "创建会话后，这里会显示已提交的材料。")
-                } else when (materials.status) {
+                when (materials.status) {
                     UiStatus.LOADING -> CalmNote("正在读取材料", "请稍候。")
                     UiStatus.EMPTY -> {
                         CalmNote("暂无材料", "可以先添加一张截图或文字。")
@@ -153,24 +150,31 @@ fun MaterialInputSection(
                         CalmNote("读取失败", materials.message ?: "请稍后重试。")
                         EditAction("重新加载", onRefresh, Modifier.fillMaxWidth())
                     }
-                    UiStatus.READY -> materials.value.orEmpty().forEach { material ->
-                        CalmRow(
+                    UiStatus.READY -> {
+                        CalmSection("已收材料", "${materials.value.orEmpty().size} 份")
+                        materials.value.orEmpty().forEach { material ->
+                            CalmRow(
                             title = when (material.kind) {
                                 "IMAGE" -> "图片材料"
                                 "TEXT" -> "文字材料"
                                 else -> "页面记录"
                             },
-                            supporting = "第 ${material.seq} 项 · ${material.pageKind ?: "未分类"}",
+                            supporting = "第 ${material.seq} 份 · " + when (material.state) {
+                                "PROMOTED" -> "已入库"
+                                "STAGING" -> "待处理"
+                                else -> "状态待核对"
+                            },
                             onClick = { onOpenMaterial(material) },
                             leading = if (material.kind == "IMAGE") "▧" else "≡",
-                        )
+                            )
+                        }
                     }
                 }
                 if (materials.status == UiStatus.READY) {
                     if (materials.value.orEmpty().any { it.state == "STAGING" }) {
                         EditAction("核对未处理材料", onAnalyzePending, Modifier.fillMaxWidth())
                     }
-                    CalmRow("刷新材料清单", "读取最新记录", onRefresh, leading = "↻")
+                    EditAction("刷新清单", onRefresh, Modifier.fillMaxWidth(), secondary = true)
                 }
             }
             MaterialsSection.TASKS -> {
@@ -182,7 +186,7 @@ fun MaterialInputSection(
                         Modifier.fillMaxWidth(),
                     )
                 } else {
-                    submission?.let { state ->
+                    submission?.takeIf { job == null || it.status == UiStatus.ERROR }?.let { state ->
                         CalmNote(
                             when (state.status) {
                                 UiStatus.LOADING -> "正在提交"
@@ -191,7 +195,7 @@ fun MaterialInputSection(
                                 UiStatus.READY -> "已接收提交请求"
                             },
                             state.message ?: when (state.status) {
-                                UiStatus.READY -> "任务编号：${state.value.orEmpty()}。请继续核对处理状态。"
+                                UiStatus.READY -> "材料已提交，正在获取核对进度。"
                                 UiStatus.LOADING -> "正在请求服务受理材料。"
                                 else -> "请核对后重试。"
                             },

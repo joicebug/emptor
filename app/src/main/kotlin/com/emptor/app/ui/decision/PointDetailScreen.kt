@@ -8,18 +8,25 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.emptor.app.data.PointAction
@@ -105,29 +112,34 @@ fun PointDetailScreen(
         return
     }
 
+    Column(Modifier.fillMaxSize()) {
     LazyColumn(
-        contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(15.dp),
+        modifier = Modifier.weight(1f),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                EditEyebrow("POINT DETAIL / " + dimLabel(point.dim), EditPalette.Forest)
+                CalmMeta("${dimLabel(point.dim)} · ${riskLabel(point.risk)}")
                 EditHeadline(point.title)
-                CalmMeta("${severityLabel(point.severity)} · ${riskLabel(point.risk)} · " +
-                    pointStatusLabel(point.status))
+                CalmMeta("${severityLabel(point.severity)} · ${pointStatusLabel(point.status)}")
             }
         }
         item {
-            CalmSection("建议问法")
-            CalmNote("可以发给对方的问题", point.suggestion)
-            EditAction("复制建议问法", { onCopySuggestion(point.suggestion) },
-                Modifier.fillMaxWidth())
+            Column(Modifier.fillMaxWidth().background(EditPalette.Cream, RoundedCornerShape(16.dp)).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CalmMeta("建议这样问")
+                Text(point.suggestion, color = EditPalette.Ink, fontSize = 19.sp, lineHeight = 28.sp,
+                    fontWeight = FontWeight.Medium)
+                EditAction("复制问法", { onCopySuggestion(point.suggestion) },
+                    Modifier.fillMaxWidth(), enabled = point.suggestion.isNotBlank())
+            }
         }
         item {
-            CalmSection("查看原文依据", "最多 3 处")
+            CalmSection("原文依据", "${point.anchors.take(3).size} 处")
         }
         point.anchors.take(3).groupBy { it.materialId }.forEach { (materialId, anchors) ->
-            item { CalmSection("材料 $materialId") }
+            item { CalmMeta("材料 $materialId") }
             itemsIndexed(anchors) { index, anchor ->
                 CalmRow(
                     title = if (anchor.box == null) "文字出处" else "定位原文",
@@ -138,34 +150,23 @@ fun PointDetailScreen(
             }
         }
         item {
-            CalmSection("处理这条问题")
             if (point.status == "PENDING") {
-                CalmMeta("记录处理结果，不改动原始材料。")
-                EditAction(
-                    if (actionSubmitting) "正在记录，请稍候" else "已确认",
-                    { onRecordAction(PointAction.CONFIRMED) },
-                    Modifier.fillMaxWidth(), enabled = !actionSubmitting,
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                CalmSection("其他处理方式")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(
-                        onClick = { onRecordAction(PointAction.SKIPPED) },
-                        enabled = !actionSubmitting,
-                    ) {
-                        Text("先跳过", color = EditPalette.Forest)
-                    }
-                    TextButton(
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         onClick = { pendingConfirmation = PointAction.FALSE_POSITIVE },
                         enabled = !actionSubmitting,
                     ) {
                         Text("标记误报", color = EditPalette.Forest)
                     }
-                }
-                CalmMeta("如果已经补充了材料，可将这一项标记为“已补充”。")
-                TextButton(
-                    onClick = { pendingConfirmation = PointAction.SUPPLEMENTED },
-                    enabled = !actionSubmitting,
-                ) {
-                    Text("已补充材料 · 记录反馈", color = EditPalette.Forest)
+                    TextButton(
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        onClick = { pendingConfirmation = PointAction.SUPPLEMENTED },
+                        enabled = !actionSubmitting,
+                    ) {
+                        Text("已补充材料", color = EditPalette.Forest)
+                    }
                 }
             } else {
                 CalmNote("处理结果", pointStatusLabel(point.status))
@@ -175,12 +176,18 @@ fun PointDetailScreen(
             }
         }
         item {
-            CalmSection("继续操作")
-            CalmRow("前往添加材料", "完成提交后从决策清单重新打开本项，记录“已补充”", onAddMaterial, leading = "+")
-            CalmRow("返回确认清单", "查看剩余待确认事项", onBackToList, leading = "←")
+            CalmRow("添加材料", "补充新的交易信息", onAddMaterial, leading = "+")
         }
-        item {
-            CalmMeta("请依据原文信息自行核实，谨慎作出交易决定。")
+    }
+    if (point.status == "PENDING") {
+        HorizontalDivider(color = EditPalette.Outline)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            EditAction("先跳过", { onRecordAction(PointAction.SKIPPED) }, Modifier.weight(1f),
+                enabled = !actionSubmitting, secondary = true)
+            EditAction(if (actionSubmitting) "正在记录…" else "已确认", { onRecordAction(PointAction.CONFIRMED) },
+                Modifier.weight(2f), enabled = !actionSubmitting)
         }
+    }
     }
 }

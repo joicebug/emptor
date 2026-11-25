@@ -58,6 +58,7 @@ fun MaterialsRoute(
         feature = "材料",
         items = MaterialsSection.entries.map(MaterialsSection::navItem),
         selectedId = state.selectedSection.name,
+        showSections = screen == MaterialsScreen.List,
         onSelect = { id ->
             model.selectSection(MaterialsSection.valueOf(id))
             if (screen != MaterialsScreen.List) onRoot()

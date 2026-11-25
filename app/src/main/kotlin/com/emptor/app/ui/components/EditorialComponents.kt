@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,13 +21,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** 杂志编辑式视觉系统：轻盈、留白、有强弱对照；不改变已有 Dock 的视觉 Token。 */
 object EditPalette {
-    val Ink = Color(0xFF242321)
-    val Subtext = Color(0xFF5F5A55)
+    val Ink = Color(0xFF202A25)
+    val Subtext = Color(0xFF5A645E)
     val Butter = Color(0xFFFFE9AD)
     val Lilac = Color(0xFFECE4F8)
     val Peach = Color(0xFFF8DCD0)
@@ -35,8 +38,8 @@ object EditPalette {
     val Coral = Color(0xFFDD6249)
     val Violet = Color(0xFF7852A2)
     val Forest = Color(0xFF245548)
-    val Outline = Color(0xFFE6E1DC)
-    val Cream = Color(0xFFFAF8F3)
+    val Outline = Color(0xFFDCE3DD)
+    val Cream = Color(0xFFF4F6F2)
 }
 
 val EditRound = RoundedCornerShape(24.dp)
@@ -51,8 +54,8 @@ fun EditEyebrow(text: String, color: Color = EditPalette.Subtext) {
 
 @Composable
 fun EditHeadline(text: String, modifier: Modifier = Modifier, color: Color = EditPalette.Ink) {
-    Text(text, modifier = modifier, color = color, fontSize = 28.sp, lineHeight = 35.sp,
-        fontWeight = FontWeight.Normal, fontFamily = FontFamily.Serif)
+    Text(text, modifier = modifier, color = color, fontSize = 28.sp, lineHeight = 36.sp,
+        fontWeight = FontWeight.Bold)
 }
 
 @Composable
@@ -84,18 +87,22 @@ fun EditChip(text: String, background: Color, foreground: Color = EditPalette.In
 fun EditAction(
     text: String, onClick: () -> Unit, modifier: Modifier = Modifier, inverted: Boolean = false,
     enabled: Boolean = true,
+    secondary: Boolean = false,
 ) {
-    val bg = if (inverted) Color.White else EditPalette.Ink
-    val fg = if (inverted) EditPalette.Ink else Color.White
+    val bg = if (inverted || secondary) Color.Transparent else EditPalette.Forest
+    val fg = if (inverted || secondary) EditPalette.Forest else Color.White
     Box(
         modifier = modifier
-            .background(if (enabled) bg else EditPalette.Outline, EditSmallRound)
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .heightIn(min = 48.dp)
+            .clip(EditSmallRound)
+            .background(if (enabled) bg else EditPalette.Cream)
+            .then(if (secondary || inverted) Modifier.border(1.dp, EditPalette.Outline, EditSmallRound) else Modifier)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 13.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(text, color = if (enabled) fg else EditPalette.Subtext,
-            fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
