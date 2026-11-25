@@ -20,7 +20,6 @@ fun SessionRoute(
     onDecisions: () -> Unit,
     onPermissions: () -> Unit,
     onBack: () -> Unit,
-    onOpenDesignTools: (() -> Unit)?,
     onCaptured: (String) -> Unit = {},
 ) {
     val state by model.ui.collectAsState()
@@ -39,7 +38,6 @@ fun SessionRoute(
             onOpenMaterials = onMaterials,
             onOpenDecisions = onDecisions,
             onOpenPermissions = onPermissions,
-            onOpenDesignTools = onOpenDesignTools,
         )
         SessionScreen.Permissions -> if (app != null) ManualCaptureScreen(
             app = app,

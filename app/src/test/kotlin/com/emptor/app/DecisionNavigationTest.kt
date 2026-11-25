@@ -3,7 +3,6 @@ package com.emptor.app
 import com.emptor.app.domain.ActiveSession
 import com.emptor.app.domain.FeatureEvents
 import com.emptor.app.fixture.AwaitingEngineApi
-import com.emptor.app.ui.DesignPage
 import com.emptor.app.ui.UiStatus
 import com.emptor.app.ui.decision.DecisionViewModel
 import com.emptor.app.ui.materials.MaterialsViewModel
@@ -27,7 +26,7 @@ import org.junit.Test
 class DecisionNavigationTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun designModeHasNoFakeSessionOrMaterials() = runBlocking {
+    fun emptySessionHasNoFakeMaterialsOrDecisions() = runBlocking {
         // JVM Android stubs do not have Looper.getMainLooper; ViewModel's scope
         // requires an explicit Main dispatcher even when no session exists.
         Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -55,17 +54,6 @@ class DecisionNavigationTest {
     }
 
     @Test
-    fun allDesignSubpagesHaveOwnersAndStableRoutes() {
-        assertEquals(
-            setOf("CATALOG", "POINT_DETAIL", "IMAGE_ANCHOR", "TEXT_ANCHOR",
-                "MATERIAL_IMAGE", "MATERIAL_TEXT", "JOB_STATUS", "SCREEN_PERMISSION",
-                "EMPTY_STATE", "ERROR_STATE", "SESSION_RECOVERY"),
-            DesignPage.entries.map { it.name }.toSet(),
-        )
-        assertTrue(DesignPage.entries.all { it.responsibility.contains("由") })
-    }
-
-    @Test
     fun dockTabsAreNavigationNotBusinessStates() {
         assertEquals(listOf("DECISIONS", "MATERIALS", "SESSION"), MainTab.entries.map { it.name })
         assertEquals(listOf("LOADING", "EMPTY", "ERROR", "READY"), UiStatus.entries.map { it.name })
@@ -89,12 +77,11 @@ class DecisionNavigationTest {
         assertEquals(MainTab.DECISIONS, nav.tab)
         assertFalse(nav.canGoBack)
 
-        nav.openDesign(DesignPage.CATALOG)
-        nav.openDesign(DesignPage.POINT_DETAIL)
-        nav.openDesign(DesignPage.IMAGE_ANCHOR)
-        assertEquals(AppPage.Design(DesignPage.IMAGE_ANCHOR), nav.page)
+        nav.openPoint("cp_actual_from_D")
+        nav.openEvidence()
+        assertEquals(AppPage.Evidence, nav.page)
         assertTrue(nav.back())
-        assertEquals(AppPage.Design(DesignPage.POINT_DETAIL), nav.page)
+        assertEquals(AppPage.Point("cp_actual_from_D"), nav.page)
         nav.selectTab(MainTab.MATERIALS)
         assertEquals(MainTab.MATERIALS, nav.tab)
         assertEquals(AppPage.Root, nav.page)

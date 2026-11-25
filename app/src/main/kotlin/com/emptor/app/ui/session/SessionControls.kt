@@ -30,7 +30,7 @@ import com.emptor.app.ui.components.EditHeadline
 import com.emptor.app.ui.components.EditPalette
 import com.emptor.app.ui.components.EditCard
 
-/** 会话页按“状态 → 操作 → 设置”组织，开发预览不混入真实业务操作。 */
+/** 会话页按“状态 → 操作 → 设置”组织。 */
 @Composable
 fun SessionControls(
     sessionId: String?,
@@ -44,7 +44,6 @@ fun SessionControls(
     onOpenMaterials: () -> Unit,
     onOpenDecisions: () -> Unit,
     onOpenPermissions: () -> Unit,
-    onOpenDesignTools: (() -> Unit)? = null,
 ) {
     var title by remember { mutableStateOf("") }
     var showNew by rememberSaveable { mutableStateOf(false) }
@@ -117,12 +116,5 @@ fun SessionControls(
             )
         }
 
-        if (onOpenDesignTools != null) {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                CalmSection("开发工具", "仅调试版本可见")
-                CalmRow("打开页面设计工作台", "预览全部子页面和组件状态",
-                    onOpenDesignTools, leading = "☷")
-            }
-        }
     }
 }
