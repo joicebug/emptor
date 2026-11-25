@@ -98,6 +98,40 @@ class PipelineTest {
     }
 
     @Test
+    fun `运行期配置后重试离线材料并完成核验`() = runBlocking {
+        val client = FakeModelClient { view, _ -> goldenFor(view) }
+        val analyze = AnalysisService(root, viewBuilder, Analyzer(client, prompts, schemas))
+        val verify = VerifyService(root, viewBuilder, analyze, client, prompts, Verifier())
+        val compare = com.emptor.engine.compare.CompareService(root, client, prompts,
+            com.emptor.engine.compare.ConfirmRules(emptyList()))
+        val chain = Pipeline(viewBuilder, store::bySession, root, analyze, verify, compare)
+        var configured = false
+        val api = com.emptor.engine.api.EngineApiImpl(root, { null }, compare = compare,
+            runtimePipeline = { if (configured) chain else null }, modelConfigured = { configured },
+            materialStore = store)
+        fun <T> ok(r: com.emptor.engine.api.EngineResult<T>): T =
+            (r as com.emptor.engine.api.EngineResult.Ok<T>).data
+        suspend fun await(id: String) {
+            kotlinx.coroutines.withTimeout(5000) {
+                while (ok(api.getJobStatus(id)).state in listOf(com.emptor.engine.api.JobState.QUEUED,
+                        com.emptor.engine.api.JobState.RUNNING)) kotlinx.coroutines.delay(10)
+            }
+            assertEquals(com.emptor.engine.api.JobState.DONE, ok(api.getJobStatus(id)).state)
+        }
+        val sid = ok(api.createSession("回归测试"))
+        val text = Fixtures.usedCamera("texts/mt_0003.txt").readText(Charsets.UTF_8)
+        await(ok(api.submitMaterials(sid, listOf(com.emptor.engine.api.SubmitItem("TEXT", text = text)))))
+        assertEquals(com.emptor.engine.api.AnalysisPhase.MODEL_REQUIRED, ok(api.getAnalysisStatus(sid)).phase)
+        configured = true
+        assertEquals(com.emptor.engine.api.AnalysisPhase.INCOMPLETE, ok(api.getAnalysisStatus(sid)).phase)
+        await(ok(api.retryAnalysis(sid)))
+        assertEquals(com.emptor.engine.api.AnalysisPhase.COMPLETE, ok(api.getAnalysisStatus(sid)).phase)
+        assertEquals(0, ok(api.getAnalysisStatus(sid)).pendingCount)
+        assertEquals("PROMOTED", ok(api.getMaterials(sid)).single().state)
+        assertEquals(2, ok(api.listJobs(sid)).size)
+    }
+
+    @Test
     fun `配了模型就把点算出来并落盘`() = runBlocking {
         val id = stageText()
 

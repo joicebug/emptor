@@ -36,8 +36,9 @@ class JobStore(private val dir: File) {
     fun create(sessionId: String, now: Long = System.currentTimeMillis()): Job {
         val rows = read()
         var jobId: String
+        var candidate = now
         do {
-            jobId = newJobId(now)
+            jobId = newJobId(candidate++)
         } while (rows.any { it.jobId == jobId })
         val job = Job(jobId = jobId, sessionId = sessionId, state = STATE_QUEUED, createdAt = now, updatedAt = now)
         // 只留最近 50 条，任务表不是审计日志
@@ -47,6 +48,15 @@ class JobStore(private val dir: File) {
 
     @Synchronized
     fun get(jobId: String): Job? = read().firstOrNull { it.jobId == jobId }
+
+    @Synchronized
+    fun forSession(sessionId: String): List<Job> = read().filter { it.sessionId == sessionId }
+
+    @Synchronized
+    fun hasActive(sessionId: String): Boolean = forSession(sessionId).any { it.state in listOf(STATE_QUEUED, STATE_RUNNING) }
+
+    @Synchronized
+    fun hasActive(): Boolean = read().any { it.state in listOf(STATE_QUEUED, STATE_RUNNING) }
 
     @Synchronized
     fun running(jobId: String, now: Long = System.currentTimeMillis()): Job =

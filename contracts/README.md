@@ -42,6 +42,11 @@
 | `submitMaterials(sessionId, items)` | 会话 ID ＋ `List<SubmitItem>` | `jobId`（立刻返回，解析异步） | 用户送料 |
 | `recordAction(pointId, action)` | 确认点 ID ＋ 动作 | 更新后的 `ConfirmPoint` | 确认 / 跳过 / 误报 / 补充 |
 | `getJobStatus(jobId)` | job ID | `JobStatus{state, error?, skipped[], truncated[]}` | 送料进度 |
+| `listSessions()` / `endSession(sessionId)` | 无 / 会话 ID | 历史会话及结束时间 / Unit | 交易历史与只读归档 |
+| `getAnalysisStatus(sessionId)` | 会话 ID | AnalysisStatus（材料数、待分析数、状态、最近任务、是否结束） | 区分未添加、未配置、处理中、不完整、已完成 |
+| `listJobs(sessionId)` | 会话 ID | List<JobStatus> | 从 D 恢复任务和近期记录 |
+| `analyzeCapturedMaterials(sessionId)` / `retryAnalysis(sessionId)` | 会话 ID | jobId | 已入库采集包分析 / 用户主动重新核对 |
+| `getPointDetail(sessionId, pointId)` / `recordAction(sessionId, pointId, action)` | 会话 ID + 确认点 ID | ConfirmPoint | A 必须使用会话限定版本；旧单 ID 版本仅兼容唯一匹配 |
 
 - 全部返回 `EngineResult<T>`：`Ok(data)` 或 `Err(code, message)`；A 不接异常、不做 try/catch 兜底。
 - `SubmitItem{kind, uri?, text?, trigger}`：粘贴走 `text`，选图/分享走 `uri`，两者必居其一；**落盘、sha256、去重全在 D**（D 自己实现，不调 C 的类），A 不写文件。
@@ -50,7 +55,8 @@
 - `has_more=true`：首屏被折叠（>10 条只给前 3 条），A 显示「查看全部 N 条」，点进去调 `listPoints`。
 - **重跑不重号**：用户补一份材料重跑 ⑤ 时，同一个问题（`dim` ＋ 首个锚点引用相同）沿用原来的 `cp_` 号，A 打开着的详情页不会突然 404；已经处理过（非 `PENDING`）的点原样保留，重跑不会把它变回未答。`cp_` 号只在出现**新问题**时往后发。
 - `JobStatus.state=DONE` **只代表没失败**：`skipped[]`（`{materialId, reason}`）是没分析到的材料，`truncated[]` 是读屏树被截断、结论可能漏看的材料；两者都空才是「全都分析到且没漏看」。
-- A 不直接读数据库、不触发分析、不改结论字段；唯一写入口是 `submitMaterials` 与 `recordAction`。
+- A 不直接读数据库、不改结论字段；材料和重跑通过 D 任务接口，会话结束保留原始材料和历史记录。任务串行受理，忙时明确拒绝，不静默取消。
+- 模型未配置时只做本地入库与 View 构建，材料留在待分析状态；任务状态附 skipped，配置保存后下一任务取运行期快照，可主动重新核对。确认点与材料的 JSON Schema 不变。
 
 ## 4. 四条共用格式约定
 
@@ -93,6 +99,8 @@
 | `E_NO_IMAGE` | 对 TEXT 材料要图，或图片已删 | `getAnchorImage` |
 | `E_NO_TEXT` | 对图片（OCR）材料要原文：它没有可读全文，让用户自己看截图 | `getMaterialText` |
 | `E_INVALID_ACTION` | 动作不在枚举内，或该点已关闭（已 `SKIPPED`/`CONFIRMED` 的点不能直接改别的状态，要改先撤销） | `recordAction` |
+| `E_JOB_BUSY` | 当前已有核对任务，不能重复提交或结束正在核对的会话 | 提交、重跑、反馈、结束会话 |
+| `E_SESSION_ENDED` | 会话已结束，历史仅可读 | 提交、读屏、反馈 |
 
 ## 7. fixture（并行的前提）
 

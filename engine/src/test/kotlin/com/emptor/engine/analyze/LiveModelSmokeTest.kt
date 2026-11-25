@@ -29,7 +29,11 @@ class LiveModelSmokeTest {
     fun `真模型能把 fixture 文本拆成合规的点`() {
         assumeTrue("默认不跑真网络，加 -Demtpor.live=true 才跑", System.getProperty("emptor.live") == "true")
 
-        val config = ModelConfig.fromBuildConfig()
+        val config = ModelConfig(
+            System.getProperty("emptor.model.baseUrl").orEmpty(),
+            System.getProperty("emptor.model.apiKey").orEmpty(),
+            System.getProperty("emptor.model.name").orEmpty(),
+        ).takeIf { it.runtimeValid() }
         assumeTrue("local.properties 里没配 emptor.model.*，跳过", config != null)
 
         val text = Fixtures.usedCamera("texts/mt_0003.txt").readText(Charsets.UTF_8)

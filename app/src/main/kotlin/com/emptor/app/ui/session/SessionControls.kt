@@ -10,6 +10,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,6 +31,9 @@ import com.emptor.app.ui.components.EditEyebrow
 import com.emptor.app.ui.components.EditHeadline
 import com.emptor.app.ui.components.EditPalette
 import com.emptor.app.ui.components.EditCard
+import com.emptor.app.ui.DataState
+import com.emptor.app.ui.UiStatus
+import com.emptor.engine.api.SessionInfo
 
 /** 会话页按“状态 → 操作 → 设置”组织。 */
 @Composable
@@ -44,10 +49,26 @@ fun SessionControls(
     onOpenMaterials: () -> Unit,
     onOpenDecisions: () -> Unit,
     onOpenPermissions: () -> Unit,
+    history: DataState<List<SessionInfo>> = DataState(UiStatus.EMPTY),
+    changing: Boolean = false,
+    onSelectSession: (String) -> Unit = {},
+    onRefreshHistory: () -> Unit = {},
+    onEndSession: () -> Unit = {},
+    modelSettings: @Composable () -> Unit = {},
 ) {
     var title by remember { mutableStateOf("") }
     var showNew by rememberSaveable { mutableStateOf(false) }
+    var confirmEnd by remember { mutableStateOf(false) }
     val hasSession = !sessionId.isNullOrBlank()
+    val current = history.value.orEmpty().firstOrNull { it.sessionId == sessionId }
+    val ended = current?.endedAt != null
+    if (confirmEnd) AlertDialog(
+        onDismissRequest = { confirmEnd = false },
+        title = { Text("结束本次交易？") },
+        text = { Text("结束后保留材料与确认记录，但不再接受新的材料或反馈。") },
+        confirmButton = { TextButton(onClick = { confirmEnd = false; onEndSession() }) { Text("结束交易") } },
+        dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("取消") } },
+    )
     LaunchedEffect(sessionId) {
         if (hasSession) { showNew = false; title = "" }
     }
@@ -63,12 +84,12 @@ fun SessionControls(
 
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             if (hasSession) EditCard(Modifier.fillMaxWidth()) {
-                CalmSection("当前交易", "进行中")
-                CalmMeta("会话编号：${sessionId.orEmpty()}")
+                CalmSection(current?.title ?: "当前交易", if (ended) "已结束" else "进行中")
                 EditAction("查看待确认事项", onOpenDecisions, Modifier.fillMaxWidth())
-                EditAction("添加材料", onOpenMaterials, Modifier.fillMaxWidth(), secondary = true)
+                EditAction(if (ended) "查看材料" else "添加材料", onOpenMaterials, Modifier.fillMaxWidth(), secondary = true)
+                if (!ended) TextButton(enabled = !changing, onClick = { confirmEnd = true }) { Text("结束交易") }
             }
-            if (!recoverableSessionId.isNullOrBlank()) {
+            if (!recoverableSessionId.isNullOrBlank() && history.value.orEmpty().isEmpty()) {
                 EditAction(
                     if (hasSession) "切换回上次交易" else "继续上次交易",
                     onRestoreSavedSession,
@@ -94,7 +115,7 @@ fun SessionControls(
                 "创建交易",
                 onClick = { if (title.isNotBlank()) onCreateSession(title) },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = title.isNotBlank(),
+                enabled = title.isNotBlank() && !changing,
             )
             }
             sessionNotice?.let { CalmMeta(it) }
@@ -102,7 +123,7 @@ fun SessionControls(
 
         Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
             CalmSection("读屏与权限")
-            if (hasSession) {
+            if (hasSession && !ended) {
                 CalmRow(if (screenReadEnabled) "查看读屏预览" else "读取页面",
                     if (screenReadEnabled) "正在读取" else "未开启 · 仅手动授权后读取",
                     onToggleScreenRead, leading = "▧")
@@ -115,6 +136,24 @@ fun SessionControls(
                 leading = "☷",
             )
         }
+
+        CalmSection("交易历史", "${history.value.orEmpty().size} 笔")
+        when (history.status) {
+            UiStatus.LOADING -> CalmMeta("正在读取交易记录")
+            UiStatus.ERROR -> { CalmMeta(history.message ?: "读取失败"); EditAction("重新读取", onRefreshHistory, Modifier.fillMaxWidth(), secondary = true) }
+            else -> {
+                if (history.value.orEmpty().isEmpty()) CalmMeta("暂无历史交易")
+                history.value.orEmpty().forEach { row ->
+                    CalmRow(row.title.ifBlank { "未命名交易" },
+                        (if (row.sessionId == sessionId) "当前 · " else "") +
+                            (if (row.endedAt != null) "已结束" else "进行中") + " · " +
+                            java.text.DateFormat.getDateInstance().format(java.util.Date(row.createdAt)),
+                        { if (!changing) onSelectSession(row.sessionId) }, leading = if (row.sessionId == sessionId) "✓" else "○")
+                }
+            }
+        }
+        CalmSection("设置")
+        modelSettings()
 
     }
 }

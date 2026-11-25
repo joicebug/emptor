@@ -42,6 +42,15 @@ fun EngineResult.Err.userFacingError(): UiErrorPresentation = when (code) {
     "E_NO_IMAGE" -> UiErrorPresentation(
         "没有原始图片", "纯文本材料不会生成图片高亮。", "请查看相应文字出处。",
     )
+    "E_NO_TEXT" -> UiErrorPresentation(
+        "没有独立文字原文", "这份材料是图片。", "请打开原始截图核对内容。",
+    )
+    "E_JOB_BUSY" -> UiErrorPresentation(
+        "已有任务正在处理", "新的核对请求尚未受理。", "请等待当前任务完成后重试。",
+    )
+    "E_SESSION_ENDED" -> UiErrorPresentation(
+        "交易已结束", "历史材料和处理结果仍可查看。", "如需继续添加材料，请创建新的交易。",
+    )
     "E_INVALID_ACTION" -> UiErrorPresentation(
         "无法记录此操作", "当前确认点不支持这次操作。", "请刷新确认点后重试。",
     )

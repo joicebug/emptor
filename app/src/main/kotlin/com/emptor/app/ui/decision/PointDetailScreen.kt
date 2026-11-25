@@ -60,6 +60,7 @@ fun PointDetailScreen(
     actionNotice: String?,
     actionSubmitting: Boolean = false,
     actionError: Boolean = false,
+    readOnly: Boolean = false,
     onOpenAnchor: (Anchor) -> Unit,
     onCopySuggestion: (String) -> Unit,
     onRecordAction: (PointAction) -> Unit,
@@ -150,7 +151,7 @@ fun PointDetailScreen(
             }
         }
         item {
-            if (point.status == "PENDING") {
+            if (point.status == "PENDING" && !readOnly) {
                 CalmSection("其他处理方式")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(
@@ -175,11 +176,11 @@ fun PointDetailScreen(
                 CalmNote(if (actionError) "操作未完成" else "操作反馈", it)
             }
         }
-        item {
+        if (!readOnly) item {
             CalmRow("添加材料", "补充新的交易信息", onAddMaterial, leading = "+")
         }
     }
-    if (point.status == "PENDING") {
+    if (point.status == "PENDING" && !readOnly) {
         HorizontalDivider(color = EditPalette.Outline)
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {

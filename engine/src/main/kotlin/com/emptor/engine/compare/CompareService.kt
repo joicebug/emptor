@@ -25,7 +25,7 @@ import java.io.File
  */
 class CompareService(
     private val materialsDir: File,
-    private val client: ModelClient,
+    private val client: ModelClient?,
     private val prompts: PromptRepository,
     private val rules: ConfirmRules,
     private val profiles: ProfileSource = ProfileSource.COLD_START_SOURCE,
@@ -37,7 +37,7 @@ class CompareService(
     private val findingsStore = FindingsStore(materialsDir)
     private val store = ConfirmPointsStore(materialsDir)
 
-    suspend fun compare(sessionId: String): CompareResult {
+    suspend fun compare(sessionId: String, preserveUnmatched: Boolean = false): CompareResult {
         val active = findingsStore.load(sessionId).filter { it.state == Finding.ACTIVE }
         if (active.isEmpty()) return CompareResult(sessionId, emptyList(), emptyList())
 
@@ -47,7 +47,7 @@ class CompareService(
         var lastProblem = ""
 
         for (attempt in 1..attempts) {
-            val raw = client.confirmPoints(payload, prompt)
+            val raw = checkNotNull(client).confirmPoints(payload, prompt)
             val json = ModelOutput.extractJsonObject(raw)
             if (json == null) {
                 lastProblem = "第 $attempt 次：输出里找不到 JSON 对象"
@@ -60,13 +60,18 @@ class CompareService(
             }
             val (kept, rejections) = rules.sanitize(drafts, allowed)
             // 候选全被判官丢了不是格式问题，重试同样的输入也是同样结果，直接认
-            return save(sessionId, kept, rejections)
+            return save(sessionId, kept, rejections, preserveUnmatched || rejections.isNotEmpty())
         }
 
         throw EngineFailure(
             ErrorCode.SCHEMA_INVALID,
             "模型输出不合 confirm_points 结构（已试 $attempts 次）：$lastProblem",
         )
+    }
+
+    /** Clear only pending points after an independently verified, complete round with zero findings. */
+    fun resolveEmptyRound(sessionId: String) {
+        store.save(sessionId, emptyList(), completeRound = true)
     }
 
     /** 首屏摘要：直接读盘上的点，不重新调模型。 */
@@ -84,7 +89,13 @@ class CompareService(
         return store.load(sessionId).firstOrNull { it.pointId == pointId }
     }
 
-    private fun save(sessionId: String, kept: List<DraftPoint>, rejections: List<Rejection>): CompareResult {
+    fun pointDetail(sessionId: String, pointId: String): ConfirmedPoint? =
+        store.load(sessionId).firstOrNull { it.pointId == pointId }
+
+    fun recordAction(sessionId: String, pointId: String, status: String): ConfirmedPoint? =
+        store.updateStatus(sessionId, pointId, status)
+
+    private fun save(sessionId: String, kept: List<DraftPoint>, rejections: List<Rejection>, preserveUnmatched: Boolean): CompareResult {
         var seq = store.nextSeq(sessionId)
         val points = kept.map { d ->
             ConfirmedPoint(
@@ -99,7 +110,7 @@ class CompareService(
                 anchors = d.anchors,
             )
         }
-        store.save(sessionId, points)
+        store.save(sessionId, points, preserveUnmatched = preserveUnmatched)
         // 回读盘上的结果：重跑时同一个问题会复用旧 `cp_` 号，返回新号会让 A 手上打开着的详情页跳空
         return CompareResult(sessionId, store.load(sessionId), rejections)
     }

@@ -36,6 +36,7 @@ object EntryPoint {
                 val stream = streamUri(intent)
                     ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
                 if (stream != null) {
+                    require(stream.scheme == "content") { "分享文件需要 content URI" }
                     IncomingShare.UriFiles(listOf(stream))
                 } else {
                     intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
@@ -49,6 +50,7 @@ object EntryPoint {
                     (0 until data.itemCount).mapNotNull { data.getItemAt(it).uri }
                 }.orEmpty()
                 val all = (list + fromClip).distinct()
+                require(all.all { it.scheme == "content" }) { "分享文件需要 content URI" }
                 if (all.isEmpty()) null else IncomingShare.UriFiles(all)
             }
             else -> null

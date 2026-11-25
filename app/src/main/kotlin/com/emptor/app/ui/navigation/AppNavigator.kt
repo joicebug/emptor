@@ -10,6 +10,7 @@ sealed interface AppPage {
     data class Point(val id: String) : AppPage
     data object Evidence : AppPage
     data object SessionPermissions : AppPage
+    data object SessionModel : AppPage
     data class Material(val id: String) : AppPage
 }
 
@@ -47,6 +48,11 @@ class AppNavigator {
     fun openSessionPermissions() {
         tab = MainTab.SESSION
         trail = listOf(AppPage.SessionPermissions)
+    }
+
+    fun openSessionModel() {
+        tab = MainTab.SESSION
+        trail = listOf(AppPage.SessionModel)
     }
 
     /** Back pops only the current feature page; never erases business state. */

@@ -127,23 +127,10 @@ class HttpModelClient(
             .readTimeout(config.timeoutSeconds, TimeUnit.SECONDS)
             .callTimeout(config.timeoutSeconds + 15, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .build()
     }
-}
-
-/**
- * 离线用：不联网，按给定逻辑直接产出字符串。
- *
- * 两个用途——单测里喂 golden / 坏 JSON；演示机器上没配 key 时让整条链路照常走通。
- */
-class FakeModelClient(
-    private val respond: (viewJson: String, prompt: String) -> String,
-) : ModelClient {
-
-    override suspend fun extractPoints(viewJson: String, prompt: String): String = respond(viewJson, prompt)
-
-    override suspend fun verify(pointsJson: String, sourcesJson: String, prompt: String): String =
-        """{"schema_version":"1.0","findings":[]}"""
 }
 
 /** 模型偶尔会用 ```json 包一层，或者先写一句「好的」，这里把 JSON 对象抠出来。 */

@@ -27,6 +27,9 @@ import com.emptor.app.ui.components.EditAction
 import com.emptor.app.ui.components.EditHeadline
 import com.emptor.app.ui.components.EditCard
 import com.emptor.engine.api.JobStatus
+import com.emptor.engine.api.JobState
+import com.emptor.engine.api.AnalysisPhase
+import com.emptor.engine.api.AnalysisStatus
 import com.emptor.engine.api.MaterialInfo
 
 /**
@@ -56,11 +59,17 @@ fun MaterialInputSection(
     onForgetPendingJob: () -> Unit,
     onAnalyzePending: () -> Unit = {},
     onReadScreen: () -> Unit = onOpenSession,
+    analysis: DataState<AnalysisStatus> = DataState(UiStatus.EMPTY),
+    recentJobs: List<JobStatus> = emptyList(),
+    onModelSettings: () -> Unit = onOpenSession,
 ) {
     var draft by remember { mutableStateOf("") }
     val scrollState = rememberScrollState()
     LaunchedEffect(section) { scrollState.scrollTo(0) }
     val hasSession = !sessionId.isNullOrBlank()
+    val busy = submission?.status == UiStatus.LOADING || job?.status == UiStatus.LOADING ||
+        job?.value?.state in listOf(JobState.QUEUED, JobState.RUNNING)
+    val readOnly = analysis.value?.ended == true
     Column(
         Modifier.verticalScroll(scrollState)
             .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp),
@@ -87,24 +96,34 @@ fun MaterialInputSection(
                 else "分享内容暂留在本次打开的页面中；请先创建会话，再返回这里提交。离开应用后可能丢失。",
             )
             if (hasSession) {
-                EditAction("提交待处理分享", onSubmitPendingShare, Modifier.fillMaxWidth())
+                EditAction("提交待处理分享", onSubmitPendingShare, Modifier.fillMaxWidth(), enabled = !busy && !readOnly)
             }
             CalmRow("放弃这次分享", "清除临时待提交内容", onDiscardPendingShare, leading = "×")
         }
         if (!hasSession) return@Column
+        if (readOnly && section in listOf(MaterialsSection.ADD, MaterialsSection.TEXT)) {
+            CalmNote("历史交易 · 只读", "已结束的交易保留原始材料与记录，不再添加新材料。")
+            EditAction("查看材料清单", { onSelectSection(MaterialsSection.LIST) }, Modifier.fillMaxWidth())
+            EditAction("管理交易", onOpenSession, Modifier.fillMaxWidth(), secondary = true)
+            return@Column
+        }
+        if (busy && section != MaterialsSection.TASKS) {
+            CalmNote("已有任务正在处理", "请等待任务结束后再添加，避免重复提交。")
+            EditAction("查看处理进度", { onSelectSection(MaterialsSection.TASKS) }, Modifier.fillMaxWidth(), secondary = true)
+        }
         when (section) {
             MaterialsSection.ADD -> {
                 EditCard(Modifier.fillMaxWidth()) {
                     CalmSection("添加截图或图片")
                     CalmMeta("商品页、报价单、聊天截图均可")
-                    EditAction("从相册选择", onChooseImages, Modifier.fillMaxWidth())
+                    EditAction("从相册选择", onChooseImages, Modifier.fillMaxWidth(), enabled = !busy)
                 }
                 CalmSection("其他导入方式")
                 CalmRow("读取应用页面", "读取屏幕文字或接收截图",
-                    onReadScreen, leading = "▧")
+                    if (busy) ({ onSelectSection(MaterialsSection.TASKS) }) else onReadScreen, leading = "▧")
                 CalmRow(
                     "粘贴剪贴板", "导入已复制的聊天内容",
-                    onPaste, leading = "≡",
+                    if (busy) ({ onSelectSection(MaterialsSection.TASKS) }) else onPaste, leading = "≡",
                 )
                 CalmRow(
                     "手动输入文字", "直接填写交易内容",
@@ -129,7 +148,7 @@ fun MaterialInputSection(
                     "提交文字材料",
                     { onSubmitText(draft) },
                     Modifier.fillMaxWidth(),
-                    enabled = draft.isNotBlank(),
+                    enabled = draft.isNotBlank() && !busy,
                 )
                 CalmMeta(
                     "提交后可在「进度」查看核对状态。",
@@ -171,8 +190,11 @@ fun MaterialInputSection(
                     }
                 }
                 if (materials.status == UiStatus.READY) {
-                    if (materials.value.orEmpty().any { it.state == "STAGING" }) {
-                        EditAction("核对未处理材料", onAnalyzePending, Modifier.fillMaxWidth())
+                    if (analysis.value?.phase == AnalysisPhase.MODEL_REQUIRED) {
+                        CalmNote("模型尚未配置", "原始材料已保存，可在会话设置中接入模型。")
+                        EditAction("前往配置", onModelSettings, Modifier.fillMaxWidth())
+                    } else if (!readOnly && ((analysis.value?.pendingCount ?: 0) > 0 || analysis.value?.phase == AnalysisPhase.INCOMPLETE || materials.value.orEmpty().any { it.state == "STAGING" })) {
+                        EditAction("重新核对材料", onAnalyzePending, Modifier.fillMaxWidth(), enabled = !busy)
                     }
                     EditAction("刷新清单", onRefresh, Modifier.fillMaxWidth(), secondary = true)
                 }
@@ -209,6 +231,18 @@ fun MaterialInputSection(
                         onResume = onResumePendingJob,
                         onDismiss = onForgetPendingJob,
                     )
+                    if (analysis.value?.phase == AnalysisPhase.MODEL_REQUIRED) {
+                        EditAction("配置模型", onModelSettings, Modifier.fillMaxWidth())
+                    } else if (!readOnly && ((analysis.value?.pendingCount ?: 0) > 0 || analysis.value?.phase == AnalysisPhase.INCOMPLETE) && !busy) {
+                        EditAction("重新核对材料", onAnalyzePending, Modifier.fillMaxWidth())
+                    }
+                    val otherJobs = recentJobs.filterNot { it.jobId == job?.value?.jobId }
+                    if (otherJobs.isNotEmpty()) {
+                        CalmSection("近期任务", "${otherJobs.size} 项")
+                        otherJobs.take(8).forEach { row ->
+                            TaskRecoverySection(DataState(UiStatus.READY, row), null, sessionId, null, {}, {})
+                        }
+                    }
                 }
             }
         }

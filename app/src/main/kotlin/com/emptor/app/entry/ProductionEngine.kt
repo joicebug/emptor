@@ -21,6 +21,7 @@ import com.emptor.engine.outbound.HttpPageFetcher
 import com.emptor.engine.pipeline.Pipeline
 import com.emptor.engine.privacy.OutboundMasker
 import com.emptor.engine.store.MaterialStore
+import com.emptor.engine.store.SessionStore
 import com.emptor.engine.view.MlKitOcrEngine
 import com.emptor.engine.view.ViewBuilder
 import com.emptor.engine.verify.Allowlist
@@ -37,9 +38,7 @@ import java.io.File
  * payload 再扫一遍，漏网的敏感串直接拒发。门禁在，所以这里接上 `Pipeline`：
  * `DONE` 的含义从「材料已入库」变成「② 建 View → ③ 出点 → ④ 查证 → ⑤ 减法」都跑过。
  *
- * 没配模型（`local.properties` 没有 `emptor.model.*`，BuildConfig 三字段为空串）时**不接**
- * ③④⑤：Pipeline 只跑 ②，job 照样 `DONE`，`getSessionSummary` 退回「还没生成」的显式报错。
- * 装包的人看到的是「材料已收下，尚未分析」，而不是静默的空清单。
+ * 无模型配置时保留原始材料待处理；运行期配置保存后下一任务生效。
  */
 internal fun createProductionEngine(context: Context): EngineApi {
     val app = context.applicationContext
@@ -48,7 +47,9 @@ internal fun createProductionEngine(context: Context): EngineApi {
 
     val uriReader = UriReader { uri ->
         try {
-            app.contentResolver.openInputStream(Uri.parse(uri))?.use { input ->
+            val parsed = Uri.parse(uri)
+            if (parsed.scheme != "content") return@UriReader null
+            app.contentResolver.openInputStream(parsed)?.use { input ->
                 // Bound allocations even if a shared content provider streams endless data.
                 // One byte above the 20 MB limit lets D return E_TOO_LARGE.
                 val output = ByteArrayOutputStream()
@@ -57,6 +58,7 @@ internal fun createProductionEngine(context: Context): EngineApi {
                 while (remaining > 0) {
                     val n = input.read(buffer, 0, minOf(buffer.size, remaining))
                     if (n < 0) break
+                    if (n == 0) break
                     output.write(buffer, 0, n)
                     remaining -= n
                 }
@@ -69,7 +71,8 @@ internal fun createProductionEngine(context: Context): EngineApi {
 
     // 与 EngineApiImpl 内部那份指向同一个目录；这里只用于遮盖落盘与页型回写。
     // 两者都只做「单条材料的小改写」，且都在同一个会话锁里串行，不会互相踩索引。
-    val materials = MaterialStore(root)
+    val sessions = SessionStore(root)
+    val materials = MaterialStore(root, sessions::exists)
     val viewBuilder = ViewBuilder(
         materialsDir = root,
         ocr = MlKitOcrEngine(),
@@ -78,58 +81,36 @@ internal fun createProductionEngine(context: Context): EngineApi {
         },
     )
 
-    // P31：设置页填的运行期配置优先，没有再退回打包时的 BuildConfig。
-    // 两者都没有就是离线包（只跑 ① 落盘 + ② 建 View）。
-    val config = ModelConfigStore(app).load() ?: ModelConfig.fromBuildConfig()
-    if (config == null) {
-        // 离线包：只有 ① 落盘 + ② 建 View。不假装分析过。
-        val viewOnly = Pipeline(
-            viewBuilder = viewBuilder,
-            materialsOf = { sessionId -> materials.bySession(sessionId) },
-            reportDir = root,
-        )
-        return EngineApiImpl(rootDir = root, uriReader = uriReader, pipeline = viewOnly)
-    }
-
-    val client = HttpModelClient(config)
+    // Keep one EngineApi for the process. Each queued job snapshots the runtime config
+    // once when it starts, so editing credentials cannot interrupt a running job.
+    val configStore = ModelConfigStore(app)
     val prompts = PromptRepository(AssetBundleTextSource(assets, BuildConfig.PROMPT_DIR))
     val schemas = SchemaRepository(AssetBundleTextSource(assets, ""))
     val banned = readLines(assets, "rules/banned_words.txt")
-    // 白名单没打包进来时退到「一律拒」而不是「一律放行」（P38）：宁可 ④ 说站点不在白名单
     val allowlist = Allowlist.parseOrDeny(readText(assets, "allowlist.txt").orEmpty())
-    val masker = OutboundMasker(root, materials)
-
-    val analysis = AnalysisService(root, viewBuilder, Analyzer(client, prompts, schemas), masker)
-    val verify = VerifyService(
-        materialsDir = root,
-        viewBuilder = viewBuilder,
-        analysis = analysis,
-        client = client,
-        prompts = prompts,
-        verifier = Verifier(allowlist = allowlist, bannedWords = banned),
-        fetcher = HttpPageFetcher(allowlist),
-        masker = masker,
-    )
-    val compare = CompareService(
-        materialsDir = root,
-        client = client,
-        prompts = prompts,
-        rules = ConfirmRules(banned),
-    )
-    val pipeline = Pipeline(
-        viewBuilder = viewBuilder,
-        materialsOf = { sessionId -> materials.bySession(sessionId) },
-        reportDir = root,
-        analysis = analysis,
-        verify = verify,
-        compare = compare,
-    )
-
+    val reader = CompareService(root, null, prompts, ConfirmRules(banned))
     return EngineApiImpl(
         rootDir = root,
         uriReader = uriReader,
-        compare = compare,
-        pipeline = pipeline,
+        compare = reader,
+        materialStore = materials,
+        pipeline = Pipeline(viewBuilder, materials::bySession, root),
+        modelConfigured = { configStore.load() != null },
+        runtimePipeline = {
+            configStore.load()?.let { config ->
+                val client = HttpModelClient(config)
+                val masker = OutboundMasker(root, materials)
+                val analysis = AnalysisService(root, viewBuilder, Analyzer(client, prompts, schemas), masker)
+                val verify = VerifyService(
+                    materialsDir = root, viewBuilder = viewBuilder, analysis = analysis,
+                    client = client, prompts = prompts,
+                    verifier = Verifier(allowlist = allowlist, bannedWords = banned),
+                    fetcher = HttpPageFetcher(allowlist), masker = masker,
+                )
+                val compare = CompareService(root, client, prompts, ConfirmRules(banned))
+                Pipeline(viewBuilder, materials::bySession, root, analysis, verify, compare)
+            }
+        },
     )
 }
 

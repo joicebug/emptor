@@ -33,6 +33,7 @@ fun MaterialsRoute(
     onBack: () -> Unit,
     onRoot: () -> Unit,
     onReadScreen: () -> Unit = onSession,
+    onModelSettings: () -> Unit = onSession,
 ) {
     val state by model.ui.collectAsState()
     val sessionId by session.id.collectAsState()
@@ -73,6 +74,8 @@ fun MaterialsRoute(
                 job = state.job,
                 recoverableJob = state.recoverableJob,
                 recoveryNotice = state.recoveryNotice,
+                analysis = state.analysis,
+                recentJobs = state.recentJobs,
                 pendingShareCount = state.pendingShare.size,
                 onSubmitPendingShare = model::submitPendingShare,
                 onDiscardPendingShare = model::discardPendingShare,
@@ -93,6 +96,7 @@ fun MaterialsRoute(
                 onForgetPendingJob = model::dismissPendingJob,
                 onAnalyzePending = model::analyzePending,
                 onReadScreen = onReadScreen,
+                onModelSettings = onModelSettings,
             )
             is MaterialsScreen.Preview -> Column(Modifier.fillMaxSize()) {
                 BackRow("材料清单", onBack)
