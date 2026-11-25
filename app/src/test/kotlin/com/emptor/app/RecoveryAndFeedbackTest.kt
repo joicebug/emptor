@@ -81,13 +81,14 @@ class RecoveryAndFeedbackTest {
     @Test
     fun persistedIdentifiersAreDGeneratedAndNotConfusedWithJobCompletion() = runBlocking {
         Dispatchers.setMain(UnconfinedTestDispatcher())
+        val models = TestViewModels()
         try {
             val journal = MemoryRecoveryJournal()
             journal.saveSession("ses-1")
             journal.savePendingJob(PendingJobRef("ses-1", "job-1"))
             val engine = FakeEngine()
             val active = ActiveSession()
-            val session = SessionViewModel(engine, active, journal)
+            val session = models.track(SessionViewModel(engine, active, journal))
             assertNull(active.id.value)
             assertEquals("ses-1", session.ui.value.recoverableSessionId)
 
@@ -95,7 +96,7 @@ class RecoveryAndFeedbackTest {
             assertEquals("ses-1", active.id.value)
             assertNull(session.ui.value.sessionNotice)
 
-            val materials = MaterialsViewModel(engine, active, FeatureEvents(), journal)
+            val materials = models.track(MaterialsViewModel(engine, active, FeatureEvents(), journal))
             assertEquals("job-1", materials.ui.value.recoverableJob?.jobId)
             assertNull(materials.ui.value.job) // nothing is assumed from the stored job ID
             materials.retryPendingJob()
@@ -113,6 +114,7 @@ class RecoveryAndFeedbackTest {
             assertNull(journal.pendingJob())
             assertNull(materials.ui.value.recoverableJob)
         } finally {
+            models.close()
             Dispatchers.resetMain()
         }
     }
@@ -120,9 +122,10 @@ class RecoveryAndFeedbackTest {
     @Test
     fun feedbackOnlyChangesAfterConfirmedEngineResultIncludingSupplemented() = runBlocking {
         Dispatchers.setMain(UnconfinedTestDispatcher())
+        val models = TestViewModels()
         try {
             val engine = FakeEngine()
-            val model = DecisionViewModel(engine, ActiveSession("ses-1"), FeatureEvents())
+            val model = models.track(DecisionViewModel(engine, ActiveSession("ses-1"), FeatureEvents()))
             withTimeout(4000L) {
                 model.ui.first { it.summary.value?.sessionId == "ses-1" }
             }
@@ -147,6 +150,7 @@ class RecoveryAndFeedbackTest {
             assertFalse(model.ui.value.actionError)
             assertTrue(model.ui.value.actionNotice!!.contains("已记录"))
         } finally {
+            models.close()
             Dispatchers.resetMain()
         }
     }

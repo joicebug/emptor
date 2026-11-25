@@ -1,5 +1,7 @@
 package com.emptor.app
 
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import com.emptor.app.domain.ActiveSession
 import com.emptor.app.domain.FeatureEvents
 import com.emptor.app.ui.UiStatus
@@ -18,6 +20,8 @@ import com.emptor.engine.api.SubmitItem
 import com.emptor.engine.api.SummaryItem
 import com.emptor.engine.api.SummaryState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -71,6 +75,8 @@ class FeatureIsolationTest {
     @Test
     fun sessionIdentityChangesResetIndependentFeatureData() = runBlocking {
         Dispatchers.setMain(UnconfinedTestDispatcher())
+        val store = ViewModelStore()
+        val jobs = mutableListOf<Job>()
         try {
             val active = ActiveSession()
             val events = FeatureEvents()
@@ -78,6 +84,11 @@ class FeatureIsolationTest {
             val decisions = DecisionViewModel(engine, active, events)
             val materials = MaterialsViewModel(engine, active, events)
             val sessions = SessionViewModel(engine, active)
+            store.put("decisions", decisions)
+            store.put("materials", materials)
+            store.put("sessions", sessions)
+            jobs += listOfNotNull(decisions.viewModelScope.coroutineContext[Job],
+                materials.viewModelScope.coroutineContext[Job], sessions.viewModelScope.coroutineContext[Job])
 
             assertNull(sessions.ui.value.sessionId)
             active.activate("ses_A")
@@ -106,6 +117,8 @@ class FeatureIsolationTest {
             assertNull(materials.ui.value.previewMaterial)
             assertEquals("ses_B", sessions.ui.value.sessionId)
         } finally {
+            store.clear()
+            jobs.joinAll()
             Dispatchers.resetMain()
         }
     }
@@ -113,12 +126,17 @@ class FeatureIsolationTest {
     @Test
     fun completedMaterialsJobNotifiesDecisionsWithoutCrossViewModelCall() = runBlocking {
         Dispatchers.setMain(UnconfinedTestDispatcher())
+        val store = ViewModelStore()
+        val jobs = mutableListOf<Job>()
         try {
             val active = ActiveSession()
             val events = FeatureEvents()
             val engine = FakeEngine()
             val decisions = DecisionViewModel(engine, active, events)
             val materials = MaterialsViewModel(engine, active, events)
+            store.put("decisions", decisions)
+            store.put("materials", materials)
+            jobs += listOfNotNull(decisions.viewModelScope.coroutineContext[Job], materials.viewModelScope.coroutineContext[Job])
             active.activate("ses_A")
             withTimeout(4_000L) {
                 decisions.ui.first { it.summary.status == UiStatus.READY }
@@ -128,11 +146,13 @@ class FeatureIsolationTest {
             materials.submitText("真实文字")
             withTimeout(4_000L) {
                 materials.ui.first { it.job?.value?.state == JobState.DONE }
-                decisions.ui.first { engine.summaryReads.get() > before }
+                decisions.ui.first { engine.summaryReads.get() > before && it.points.status == UiStatus.READY }
             }
             assertTrue(engine.summaryReads.get() > before)
             assertEquals("ses_A", active.id.value)
         } finally {
+            store.clear()
+            jobs.joinAll()
             Dispatchers.resetMain()
         }
     }

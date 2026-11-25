@@ -1,6 +1,9 @@
 package com.emptor.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -9,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +21,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -24,6 +30,11 @@ import com.emptor.app.domain.ActiveSession
 import com.emptor.app.ui.decision.DecisionRoute
 import com.emptor.app.ui.decision.DecisionScreen
 import com.emptor.app.ui.decision.DecisionViewModel
+import com.emptor.app.ui.decision.DecisionSection
+import com.emptor.app.ui.materials.MaterialsSection
+import com.emptor.app.ui.components.FeatureNavItem
+import com.emptor.app.ui.components.FeatureSidebar
+import com.emptor.app.ui.components.FullScreenFeatureDrawer
 import com.emptor.app.ui.materials.MaterialsRoute
 import com.emptor.app.ui.materials.MaterialsScreen
 import com.emptor.app.ui.materials.MaterialsViewModel
@@ -41,7 +52,12 @@ import com.emptor.app.ui.session.SessionViewModel
 import com.emptor.app.ui.theme.EmptorTheme
 import com.emptor.app.ui.theme.Mono
 
-/** The shell renders destinations and owns only the Dock and pull-to-reveal Logo. */
+private val sessionMenu = listOf(
+    FeatureNavItem("overview", "会话", "○", "管理当前交易"),
+    FeatureNavItem("permissions", "读屏", "▧", "读取页面与授权"),
+)
+
+/** The shell owns full-screen navigation, the Dock and pull-to-reveal Logo. */
 @Composable
 fun DecisionApp(
     navigator: AppNavigator,
@@ -60,8 +76,32 @@ fun DecisionApp(
         val logoHeightPx = with(LocalDensity.current) { 92.dp.toPx() }
         val page = navigator.page
         val tab = navigator.tab
+        val decisionUi by decisions.ui.collectAsState()
+        val materialUi by materials.ui.collectAsState()
+        val menuItems = when (tab) {
+            MainTab.DECISIONS -> DecisionSection.entries.map { it.navItem() }
+            MainTab.MATERIALS -> MaterialsSection.entries.map { it.navItem() }
+            MainTab.SESSION -> sessionMenu
+        }
+        val selectedSection = when (tab) {
+            MainTab.DECISIONS -> decisionUi.selectedSection.name
+            MainTab.MATERIALS -> materialUi.selectedSection.name
+            MainTab.SESSION -> if (page == AppPage.SessionPermissions) "permissions" else "overview"
+        }
 
         LaunchedEffect(tab, page) { pullLogoState.reset() }
+        FullScreenFeatureDrawer(
+            feature = tab.label,
+            items = menuItems,
+            selectedId = selectedSection,
+            onSelect = { id ->
+                when (tab) {
+                    MainTab.DECISIONS -> { decisions.selectSection(DecisionSection.valueOf(id)); navigator.selectTab(tab) }
+                    MainTab.MATERIALS -> { materials.selectSection(MaterialsSection.valueOf(id)); navigator.selectTab(tab) }
+                    MainTab.SESSION -> if (id == "permissions") navigator.openSessionPermissions() else navigator.selectTab(tab)
+                }
+            },
+        ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Mono.Paper,
@@ -88,6 +128,7 @@ fun DecisionApp(
                     .background(Mono.Paper),
             ) {
                 PullLogoOverlay(pullLogoState, logoHeightPx) {
+                    SpatialPage(Triple(tab, page, selectedSection)) {
                     when (page) {
                         is AppPage.Point -> DecisionSection(
                             DecisionScreen.Detail(page.id), navigator, decisions, activeSession,
@@ -108,15 +149,41 @@ fun DecisionApp(
                             MainTab.MATERIALS -> MaterialsSection(
                                 MaterialsScreen.List, navigator, materials, activeSession,
                             )
-                            MainTab.SESSION -> SessionSection(
-                                SessionScreen.Overview, navigator, sessions, materials::analyzeCaptured,
-                            )
+                            MainTab.SESSION -> FeatureSidebar(
+                                feature = "会话",
+                                items = sessionMenu,
+                                selectedId = "overview",
+                                onSelect = { if (it == "permissions") navigator.openSessionPermissions() },
+                            ) {
+                                SessionSection(SessionScreen.Overview, navigator, sessions, materials::analyzeCaptured)
+                            }
                         }
+                    }
                     }
                 }
             }
         }
+        }
     }
+}
+
+/** A single live destination eases into place; no duplicated routes or business callbacks. */
+@Composable
+private fun SpatialPage(destination: Any, content: @Composable () -> Unit) {
+    val entrance = remember(destination) { Animatable(0f) }
+    LaunchedEffect(entrance) {
+        entrance.animateTo(1f, tween(280, easing = FastOutSlowInEasing))
+    }
+    Box(Modifier.fillMaxSize().graphicsLayer {
+        val remaining = 1f - entrance.value
+        translationX = size.width * .045f * remaining
+        scaleX = 1f - .035f * remaining
+        scaleY = scaleX
+        rotationY = -4f * remaining
+        cameraDistance = size.width.coerceAtLeast(1f) * 2.5f
+        transformOrigin = TransformOrigin(.5f, .5f)
+        alpha = 1f - .12f * remaining
+    }) { content() }
 }
 
 @Composable
