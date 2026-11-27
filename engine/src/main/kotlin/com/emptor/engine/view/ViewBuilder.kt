@@ -69,7 +69,11 @@ class ViewBuilder(
         }
         // 页型：材料带了就用；没带就由 D 判（C 已经不写 page_kind，见 P23）
         if (doc.pageKind != null) return doc
-        val judged = PageKindJudge.judge(doc.items)
+        // 读屏树的左右两列是网页布局，不是对话双方：结构判据对它必须关掉（P50）
+        val judged = PageKindJudge.judge(
+            items = doc.items,
+            allowStructural = material.sourceKind != Kind.A11Y_TREE,
+        )
         onPageKind?.invoke(material.materialId, judged)
         return doc.copy(pageKind = judged)
     }

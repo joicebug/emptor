@@ -93,7 +93,7 @@ object A11yViewBuilder {
 
     fun build(materialId: String, pageKind: String?, width: Int, height: Int, tree: A11yTree): ViewDoc {
         val items = mutableListOf<ViewItem>()
-        walk(tree.root, depth = 0, parentText = null, items = items)
+        walk(tree.root, depth = 0, parentText = null, prevSiblingText = null, items = items)
         return ViewDoc(
             materialId = materialId,
             kind = Kind.A11Y_TREE,
@@ -101,13 +101,21 @@ object A11yViewBuilder {
             height = height,
             extractorVersion = ExtractorVersion.A11Y,
             pageKind = pageKind,
-            items = items,
+            items = mergePriceFragments(items),
         )
     }
 
-    private fun walk(node: A11yNode, depth: Int, parentText: String?, items: MutableList<ViewItem>) {
-        val text = node.text.ifBlank { node.desc }.trim()
-        val emitted = text.isNotEmpty() && text != parentText
+    private fun walk(
+        node: A11yNode,
+        depth: Int,
+        parentText: String?,
+        prevSiblingText: String?,
+        items: MutableList<ViewItem>,
+    ) {
+        val raw = node.text.ifBlank { node.desc }.trim()
+        // 浏览器外壳与读屏提示语不是页面内容，丢掉（P45）；只删这些，不删用户看得见的正文
+        val text = if (isBrowserNoise(raw)) "" else raw
+        val emitted = text.isNotEmpty() && text != parentText && text != prevSiblingText
         if (emitted) {
             items += ViewItem(
                 text = text,
@@ -118,8 +126,70 @@ object A11yViewBuilder {
             )
         }
         val nextParent = if (emitted) text else parentText
-        for (child in node.children) walk(child, depth + 1, nextParent, items)
+        var lastSibling: String? = null
+        for (child in node.children) {
+            walk(child, depth + 1, nextParent, lastSibling, items)
+            val childText = child.text.ifBlank { child.desc }.trim()
+            if (childText.isNotEmpty()) lastSibling = childText
+        }
+    }
+
+    /**
+     * 网页把价格写成相邻两个节点（`¥` 与 `1??9`），拼回来才是一条 MONEY；
+     * 打码的半截价格照样拼，交给 ⑤ 记 `UNVERIFIABLE`。
+     */
+    private fun mergePriceFragments(items: List<ViewItem>): List<ViewItem> {
+        if (items.size < 2) return items
+        val merged = ArrayList<ViewItem>(items.size)
+        var index = 0
+        while (index < items.size) {
+            val head = items[index]
+            val tail = items.getOrNull(index + 1)
+            if (tail != null &&
+                CURRENCY_ONLY.matches(head.text) &&
+                PRICE_BODY.matches(tail.text) &&
+                adjacent(head.box, tail.box)
+            ) {
+                merged += head.copy(text = head.text + tail.text, box = union(head.box, tail.box))
+                index += 2
+            } else {
+                merged += head
+                index += 1
+            }
+        }
+        return merged
+    }
+
+    /** 同一行、左框贴着右框（留 15% 容差，网页常把两个 span 写得很近）。 */
+    private fun adjacent(a: List<Double>?, b: List<Double>?): Boolean {
+        if (a == null || b == null || a.size < 4 || b.size < 4) return false
+        val gap = b[0] - a[2]
+        if (gap < -2.0 || gap > 15.0) return false
+        val overlap = minOf(a[3], b[3]) - maxOf(a[1], b[1])
+        val minHeight = minOf(a[3] - a[1], b[3] - b[1])
+        return minHeight > 0.0 && overlap > minHeight * 0.5
+    }
+
+    private fun union(a: List<Double>?, b: List<Double>?): List<Double>? {
+        if (a == null || b == null || a.size < 4 || b.size < 4) return a ?: b
+        return listOf(minOf(a[0], b[0]), minOf(a[1], b[1]), maxOf(a[2], b[2]), maxOf(a[3], b[3]))
+    }
+
+    /**
+     * 只认明确的「浏览器外壳 / 读屏提示语」。推广语、页脚链接这些是页面真实内容，
+     * 宁可留给 ⑤ 去判，也不在这里删——删了就成了「我们替用户决定什么值得看」。
+     */
+    private fun isBrowserNoise(text: String): Boolean {
+        if (text.isEmpty()) return false
+        val lower = text.lowercase()
+        if (lower == "joy") return true
+        if (lower.contains("isn't labeled")) return true
+        if (lower.contains("image descriptions")) return true
+        if (lower.contains("open the more options menu")) return true
+        return text == "立即打开"
     }
 
     private val FULL_BOX = listOf(0.0, 0.0, 100.0, 100.0)
+    private val CURRENCY_ONLY = Regex("^[¥￥]$")
+    private val PRICE_BODY = Regex("^[\\d?？][\\d?？.,]{0,8}$")
 }

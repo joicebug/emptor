@@ -1,4 +1,4 @@
-﻿package com.emptor.engine.view
+package com.emptor.engine.view
 
 import com.emptor.engine.store.EngineFailure
 import com.emptor.engine.store.ErrorCode
@@ -117,6 +117,40 @@ class ViewBuildersTest {
         } catch (e: EngineFailure) {
             assertEquals(ErrorCode.SCHEMA_INVALID, e.code)
         }
+    }
+
+    /** P47：网页把价格写成 `¥` 与 `1??9` 两个相邻节点，拼回一条 MONEY。 */
+    @Test
+    fun `被拆成两个节点的价格拼回一条`() {
+        val tree = A11yTreeParser.parse(
+            """
+            {"root":{"cls":"Frame","vid":"","text":"","desc":"","box":[0,0,100,100],"click":false,"children":[
+              {"cls":"Text","vid":"sym","text":"¥","desc":"","box":[30,20,33,23],"click":false,"children":[]},
+              {"cls":"Text","vid":"num","text":"1??9","desc":"","box":[34,20,50,23],"click":false,"children":[]},
+              {"cls":"Text","vid":"far","text":"1687人已预约","desc":"","box":[30,30,60,33],"click":false,"children":[]}
+            ]},"truncated":false}
+            """.trimIndent(),
+        )
+        val doc = A11yViewBuilder.build("mt_0007", null, 1080, 2400, tree)
+        assertEquals(listOf("¥1??9", "1687人已预约"), doc.items.map { it.text })
+        assertEquals(listOf(30.0, 20.0, 50.0, 23.0), doc.items[0].box)
+    }
+
+    /** P45：浏览器外壳与读屏提示语不算页面内容。 */
+    @Test
+    fun `浏览器外壳与读屏提示语被丢掉`() {
+        val tree = A11yTreeParser.parse(
+            """
+            {"root":{"cls":"Frame","vid":"","text":"","desc":"","box":[0,0,100,100],"click":false,"children":[
+              {"cls":"Text","vid":"a","text":"joy","desc":"","box":[2,2,8,4],"click":false,"children":[]},
+              {"cls":"Text","vid":"b","text":"This image isn't labeled. Open the More Options menu at the top right.","desc":"","box":[0,4,100,6],"click":false,"children":[]},
+              {"cls":"Text","vid":"c","text":"立即打开","desc":"","box":[75,8,98,10],"click":false,"children":[]},
+              {"cls":"Text","vid":"d","text":"茅台飞天 53%vol 500ml","desc":"","box":[5,10,95,13],"click":false,"children":[]}
+            ]},"truncated":false}
+            """.trimIndent(),
+        )
+        val doc = A11yViewBuilder.build("mt_0008", null, 1080, 2400, tree)
+        assertEquals(listOf("茅台飞天 53%vol 500ml"), doc.items.map { it.text })
     }
 
     // ---------- IMAGE ----------
