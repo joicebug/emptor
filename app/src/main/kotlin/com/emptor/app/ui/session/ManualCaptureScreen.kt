@@ -111,15 +111,18 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
             CalmSection("页面预览")
             CalmNote("已读取的内容", capture.frame?.summary ?: "请切换到目标应用，滑动页面后返回。")
             EditAction("保存这一页并核对", { capture.save(onSaved) }, Modifier.fillMaxWidth(),
-                enabled = capture.frame != null && !capture.busy && !capture.watching)
-            EditAction(if (capture.watching) "正在等待下一张截图" else "接收下一张系统截图", {
+                enabled = capture.frame != null && !capture.busy)
+            if (capture.watching) {
+                EditAction("取消等待截图", capture::cancelWatch, Modifier.fillMaxWidth(),
+                    enabled = !capture.busy, secondary = true)
+            } else EditAction("接收下一张系统截图", {
                 if (SystemScreenshotObserver.hasFullImageAccess(context)) capture.watchScreenshot(onSaved)
                 else photos.launch(when {
                     Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
                     Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
                     else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
                 })
-            }, Modifier.fillMaxWidth(), enabled = !capture.busy && !capture.watching, secondary = true)
+            }, Modifier.fillMaxWidth(), enabled = !capture.busy, secondary = true)
             EditAction("停止读屏", capture::stop, Modifier.fillMaxWidth(), enabled = !capture.busy, secondary = true)
         }
         if (sessionId == null) CalmMeta("请先创建交易会话。")
