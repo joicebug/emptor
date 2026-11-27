@@ -203,9 +203,9 @@ fun MaterialInputSection(
                         materials.value.orEmpty().take(visibleMaterials).forEach { material ->
                             CalmRow(
                             title = when (material.kind) {
-                                "IMAGE" -> "图片材料"
-                                "TEXT" -> "文字材料"
-                                else -> "页面记录"
+                                "IMAGE" -> "截图 / 图片 · OCR 文字"
+                                "TEXT" -> "文字 · 粘贴或输入"
+                                else -> "读屏抓取 · 页面结构"
                             },
                             supporting = "第 ${material.seq} 份 · " + when (material.state) {
                                 "PROMOTED" -> "已入库"
