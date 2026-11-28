@@ -31,9 +31,18 @@ android {
         minSdk = 29
         // AGP 8 默认关闭 BuildConfig（见下面 buildFeatures）
         buildConfigField("String", "PROMPT_DIR", "\"prompts\"")
-        buildConfigField("String", "MODEL_BASE_URL", "\"\"")
-        buildConfigField("String", "MODEL_API_KEY", "\"\"")
-        buildConfigField("String", "MODEL_NAME", "\"\"")
+        // P31 修订（2026-11-28，演示构建）：allowDemoCredentials=true 时把 local.properties 的
+        // 模型参数编进 BuildConfig，装一次就能直接跑，不用在手机上重填密钥。
+        // local.properties 已 gitignore，仓库里始终是空串；CI / 分发给他人时不要带这个开关。
+        if (prop("emptor.demoCredentials").equals("true", ignoreCase = true)) {
+            buildConfigField("String", "MODEL_BASE_URL", "\"${prop("emptor.model.baseUrl")}\"")
+            buildConfigField("String", "MODEL_API_KEY", "\"${prop("emptor.model.apiKey")}\"")
+            buildConfigField("String", "MODEL_NAME", "\"${prop("emptor.model.name")}\"")
+        } else {
+            buildConfigField("String", "MODEL_BASE_URL", "\"\"")
+            buildConfigField("String", "MODEL_API_KEY", "\"\"")
+            buildConfigField("String", "MODEL_NAME", "\"\"")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

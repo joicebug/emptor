@@ -84,6 +84,11 @@ internal fun createProductionEngine(context: Context): EngineApi {
     // Keep one EngineApi for the process. Each queued job snapshots the runtime config
     // once when it starts, so editing credentials cannot interrupt a running job.
     val configStore = ModelConfigStore(app)
+    // 演示构建可以把模型参数编进包里（P31 修订，2026-11-28）：
+    // 用户自己在设置页存过一份就用用户的，没存或存得不完整就退回内置那份。
+    fun currentModelConfig(): ModelConfig? =
+        configStore.load()?.takeIf { it.runtimeValid() }
+            ?: ModelConfig.fromBuildConfig()?.takeIf { it.runtimeValid() }
     val prompts = PromptRepository(AssetBundleTextSource(assets, BuildConfig.PROMPT_DIR))
     val schemas = SchemaRepository(AssetBundleTextSource(assets, ""))
     val banned = readLines(assets, "rules/banned_words.txt")
@@ -95,9 +100,9 @@ internal fun createProductionEngine(context: Context): EngineApi {
         compare = reader,
         materialStore = materials,
         pipeline = Pipeline(viewBuilder, materials::bySession, root),
-        modelConfigured = { configStore.load() != null },
+        modelConfigured = { currentModelConfig() != null },
         runtimePipeline = {
-            configStore.load()?.let { config ->
+            currentModelConfig()?.let { config ->
                 val client = HttpModelClient(config)
                 val masker = OutboundMasker(root, materials)
                 val analysis = AnalysisService(root, viewBuilder, Analyzer(client, prompts, schemas), masker)
