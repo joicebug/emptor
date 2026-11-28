@@ -95,9 +95,11 @@ class VerifyService(
             val seq = (previous.map { it.findingId.removePrefix("fd_").toIntOrNull() ?: 0 }.maxOrNull() ?: 0) + 1
 
             val effective = fetchMissing(candidates, sources)
+            // 金额这类可复算的矛盾不指望模型主动报（它会以「不是同一字段」沉默），engine 自己扫一遍再合并
+            val all = candidates + MoneyScan.candidates(groups)
             val result = verifier.verify(
                 sessionId = sessionId,
-                candidates = candidates,
+                candidates = all,
                 views = views,
                 sources = effective,
                 startSeq = seq,

@@ -154,16 +154,29 @@ class ManualCapture(private val app: EmptorApplication) {
         scope.launch {
             try {
                 var saved = 0
+                var shotSaved = 0
+                val pendingShots = shots
                 withContext(Dispatchers.IO) {
                     batch.forEach { page ->
                         if (gate.onTreeCaptured(active, pkg, page.capturedAt, page.tree) != null) saved++
                     }
+                    // 攒着的截图一起提交：只留「读屏页」会把截图丢在原地，用户不知道它们还在不在
+                    pendingShots.forEach { shot ->
+                        if (gate.onScreenshotCaptured(active, app.contentResolver, shot) != null) shotSaved++
+                    }
                 }
                 if (sessionId != id) return@launch
-                if (saved == 0) { notice = "采集已停止或会话已切换，请重新读取"; return@launch }
+                if (saved == 0 && shotSaved == 0) { notice = "采集已停止或会话已切换，请重新读取"; return@launch }
+                shots = emptyList()
                 watch = null
                 stop()
-                notice = if (saved > 1) "已保存本次 $saved 页材料，开始核对" else "材料已保存，开始核对"
+                notice = buildString {
+                    append("已保存本次 ")
+                    if (saved > 0) append("$saved 页材料")
+                    if (saved > 0 && shotSaved > 0) append(" + ")
+                    if (shotSaved > 0) append("$shotSaved 张截图")
+                    append("，开始核对")
+                }
                 onSaved(id)
             } catch (_: Exception) {
                 notice = "保存读屏材料失败，请重试"

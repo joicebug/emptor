@@ -136,10 +136,17 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
                 CalmNote("本次读到 ${capture.pages.size} 页", "继续滑也可以，回来一次存下全部，只核对一次。")
             }
             EditAction(
-                if (capture.pages.size > 1) "保存本次所有材料（${capture.pages.size} 页）" else "保存本次所有材料",
+                buildString {
+                    append("保存本次所有材料")
+                    val parts = listOfNotNull(
+                        capture.pages.size.takeIf { it > 0 }?.let { "$it 页" },
+                        capture.shots.size.takeIf { it > 0 }?.let { "$it 张截图" },
+                    )
+                    if (parts.isNotEmpty()) append("（${parts.joinToString(" + ")}）")
+                },
                 { capture.saveAll(onSaved) },
                 Modifier.fillMaxWidth(),
-                enabled = capture.pages.isNotEmpty() && !capture.busy,
+                enabled = (capture.pages.isNotEmpty() || capture.shots.isNotEmpty()) && !capture.busy,
             )
             EditAction("停止监听", capture::stop, Modifier.fillMaxWidth(), enabled = !capture.busy, secondary = true)
             if (capture.shots.isNotEmpty()) {
