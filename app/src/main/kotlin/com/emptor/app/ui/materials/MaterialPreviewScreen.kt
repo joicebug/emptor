@@ -41,8 +41,8 @@ fun MaterialPreviewScreen(
         EditHeadline("材料原文")
         CalmSection("材料信息")
         CalmNote(
-            "来源页面：" + (material.pageKind ?: "OTHER"),
-            "编号 " + material.seq + " · " + material.kind + " · 状态 " + material.state,
+            "来源：" + sourceLabel(material.kind),
+            "编号 " + material.seq + " · 页型 " + (material.pageKind ?: "OTHER") + " · 状态 " + material.state,
         )
         if (material.kind != "IMAGE") {
             CalmSection(if (material.kind == "TEXT") "完整正文" else "页面记录")
@@ -62,4 +62,12 @@ fun MaterialPreviewScreen(
         CalmRow("返回材料墙", "查看当前会话的材料列表", onBack, leading = "←")
         CalmRow("查看待确认问题", "返回当前交易的决策清单", onDecisions, leading = "○")
     }
+}
+
+/** 材料来源一句话：告诉用户这份内容是怎么来的，决定「原文能不能定位」。 */
+internal fun sourceLabel(kind: String): String = when (kind) {
+    "A11Y_TREE" -> "读屏抓取 · 带页面结构，可定位到原文那一句"
+    "IMAGE" -> "截图 / 图片 · OCR 文字，定位不到原文"
+    "TEXT" -> "文字 · 自己粘贴或输入"
+    else -> kind
 }

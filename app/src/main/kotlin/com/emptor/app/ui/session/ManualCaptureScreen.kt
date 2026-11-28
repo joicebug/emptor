@@ -6,46 +6,51 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
-import com.emptor.app.ui.components.EditPalette
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.emptor.app.EmptorApplication
 import com.emptor.app.ui.components.BackRow
 import com.emptor.app.ui.components.CalmMeta
 import com.emptor.app.ui.components.CalmNote
-import com.emptor.app.ui.components.CalmRow
 import com.emptor.app.ui.components.CalmSection
 import com.emptor.app.ui.components.EditAction
 import com.emptor.app.ui.components.EditHeadline
+import com.emptor.app.ui.components.EditPalette
 import com.emptor.collect.capture.SystemScreenshotObserver
 
+/**
+ * 读取页面：只有一个「开始监听 / 停止监听」开关。
+ *
+ * 默认走读屏（`A11Y_TREE`，带页面结构，能回到原文那一句）；读不到结构时用户可以截一张图，
+ * 走 OCR（`IMAGE`，只有文字，定位退回整段）。来源不在入口处让用户选，而是在材料上标出来。
+ */
 @Composable
 fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (String) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -67,13 +72,14 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
         BackRow("会话", onBack)
         EditHeadline("读取页面")
         CalmNote(
-            if (capture.reading) "读屏正在运行" else if (app.captureService != null) "已授权 · 等待开启" else "需要无障碍授权",
-            "仅读取所选应用；灭屏、切换交易或 10 分钟无操作即停止。",
+            if (capture.reading) "监听中" else "打开监听，读到什么就存什么",
+            "开始监听后切到目标应用浏览页面，再回到这里保存。读到页面结构时，材料标「读屏抓取」，能看到原文那一句的位置；读不到结构就截一张图，材料标「截图识别」。",
         )
-        if (app.captureService == null) EditAction("开启系统无障碍权限", {
-            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }, Modifier.fillMaxWidth())
+
         if (!capture.reading) {
+            if (app.captureService == null) EditAction("开启系统无障碍权限", {
+                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }, Modifier.fillMaxWidth())
             CalmSection("选择要读取的应用")
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 (targets + ("其他" to "")).chunked(2).forEach { row ->
@@ -100,29 +106,38 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
             }
             if (customTarget) OutlinedTextField(value = target, onValueChange = { target = it }, label = { Text("应用包名") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
-            EditAction("开启读屏", {
+            EditAction("开始监听", {
                 val id = sessionId ?: return@EditAction
                 if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                     notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                 else capture.start(id, target.trim())
             }, Modifier.fillMaxWidth(), enabled = sessionId != null && app.captureService != null && !capture.busy && target.isNotBlank())
-            CalmMeta("开启后切换到目标应用，返回这里预览并保存。")
+            CalmMeta("监听只在本次会话内有效；灭屏、切换交易或 10 分钟无操作即停止。")
         } else {
-            CalmSection("页面预览")
-            CalmNote("已读取的内容", capture.frame?.summary ?: "请切换到目标应用，滑动页面后返回。")
+            if (capture.frame != null) FramePreview("来源：读屏抓取 · 页面结构", capture.frame?.summary)
+            else CalmNote("还没读到内容", "切到目标应用，打开要核对的那一页，再回到这里。")
             EditAction("保存这一页并核对", { capture.save(onSaved) }, Modifier.fillMaxWidth(),
-                enabled = capture.frame != null && !capture.busy && !capture.watching)
-            EditAction(if (capture.watching) "正在等待下一张截图" else "接收下一张系统截图", {
-                if (SystemScreenshotObserver.hasFullImageAccess(context)) capture.watchScreenshot(onSaved)
+                enabled = capture.frame != null && !capture.busy)
+            EditAction("停止监听", capture::stop, Modifier.fillMaxWidth(), enabled = !capture.busy, secondary = true)
+            TextButton(onClick = {
+                if (capture.watching) capture.cancelWatch()
+                else if (SystemScreenshotObserver.hasFullImageAccess(context)) capture.watchScreenshot(onSaved)
                 else photos.launch(when {
                     Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
                     Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
                     else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
                 })
-            }, Modifier.fillMaxWidth(), enabled = !capture.busy && !capture.watching, secondary = true)
-            EditAction("停止读屏", capture::stop, Modifier.fillMaxWidth(), enabled = !capture.busy, secondary = true)
+            }, Modifier.fillMaxWidth(), enabled = !capture.busy) {
+                Text(if (capture.watching) "取消等待截图" else "读不到结构？截一张图导入", color = EditPalette.Forest)
+            }
         }
         if (sessionId == null) CalmMeta("请先创建交易会话。")
         capture.notice?.let { CalmMeta(it) }
     }
+}
+
+@Composable
+private fun FramePreview(source: String, summary: String?) {
+    CalmSection("页面预览")
+    CalmNote(source, summary ?: "还没有读到内容。")
 }

@@ -119,7 +119,11 @@ class ManualCapture(private val app: EmptorApplication) {
         val snapshot = frame ?: return
         val active = window ?: return
         val pkg = target ?: return
-        if (busy || watching || !reading) return
+        if (busy || !reading) return
+        // 等系统截图时也要能存：先取消等待，否则两个按钮会一起变灰
+        watch?.cancel()
+        watch = null
+        watching = false
         busy = true
         scope.launch {
             try {
@@ -157,6 +161,14 @@ class ManualCapture(private val app: EmptorApplication) {
                 notice = "截图读取失败，请检查照片权限"
             } finally { watching = false; watch = null }
         }
+    }
+
+    fun cancelWatch() {
+        if (!watching) return
+        watch?.cancel()
+        watch = null
+        watching = false
+        notice = "已取消等待截图，仍可点「保存这一页并核对」"
     }
 
     private fun finishSave(id: String, saved: CaptureBundle?, onSaved: (String) -> Unit) {
