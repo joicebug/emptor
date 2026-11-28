@@ -67,6 +67,11 @@ fun TaskRecoverySection(
             val skipped = result.value?.skipped.orEmpty()
             if (skipped.isNotEmpty()) {
                 CalmSection("未完整处理", "${skipped.size} 项")
+                // 先说清这不是按钮，否则用户会以为点进去能看详情
+                CalmNote(
+                    "这一段是说明，不是入口",
+                    "下面是本轮没有进入核对的内容，或没被采纳的判断，以及原因。看完不用点它；想重新跑一遍，用下面的「重新核对材料」。",
+                )
                 skipped.forEach { CalmMeta(listOf(it.materialId, it.reason).filter(String::isNotBlank).joinToString(" · ")) }
             }
             val truncated = result.value?.truncated.orEmpty()

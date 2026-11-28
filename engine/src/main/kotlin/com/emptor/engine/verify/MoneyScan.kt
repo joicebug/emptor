@@ -12,6 +12,9 @@ import com.emptor.engine.store.Material
  *
  * 口径收得很紧，只抓一种情况：**用户自己贴进来的文字里报了一个价**，而同一会话的别处（页面、聊天）
  * 报了另一个价。只在这两处之间报，不做「页面内部 原价 vs 到手价」的比较——那种差异是正常的。
+ *
+ * 产出仍要过 [Verifier]：`impact` 只能是 USAGE/MONEY/REFUND/PRIVACY，带坐标的出处必须把
+ * `box` 一起带上（否则判 `BOX_MISS`），TEXT 出处则不许带 box。
  */
 object MoneyScan {
 
@@ -20,8 +23,20 @@ object MoneyScan {
 
     private val AMOUNT = Regex("(\\d{2,7})(?:\\.\\d{1,2})?")
 
+    private val DEAL_WORDS = Regex("到手|售价|价格|报价|优惠后|成交|一口价")
+
     /** 一轮最多报几条，避免把一屏塞满。 */
     private const val MAX_CANDIDATES = 3
+
+    /** 判官对 statement 的上限是 60 个码位，这里留点余量。 */
+    private const val MAX_STATEMENT = 56
+
+    private data class Price(
+        val material: Material,
+        val quote: String,
+        val amount: Double,
+        val box: List<Double>?,
+    )
 
     fun candidates(groups: List<Pair<Material, PointsDoc?>>): List<Candidate> {
         val priced = groups.mapNotNull { (material, points) ->
@@ -31,7 +46,7 @@ object MoneyScan {
                     val quote = p.quote ?: return@mapNotNull null
                     if (NOT_A_DEAL_PRICE.containsMatchIn(quote)) return@mapNotNull null
                     val amount = amountOf(p.valueRaw ?: quote) ?: return@mapNotNull null
-                    Triple(material, quote, amount)
+                    Price(material, quote, amount, p.box)
                 }
             if (money.isEmpty()) null else material to money
         }
@@ -39,36 +54,41 @@ object MoneyScan {
 
         val out = ArrayList<Candidate>()
         for ((textMaterial, textPrices) in priced.filter { it.first.sourceKind == "TEXT" }) {
-            for ((_, quote, amount) in textPrices) {
-                // 同一份文字里的一个价，对上「别的材料里最贵/最便宜的那个」只报一条，避免刷屏
+            for (textPrice in textPrices) {
                 val rivals = priced.filter { it.first.materialId != textMaterial.materialId }
                     .flatMap { it.second }
-                    .filter { it.third != amount }
+                    .filter { it.amount != textPrice.amount }
                     // 同一条文字价可能对上好几处数字：先挑“像成交价”的那句，再挑差得最远的
                     .sortedWith(
-                        compareByDescending<Triple<Material, String, Double>> { priceScore(it.second) }
-                            .thenByDescending { kotlin.math.abs(it.third - amount) }
+                        compareByDescending<Price> { priceScore(it.quote) }
+                            .thenByDescending { kotlin.math.abs(it.amount - textPrice.amount) }
                     )
-                for ((otherMaterial, otherQuote, otherAmount) in rivals.take(1)) {
-                    out += Candidate(
-                        type = "CONTRADICTION",
-                        statement = "金额对不上：一处写「$quote」，另一处写「$otherQuote」",
-                        impact = "付钱前得先问清最终按哪个价成交，差 ${"%.0f".format(kotlin.math.abs(otherAmount - amount))} 元",
-                        grade = "HIGH",
-                        refs = listOf(
-                            MaterialRef(textMaterial.materialId, quote, null),
-                            MaterialRef(otherMaterial.materialId, otherQuote, null),
-                        ),
-                    )
-                }
+                val other = rivals.firstOrNull() ?: continue
+                out += Candidate(
+                    type = "CONTRADICTION",
+                    statement = cliph("金额对不上：「${textPrice.quote}」与「${other.quote}」不一致"),
+                    impact = "MONEY",
+                    grade = "IN_MATERIAL",
+                    refs = listOf(
+                        MaterialRef(textMaterial.materialId, textPrice.quote, null),
+                        MaterialRef(other.material.materialId, other.quote, other.box),
+                    ),
+                )
             }
         }
         return out.take(MAX_CANDIDATES)
     }
 
-    private fun amountOf(raw: String): Double? =
-        AMOUNT.find(raw.replace(",", "").replace("，", ""))?.groupValues?.get(1)?.toDoubleOrNull()
-            ?: raw.replace(",", "").replace("，", "").toDoubleOrNull()
+    /** 超长就丢掉后半句，宁可少说也不让整条被判 `STATEMENT_TOO_LONG`。 */
+    private fun cliph(statement: String): String {
+        if (statement.codePointCount(0, statement.length) <= MAX_STATEMENT) return statement
+        return statement.take(MAX_STATEMENT - 1) + "…"
+    }
+
+    private fun amountOf(raw: String): Double? {
+        val clean = raw.replace(",", "").replace("，", "")
+        return AMOUNT.find(clean)?.groupValues?.get(1)?.toDoubleOrNull() ?: clean.toDoubleOrNull()
+    }
 
     /** 「像成交价」的程度：带货币符号或「到手价/售价」这类词的分高，光秃秃一个数字分低。 */
     private fun priceScore(quote: String): Int = when {
@@ -77,6 +97,4 @@ object MoneyScan {
         quote.contains("元") -> 1
         else -> 0
     }
-
-    private val DEAL_WORDS = Regex("到手|售价|价格|报价|优惠后|成交|一口价")
 }
