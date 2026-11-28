@@ -44,7 +44,11 @@ object MoneyScan {
                 val rivals = priced.filter { it.first.materialId != textMaterial.materialId }
                     .flatMap { it.second }
                     .filter { it.third != amount }
-                    .sortedByDescending { kotlin.math.abs(it.third - amount) }
+                    // 同一条文字价可能对上好几处数字：先挑“像成交价”的那句，再挑差得最远的
+                    .sortedWith(
+                        compareByDescending<Triple<Material, String, Double>> { priceScore(it.second) }
+                            .thenByDescending { kotlin.math.abs(it.third - amount) }
+                    )
                 for ((otherMaterial, otherQuote, otherAmount) in rivals.take(1)) {
                     out += Candidate(
                         type = "CONTRADICTION",
@@ -65,4 +69,14 @@ object MoneyScan {
     private fun amountOf(raw: String): Double? =
         AMOUNT.find(raw.replace(",", "").replace("，", ""))?.groupValues?.get(1)?.toDoubleOrNull()
             ?: raw.replace(",", "").replace("，", "").toDoubleOrNull()
+
+    /** 「像成交价」的程度：带货币符号或「到手价/售价」这类词的分高，光秃秃一个数字分低。 */
+    private fun priceScore(quote: String): Int = when {
+        quote.contains("￥") || quote.contains("¥") -> 3
+        DEAL_WORDS.containsMatchIn(quote) -> 2
+        quote.contains("元") -> 1
+        else -> 0
+    }
+
+    private val DEAL_WORDS = Regex("到手|售价|价格|报价|优惠后|成交|一口价")
 }

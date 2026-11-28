@@ -64,4 +64,19 @@ class MoneyScanTest {
         val b = material("mt_0002", "A11Y_TREE") to doc("mt_0002", money("6999", "￥6999"))
         assertTrue(MoneyScan.candidates(listOf(a, b)).isEmpty())
     }
+
+    @Test
+    fun `一处有多个数字时挑像成交价的那句`() {
+        val text = material("mt_0001", "TEXT") to doc("mt_0001", money("1000元", "只要1000元"))
+        val page = material("mt_0002", "A11Y_TREE") to doc(
+            "mt_0002",
+            money("6999", ",6999"),
+            money("6399", "店铺优惠后￥6399起"),
+        )
+
+        val out = MoneyScan.candidates(listOf(text, page))
+
+        assertEquals(1, out.size)
+        assertTrue("该挑带货币符号的成交价", out[0].statement.contains("店铺优惠后￥6399起"))
+    }
 }
