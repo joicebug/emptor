@@ -1,10 +1,18 @@
 package com.emptor.app.ui.materials
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -15,7 +23,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.emptor.engine.api.SubmitItem
 import com.emptor.app.domain.PendingJobRef
 import com.emptor.app.ui.DataState
 import com.emptor.app.ui.UiStatus
@@ -46,6 +59,7 @@ fun MaterialInputSection(
     recoverableJob: PendingJobRef?,
     recoveryNotice: String?,
     pendingShareCount: Int = 0,
+    pendingShares: List<SubmitItem> = emptyList(),
     preparingImages: Boolean = false,
     onSubmitPendingShare: () -> Unit = {},
     onDiscardPendingShare: () -> Unit = {},
@@ -117,6 +131,7 @@ fun MaterialInputSection(
                 if (hasSession) "请确认归属：${sessionTitle?.takeIf { it.isNotBlank() } ?: sessionId}。确认后才会提交并核对。"
                 else "材料暂存在应用私有空间，重新打开应用仍可恢复。请先创建会话。",
             )
+            PendingThumbnails(pendingShares)
             if (uncertainSubmission) {
                 CalmNote("上次提交结果未确认", "请先检查当前交易的材料清单与处理进度。确认需要重试后再提交，不会自动发送。")
                 EditAction("核查处理进度", { onRefresh(); onSelectSection(MaterialsSection.TASKS) },
@@ -283,3 +298,51 @@ fun MaterialInputSection(
         }
     }
 }
+
+/**
+ * 待提交图片的缩略图（P57）。用户选完图后经常问「它到底收进去了没有」，
+ * 只给一个数字看不出来，所以把前几张图直接画出来。
+ * 只解码到 240 px 左右，避免鸿蒙上整页长截图把内存吃满。
+ */
+@Composable
+private fun PendingThumbnails(items: List<SubmitItem>) {
+    val context = LocalContext.current
+    val uris = items.filter { it.kind == "IMAGE" }
+        .mapNotNull { it.uri?.takeIf(String::isNotBlank) }
+        .map { Uri.parse(it) }
+        .distinct()
+    if (uris.isEmpty()) return
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        uris.take(4).forEach { uri ->
+            val bitmap = remember(uri) { decodeThumbnail(context, uri, 240) }
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "待提交的截图",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)),
+                )
+            } else {
+                Text("图片", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (uris.size > 4) {
+            Text("+${uris.size - 4}", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+        }
+        val textCount = items.count { it.kind != "IMAGE" }
+        if (textCount > 0) {
+            Text("另 $textCount 段文字", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+private fun decodeThumbnail(context: Context, uri: Uri, maxPx: Int): Bitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= maxPx && bounds.outHeight / (sample * 2) >= maxPx) {
+        sample *= 2
+    }
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+}.getOrNull()

@@ -246,8 +246,16 @@ class MaterialsViewModel(
         mutableUi.value.job?.value?.state in listOf(JobState.QUEUED, JobState.RUNNING)
 
     private fun jobErrorMessage(code: String): String = when (code) {
-        "E_INVALID_ACTION", "E_SCHEMA_INVALID" ->
-            "本轮核对未完成。请检查模型服务设置、网络与材料格式，再重试；已入库原文仍可查看。"
+        "E_SCHEMA_INVALID" ->
+            "模型这一轮没给出可用的结果。常见三种原因：整页截图文字太多、请求在超时前没跑完；" +
+                "模型地址或密钥填错；手机当前网络访问不到该地址。" +
+                "可先去「会话 → 设置 → 模型接入」核对配置，再点重新核对；已入库原文仍可查看。"
+        "E_INVALID_ACTION" ->
+            "这次没有可送的材料。先在「材料 → 添加」补一份原文或截图，再重新核对。"
+        "E_NO_TEXT" ->
+            "这张图里没认出可用的文字。换一张更清楚的截图，或把那段文字直接粘贴进来。"
+        "E_TOO_LARGE" ->
+            "材料或这次请求太大。把长页面拆成两张截图，或只截需要核对的那一段。"
         else -> EngineResult.Err(code, "").userFacingMessage()
     }
 

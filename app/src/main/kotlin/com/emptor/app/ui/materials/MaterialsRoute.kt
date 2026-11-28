@@ -77,6 +77,7 @@ fun MaterialsRoute(
                 analysis = state.analysis,
                 recentJobs = state.recentJobs,
                 pendingShareCount = state.pendingShare.size,
+                pendingShares = state.pendingShare,
                 intakeReady = state.intakeReady,
                 intakeError = state.intakeError,
                 pendingOtherSessions = state.pendingOtherSessions,

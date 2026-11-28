@@ -41,7 +41,8 @@ fun TaskRecoverySection(
                 JobState.DONE -> if (result.value?.skipped.orEmpty().isNotEmpty() || result.value?.truncated.orEmpty().isNotEmpty())
                     "任务已结束，但部分材料未分析或内容不完整。"
                     else "本次任务已结束，可前往决策页查看结果。"
-                JobState.FAILED -> "处理失败：${result.message ?: "请检查材料"}"
+                JobState.FAILED -> "处理失败：" + (result.value?.error?.takeIf { it.isNotBlank() }
+                    ?: result.message ?: "请检查材料")
                 null -> result.message ?: "正在向服务查询任务进度"
             }
             CalmNote(

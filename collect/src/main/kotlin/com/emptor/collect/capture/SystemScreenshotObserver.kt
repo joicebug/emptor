@@ -86,5 +86,18 @@ class SystemScreenshotObserver(private val resolver: ContentResolver) {
     }
 }
 
-internal fun isSystemScreenshot(owner: String?, path: String?): Boolean =
-    owner == SYSTEM_UI && path?.split('/')?.any { it.equals("Screenshots", ignoreCase = true) } == true
+/**
+ * 判断一条媒体库记录是不是「用户刚截的图」（P56）。
+ *
+ * 主判据是**路径里有 `Screenshots` 目录**——名称叫截图的目录只放截图，误收风险很低。
+ * 不再强制 `owner == com.android.systemui`：鸿蒙（HarmonyOS 4.x）、部分国产 ROM 把
+ * 截图交给图库/系统服务写入，`owner_package_name` 会是空串或是别的包名，
+ * 按旧口径一律判「不是截图」，用户点了兜底链再截图也收不到。
+ * owner 明确是 SystemUI 时照旧算（保留给旧路径没有 Screenshots 段的机器）。
+ */
+internal fun isSystemScreenshot(owner: String?, path: String?): Boolean {
+    val inScreenshotsDir = path?.split('/')
+        ?.any { it.equals("Screenshots", ignoreCase = true) } == true
+    if (inScreenshotsDir) return true
+    return owner == SYSTEM_UI
+}
