@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.emptor.engine.api.JobState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -99,6 +100,14 @@ fun DecisionApp(
                     materials.refreshVisible()
                 }
                 MainTab.SESSION -> sessions.refreshHistory()
+            }
+        }
+        // 核对跑完后决策页要自己跟上：以前停在材料页看「处理完成」，再切到决策页
+        // 才发现没刷新（LaunchedEffect 只在换 tab 时触发，同一个 tab 内不重跑）。
+        val finishedJob = materialUi.job?.value
+        LaunchedEffect(finishedJob?.jobId, finishedJob?.state) {
+            if (finishedJob?.state == JobState.DONE || finishedJob?.state == JobState.FAILED) {
+                decisions.refreshSummary()
             }
         }
         val menuItems = when (tab) {
