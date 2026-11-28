@@ -149,3 +149,16 @@
 - `summary.unconfirmed_count` 等于对应会话 `status=PENDING` 的条数；`has_more=true` 时必须大于 `items` 长度，否则必须相等；
 - 摘要里的 `point_id` 都能在 `confirm_points.json` 找到，且状态为 `PENDING`；
 - `anchors` 不超过 3 条，`severity / risk` 与对应 ConfirmPoint 一致。
+
+## 10. 计划中的 schema v1.1（未实施）
+
+一个会话里放多个商品的需求（见 [`docs/plan/待决问题.md`](../docs/plan/待决问题.md) **P66**，《项目约定》v1.2）会加四个字段，**现在只冻结设计、还没改 schema**：
+
+| 文件 | 新增字段 | 类型 | 说明 |
+|---|---|---|---|
+| `capture_bundle.schema.json` | `page_title` | string，≤40，可空 | 采集页标题，只有 `A11Y_TREE` 由 C 填 |
+| `material`（`index.json`） | `product_key` | string，≤40 | 归组键；缺省 `UNGROUPED` |
+| `finding.schema.json` | `scope` | `INTRA` / `CROSS` | 缺省 `INTRA`，旧 fixture 不用改 |
+| `confirm_point.schema.json` | `group_key` | string，可空 | 跨组对照的确认点属于哪个组 |
+
+落地时的硬要求：**旧数据必须照跑**（没有 `product_key` 就按 `UNGROUPED` 处理，不报错）；`check_contracts.py` 要对新字段做缺失与越界两类检查；`schema_version` 从 `1.0` 升到 `1.1`，并按 §8 的流程当天通知 B / D / A。
