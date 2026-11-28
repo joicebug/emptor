@@ -16,6 +16,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.emptor.engine.analyze.ModelConfig
 import com.emptor.engine.config.ModelConfigStore
+import com.emptor.app.entry.ModelProbe
 import com.emptor.app.ui.components.CalmMeta
 import com.emptor.app.ui.components.CalmRow
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +60,25 @@ fun ModelSettings(context: Context, onChanged: () -> Unit) {
                 OutlinedTextField(key, { key = it }, label = { Text(if (configured) "新密钥（留空保留原密钥）" else "API 密钥") },
                     visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
                 notice?.let { CalmMeta(it) }
+                TextButton(enabled = !busy, onClick = {
+                    busy = true
+                    scope.launch {
+                        val message = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val old = store.load()
+                                val config = ModelConfig(
+                                    url.trim(),
+                                    key.trim().ifBlank { old?.apiKey.orEmpty() },
+                                    model.trim(),
+                                )
+                                require(config.runtimeValid())
+                                ModelProbe.probe(config)
+                            }.getOrElse { "配置还不完整：${it.message ?: "检查地址、模型名与密钥"}" }
+                        }
+                        busy = false
+                        notice = message
+                    }
+                }) { Text("测试连接") }
                 if (configured) TextButton(enabled = !busy, onClick = {
                     busy = true
                     scope.launch {
