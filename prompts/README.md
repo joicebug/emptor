@@ -6,9 +6,9 @@ B 只交文件，不写代码，不参与运行时。D 在调模型前加载这�
 
 | 路径 | 内容 | 版本 |
 |---|---|---|
-| `extract.md` | 抽取提示词：View → point JSON（接口③） | v1.4 |
-| `verify.md` | 查证提示词：points + 抓取正文 → 发现候选（S9，D 内部结构） | v1.3 |
-| `confirm_points.md` | 确认点生成提示词：findings + 画像 → 确认点候选（S12） | v1.4 |
+| `extract.md` | 抽取提示词：View → point JSON（接口③） | v1.5 |
+| `verify.md` | 查证提示词：points + 抓取正文 → 发现候选（S9，D 内部结构） | v1.4 |
+| `confirm_points.md` | 确认点生成提示词：findings + 画像 → 确认点候选（S12） | v1.5 |
 | `rules/six-class.md` | 六维 30 条确认点判定条件（清单 #6） | v1.3 |
 | `rules/banned_words.txt` | 违禁词表（拦），38 词 + 灰名单 + 放行词 | v1.0 |
 | `rules/trade-signals.md` | 交易信号词表与三级筛选阈值（清单 #8） | v1.0 |
