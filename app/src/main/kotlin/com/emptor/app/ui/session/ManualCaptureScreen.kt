@@ -132,8 +132,15 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
         } else {
             if (capture.frame != null) FramePreview("来源：读屏抓取 · 页面结构", capture.frame?.summary)
             else CalmNote("还没读到内容", "切到目标应用，打开要核对的那一页，再回到这里。")
-            EditAction("保存这一页并核对", { capture.save(onSaved) }, Modifier.fillMaxWidth(),
-                enabled = capture.frame != null && !capture.busy)
+            if (capture.pages.size > 1) {
+                CalmNote("本次读到 ${capture.pages.size} 页", "继续滑也可以，回来一次存下全部，只核对一次。")
+            }
+            EditAction(
+                if (capture.pages.size > 1) "保存本次所有材料（${capture.pages.size} 页）" else "保存本次所有材料",
+                { capture.saveAll(onSaved) },
+                Modifier.fillMaxWidth(),
+                enabled = capture.pages.isNotEmpty() && !capture.busy,
+            )
             EditAction("停止监听", capture::stop, Modifier.fillMaxWidth(), enabled = !capture.busy, secondary = true)
             if (capture.shots.isNotEmpty()) {
                 CalmNote("已收到 ${capture.shots.size} 张截图", "截图先攒着不提交，一起核对才有对照。点下面的按钮一次性入库。")

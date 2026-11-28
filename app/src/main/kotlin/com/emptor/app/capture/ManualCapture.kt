@@ -96,8 +96,14 @@ class ManualCapture(private val app: EmptorApplication) {
         }
     }
 
+    /** 本次监听读到的页面；去重后攒着，用户点「保存本次所有材料」才一起入库并停止。 */
+    var pages by mutableStateOf<List<CaptureFrame>>(emptyList())
+        private set
+
     fun onFrame(value: CaptureFrame?) {
-        if (reading && !busy) frame = value
+        if (!reading || busy || value == null) return
+        frame = value
+        if (pages.lastOrNull()?.summary != value.summary) pages = pages + value
     }
 
     fun stop() {
@@ -113,6 +119,7 @@ class ManualCapture(private val app: EmptorApplication) {
         watch = null
         watching = false
         shots = emptyList()
+        pages = emptyList()
         autoWindow = null
         lastAutoKey = null
         gate.stop()
@@ -126,12 +133,19 @@ class ManualCapture(private val app: EmptorApplication) {
         if (reason != null) notice = reason
     }
 
-    fun save(onSaved: (String) -> Unit) {
+    /**
+     * 保存本次监听读到的**所有**页面，然后停止监听。
+     *
+     * 只存最后一页会丢东西：用户常常先看商品页、再滑到规格/评价，滑的过程里每一页都采样过，
+     * 只有一起入库、只跑一次核对，材料之间才谈得上对照。
+     */
+    fun saveAll(onSaved: (String) -> Unit) {
         val id = sessionId ?: return
-        val snapshot = frame ?: return
         val active = window ?: return
         val pkg = target ?: return
         if (busy || !reading) return
+        val batch = pages.ifEmpty { listOfNotNull(frame) }
+        if (batch.isEmpty()) return
         // 等系统截图时也要能存：先取消等待，否则两个按钮会一起变灰
         watch?.cancel()
         watch = null
@@ -139,10 +153,18 @@ class ManualCapture(private val app: EmptorApplication) {
         busy = true
         scope.launch {
             try {
-                val saved = withContext(Dispatchers.IO) {
-                    gate.onTreeCaptured(active, pkg, snapshot.capturedAt, snapshot.tree)
+                var saved = 0
+                withContext(Dispatchers.IO) {
+                    batch.forEach { page ->
+                        if (gate.onTreeCaptured(active, pkg, page.capturedAt, page.tree) != null) saved++
+                    }
                 }
-                finishSave(id, saved, onSaved)
+                if (sessionId != id) return@launch
+                if (saved == 0) { notice = "采集已停止或会话已切换，请重新读取"; return@launch }
+                watch = null
+                stop()
+                notice = if (saved > 1) "已保存本次 $saved 页材料，开始核对" else "材料已保存，开始核对"
+                onSaved(id)
             } catch (_: Exception) {
                 notice = "保存读屏材料失败，请重试"
             } finally { busy = false }
@@ -237,17 +259,5 @@ class ManualCapture(private val app: EmptorApplication) {
             withContext(Dispatchers.IO) { app.engine.analyzeCapturedMaterials(id) }
             notice = "自动读取：已存下一页并核对完"
         }
-    }
-
-    private fun finishSave(id: String, saved: CaptureBundle?, onSaved: (String) -> Unit) {
-        if (saved == null || sessionId != id) {
-            if (sessionId == id) notice = "采集已停止或会话已切换，请重新读取"
-            return
-        }
-        // Clear the running watcher before stop(), otherwise it cancels its own completion.
-        watch = null
-        stop()
-        notice = "材料已保存，开始核对"
-        onSaved(id)
     }
 }

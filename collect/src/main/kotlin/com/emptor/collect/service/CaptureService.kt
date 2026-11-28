@@ -173,7 +173,9 @@ class CaptureService : AccessibilityService() {
         checkNotificationSetting()
         val owner = event.packageName?.toString() ?: return
         val options = host?.autoCapture ?: return
-        if (options.enabled) {
+        // 只有「自动模式下的自己」才交给自动分支；手动的监听不能被自动开关抢走，
+        // 否则滚一下页面、弹个浮层就会触发 stop()，看起来像「读屏自己关了」。
+        if (automatic && options.enabled) {
             onAutomaticEvent(owner, event, options)
             return
         }
