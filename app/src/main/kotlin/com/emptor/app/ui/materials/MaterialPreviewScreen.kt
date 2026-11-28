@@ -67,7 +67,7 @@ fun MaterialPreviewScreen(
 /** 材料来源一句话：告诉用户这份内容是怎么来的，决定「原文能不能定位」。 */
 internal fun sourceLabel(kind: String): String = when (kind) {
     "A11Y_TREE" -> "读屏抓取 · 带页面结构，可定位到原文那一句"
-    "IMAGE" -> "截图 / 图片 · OCR 文字，定位不到原文"
+    "IMAGE" -> "截图 / 图片 · OCR 文字，按确认点里的框看原图"
     "TEXT" -> "文字 · 自己粘贴或输入"
     else -> kind
 }

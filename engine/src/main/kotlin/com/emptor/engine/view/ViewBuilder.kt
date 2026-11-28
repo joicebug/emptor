@@ -69,11 +69,10 @@ class ViewBuilder(
         }
         // 页型：材料带了就用；没带就由 D 判（C 已经不写 page_kind，见 P23）
         if (doc.pageKind != null) return doc
-        // 读屏树的左右两列是网页布局，不是对话双方：结构判据对它必须关掉（P50）
-        val judged = PageKindJudge.judge(
-            items = doc.items,
-            allowStructural = material.sourceKind != Kind.A11Y_TREE,
-        )
+        // 读屏树的左右两列是网页布局，不是对话双方：结构判据对它必须关掉（P50）。
+        // 截图 OCR 也一样：整页商品的左标签右价格，会被「左右都有短句」判成聊天（P61）。
+        val allowStructural = material.sourceKind != Kind.A11Y_TREE && material.sourceKind != Kind.IMAGE
+        val judged = PageKindJudge.judge(items = doc.items, allowStructural = allowStructural)
         onPageKind?.invoke(material.materialId, judged)
         return doc.copy(pageKind = judged)
     }

@@ -100,6 +100,29 @@ class ViewBuilderTest {
     }
 
     @Test
+    fun `截图里的左右标签不会被判成聊天`() = runBlocking {
+        val dir = tmp.newFolder("store")
+        val sessionDir = File(dir, "materials/ses_test").apply { mkdirs() }
+        File(sessionDir, "mt_0003.png").writeBytes(byteArrayOf(1, 2, 3))
+        // 商品页的典型形状：左边标签、右边数值，左右各有两行短句——
+        // 结构判据会把它当聊天气泡，所以 IMAGE 来源必须关掉结构判据（P61）。
+        val ocr = OcrEngine {
+            OcrResult(
+                1080, 2400,
+                listOf(
+                    OcrLine("商品介绍", listOf(2.0, 10.0, 20.0, 12.0)),
+                    OcrLine("规格参数", listOf(2.0, 14.0, 20.0, 16.0)),
+                    OcrLine("¥8999", listOf(60.0, 10.0, 80.0, 12.0)),
+                    OcrLine("128G", listOf(60.0, 14.0, 80.0, 16.0)),
+                ),
+            )
+        }
+        val doc = ViewBuilder(dir, ocr).build(material("mt_0003", Kind.IMAGE, "materials/ses_test/mt_0003.png"))
+
+        assertEquals(PageKindJudge.PRODUCT, doc.pageKind)
+    }
+
+    @Test
     fun `原文件不在报 E_NOT_FOUND`() = runBlocking {
         val dir = tmp.newFolder("store")
         try {
