@@ -34,11 +34,20 @@ fun ModelSettings(context: Context, onChanged: () -> Unit) {
     var model by remember { mutableStateOf("") }
     var key by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
+    // 演示构建会把模型参数编进包里（P31 修订）：那也算「已配置」，
+    // 只是显示成内置，避免用户看到「未配置」以为不能用。
+    val embedded = remember { ModelConfig.fromBuildConfig()?.takeIf { it.runtimeValid() } }
     LaunchedEffect(store) { configured = withContext(Dispatchers.IO) { store.load() != null } }
-    CalmRow("模型接入", if (configured) "已保存配置 · 连通性需实际任务验证" else "未配置 · 材料仅保存于本机",
+    CalmRow(
+        "模型接入",
+        when {
+            configured -> "已保存配置 · 连通性需实际任务验证"
+            embedded != null -> "内置演示配置 · 装完即可核对，可在这里覆盖"
+            else -> "未配置 · 材料仅保存于本机"
+        },
         onClick = {
             scope.launch {
-                val old = withContext(Dispatchers.IO) { store.load() }
+                val old = withContext(Dispatchers.IO) { store.load() } ?: embedded
                 url = old?.baseUrl.orEmpty()
                 model = old?.model.orEmpty()
                 key = ""
@@ -57,7 +66,7 @@ fun ModelSettings(context: Context, onChanged: () -> Unit) {
                     placeholder = { Text("https://…/v1") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(model, { model = it }, label = { Text("模型名称") },
                     singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(key, { key = it }, label = { Text(if (configured) "新密钥（留空保留原密钥）" else "API 密钥") },
+                OutlinedTextField(key, { key = it }, label = { Text(if (configured || embedded != null) "新密钥（留空保留原密钥）" else "API 密钥") },
                     visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
                 notice?.let { CalmMeta(it) }
                 TextButton(enabled = !busy, onClick = {
@@ -65,7 +74,7 @@ fun ModelSettings(context: Context, onChanged: () -> Unit) {
                     scope.launch {
                         val message = withContext(Dispatchers.IO) {
                             runCatching {
-                                val old = store.load()
+                                val old = store.load() ?: embedded
                                 val config = ModelConfig(
                                     url.trim(),
                                     key.trim().ifBlank { old?.apiKey.orEmpty() },
@@ -96,7 +105,7 @@ fun ModelSettings(context: Context, onChanged: () -> Unit) {
                 scope.launch {
                     val result = withContext(Dispatchers.IO) {
                         runCatching {
-                            val old = store.load()
+                            val old = store.load() ?: embedded
                             val config = ModelConfig(url.trim(), key.trim().ifBlank { old?.apiKey.orEmpty() }, model.trim())
                             require(config.runtimeValid())
                             // A changed endpoint must not silently receive a key belonging to another provider.
