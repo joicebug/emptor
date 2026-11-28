@@ -18,10 +18,16 @@ data class ModelConfig(
     val baseUrl: String,
     val apiKey: String,
     val model: String,
-    val timeoutSeconds: Long = 60,
+    val timeoutSeconds: Long = 90,
     val maxTokens: Int = 8192,
     /** 有的厂商不认 `response_format`，兜底关掉也能用（提示词已经要求只输出 JSON）。 */
     val jsonMode: Boolean = true,
+    /**
+     * 推理型模型（如 deepseek-v4.1、qwen3）默认会先「想」一大段，思考 token 也算进 max_tokens：
+     * 一次抽取能烧掉 8192 并触发截断重试，真机上直接撞 60 s 读超时。
+     * 我们只要结构化 JSON，不需要思考，所以默认关掉；对方端点不认这个字段时可设为 false。
+     */
+    val disableThinking: Boolean = true,
 ) {
 
     /** 兼容 `https://host/v1` 与 `https://host/v1/chat/completions` 两种写法。 */

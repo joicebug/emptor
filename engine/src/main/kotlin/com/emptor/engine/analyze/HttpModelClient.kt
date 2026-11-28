@@ -70,12 +70,17 @@ class HttpModelClient(
             if (config.jsonMode) {
                 put("response_format", JSONObject().put("type", "json_object"))
             }
+            if (config.disableThinking) {
+                // 思考 token 算进 max_tokens：开着它 8192 都不够，关掉后同一次抽取 2 s 内返回、三百来个 token。
+                put("enable_thinking", false)
+            }
         }
+        val encoded = payload.toString()
         val request = Request.Builder()
             .url(config.endpoint)
             .header("Authorization", "Bearer ${config.apiKey}")
             .header("Content-Type", "application/json")
-            .post(payload.toString().toRequestBody(JSON))
+            .post(encoded.toRequestBody(JSON))
             .build()
 
         val response = try {
