@@ -10,6 +10,7 @@ import com.emptor.collect.service.CaptureFrame
 import com.emptor.collect.service.CaptureService
 import com.emptor.collect.service.CaptureServiceHost
 import com.emptor.app.capture.ManualCapture
+import com.emptor.app.entry.AutoReadPrefs
 import com.emptor.app.entry.createProductionEngine
 import com.emptor.engine.api.EngineApi
 
@@ -20,11 +21,27 @@ import com.emptor.engine.api.EngineApi
 class EmptorApplication : Application(), CaptureServiceHost {
     val manualCapture by lazy { ManualCapture(this) }
     override var captureService: CaptureService? by mutableStateOf(null)
-    override val autoCapture = AutoCaptureOptions()
+    override var autoCapture: AutoCaptureOptions by mutableStateOf(AutoCaptureOptions())
+        private set
+
+    /** 读 SharedPreferences 要等 attachBaseContext 之后；构造函数里读会 NPE。 */
+    override fun onCreate() {
+        super.onCreate()
+        autoCapture = AutoReadPrefs.load(this)
+    }
+
+    /** 用户显式打开/关闭「自动读取」；别的组件只读 autoCapture。 */
+    fun setAutoRead(on: Boolean) {
+        AutoReadPrefs.save(this, on)
+        autoCapture = AutoReadPrefs.load(this)
+        captureService?.refreshOptions()
+    }
+
     override fun onCaptureStopped(reason: String?) = manualCapture.onStopped(reason)
     override fun onManualFrame(frame: CaptureFrame?) = manualCapture.onFrame(frame)
     override fun onAutomaticCapturePaused() = Unit
-    override fun onAutomaticFrame(target: AutoTarget, frame: CaptureFrame, fingerprint: String, stillActive: () -> Boolean) = Unit
+    override fun onAutomaticFrame(target: AutoTarget, frame: CaptureFrame, fingerprint: String, stillActive: () -> Boolean) =
+        manualCapture.onAutoFrame(target, frame, fingerprint)
 
     @Volatile
     private var cached: EngineApi? = null

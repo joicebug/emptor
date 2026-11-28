@@ -20,6 +20,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -106,6 +107,21 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
             }
             if (customTarget) OutlinedTextField(value = target, onValueChange = { target = it }, label = { Text("应用包名") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
+            CalmSection("自动读取")
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("切到购物应用就自动读", fontSize = 15.sp, color = EditPalette.Ink)
+                    CalmMeta("开着的时候状态栏有常驻提示；关掉立刻停。")
+                }
+                Switch(
+                    checked = app.autoCapture.enabled,
+                    onCheckedChange = { on ->
+                        if (on) sessionId?.let { capture.bind(it) }
+                        app.setAutoRead(on)
+                    },
+                    enabled = sessionId != null && app.captureService != null && !capture.busy,
+                )
+            }
             EditAction("开始监听", {
                 val id = sessionId ?: return@EditAction
                 if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)

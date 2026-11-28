@@ -8,6 +8,7 @@ import com.emptor.collect.capture.CaptureBundle
 import com.emptor.collect.capture.CaptureBundleWriter
 import com.emptor.collect.capture.SystemScreenshot
 import com.emptor.collect.capture.SystemScreenshotObserver
+import com.emptor.collect.service.AutoTarget
 import com.emptor.collect.service.CaptureFrame
 import com.emptor.collect.service.ScreenCaptureService
 import com.emptor.collect.service.isExternalAppPackage
@@ -33,6 +34,8 @@ class ManualCapture(private val app: EmptorApplication) {
     private var target: String? = null
     private var watch: Job? = null
     private var generation = 0L
+    private var autoWindow: ScreenCaptureService.ReadWindow? = null
+    private var lastAutoKey: String? = null
     private val flagMutex = Mutex()
 
     private suspend fun setReadFlag(id: String, enabled: Boolean): EngineResult<Unit> =
@@ -110,6 +113,8 @@ class ManualCapture(private val app: EmptorApplication) {
         watch = null
         watching = false
         shots = emptyList()
+        autoWindow = null
+        lastAutoKey = null
         gate.stop()
         window = null
         target = null
@@ -212,6 +217,26 @@ class ManualCapture(private val app: EmptorApplication) {
         val n = shots.size
         shots = emptyList()
         notice = if (n > 0) "已清空 $n 张截图" else "已停止收集截图"
+    }
+
+    /**
+     * 自动读取：用户显式打开开关后，切到目标应用就由系统事件推来一页。
+     * 同一页（指纹相同）只存一次；存完直接跑一次核对，让结论自己出来。
+     */
+    fun onAutoFrame(target: AutoTarget, frame: CaptureFrame, fingerprint: String) {
+        val id = sessionId ?: return
+        if (fingerprint == lastAutoKey) return
+        lastAutoKey = fingerprint
+        val window = autoWindow ?: gate.start(id).also { autoWindow = it }
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                gate.onTreeCaptured(window, target.pkg, frame.capturedAt, frame.tree)
+            }
+            if (saved == null) { notice = "自动读取：这一页没能存下来"; return@launch }
+            notice = "自动读取：已存下一页，正在核对"
+            withContext(Dispatchers.IO) { app.engine.analyzeCapturedMaterials(id) }
+            notice = "自动读取：已存下一页并核对完"
+        }
     }
 
     private fun finishSave(id: String, saved: CaptureBundle?, onSaved: (String) -> Unit) {
