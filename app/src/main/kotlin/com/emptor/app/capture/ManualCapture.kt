@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import com.emptor.app.EmptorApplication
 import com.emptor.collect.capture.CaptureBundle
 import com.emptor.collect.capture.CaptureBundleWriter
+import com.emptor.collect.capture.SystemScreenshot
 import com.emptor.collect.capture.SystemScreenshotObserver
 import com.emptor.collect.service.CaptureFrame
 import com.emptor.collect.service.ScreenCaptureService
@@ -16,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -44,6 +46,10 @@ class ManualCapture(private val app: EmptorApplication) {
     var watching by mutableStateOf(false)
         private set
     var notice by mutableStateOf<String?>(null)
+        private set
+
+    /** 截图自动读取收到的图；不自动入库，等用户回来点「提交这 N 张」。 */
+    var shots by mutableStateOf<List<SystemScreenshot>>(emptyList())
         private set
 
     fun bind(id: String?) {
@@ -103,6 +109,7 @@ class ManualCapture(private val app: EmptorApplication) {
         watch?.cancel()
         watch = null
         watching = false
+        shots = emptyList()
         gate.stop()
         window = null
         target = null
@@ -137,38 +144,74 @@ class ManualCapture(private val app: EmptorApplication) {
         }
     }
 
-    fun watchScreenshot(onSaved: (String) -> Unit) {
+    /**
+     * 截图自动读取：开始收图，但**不**逐张入库。
+     *
+     * 截图是「多张一起看」的材料（商品页 + 规格 + 聊天），逐张提交会让每张都单独跑一遍模型、
+     * 还看不到彼此之间的矛盾。所以这里只把图攒起来，等用户回到 App 点「提交这 N 张」再一起入库。
+     */
+    fun watchScreenshot() {
         val id = sessionId ?: return
-        val active = window ?: return
+        if (window == null) return
         if (!reading || busy || watching) return
         if (!SystemScreenshotObserver.hasFullImageAccess(app)) {
-            notice = "需要完整照片权限；也可直接选图导入。"; return
+            notice = "需要完整照片权限；也可以直接选图导入。"; return
         }
         watching = true
-        notice = "60 秒内手动截取目标页面；通知栏可随时停止。"
+        notice = "去截你要核对的页面，可以连截多张；回来点「提交这 N 张」。"
         watch = scope.launch {
-            try {
-                val shot = SystemScreenshotObserver(app.contentResolver).awaitNext()
-                if (shot == null) { notice = "未收到系统截图，可手动选图"; return@launch }
-                if (!reading || sessionId != id || app.captureService?.isReading != true) return@launch
-                val saved = withContext(Dispatchers.IO) {
-                    gate.onScreenshotCaptured(active, app.contentResolver, shot)
-                }
-                finishSave(id, saved, onSaved)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                notice = "截图读取失败，请检查照片权限"
-            } finally { watching = false; watch = null }
+            val observer = SystemScreenshotObserver(app.contentResolver)
+            while (isActive && watching) {
+                val shot = observer.awaitNext() ?: break
+                if (!reading || sessionId != id || app.captureService?.isReading != true) break
+                shots = shots + shot
+                notice = "已收到 ${shots.size} 张，继续截或回来提交。"
+            }
+            watching = false
+            watch = null
+            notice = if (shots.isEmpty()) "没有收到系统截图，可手动选图导入"
+            else "已收到 ${shots.size} 张，点「提交这 ${shots.size} 张」核对"
         }
     }
 
-    fun cancelWatch() {
-        if (!watching) return
+    /** 把攒下的截图一次入库；只触发一次核对，材料之间才有对照。 */
+    fun submitShots(onSaved: (String) -> Unit) {
+        val id = sessionId ?: return
+        val active = window ?: return
+        if (busy) return
+        val batch = shots
+        if (batch.isEmpty()) return
         watch?.cancel()
         watch = null
         watching = false
-        notice = "已取消等待截图，仍可点「保存这一页并核对」"
+        busy = true
+        scope.launch {
+            try {
+                var saved = 0
+                withContext(Dispatchers.IO) {
+                    batch.forEach { shot ->
+                        if (gate.onScreenshotCaptured(active, app.contentResolver, shot) != null) saved++
+                    }
+                }
+                shots = emptyList()
+                if (saved == 0) { notice = "截图没能入库，请重试"; return@launch }
+                notice = "已提交 $saved 张截图，开始核对"
+                watch = null
+                stop()
+                onSaved(id)
+            } catch (_: Exception) {
+                notice = "提交截图失败，请重试"
+            } finally { busy = false }
+        }
+    }
+
+    fun cancelShots() {
+        watch?.cancel()
+        watch = null
+        watching = false
+        val n = shots.size
+        shots = emptyList()
+        notice = if (n > 0) "已清空 $n 张截图" else "已停止收集截图"
     }
 
     private fun finishSave(id: String, saved: CaptureBundle?, onSaved: (String) -> Unit) {

@@ -93,7 +93,11 @@ fun DecisionApp(
         LaunchedEffect(tab, currentSessionEndedAt) {
             when (tab) {
                 MainTab.DECISIONS -> decisions.refreshSummary()
-                MainTab.MATERIALS -> materials.refreshVisible()
+                MainTab.MATERIALS -> {
+                    // 材料页每次从底部进来都落在「添加」：上次停在「清单」会让人以为点了添加却没跳。
+                    materials.selectSection(MaterialsSection.ADD)
+                    materials.refreshVisible()
+                }
                 MainTab.SESSION -> sessions.refreshHistory()
             }
         }

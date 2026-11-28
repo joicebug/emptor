@@ -63,7 +63,7 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
         if (allowed && sessionId != null) capture.start(sessionId, target.trim())
     }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        capture.watchScreenshot(onSaved)
+        capture.watchScreenshot()
     }
     Column(
         Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 12.dp),
@@ -119,16 +119,26 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
             EditAction("保存这一页并核对", { capture.save(onSaved) }, Modifier.fillMaxWidth(),
                 enabled = capture.frame != null && !capture.busy)
             EditAction("停止监听", capture::stop, Modifier.fillMaxWidth(), enabled = !capture.busy, secondary = true)
-            TextButton(onClick = {
-                if (capture.watching) capture.cancelWatch()
-                else if (SystemScreenshotObserver.hasFullImageAccess(context)) capture.watchScreenshot(onSaved)
-                else photos.launch(when {
-                    Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-                    Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
-                    else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-                })
-            }, Modifier.fillMaxWidth(), enabled = !capture.busy) {
-                Text(if (capture.watching) "取消等待截图" else "读不到结构？截一张图导入", color = EditPalette.Forest)
+            if (capture.shots.isNotEmpty()) {
+                CalmNote("已收到 ${capture.shots.size} 张截图", "截图先攒着不提交，一起核对才有对照。点下面的按钮一次性入库。")
+                EditAction("提交这 ${capture.shots.size} 张截图", { capture.submitShots(onSaved) },
+                    Modifier.fillMaxWidth(), enabled = !capture.busy)
+                EditAction("清空截图", capture::cancelShots, Modifier.fillMaxWidth(), enabled = !capture.busy, secondary = true)
+            } else {
+                EditAction(
+                    if (capture.watching) "停止收集截图" else "截图自动读取",
+                    {
+                        if (capture.watching) capture.cancelShots()
+                        else if (SystemScreenshotObserver.hasFullImageAccess(context)) capture.watchScreenshot()
+                        else photos.launch(when {
+                            Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+                            Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+                            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+                        })
+                    },
+                    Modifier.fillMaxWidth(), enabled = !capture.busy,
+                )
+                CalmMeta(if (capture.watching) "正在收图：截几张都行，回来点「停止收集截图」再提交。" else "读不到结构时用这个：截图会先攒起来，等你回来一起提交。")
             }
         }
         if (sessionId == null) CalmMeta("请先创建交易会话。")
