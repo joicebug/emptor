@@ -282,8 +282,15 @@ fun MaterialInputSection(
                     )
                     if (analysis.value?.phase == AnalysisPhase.MODEL_REQUIRED) {
                         EditAction("配置模型", onModelSettings, Modifier.fillMaxWidth())
-                    } else if (!readOnly && ((analysis.value?.pendingCount ?: 0) > 0 || analysis.value?.phase == AnalysisPhase.INCOMPLETE) && !busy) {
-                        EditAction("重新核对材料", onAnalyzePending, Modifier.fillMaxWidth())
+                    } else if (!readOnly && !busy && (materials.value.orEmpty().isNotEmpty() || (analysis.value?.pendingCount ?: 0) > 0)) {
+                        // 只要这轮会话里有材料就允许重跑：换了模型、改了提示词之后，用户需要一条不用
+                        // 「再传一份料」就能重算全链的路
+                        val pending = analysis.value?.pendingCount ?: 0
+                        EditAction(
+                            if (pending > 0) "重新核对材料（$pending 份待分析）" else "重新核对全部材料",
+                            onAnalyzePending,
+                            Modifier.fillMaxWidth(),
+                        )
                     }
                     val otherJobs = recentJobs.filterNot { it.jobId == job?.value?.jobId }
                     if (otherJobs.isNotEmpty()) {
