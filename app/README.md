@@ -108,6 +108,7 @@
 
 - **决策优先**：首屏先显示 D 返回的第一条确认点与可复制问法（未提供可选 suggestion 时只开放详情，不在 A 补写）；后续清单维持原顺序，超过 10 条默认总计显示前三条。空态、错误态、加载态分开；支持主动刷新摘要。
 - **材料输入**：按选图、剪贴板文字、系统分享三条入口重排；显式展示当前会话，只有正式 submitMaterials 返回任务号才提示“已受理”，不误称分析完成。
+- **读取页面只有一个开关**：不设「读屏 / 截图」二选一，默认走读屏（`A11Y_TREE`，带页面结构，能回到原文那一句）；监听中读不到结构时，页底给一条兜底链「读不到结构？截一张图导入」，走 OCR（`IMAGE`，只有文字）。**来源不在入口处选，在结果上标**：预览区写「来源：读屏抓取 · 页面结构」/「来源：截图识别 · OCR 文字」，材料清单按 `读屏抓取 · 页面结构 / 文字 · 粘贴或输入 / 截图 · 图片 · OCR 文字` 分组，材料详情走 `sourceLabel(kind)`。
 - **会话与详情**：会话开关按文档只做待接入入口，演示 Fixture 另列；详情先展示建议问法和最多三条原文依据，再呈现本地反馈操作。反馈动作只使用文档枚举。
 - **Dock 不变**：保留原有 BottomDock/LiquidGlass 文件、背景采样与动画，不改视觉 Token；只重排 Dock 内部各页面内容。
 
@@ -130,7 +131,7 @@
 | 决策首页 | `getSessionSummary(sessionId)` | 仅显示 D 给出的待确认顺序；`hasMore=true` 只显示返回的前三条，不虚构后续 |
 | 确认点详情与动作 | `getPointDetail(pointId)`、`recordAction(pointId, action)` | 可复制问法、最多三条出处，用户动作后同步刷新摘要 |
 | 原文定位与材料预览 | `getAnchorImage(materialId, box?)` | 有图时百分比高亮；TEXT 以 quote 文字定位；材料预览传 `box=null` |
-| 材料墙 | `getMaterials(sessionId)` | 显示当前会话材料与类型，点开有图材料可看完整截图 |
+| 材料墙 | `getMaterials(sessionId)` | 显示当前会话材料、类型与**来源标签**（读屏抓取 / 文字 / 截图·OCR），点开有图材料可看完整截图 |
 | 送料与进度 | `submitMaterials(sessionId, items)`、`getJobStatus(jobId)` | 图片 URI、分享或纯文本 SubmitItem；受理后轮询 QUEUED/RUNNING/DONE/FAILED |
 | 会话与读屏 | `createSession(title)`、`setScreenRead(sessionId, enabled)` | 会话由 D 生成；读屏默认关，无 C 服务时返回可见错误 |
 
