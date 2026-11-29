@@ -35,6 +35,7 @@ fun MaterialsRoute(
     onReadScreen: () -> Unit = onSession,
     onModelSettings: () -> Unit = onSession,
     sessionTitle: String? = null,
+    onSeparateSession: () -> Unit = onSession,
 ) {
     val state by model.ui.collectAsState()
     val sessionId by session.id.collectAsState()
@@ -97,6 +98,7 @@ fun MaterialsRoute(
                 },
                 onSelectSection = model::selectSection,
                 onOpenSession = onSession,
+                onSeparateSession = onSeparateSession,
                 onOpenMaterial = { material ->
                     model.loadMaterialImage(material)
                     onOpenMaterial(material.materialId)

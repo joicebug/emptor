@@ -183,6 +183,10 @@ fun DecisionApp(
                             SessionScreen.Permissions, navigator, sessions, materials::analyzeCaptured,
                             { decisions.refreshSummary(); materials.refreshMaterials() },
                         )
+                        AppPage.SessionNewProduct -> SessionSection(
+                            SessionScreen.NewProduct, navigator, sessions, materials::analyzeCaptured,
+                            { decisions.refreshSummary(); materials.refreshMaterials() },
+                        )
                         AppPage.SessionModel -> SessionSection(
                             SessionScreen.Model, navigator, sessions, materials::analyzeCaptured,
                             { decisions.refreshSummary(); materials.refreshMaterials() },
@@ -247,6 +251,7 @@ private fun DecisionSection(
     onMaterials = { nav.selectTab(MainTab.MATERIALS) },
     onSession = { nav.selectTab(MainTab.SESSION) },
     onModelSettings = nav::openSessionModel,
+    onSeparateSession = nav::openNewProductSession,
     onBack = { nav.back() },
     onRoot = { nav.selectTab(MainTab.DECISIONS) },
 )
@@ -270,6 +275,7 @@ private fun MaterialsSection(
     onRoot = { nav.selectTab(MainTab.MATERIALS) },
     onReadScreen = nav::openSessionPermissions,
     sessionTitle = sessionTitle,
+    onSeparateSession = nav::openNewProductSession,
 )
 
 @Composable

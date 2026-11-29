@@ -11,6 +11,7 @@ sealed interface AppPage {
     data object Evidence : AppPage
     data object SessionPermissions : AppPage
     data object SessionModel : AppPage
+    data object SessionNewProduct : AppPage
     data class Material(val id: String) : AppPage
 }
 
@@ -48,6 +49,11 @@ class AppNavigator {
     fun openSessionPermissions() {
         tab = MainTab.SESSION
         trail = listOf(AppPage.SessionPermissions)
+    }
+
+    fun openNewProductSession() {
+        tab = MainTab.SESSION
+        trail = listOf(AppPage.SessionNewProduct)
     }
 
     fun openSessionModel() {

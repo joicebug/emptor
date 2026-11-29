@@ -94,6 +94,20 @@ class DecisionNavigationTest {
     }
 
     @Test
+    fun separateProductOpensCreationWithoutChangingActiveSession() {
+        val active = ActiveSession()
+        active.activate("ses_original")
+        val nav = AppNavigator()
+        nav.openNewProductSession()
+        assertEquals(MainTab.SESSION, nav.tab)
+        assertEquals(AppPage.SessionNewProduct, nav.page)
+        assertEquals("ses_original", active.id.value)
+        assertTrue(nav.back())
+        assertEquals(AppPage.Root, nav.page)
+        assertEquals("ses_original", active.id.value)
+    }
+
+    @Test
     fun groupedEvidenceCanOpenFromDecisionRoot() {
         val nav = AppNavigator()
         nav.openEvidence()
