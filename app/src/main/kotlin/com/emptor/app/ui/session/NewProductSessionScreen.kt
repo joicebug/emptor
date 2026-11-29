@@ -32,7 +32,7 @@ internal fun NewProductSessionScreen(
     onCreated: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val originalSessionId = rememberSaveable { sessionId }
+    val originalSessionId = rememberSaveable { sessionId.orEmpty() }
     var title by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableStateOf(false) }
 
