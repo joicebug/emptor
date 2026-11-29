@@ -116,6 +116,18 @@ class DecisionViewModel(
         }
     }
 
+    suspend fun refreshForPull(pointId: String? = null, evidence: Boolean = false) {
+        when {
+            evidence -> {
+                mutableUi.value.anchor?.let { loadAnchor(it); anchorJob?.join() }
+            }
+            pointId != null -> {
+                if (!mutableUi.value.actionSubmitting) { loadPoint(pointId); detailJob?.join() }
+            }
+            else -> { refreshSummary(); summaryJob?.join() }
+        }
+    }
+
     fun loadPoint(pointId: String) {
         if (pointId.isBlank()) return
         val sessionId = activeSession.id.value ?: return

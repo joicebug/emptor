@@ -10,7 +10,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,7 +49,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -80,9 +79,11 @@ internal fun shouldOpenDrawer(
     widthPx: Float,
     velocityX: Float,
     velocityThresholdPx: Float,
+    startedOpen: Boolean = false,
 ): Boolean {
     if (abs(velocityX) > velocityThresholdPx) return velocityX > 0f
-    return (offsetPx + widthPx) / widthPx >= 0.50f
+    val threshold = if (startedOpen) .66f else .38f
+    return (offsetPx + widthPx) / widthPx >= threshold
 }
 
 internal fun canStartDrawerSwipe(
@@ -92,7 +93,16 @@ internal fun canStartDrawerSwipe(
     drawerWidthPx: Float,
 ): Boolean = startX >= 0f && startX <= if (visible) drawerWidthPx else collapsedWidthPx
 
-/** Drag updates only layer properties; a spring starts once on finger release. */
+internal enum class DrawerGestureIntent { WAIT, ACCEPT, REJECT }
+
+/** Resolve intent once, before competing scrollables consume horizontal movement. */
+internal fun drawerGestureIntent(dx: Float, dy: Float, slop: Float, visible: Boolean): DrawerGestureIntent {
+    if (abs(dy) >= slop && abs(dy) >= abs(dx)) return DrawerGestureIntent.REJECT
+    if (abs(dx) < slop || abs(dx) < abs(dy) * 1.25f) return DrawerGestureIntent.WAIT
+    return if (visible || dx > 0f) DrawerGestureIntent.ACCEPT else DrawerGestureIntent.REJECT
+}
+
+/** Drag updates only layer properties; an animation starts once on finger release. */
 internal class FeatureDrawerMotion(
     private val drawerWidthPx: Float,
     private val scope: CoroutineScope,
@@ -102,10 +112,13 @@ internal class FeatureDrawerMotion(
     var visible by mutableStateOf(false)
         private set
     private var settleJob: Job? = null
+    private var dragStartedOpen = false
+    val progress: Float get() = ((offsetPx + drawerWidthPx) / drawerWidthPx).coerceIn(0f, 1f)
 
     fun startDrag() {
         settleJob?.cancel()
         settleJob = null
+        dragStartedOpen = progress >= .5f
         visible = true
     }
 
@@ -114,7 +127,7 @@ internal class FeatureDrawerMotion(
     }
 
     fun endDrag(velocityX: Float, velocityThresholdPx: Float) {
-        settle(shouldOpenDrawer(offsetPx, drawerWidthPx, velocityX, velocityThresholdPx))
+        settle(shouldOpenDrawer(offsetPx, drawerWidthPx, velocityX, velocityThresholdPx, dragStartedOpen))
     }
 
     fun open() = settle(true)
@@ -129,7 +142,7 @@ internal class FeatureDrawerMotion(
                 targetValue = target,
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium,
+                    stiffness = 900f,
                 ),
             ) { offsetPx = value }
             offsetPx = target
@@ -143,6 +156,7 @@ internal class FeatureDrawerMotion(
  * The whole screen (including the Dock) becomes the foreground card.
  */
 val LocalOpenFeatureDrawer = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> { {} }
+internal val LocalFeatureDrawerVisible = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 internal data class DrawerDepth(val translation: Float, val scale: Float, val rotation: Float)
 internal fun drawerDepth(progress: Float): DrawerDepth {
@@ -163,47 +177,56 @@ fun FullScreenFeatureDrawer(
         val widthPx = with(LocalDensity.current) { maxWidth.toPx() }.coerceAtLeast(1f)
         val density = LocalDensity.current
         val swipeEdgePx = with(density) { 76.dp.toPx() }
-        val velocityThresholdPx = with(density) { 850.dp.toPx() }
+        val velocityThresholdPx = with(density) { 650.dp.toPx() }
         val scope = rememberCoroutineScope()
         val motion = remember(widthPx, scope) { FeatureDrawerMotion(widthPx, scope) }
-        val progress = ((motion.offsetPx + widthPx) / widthPx).coerceIn(0f, 1f)
-        val depth = drawerDepth(progress)
+        val cardShape = remember { RoundedCornerShape(22.dp) }
         BackHandler(enabled = motion.visible) { motion.close() }
 
         Box(Modifier.fillMaxSize().pointerInput(motion, swipeEdgePx, velocityThresholdPx) {
             awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                if (!canStartDrawerSwipe(motion.visible, down.position.x, swipeEdgePx, widthPx))
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val wasVisible = motion.visible
+                if (!canStartDrawerSwipe(wasVisible, down.position.x, swipeEdgePx, widthPx))
                     return@awaitEachGesture
                 val tracker = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
+                val slop = viewConfiguration.touchSlop * .65f
                 var accepted = false
-                val first = awaitHorizontalTouchSlopOrCancellation(down.id) { change, excess ->
-                    if (motion.visible || excess > 0f) {
-                        motion.startDrag()
-                        motion.dragBy(excess)
-                        tracker.addPosition(change.uptimeMillis, change.position)
-                        change.consume()
-                        accepted = true
-                    }
-                } ?: return@awaitEachGesture
-                if (!accepted) return@awaitEachGesture
-                var trackedId = first.id
                 var released = false
-                while (true) {
-                    val event = awaitPointerEvent()
-                    val change = event.changes.firstOrNull { it.id == trackedId }
-                        ?: event.changes.firstOrNull { it.pressed } ?: break
-                    if (!change.pressed) {
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (event.changes.count { it.pressed } > 1) break
                         tracker.addPosition(change.uptimeMillis, change.position)
-                        released = true
-                        break
+                        if (!change.pressed) {
+                            released = true
+                            if (accepted) change.consume()
+                            break
+                        }
+                        if (!accepted) {
+                            if (change.isConsumed) break
+                            val total = change.position - down.position
+                            when (drawerGestureIntent(total.x, total.y, slop, wasVisible)) {
+                                DrawerGestureIntent.WAIT -> continue
+                                DrawerGestureIntent.REJECT -> break
+                                DrawerGestureIntent.ACCEPT -> {
+                                    motion.startDrag()
+                                    accepted = true
+                                    motion.dragBy(total.x)
+                                }
+                            }
+                        } else {
+                            motion.dragBy(change.positionChange().x)
+                        }
+                        change.consume()
                     }
-                    trackedId = change.id
-                    val dx = change.positionChange().x
-                    if (dx != 0f) { motion.dragBy(dx); change.consume() }
-                    tracker.addPosition(change.uptimeMillis, change.position)
+                } finally {
+                    if (accepted) {
+                        if (released) motion.endDrag(tracker.calculateVelocity().x, velocityThresholdPx)
+                        else if (wasVisible) motion.open() else motion.close()
+                    }
                 }
-                motion.endDrag(if (released) tracker.calculateVelocity().x else 0f, velocityThresholdPx)
             }
         }) {
             if (motion.visible) {
@@ -213,6 +236,7 @@ fun FullScreenFeatureDrawer(
                         Modifier.fillMaxHeight().fillMaxWidth(.78f)
                             .statusBarsPadding().navigationBarsPadding()
                             .graphicsLayer {
+                                val progress = motion.progress
                                 alpha = progress
                                 translationX = -widthPx * .10f * (1f - progress)
                             }
@@ -251,8 +275,9 @@ fun FullScreenFeatureDrawer(
                     }
                 }
             }
-            val cardShape = RoundedCornerShape((26f * progress).dp)
             Box(Modifier.fillMaxSize().graphicsLayer {
+                val progress = motion.progress
+                val depth = drawerDepth(progress)
                 translationX = widthPx * depth.translation
                 scaleX = depth.scale
                 scaleY = depth.scale
@@ -261,10 +286,13 @@ fun FullScreenFeatureDrawer(
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, .5f)
                 shape = cardShape
                 clip = progress > 0f
-                shadowElevation = with(density) { (24f * progress).dp.toPx() }
+                shadowElevation = with(density) { (8f * progress).dp.toPx() }
             }.background(Color.White)) {
                 Box(Modifier.fillMaxSize().then(if (motion.visible) Modifier.clearAndSetSemantics {} else Modifier)) {
-                    androidx.compose.runtime.CompositionLocalProvider(LocalOpenFeatureDrawer provides motion::open) {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        LocalOpenFeatureDrawer provides motion::open,
+                        LocalFeatureDrawerVisible provides motion.visible,
+                    ) {
                         content()
                     }
                 }

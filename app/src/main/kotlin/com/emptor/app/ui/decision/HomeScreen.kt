@@ -31,6 +31,8 @@ import com.emptor.app.ui.components.EditEyebrow
 import com.emptor.app.ui.components.EditHeadline
 import com.emptor.app.ui.components.EditPalette
 import com.emptor.app.ui.components.EditCard
+import com.emptor.app.ui.components.MultiProductNotice
+import com.emptor.app.ui.components.shouldSuggestSeparateSessions
 import com.emptor.app.ui.theme.severityLabel
 import com.emptor.engine.api.SessionSummary
 import com.emptor.engine.api.ConfirmPoint
@@ -58,6 +60,7 @@ fun HomeScreen(
     onCopySuggestion: (String) -> Unit = {},
     analysisState: DataState<AnalysisStatus> = DataState(UiStatus.EMPTY),
     onModelSettings: () -> Unit = onOpenSession,
+    onSeparateSession: () -> Unit = onOpenSession,
 ) {
     LaunchedEffect(section) { listState.scrollToItem(0) }
     val summary = summaryState.value
@@ -87,6 +90,12 @@ fun HomeScreen(
         } else {
         val phase = analysisState.value?.phase
         if (analysisState.value?.ended == true) item { CalmMeta("历史交易 · 只读") }
+        if (section in listOf(DecisionSection.OVERVIEW, DecisionSection.CHECKLIST) && analysisState.status == UiStatus.READY) {
+            val count = analysisState.value?.materialCount ?: 0
+            if (shouldSuggestSeparateSessions(count)) {
+                item { MultiProductNotice(count, onSeparateSession) }
+            }
+        }
         if (analysisState.status == UiStatus.ERROR || phase in listOf(AnalysisPhase.MODEL_REQUIRED, AnalysisPhase.INCOMPLETE, AnalysisPhase.PROCESSING)) {
             item {
                 when (phase) {

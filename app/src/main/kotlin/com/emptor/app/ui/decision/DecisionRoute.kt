@@ -37,6 +37,7 @@ fun DecisionRoute(
     onBack: () -> Unit,
     onRoot: () -> Unit,
     onModelSettings: () -> Unit = onSession,
+    onSeparateSession: () -> Unit = onSession,
 ) {
     val ui by model.ui.collectAsState()
     val sessionId by session.id.collectAsState()
@@ -74,6 +75,7 @@ fun DecisionRoute(
                 onRetry = model::refreshSummary,
                 onAddMaterial = onMaterials,
                 onOpenSession = onSession,
+                onSeparateSession = onSeparateSession,
                 listState = listState,
                 pointsState = ui.points,
                 onOpenAnchor = { anchor -> model.loadAnchor(anchor); onOpenEvidence() },

@@ -22,6 +22,7 @@ sealed interface SessionScreen {
     data object Overview : SessionScreen
     data object Permissions : SessionScreen
     data object Model : SessionScreen
+    data object NewProduct : SessionScreen
 }
 
 @Composable
@@ -69,6 +70,14 @@ fun SessionRoute(
             screenReadNotice = state.screenReadNotice,
             canToggle = state.sessionId != null,
             onToggle = model::toggleScreenRead,
+            onBack = onBack,
+        )
+        SessionScreen.NewProduct -> NewProductSessionScreen(
+            sessionId = state.sessionId,
+            changing = state.changing,
+            notice = state.sessionNotice,
+            onCreate = model::createSession,
+            onCreated = onMaterials,
             onBack = onBack,
         )
         SessionScreen.Model -> Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
