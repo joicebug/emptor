@@ -75,6 +75,11 @@ class SessionViewModel(
         }
     }
 
+    suspend fun refreshForPull() {
+        refreshHistory()
+        historyJob?.join()
+    }
+
     fun selectSession(id: String) {
         if (mutableUi.value.changing || mutableUi.value.history.value.orEmpty().none { it.sessionId == id }) return
         journal.saveSession(id)

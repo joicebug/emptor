@@ -38,6 +38,7 @@ import com.emptor.app.ui.materials.MaterialsSection
 import com.emptor.app.ui.components.FeatureNavItem
 import com.emptor.app.ui.components.FeatureSidebar
 import com.emptor.app.ui.components.FullScreenFeatureDrawer
+import com.emptor.app.ui.components.LocalFeatureDrawerVisible
 import com.emptor.app.ui.materials.MaterialsRoute
 import com.emptor.app.ui.materials.MaterialsScreen
 import com.emptor.app.ui.materials.MaterialsViewModel
@@ -76,11 +77,22 @@ fun DecisionApp(
         val backdropLayer = rememberGraphicsLayer()
         var contentOriginInRoot by remember { mutableStateOf(Offset.Zero) }
         val (capturing, scrollCapture) = rememberScrollAwareCapture()
-        val pullLogoState = rememberPullLogoState()
-        val logoHeightPx = with(LocalDensity.current) { 92.dp.toPx() }
+        val logoHeightPx = with(LocalDensity.current) { 108.dp.toPx() }
         val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         val page = navigator.page
         val tab = navigator.tab
+        val pullLogoState = rememberPullLogoState {
+            when (val destination = page) {
+                is AppPage.Point -> decisions.refreshForPull(pointId = destination.id)
+                AppPage.Evidence -> decisions.refreshForPull(evidence = true)
+                is AppPage.Material -> materials.refreshForPull(materialId = destination.id)
+                else -> when (tab) {
+                    MainTab.DECISIONS -> decisions.refreshForPull()
+                    MainTab.MATERIALS -> materials.refreshForPull()
+                    MainTab.SESSION -> sessions.refreshForPull()
+                }
+            }
+        }
         val decisionUi by decisions.ui.collectAsState()
         val materialUi by materials.ui.collectAsState()
         val sessionUi by sessions.ui.collectAsState()
@@ -125,7 +137,7 @@ fun DecisionApp(
             }
         }
 
-        LaunchedEffect(tab, page) { pullLogoState.reset() }
+        LaunchedEffect(tab, page, selectedSection) { pullLogoState.reset() }
         FullScreenFeatureDrawer(
             feature = tab.label,
             items = menuItems,
@@ -142,6 +154,7 @@ fun DecisionApp(
                 }
             },
         ) {
+        val drawerVisible = LocalFeatureDrawerVisible.current
         Scaffold(
             modifier = Modifier.fillMaxSize().imePadding(),
             containerColor = Mono.Paper,
@@ -150,7 +163,7 @@ fun DecisionApp(
                 if (!keyboardVisible) BottomDock(
                     selected = tab,
                     onSelect = navigator::selectTab,
-                    backdrop = if (glassActive) backdropLayer else null,
+                    backdrop = if (glassActive && !drawerVisible) backdropLayer else null,
                     backdropOriginInRoot = contentOriginInRoot,
                 )
             },
@@ -163,8 +176,8 @@ fun DecisionApp(
                     .releasePullLogoOnPointerUp(pullLogoState)
                     .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())
                     .statusBarsPadding()
-                    .trackRootPosition { contentOriginInRoot = it }
-                    .captureBackdrop(if (glassActive) backdropLayer else null, capturing)
+                    .trackRootPosition { if (!drawerVisible) contentOriginInRoot = it }
+                    .captureBackdrop(if (glassActive) backdropLayer else null) { !drawerVisible && capturing() }
                     .background(Mono.Paper),
             ) {
                 PullLogoOverlay(pullLogoState, logoHeightPx) {

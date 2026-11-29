@@ -12,6 +12,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.material3.CircularProgressIndicator
+import com.emptor.app.ui.components.EditPalette
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -41,6 +50,7 @@ import kotlinx.coroutines.launch
 internal class PullLogoState(
     private val maxPullPx: Float,
     private val scope: CoroutineScope,
+    private val onRefresh: suspend () -> Unit = {},
 ) {
     companion object {
         private const val RESISTANCE = 0.55f
@@ -49,10 +59,14 @@ internal class PullLogoState(
     var pulledPx by mutableFloatStateOf(0f)
         private set
 
+    var refreshing by mutableStateOf(false)
+        private set
+    val armed by derivedStateOf { pulledPx >= maxPullPx * .76f }
     private var settleJob: Job? = null
 
     val nestedConnection: NestedScrollConnection = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            if (refreshing) return Offset.Zero
             // Reversing drag closes the gap progressively, not with an abrupt jump.
             if (source != NestedScrollSource.UserInput || available.y >= 0f || pulledPx <= 0f) {
                 return Offset.Zero
@@ -68,7 +82,7 @@ internal class PullLogoState(
             available: Offset,
             source: NestedScrollSource,
         ): Offset {
-            if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+            if (refreshing || source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
             stopSettle()
             pulledPx = (pulledPx + available.y * RESISTANCE).coerceAtMost(maxPullPx)
             // Keep platform overscroll from simultaneously stretching the page.
@@ -87,10 +101,20 @@ internal class PullLogoState(
     }
 
     fun release() {
-        if (pulledPx <= 0f || settleJob?.isActive == true) return
-        val start = pulledPx
+        if (pulledPx <= 0f || refreshing || settleJob?.isActive == true) return
+        val trigger = armed
+        if (trigger) refreshing = true
         settleJob = scope.launch {
-            Animatable(start).animateTo(
+            if (trigger) {
+                pulledPx = maxPullPx
+                try {
+                    onRefresh()
+                    delay(250)
+                } finally {
+                    refreshing = false
+                }
+            }
+            Animatable(pulledPx).animateTo(
                 targetValue = 0f,
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioNoBouncy,
@@ -106,15 +130,17 @@ internal class PullLogoState(
     /** Navigation changes must not carry a half-visible logo to another page. */
     fun reset() {
         stopSettle()
+        refreshing = false
         pulledPx = 0f
     }
 }
 
 @Composable
-internal fun rememberPullLogoState(): PullLogoState {
-    val maxPullPx = with(LocalDensity.current) { 92.dp.toPx() }
+internal fun rememberPullLogoState(onRefresh: suspend () -> Unit): PullLogoState {
+    val maxPullPx = with(LocalDensity.current) { 108.dp.toPx() }
     val scope = rememberCoroutineScope()
-    return remember(maxPullPx, scope) { PullLogoState(maxPullPx, scope) }
+    val refresh by rememberUpdatedState(onRefresh)
+    return remember(maxPullPx, scope) { PullLogoState(maxPullPx, scope) { refresh() } }
 }
 
 /** Observe finger-up without consuming touch events from nested scrollables. */
@@ -141,19 +167,27 @@ internal fun PullLogoOverlay(
     content: @Composable () -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
-        Image(
-            painter = painterResource(R.drawable.emptor_logo),
-            contentDescription = null, // Decorative, invisible when not pulling.
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .size(66.dp)
-                .graphicsLayer {
-                    val progress = (state.pulledPx / maxHeightPx).coerceIn(0f, 1f)
-                    alpha = progress
-                    translationY = -28.dp.toPx() * (1f - progress)
-                },
-            contentScale = ContentScale.Fit,
-        )
+        Column(
+            modifier = Modifier.align(Alignment.TopCenter).graphicsLayer {
+                val progress = (state.pulledPx / maxHeightPx).coerceIn(0f, 1f)
+                alpha = progress
+                translationY = -28.dp.toPx() * (1f - progress)
+            },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
+                Image(painterResource(R.drawable.emptor_logo), contentDescription = null,
+                    modifier = Modifier.size(48.dp), contentScale = ContentScale.Fit)
+                if (state.refreshing) CircularProgressIndicator(
+                    modifier = Modifier.size(56.dp), color = EditPalette.Forest, strokeWidth = 2.dp,
+                )
+            }
+            Text(
+                if (state.refreshing) "正在刷新…" else if (state.armed) "松手刷新" else "继续下拉刷新",
+                color = EditPalette.Subtext,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
         Box(
             modifier = Modifier.fillMaxSize().graphicsLayer {
                 translationY = state.pulledPx

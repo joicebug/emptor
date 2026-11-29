@@ -195,6 +195,18 @@ class MaterialsViewModel(
         activeSession.id.value?.let(::restoreJobs)
     }
 
+    suspend fun refreshForPull(materialId: String? = null) {
+        refreshVisible()
+        materialsJob?.join()
+        restoreJob?.join()
+        if (materialId != null) {
+            mutableUi.value.materials.value.orEmpty().firstOrNull { it.materialId == materialId }?.let {
+                loadMaterialImage(it)
+                imageJob?.join()
+            }
+        }
+    }
+
     private fun restoreJobs(sessionId: String) {
         restoreJob?.cancel()
         restoreJob = viewModelScope.launch {

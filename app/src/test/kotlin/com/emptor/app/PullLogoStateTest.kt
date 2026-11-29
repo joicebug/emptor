@@ -49,6 +49,31 @@ class PullLogoStateTest {
     }
 
     @Test
+    fun thresholdArmsRefreshAndRepeatedReleaseDoesNotTriggerTwice() = runTest {
+        val springScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        var calls = 0
+        try {
+            val state = PullLogoState(92f, springScope) { calls++ }
+            val connection = state.nestedConnection
+            connection.onPostScroll(Offset.Zero, Offset(0f, 100f), NestedScrollSource.UserInput)
+            assertTrue(!state.armed)
+            connection.onPostScroll(Offset.Zero, Offset(0f, 50f), NestedScrollSource.UserInput)
+            assertTrue(state.armed)
+            state.release()
+            state.release()
+            connection.onPostFling(Velocity.Zero, Velocity.Zero)
+            assertTrue(state.refreshing)
+            testScheduler.runCurrent()
+            assertEquals(1, calls)
+            state.reset()
+            assertTrue(!state.refreshing)
+            assertEquals(0f, state.pulledPx, .001f)
+        } finally {
+            springScope.cancel()
+        }
+    }
+
+    @Test
     fun releaseDoesNotSnapInstantlyButNavigationResetHidesImmediately() = runTest {
         // Keep the spring in a separate lazy scope to assert its initial state
         // without requiring a Compose frame clock in a local JVM unit test.

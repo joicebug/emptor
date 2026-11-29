@@ -48,6 +48,20 @@ class FeatureDrawerGestureTest {
         assertFalse(shouldOpenDrawer(-20f, 300f, -1100f, 800f))
     }
 
+    @Test fun earlyDirectionLockRejectsVerticalAndWrongWayGestures() {
+        val wait = com.emptor.app.ui.components.DrawerGestureIntent.WAIT
+        val accept = com.emptor.app.ui.components.DrawerGestureIntent.ACCEPT
+        val reject = com.emptor.app.ui.components.DrawerGestureIntent.REJECT
+        assertEquals(wait, com.emptor.app.ui.components.drawerGestureIntent(2f, 1f, 8f, false))
+        assertEquals(reject, com.emptor.app.ui.components.drawerGestureIntent(5f, 12f, 8f, false))
+        assertEquals(accept, com.emptor.app.ui.components.drawerGestureIntent(12f, 3f, 8f, false))
+        assertEquals(reject, com.emptor.app.ui.components.drawerGestureIntent(-12f, 3f, 8f, false))
+        assertEquals(accept, com.emptor.app.ui.components.drawerGestureIntent(-12f, 3f, 8f, true))
+        assertTrue(shouldOpenDrawer(-180f, 300f, 0f, 650f))
+        assertFalse(shouldOpenDrawer(-120f, 300f, 0f, 650f, startedOpen = true))
+        assertTrue(shouldOpenDrawer(-45f, 300f, 0f, 650f, startedOpen = true))
+    }
+
     @Test fun swipeRegionDoesNotStealCentralPageGestures() {
         assertTrue(canStartDrawerSwipe(false, 50f, 76f, 320f))
         assertTrue(canStartDrawerSwipe(false, 76f, 76f, 320f))
