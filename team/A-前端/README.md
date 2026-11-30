@@ -72,8 +72,15 @@
 - **第 2 层 · 会话详情 = 商品目录**：第一行固定「横向对照」（少于 2 个商品时灰掉）；中间每个商品一行「18 份材料 · 2 件待确认」；最后一行「未归类 · 3 份 · 不参与核对」。数据用 `listGroups()` 的 `materialCount` / `pendingCount`。
 - **第 3 层 · 商品详情**：`‹ 返回` + 商品名 + 「18 份材料 · 2 件待确认」；页内三小节「待确认 / 材料 / 原文依据」，**去掉左侧分区栏**；材料行「修改归属」调 `setMaterialGroup`，保存后本页与目录数字刷新。
 - **横向对照页**：复用 `ProductComparison`，六维 × 商品，缺项「—（没写）」且点得进该商品的确认点；**不排序、不标红、不给推荐**。
-- **Tab 与删除项**：只留「决策」（首页会话目录）与「会话」（读屏开关 / 模型设置）；删「材料」Tab；删 `MultiProductNotice`（系统已经分好，再劝用户手动分会话是自相矛盾）。
-- 新增导航页：`SessionDetail(sessionId)`、`ProductDetail(sessionId, groupKey)`、`Comparison(sessionId)`；`AppPage.Material(id)` 保留给原文跳转用。
+- **Tab 与删除项**：底部两个 Tab——**核对**（= 分层审阅台，即下面三层）与**我的**（我的材料归档 / 数据与隐私 / 采集设置 / 模型设置 / 关于）；删原「决策 / 材料 / 会话」三 Tab；删 `MultiProductNotice`（系统已经分好，再劝用户手动分会话是自相矛盾）。
+- **我的区硬边界**：只做设置与归档，**不放任何业务动作**（不处理确认点、不改归属、不新建交易）；「我的材料」只读，改归属回商品详情。
+- **投料与采集的入口矩阵**（别做错，容易串组）：
+  | 动作 | 会话级 | 商品级 |
+  |---|---|---|
+  | 投料（选图/粘贴/分享） | 「新建交易」→ 交分组器 | 「补充材料」→ 直接归该组，不跑分组 |
+  | 持续采集（读屏） | 「开始监听」在第 2 层顶部 | **不允许**（连续流会串组） |
+  | 单次抓屏 | 允许 | 「抓一张当前页面」→ 归该组 |
+- 新增导航页：`SessionDetail(sessionId)`、`ProductDetail(sessionId, groupKey)`、`Comparison(sessionId)`、`Mine`（我的）；`AppPage.Material(id)` 保留给原文跳转用。
 - 正确率兜底：宁可在界面上显示「2 个商品 + 3 份未归类」，也不显示一个假组。
 
 接口：`listSessions`（`groupCount` / `pendingCount`）/ `listGroups`（`materialCount` / `pendingCount`）/ `setMaterialGroup` / `getGroupTable`；`MaterialInfo` 已加 `title` / `groupKey`。完整字段见 [`contracts/README.md`](../../contracts/README.md) §10；流程见 [`docs/plan/多商品分组与横向对照_功能流程_20261130.md`](../../docs/plan/多商品分组与横向对照_功能流程_20261130.md) §3–§4。
