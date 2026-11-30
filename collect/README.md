@@ -18,9 +18,9 @@ C 把用户选定或授权采集的商品页面、沟通原文和付款材料交
 |---|---|
 | `USER_SHARE` | `writeImage` 或 `writeText` 可接收已授权的单份材料。正式 App 的系统分享继续走 A 的 `ACTION_SEND` → D 的 `submitMaterials`。 |
 | `USER_PASTE` | `writeText` 接收用户主动提供的原文。正式 App 的粘贴入口由 A 送 D。 |
-| `USER_CAPTURE` | `writeImage` 接收手动截图 URI，也可由试用版在用户开启 MediaStore 监听后接收下一张系统截图。 |
-| `AUTO_OBSERVE` | `ScreenCaptureService.onTreeCaptured` 接收节点树。 |
-| `AUTO_CAPTURE` | `writeImage` 接收用户单独授权的截屏结果。 |
+| `USER_CAPTURE` | 手动保存的读屏树和截图；试用版也可在用户开启 MediaStore 监听后接收下一张系统截图。 |
+| `AUTO_OBSERVE` | 自动读屏的节点树，由自动采集宿主显式传入。 |
+| `AUTO_CAPTURE` | 契约保留值，MVP 不产生此类材料（P8）。 |
 
 ## 读屏开关
 
@@ -72,3 +72,5 @@ python tools/check_contracts.py
 ```
 
 单元测试使用假节点树、虚构聊天文本和测试图片验证写盘与采集边界。上一版原型（非本分支）曾在华为 Mate 70 Pro+ 上读到部分淘宝商品详情文本，并验证一次手动停止。当前版本的真机联调需另行验证。
+
+P45：Chrome 只有一个有内容的 WebView 时，仅保留该子树；已识别的京东价格页过滤 `m_common_tip` 和 `m_common_header`，并去除文本与坐标完全相同的同级叶节点。无 WebView、多个 WebView 或其他应用沿用原树；其他平台的推广内容仍需样本验证。P46：手动和自动读屏分别记录 `USER_CAPTURE` 和 `AUTO_OBSERVE`。P48：试用版应用和无障碍服务标注「调试」，正式版名称不变；演示设备仍需卸载试用版。

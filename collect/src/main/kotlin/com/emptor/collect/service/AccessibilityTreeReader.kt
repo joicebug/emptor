@@ -24,7 +24,7 @@ class AccessibilityTreeReader(
         if (screen.isEmpty) return null
         val node = visit(root, 0, isActive) ?: return null
         if (skipPasswordWindows && containsPassword) return null
-        return CaptureTree(node, truncated)
+        return CaptureTree(filterBrowserTree(sourceApp, node), truncated)
     }
 
     @Suppress("DEPRECATION")
