@@ -9,9 +9,9 @@ import java.io.File
  * 一个商品组：`group_key` 稳定、`title` 是给用户看的组名、`source` 记 AUTO/MANUAL。
  *
  * 存在 `<materialsDir>/materials/<session_id>/groups.json`，和材料索引同目录。
- * 分组器每次重算都会整表重写，但保留用户手动改过的组（见 ProductGrouper）。
+ * 分组器每次重算都会整表重写，但保留用户手动改过的组（见 GroupRecorder）。
  */
-data class ProductGroup(
+data class GroupRecord(
     val groupKey: String,
     val title: String,
     val createdAt: Long = 0L,
@@ -26,24 +26,24 @@ data class ProductGroup(
 /** 会话级商品组表的读写；文件坏了按空表处理（重算会补）。 */
 class GroupStore(private val materialsDir: File) {
 
-    fun load(sessionId: String): List<ProductGroup> {
+    fun load(sessionId: String): List<GroupRecord> {
         val file = file(sessionId)
         if (!file.isFile) return emptyList()
         return runCatching {
             val array = JSONObject(file.readText()).optJSONArray("groups") ?: JSONArray()
             (0 until array.length()).map { i ->
                 val row = array.getJSONObject(i)
-                ProductGroup(
+                GroupRecord(
                     groupKey = row.optString("group_key"),
                     title = row.optString("title"),
                     createdAt = row.optLong("created_at"),
-                    source = row.optString("source").ifEmpty { ProductGroup.SOURCE_AUTO },
+                    source = row.optString("source").ifEmpty { GroupRecord.SOURCE_AUTO },
                 )
             }.filter { it.groupKey.isNotEmpty() }
         }.getOrDefault(emptyList())
     }
 
-    fun save(sessionId: String, groups: List<ProductGroup>) {
+    fun save(sessionId: String, groups: List<GroupRecord>) {
         val file = file(sessionId)
         file.parentFile?.mkdirs()
         val array = JSONArray()
@@ -66,7 +66,7 @@ class GroupStore(private val materialsDir: File) {
     }
 
     /** 下一个可用组号：`g_0001` 起步，跳过已有 key（用户手动建过也不会撞）。 */
-    fun nextKey(existing: Collection<ProductGroup>): String {
+    fun nextKey(existing: Collection<GroupRecord>): String {
         val used = existing.map { it.groupKey }.toHashSet()
         var n = existing.size + 1
         while ("g_${n.toString().padStart(4, '0')}" in used) n++

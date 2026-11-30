@@ -151,6 +151,7 @@ class ConfirmPointsStore(private val materialsDir: File) {
             suggestion = o.optString("suggestion", ""),
             status = o.optString("status", STATUS_PENDING),
             anchors = anchors,
+            groupKey = o.optString("group_key").takeIf { it.isNotEmpty() },
         )
     }
 
@@ -169,6 +170,7 @@ internal fun ConfirmedPoint.toJson(): JSONObject = JSONObject().apply {
     put("severity", severity)
     put("suggestion", suggestion)
     put("status", status)
+    put("group_key", groupKey ?: "")
     put(
         "anchors",
         JSONArray(

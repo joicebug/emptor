@@ -7,7 +7,7 @@ import com.emptor.engine.store.SOURCE_MANUAL
 
 /** 一次归组的结果：写回后的组表、已归组材料的归属、未归类份数、真实改动份数。 */
 data class GroupAssignment(
-    val groups: List<ProductGroup>,
+    val groups: List<GroupRecord>,
     val materialGroups: Map<String, String>,
     val ungrouped: Int,
     val changed: Int,
@@ -45,11 +45,11 @@ class ProductGrouper(
                 val manualKey = row.productKey
                 current = manualKey
                 if (!known.containsKey(manualKey)) {
-                    known[manualKey] = ProductGroup(
+                    known[manualKey] = GroupRecord(
                         groupKey = manualKey,
                         title = title?.take(24) ?: "商品",
                         createdAt = row.capturedAt,
-                        source = ProductGroup.SOURCE_MANUAL,
+                        source = GroupRecord.SOURCE_MANUAL,
                     )
                 }
                 assignments[row.materialId] = manualKey
@@ -70,11 +70,11 @@ class ProductGrouper(
                 assignments[row.materialId] = null
             } else {
                 val key = groups.nextKey(known.values)
-                known[key] = ProductGroup(
+                known[key] = GroupRecord(
                     groupKey = key,
                     title = title.take(24),
                     createdAt = row.capturedAt,
-                    source = ProductGroup.SOURCE_AUTO,
+                    source = GroupRecord.SOURCE_AUTO,
                 )
                 current = key
                 assignments[row.materialId] = key
@@ -85,7 +85,7 @@ class ProductGrouper(
         val changed = materials.setProductGroups(sessionId, assignments, SOURCE_AUTO)
         // 重算后没有材料引用的 AUTO 组要清掉；MANUAL 组即使暂时没材料也留着（用户手动建的）。
         val used = assignments.values.filterNotNull().toSet()
-        known.entries.removeAll { it.value.groupKey !in used && it.value.source == ProductGroup.SOURCE_AUTO }
+        known.entries.removeAll { it.value.groupKey !in used && it.value.source == GroupRecord.SOURCE_AUTO }
         val ordered = known.values.sortedBy { it.groupKey }
         groups.save(sessionId, ordered)
         return GroupAssignment(

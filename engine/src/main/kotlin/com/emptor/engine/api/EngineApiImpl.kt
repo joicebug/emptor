@@ -1,11 +1,16 @@
 package com.emptor.engine.api
 
+import com.emptor.engine.analyze.PointsDoc
+import com.emptor.engine.group.CrossGroupTable
+import com.emptor.engine.group.GroupRecord
+import com.emptor.engine.group.GroupStore
 import com.emptor.engine.store.EngineFailure
 import com.emptor.engine.store.ErrorCode
 import com.emptor.engine.store.Job
 import com.emptor.engine.store.JobStore
 import com.emptor.engine.store.Material
 import com.emptor.engine.store.MaterialStore
+import com.emptor.engine.store.SOURCE_MANUAL
 import com.emptor.engine.store.SessionStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +67,11 @@ class EngineApiImpl(
     private val materials = materialStore ?: MaterialStore(rootDir, sessions::exists)
     private val jobs = JobStore(rootDir)
 
+    /** 商品组表：`materials/<session>/groups.json`。 */
+    private val groups = GroupStore(rootDir)
+
+    private val groupTable = CrossGroupTable(materials, groups, ::loadPoints)
+
     /** 出站是遮过的，A 要看原文：引用在归 A 的那一层回填（P35）。 */
     private val restorer = com.emptor.engine.privacy.QuoteRestorer(rootDir)
 
@@ -82,6 +92,7 @@ class EngineApiImpl(
                 quote = restorer.restore(sessionId, it.materialId, it.quote),
             )
         },
+        groupKey = groupKey,
     )
 
     /**
@@ -103,7 +114,17 @@ class EngineApiImpl(
     }
 
     override fun listSessions(): EngineResult<List<SessionInfo>> = guard {
-        sessions.all().asReversed().map { SessionInfo(it.sessionId, it.title, it.createdAt, it.endedAt) }
+        sessions.all().asReversed().map { session ->
+            val rows = materials.bySession(session.sessionId)
+            SessionInfo(
+                sessionId = session.sessionId,
+                title = session.title,
+                createdAt = session.createdAt,
+                endedAt = session.endedAt,
+                groupCount = rows.mapNotNull { it.productKey }.distinct().size,
+                pendingCount = pendingCountOf(session.sessionId),
+            )
+        }
     }
 
     @Synchronized
@@ -158,8 +179,91 @@ class EngineApiImpl(
                 capturedAt = it.capturedAt,
                 seq = it.seq,
                 state = it.state,
+                title = materials.titleOf(it),
+                groupKey = it.productKey,
             )
         }
+    }
+
+    // ---- 商品组 ----
+
+    override fun listGroups(sessionId: String): EngineResult<List<ProductGroup>> = guard {
+        requireSession(sessionId)
+        listGroupsOf(sessionId)
+    }
+
+    override fun setMaterialGroup(
+        sessionId: String,
+        materialIds: List<String>,
+        groupKey: String?,
+    ): EngineResult<List<ProductGroup>> = guard {
+        requireSession(sessionId)
+        if (materialIds.isEmpty()) return@guard listGroupsOf(sessionId)
+
+        val target = groupKey?.takeIf { it.isNotBlank() }
+        if (target != null && groups.load(sessionId).none { it.groupKey == target }) {
+            throw EngineFailure(ErrorCode.NOT_FOUND, "商品组不存在：$target")
+        }
+        val known = materials.bySession(sessionId).map { it.materialId }.toSet()
+        materialIds.firstOrNull { it !in known }?.let {
+            throw EngineFailure(ErrorCode.NOT_FOUND, "材料不存在：$it")
+        }
+        materials.setProductGroups(
+            sessionId = sessionId,
+            assignments = materialIds.associateWith { target },
+            source = SOURCE_MANUAL,
+        )
+        listGroupsOf(sessionId)
+    }
+
+    override fun getGroupTable(sessionId: String): EngineResult<GroupTable> = guard {
+        requireSession(sessionId)
+        groupTable.build(sessionId)
+    }
+
+    /** 组表 + 统计；组名以 groups.json 为准，材料改动产生的新组没有组表时用首份材料标题补。 */
+    private fun listGroupsOf(sessionId: String): List<ProductGroup> {
+        val rows = materials.bySession(sessionId).filter { it.state != MaterialStore.STATE_DELETED }
+        val byKey = rows.filter { !it.productKey.isNullOrBlank() }.groupBy { it.productKey!! }
+        val stored = groups.load(sessionId)
+        val storedByKey = stored.associateBy { it.groupKey }
+        val pending = pendingByGroup(sessionId)
+
+        val keys = (stored.map { it.groupKey } + byKey.keys).distinct()
+            .sortedBy { it.substringAfterLast('_').toIntOrNull() ?: Int.MAX_VALUE }
+
+        return keys.map { key ->
+            val members = byKey[key].orEmpty()
+            ProductGroup(
+                groupKey = key,
+                title = storedByKey[key]?.title?.takeIf { it.isNotBlank() }
+                    ?: members.sortedBy { it.seq }.firstNotNullOfOrNull { materials.titleOf(it) }
+                    ?: "商品",
+                materialCount = members.size,
+                pendingCount = pending[key] ?: 0,
+            )
+        }
+    }
+
+    private fun pendingCountOf(sessionId: String): Int =
+        compare?.points(sessionId)?.count { it.status == "PENDING" } ?: 0
+
+    private fun pendingByGroup(sessionId: String): Map<String, Int> {
+        val groupOfMaterial = materials.bySession(sessionId).associate { it.materialId to it.productKey }
+        return compare?.points(sessionId).orEmpty()
+            .filter { it.status == "PENDING" }
+            .mapNotNull { point ->
+                point.groupKey ?: point.anchors.firstOrNull()?.materialId?.let { groupOfMaterial[it] }
+            }
+            .filterNotNull()
+            .groupingBy { it }
+            .eachCount()
+    }
+
+    private fun loadPoints(material: Material): PointsDoc? {
+        val file = File(File(rootDir, material.rawPath).parentFile, "${material.materialId}.points.json")
+        if (!file.isFile) return null
+        return runCatching { PointsDoc.parse(file.readText()) }.getOrNull()
     }
 
     // ---- 读 ----
