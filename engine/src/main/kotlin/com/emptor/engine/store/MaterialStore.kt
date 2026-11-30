@@ -379,6 +379,20 @@ class MaterialStore(
         else -> null
     }?.take(40)?.takeIf { it.isNotBlank() }
 
+    /**
+     * 页面结构锚点：读屏树里所有非空 view id。同一商品不同滚动位置共用底栏、店铺卡等骨架，
+     * 节点 id 的重合度比标题碎片稳；图片与文字材料没有锚点，返回空集。
+     */
+    fun anchorsOf(material: Material): Set<String> {
+        if (material.sourceKind != KIND_A11Y_TREE) return emptySet()
+        return runCatching {
+            A11Y_VID.findAll(File(materialsDir, material.rawPath).readText())
+                .map { it.groupValues[1] }
+                .filter { it.isNotBlank() }
+                .toSet()
+        }.getOrDefault(emptySet())
+    }
+
     private fun patchBundle(sessionId: String, materialId: String, patch: (BundleMeta) -> BundleMeta) {
         val metaFile = File(sessionDir(sessionId), "$materialId.bundle.json")
         if (!metaFile.isFile) return
@@ -653,6 +667,7 @@ class MaterialStore(
 
         /** 读屏树里第一个像标题的文本（2–40 字，允许 JSON 转义）。 */
         private val A11Y_TEXT = Regex("\"text\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.){2,40})\"")
+        private val A11Y_VID = Regex("\"vid\"\\s*:\\s*\"([^\"]+)\"")
 
         const val STATE_STAGING = "STAGING"
         const val STATE_PROMOTED = "PROMOTED"

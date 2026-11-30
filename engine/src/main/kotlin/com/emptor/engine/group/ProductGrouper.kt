@@ -16,9 +16,15 @@ data class GroupAssignment(
 /**
  * 把一次会话里的材料分到商品组。
  *
- * 只用滚动时不变、且**没有争议**的信号：采集顺序相邻 + 时间相邻 + 标题相同；
- * 标题不一样就拆新组，没有标题又不挨着已知组就进未归类。
+ * 判据只用「用户滚动时不会变」的东西：
+ * - 采集顺序相邻 + 时间相邻（同一个商品的连续滚动，间隔很短）；
+ * - 页面结构锚点（读屏树里的 view id 集合）重合度——同一商品的底栏、店铺卡、页面骨架稳定，
+ *   不同商品的骨架即使同店铺也会差一截；
+ * - 标题只在中等间隔时兜底（淘宝详情页首屏的「第一个 text」常是「参数规格」「机构认证」这类
+ *   区块碎片，光靠它会把同一商品拆成十几组，2026-11-30 真实数据上已复现）。
+ *
  * 宁可多拆，不许把两个商品并成一个——拆错了用户能合，并错了用户看不出来。
+ * 读屏树节点太少的页面（加载中、弹窗、被遮挡）直接进未归类，且不打断前后材料的连续性。
  *
  * 重算规则：用户手动改过（`productKeySource == MANUAL`）的材料原样保留，并成为后续
  * 相邻材料继承的组；其余材料全部重算。
@@ -34,12 +40,18 @@ class ProductGrouper(
             .sortedBy { it.seq }
         val known = groups.load(sessionId).associateBy { it.groupKey }.toMutableMap()
         val titles = HashMap<String, String?>(rows.size)
+        val anchors = HashMap<String, Set<String>>(rows.size)
+        rows.forEach { row ->
+            titles[row.materialId] = materials.titleOf(row)
+            anchors[row.materialId] = materials.anchorsOf(row)
+        }
         val assignments = LinkedHashMap<String, String?>()
         var current: String? = null
         var prev: Material? = null
 
         for (row in rows) {
-            val title = materials.titleOf(row).also { titles[row.materialId] = it }
+            val title = titles[row.materialId]
+            val anchor = anchors[row.materialId].orEmpty()
 
             if (row.productKeySource == SOURCE_MANUAL && row.productKey != null) {
                 val manualKey = row.productKey
@@ -57,13 +69,13 @@ class ProductGrouper(
                 continue
             }
 
-            val continues = prev != null && current != null &&
-                row.seq - prev.seq <= MAX_SEQ_GAP &&
-                row.capturedAt > 0 && prev.capturedAt > 0 &&
-                row.capturedAt - prev.capturedAt in 0..MAX_GAP_MS &&
-                sameTitle(titles[prev.materialId], title)
+            // 读屏树节点太少 = 加载中 / 弹窗 / 遮挡：没有可用的页面信息，也不许它把链条切断。
+            if (row.sourceKind == MaterialStore.KIND_A11Y_TREE && anchor.size < MIN_ANCHORS) {
+                assignments[row.materialId] = null
+                continue
+            }
 
-            if (continues) {
+            if (continues(prev, current, row, anchors, titles)) {
                 assignments[row.materialId] = current
             } else if (title.isNullOrBlank()) {
                 current = null
@@ -96,6 +108,39 @@ class ProductGrouper(
         )
     }
 
+    /** 这一份能不能接着上一份的组。间隔越短越敢用结构，间隔越长越只认标题。 */
+    private fun continues(
+        prev: Material?,
+        current: String?,
+        row: Material,
+        anchors: Map<String, Set<String>>,
+        titles: Map<String, String?>,
+    ): Boolean {
+        if (prev == null || current == null) return false
+        if (row.seq - prev.seq > MAX_SEQ_GAP) return false
+        if (row.capturedAt <= 0 || prev.capturedAt <= 0) return false
+        val gap = row.capturedAt - prev.capturedAt
+        if (gap < 0 || gap > MAX_GAP_MS) return false
+
+        val before = anchors[prev.materialId].orEmpty()
+        val after = anchors[row.materialId].orEmpty()
+        val same = sameTitle(titles[prev.materialId], titles[row.materialId])
+        // 文字 / 图片没有结构可比，沿用标题判据。
+        if (before.isEmpty() || after.isEmpty()) return same
+
+        val overlap = jaccard(before, after)
+        return when {
+            gap <= SHORT_GAP_MS -> overlap >= SHORT_OVERLAP || same
+            gap <= MEDIUM_GAP_MS -> same || overlap >= MEDIUM_OVERLAP
+            else -> same
+        }
+    }
+
+    private fun jaccard(a: Set<String>, b: Set<String>): Double {
+        val union = a.size + b.size - a.intersect(b).size
+        return if (union == 0) 0.0 else a.intersect(b).size.toDouble() / union
+    }
+
     /** 标题相同、或一个是另一个的前缀、或公共前缀 ≥ 4 字，算同一商品。任一为空时按「可能同组」处理。 */
     private fun sameTitle(a: String?, b: String?): Boolean {
         if (a.isNullOrBlank() || b.isNullOrBlank()) return true
@@ -112,10 +157,21 @@ class ProductGrouper(
         text.replace(Regex("[\\s【】\\[\\]（）()·|]+"), "")
 
     companion object {
-        /** 采集序号最多隔两页还当连续（滚动一次可能跳一页）。 */
-        const val MAX_SEQ_GAP = 2
+        /** 采集序号最多隔几页还当连续（跳过噪声页后可能隔几页）。 */
+        const val MAX_SEQ_GAP = 4
 
         /** 同一轮的采集时间间隔上限；超过就按换商品处理。 */
-        const val MAX_GAP_MS = 10 * 60 * 1000L
+        const val MAX_GAP_MS = 15 * 60 * 1000L
+
+        /** 短间隔：滚两下还是在同一页，结构有一点点重合就够。 */
+        const val SHORT_GAP_MS = 2 * 60 * 1000L
+        const val SHORT_OVERLAP = 0.20
+
+        /** 中等间隔：可能翻到了别的区块，要求标题相同或骨架高度重合。 */
+        const val MEDIUM_GAP_MS = 10 * 60 * 1000L
+        const val MEDIUM_OVERLAP = 0.35
+
+        /** 读屏树少于这么多 view id 就当作没读到页面（加载中 / 弹窗 / 遮挡）。 */
+        const val MIN_ANCHORS = 3
     }
 }
