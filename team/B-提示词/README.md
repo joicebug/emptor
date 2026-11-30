@@ -127,3 +127,15 @@
 为什么：实测 `mt_0006`（联想商品页）抽出「iPhone 17 Pro、￥7991」，是推荐位被当成了本商品；跨商品两两比还会凭空造出「1000 vs 7991」式噪音。
 
 B 的验收：`mt_0006` 回归用例里不出现任何推荐位商品；跨组表里的数字全部能指回单份材料的 `quote`。变更细节见 `prompts/README.md`「多商品分组」一节。
+
+## 2026-11-30 · advice.md v2.0 审查待改（5 条，待 B 评估）
+
+审查对象：主分支 `4a5e411`（`advice.md` v2.0）与 `0abf4f5`。结论：方向对——P67 打回的四类（比价 / 推荐 / 砍价 / 排序购买）已删净，只留 `CHECK_FIRST` + `WATCH`，`quote` 指不回原文不出。下列 5 处请先评估，确认后再改；本轮 D 不改 `prompts/` 下的文件。
+
+1. **README 没同步**：`4a5e411` 只改了 `advice.md`，提交信息里说的「README 目录表与横幅同步」未发生。`prompts/README.md:17` 仍写「打回改写中 · v1.0 作废」，`:134` 标题仍「advice.md v1.0」，横幅仍「下一步统一按 v2.0 改写」，`:148` 仍写「退化成 CHECK_FIRST + RISK」。
+2. **条数仍不对**：`confirm_points.md:87` 与 `prompts/README.md` 目录表写「30 条」，`rules/six-class.md` 实际 **33 条**（WHO 4 + WHAT 6 + COND 7 + UNTIL 5 + MONEY 5 + BASIS 6）；`0abf4f5` 的 26→30 少算 3 条。
+3. **`CHECK_FIRST` 标题写死「这三句」**：规则允许 1–3 条、无 `severity=3` 时不出；只出 1 条时标题不实。改「这几句」或按实际条数写。
+4. **例 2 证据对不上**：`evidence` 只有一条 `mt_0007` 的 `¥4500`，`body` 却问「运费 / 保修 / 发票」三件事，违反「每条落到 quote」。补三条证据，或拆成三条。
+5. **缺 `scope=INTRA` 过滤**：D 的 `findings` 带 `Finding.scope`（INTRA / CROSS），WATCH 若读 CROSS 会回到「猜同款」。输入说明补一句「只读 `scope=INTRA`」。
+
+改完直接推主分支；`advice.md` 本体先不动，等 D 接运行时。
