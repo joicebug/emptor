@@ -84,3 +84,18 @@
 - 正确率兜底：宁可在界面上显示「2 个商品 + 3 份未归类」，也不显示一个假组。
 
 接口：`listSessions`（`groupCount` / `pendingCount`）/ `listGroups`（`materialCount` / `pendingCount`）/ `setMaterialGroup` / `getGroupTable`；`MaterialInfo` 已加 `title` / `groupKey`。完整字段见 [`contracts/README.md`](../../contracts/README.md) §10；流程见 [`docs/plan/多商品分组与横向对照_功能流程_20261130.md`](../../docs/plan/多商品分组与横向对照_功能流程_20261130.md) §3–§4。
+
+## 2026-11-30 · 1acc323 审查与返工清单
+
+`main` 已在 `4a90609` 合入 D1–D4（`listGroups`/`setMaterialGroup`/`getGroupTable` 与 `SessionInfo.groupCount/pendingCount`、`MaterialInfo.title/groupKey` 均可直接调用）。分支 `feat/a-ui-v16-20261130`（提交 1acc323）审查结论：**骨架对，三层目录的核心没接线，主入口做成了对话页**。按下面顺序改，改完再提 PR。
+
+**改之前**：`git fetch && git switch feat/a-ui-v16-20261130 && git rebase origin/main`，冲突少量，以 `DecisionApp.kt` / `AppNavigator.kt` 为主。
+
+1. **第 1 层会话行**（`ui/session/SessionDirectoryScreen.kt:81`）：三态——核对中「核对中…」、有结果「N 个商品 · M 件待确认」、结束「已结束 · MM-dd HH:mm」。数据直接取 `SessionInfo.groupCount/pendingCount`，不要自己数。
+2. **第 2 层会话详情**（`SessionDirectoryDetail`）：删「商品分组暂不可用 · 当前按交易核对」；顶部「N 个商品 · N 份材料 · M 件待确认」；第一行「横向对照 · N 个商品 · 六维并列 ›」（不足 2 个灰掉并注「至少需要两个商品」）；中间每个商品一行「组名 · N 份材料 · M 件待确认 ›」；最后「未归类 · N 份材料 · 不参与核对 ›」。数据一次 `listGroups(sessionId)` 拿全。
+3. **第 3 层商品详情 + 横向对照**：把已有的 `ProductDirectory`/`ProductDetail`/`ProductComparison` 接上——`AppNavigator` 加 `ProductDetail(sessionId, groupKey)`、`Comparison(sessionId)`；商品详情页内三小节「待确认 / 材料 / 原文依据」，不要左侧栏；「修改归属」调 `setMaterialGroup`，成功后刷新 `listGroups`；对照页用 `getGroupTable`，缺项「—（没写）」，点格子能回到对应确认点。
+4. **对话页降级**（`ui/dialogue/TradeDialogueScreen.kt`）：从主入口撤下，去掉输入框、「提交核对」与气泡样式，改成只读「材料时间线」并入商品详情的「材料」小节；不想留就删。会话详情第一个入口改回商品目录。
+5. **投料与采集**：会话级「新建交易」保留；商品级在商品详情放「补充材料」与「抓一张当前页面」；「开始监听」上移到会话详情顶部、排在材料行之前。
+6. **我的**（`ui/session/MyScreen.kt`）：材料补「删除 / 导出」；采集设置补「截图自动读取」，且默认关闭时也能开启（现在 `enabled = autoCapture.enabled`，等于永远开不了）。
+7. **收口**：删 `ui/components/FeatureSidebar.kt`（316 行，已无调用）；`DecisionApp.kt` 四处 `when(page)` 收成一张页表；`PullToRevealLogo.kt:127` 去掉 `catch (_: Exception)`；`openPoint` 不要先清栈，返回键要回来源页；分享入口指向会话详情，别再跳旧材料页；收敛 `LegacyReview`「旧版会话核对」页；自写的 `app/docs/UI_V16_*.md` 删掉或改为引用功能流程 md。
+8. **验收**：按功能流程 md §9 九条走一遍；`.\gradlew :app:testDebugUnitTest` 绿；补「会话目录三态 + 商品行点击进详情」的 UI 测试。
