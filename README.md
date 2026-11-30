@@ -70,7 +70,7 @@
 | ③ | point JSON | B → D（模型输出） | `points[{dim, state, value_raw, quote, box}]` | schema 由 D 定，内容由 B 填 |
 | ④ | ConfirmPoint | D → A | 结论 ＋ 锚点 ＋ 风险等级 ＋ 状态 ＋ 所属商品组，配 A 侧十二个接口 | D |
 
-A 只能通过 `EngineApi` 的十二个函数拿数据、送料、改状态，返回值统一是 `EngineResult`。A 不读数据库、不触发分析、不自己编状态。v1.1 起多三个商品组接口：`listGroups`（组名与材料数）、`setMaterialGroup`（手工改归属）、`getGroupTable`（六维对照表，缺项显式 `MISSING`）。
+A 只能通过 `EngineApi` 的十二个函数拿数据、送料、改状态，返回值统一是 `EngineResult`。A 不读数据库、不触发分析、不自己编状态。v1.1 起多三个商品组接口：`listGroups`（组名、材料数、待确认数；未归类以 `UNGROUPED` 行返回）、`setMaterialGroup`（批量改归属，`groupKey` 空 = 移入未归类）、`getGroupTable`（六维对照表，`cells` 与组同序，缺项 `value=null`、界面显示「—（没写）」）。
 
 ## 5. 五分钟开工
 

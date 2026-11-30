@@ -43,8 +43,8 @@
 | `recordAction(pointId, action)` | 确认点 ID ＋ 动作 | 更新后的 `ConfirmPoint` | 确认 / 跳过 / 误报 / 补充 |
 | `getJobStatus(jobId)` | job ID | `JobStatus{state, error?, skipped[], truncated[]}` | 送料进度 |
 | `listSessions()` / `endSession(sessionId)` | 无 / 会话 ID | 历史会话及结束时间 / Unit | 交易历史与只读归档；`SessionInfo` 带 `groupCount` / `pendingCount` 供首页目录直接显示 |
-| `listGroups(sessionId)` / `setMaterialGroup(sessionId, materialId, groupKey?)` | 会话 ID（＋材料与目标组） | `List<ProductGroup>`（含 `materialCount` / `pendingCount`）/ Unit | 商品目录、改归属 |
-| `getGroupTable(sessionId)` | 会话 ID | `GroupTable` | 横向对照页 |
+| `listGroups(sessionId)` / `setMaterialGroup(sessionId, materialIds, groupKey?)` | 会话 ID（＋材料列表与目标组；`groupKey` 空 = 未归类） | `List<ProductGroup>`（含 `materialCount` / `pendingCount`，未归类以 `UNGROUPED` 行返回）/ 更新后的 `List<ProductGroup>` | 商品目录、改归属 |
+| `getGroupTable(sessionId)` | 会话 ID | `GroupTable`：`groupKeys` / `titles` / `rows`（六行，`cells` 与 `groupKeys` 同序，缺项 `value=null`、`materialId=null`） | 横向对照页 |
 | `getAnalysisStatus(sessionId)` | 会话 ID | AnalysisStatus（材料数、待分析数、状态、最近任务、是否结束） | 区分未添加、未配置、处理中、不完整、已完成 |
 | `listJobs(sessionId)` | 会话 ID | List<JobStatus> | 从 D 恢复任务和近期记录 |
 | `analyzeCapturedMaterials(sessionId)` / `retryAnalysis(sessionId)` | 会话 ID | jobId | 已入库采集包分析 / 用户主动重新核对 |
@@ -167,15 +167,32 @@
 **接口层两处**（不在 JSON schema 里，A 直接消费）：
 
 - `MaterialInfo` 增 `title: String?`（组名展示用）、`groupKey: String?`（当前归属）；
-- `EngineApi` 增 `listGroups(sessionId)`、`setMaterialGroup(sessionId, materialId, groupKey?)`、`getGroupTable(sessionId)`。
+- `ConfirmPoint` 增 `groupKey: String?`（空 = 未归类或跨组点；A 用来按商品分区待确认）；
+- `EngineApi` 增 `listGroups(sessionId)`、`setMaterialGroup(sessionId, materialIds, groupKey?)`（**批量**，`materialIds` 列表；`groupKey` 空 = 移入未归类）、`getGroupTable(sessionId)`。
 - `ProductGroup` 必须是**带统计**的返回，否则三层目录的每一行都要额外查询：
 
   ```kotlin
   data class ProductGroup(
-      val groupKey: String,          // 未归类固定 "UNGROUPED"
+      val groupKey: String,          // 未归类固定 "UNGROUPED"，由 listGroups 追加在末尾
       val title: String,
       val materialCount: Int,        // 目录行「18 份材料」
       val pendingCount: Int,         // 目录行「2 件待确认」；未归类恒 0
+  )
+  ```
+
+- `getGroupTable` 返回 `GroupTable`，六行固定顺序 `PRICE/SHIPPING/WARRANTY/RETURNS/DISPATCH/INVOICE`，每行 `cells` 与 `groupKeys` 同序；缺项 `value = null` 且 `materialId = null`，A 显示「—（没写）」：
+
+  ```kotlin
+  data class GroupTable(
+      val groupKeys: List<String>,
+      val titles: List<String>,
+      val rows: List<GroupTableRow>,
+  )
+  data class GroupTableRow(val dim: String, val cells: List<GroupTableCell>)
+  data class GroupTableCell(
+      val value: String?,        // 该组写的原文值；null = 没写
+      val materialId: String?,   // 出处材料，点格子回原文用
+      val quote: String?,
   )
   ```
 

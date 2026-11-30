@@ -43,6 +43,8 @@ data class ConfirmPoint(
     val suggestion: String,
     val status: String,    // PENDING / CONFIRMED / SKIPPED / FALSE_POSITIVE / SUPPLEMENTED
     val anchors: List<Anchor>, // 1..3 条
+    /** 所属商品组；null = 未归类（不参与组内核对）。契约 v1.1。 */
+    val groupKey: String? = null,
 )
 
 data class SummaryItem(
@@ -73,6 +75,30 @@ data class MaterialInfo(
     val capturedAt: Long,    // 毫秒
     val seq: Int,
     val state: String,       // STAGING / PROMOTED / DELETED
+    /** 材料页标题（尽力而为，可能为空）。 */
+    val title: String? = null,
+    /** 所属商品组；null = 未归类。 */
+    val groupKey: String? = null,
+)
+
+/** 一个商品组：商品目录的一行、横表的一列。 */
+data class ProductGroup(
+    val groupKey: String,
+    val title: String,
+    val materialCount: Int,
+    val pendingCount: Int,
+)
+
+/** 横向对照的一格；[value] 为 null 表示「—（没写）」。 */
+data class GroupTableCell(val value: String?, val materialId: String?, val quote: String?)
+
+data class GroupTableRow(val dim: String, val cells: List<GroupTableCell>)
+
+/** 跨组对照：一列一个商品，列顺序与 [groupKeys] 一致。 */
+data class GroupTable(
+    val groupKeys: List<String>,
+    val titles: List<String>,
+    val rows: List<GroupTableRow>,
 )
 
 enum class JobState { QUEUED, RUNNING, DONE, FAILED }
@@ -92,7 +118,16 @@ data class JobStatus(
     val truncated: List<String> = emptyList(),  // 读屏树被截断的材料 id：结论可能漏看
 )
 
-data class SessionInfo(val sessionId: String, val title: String, val createdAt: Long, val endedAt: Long? = null)
+data class SessionInfo(
+    val sessionId: String,
+    val title: String,
+    val createdAt: Long,
+    val endedAt: Long? = null,
+    /** 会话里的商品数；0 = 还没分组。 */
+    val groupCount: Int = 0,
+    /** 仍未处理的确认点数，列表直接显示，免得每个会话再查一次。 */
+    val pendingCount: Int = 0,
+)
 enum class AnalysisPhase { NO_MATERIALS, MODEL_REQUIRED, PROCESSING, INCOMPLETE, COMPLETE }
 data class AnalysisStatus(val phase: AnalysisPhase, val materialCount: Int, val pendingCount: Int,
     val latestJob: JobStatus? = null, val ended: Boolean = false)
@@ -115,6 +150,23 @@ interface EngineApi {
 
     /** 会话已收材料，按 seq 升序。 */
     fun getMaterials(sessionId: String): EngineResult<List<MaterialInfo>>
+
+    // ---- 商品组 ----
+
+    /** 会话内的商品组，含材料数与待确认数（商品目录直接用）。 */
+    fun listGroups(sessionId: String): EngineResult<List<ProductGroup>> = EngineResult.Ok(emptyList())
+
+    /** 用户改归属：`groupKey` 为空 = 未归类；未知组报 `E_NOT_FOUND`。改过的归属重算不覆盖。 */
+    fun setMaterialGroup(
+        sessionId: String,
+        materialIds: List<String>,
+        groupKey: String?,
+    ): EngineResult<List<ProductGroup>> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持改归属")
+
+    /** 跨组对照表：一列一个商品，缺项 `value` 为 null，不排序、不标红。 */
+    fun getGroupTable(sessionId: String): EngineResult<GroupTable> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持跨组对照")
 
     // ---- 读 ----
 

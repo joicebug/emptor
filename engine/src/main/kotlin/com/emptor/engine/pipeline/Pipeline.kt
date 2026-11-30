@@ -2,6 +2,7 @@ package com.emptor.engine.pipeline
 
 import com.emptor.engine.analyze.AnalysisService
 import com.emptor.engine.compare.CompareService
+import com.emptor.engine.group.ProductGrouper
 import com.emptor.engine.store.EngineFailure
 import com.emptor.engine.store.Material
 import com.emptor.engine.verify.VerifyService
@@ -63,9 +64,21 @@ class Pipeline(
     private val analysis: AnalysisService? = null,
     private val verify: VerifyService? = null,
     private val compare: CompareService? = null,
+    /** 落盘后先归组；null 时不动归属（老测试与不关心分组的场景）。 */
+    private val grouper: ProductGrouper? = null,
 ) {
 
     suspend fun run(sessionId: String, jobId: String, materialIds: List<String>? = null): PipelineReport {
+        // 落盘后先归组：④ 的跨组过滤与跨组表都靠 product_key。
+        // 归组失败不静默——进 failures，job 会被标 FAILED。
+        val failures = ArrayList<String>()
+        if (grouper != null) {
+            try {
+                grouper.assign(sessionId)
+            } catch (e: Exception) {
+                failures += "group: ${e.message}"
+            }
+        }
         val targets = materialsOf(sessionId).filter { materialIds == null || it.materialId in materialIds }
         val skipped = ArrayList<String>()
         // 同一份材料可能在 ② 和 ④ 各被跳过一次（没建出 View、于是也没出点）；合成一行，别让 A 看见同一个 id 两遍
@@ -79,7 +92,6 @@ class Pipeline(
                 skipped[at] = skipped[at] + "；" + reason
             }
         }
-        val failures = ArrayList<String>()
         val truncated = ArrayList<String>()
         var viewed = 0
         var analyzed = 0

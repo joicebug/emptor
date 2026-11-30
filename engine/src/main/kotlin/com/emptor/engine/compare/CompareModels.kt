@@ -63,6 +63,8 @@ data class ConfirmedPoint(
     val suggestion: String,
     val status: String,
     val anchors: List<DraftAnchor>,
+    /** 所属商品组；null = 未归类（不参与组内核对）。契约 v1.1。 */
+    val groupKey: String? = null,
 )
 
 data class Rejection(val title: String, val reason: String)

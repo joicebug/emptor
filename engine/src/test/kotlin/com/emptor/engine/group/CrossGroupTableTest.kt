@@ -1,0 +1,113 @@
+package com.emptor.engine.group
+
+import com.emptor.engine.analyze.Point
+import com.emptor.engine.analyze.PointsDoc
+import com.emptor.engine.store.MaterialStore
+import com.emptor.engine.store.SOURCE_MANUAL
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class CrossGroupTableTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    @Test
+    fun `六列缺项留空，有值的能指回材料`() {
+        val root = tmp.root
+        val store = MaterialStore(root) { true }
+        val groups = GroupStore(root)
+        val session = "ses_g"
+        val a1 = store.stageText(session, "com.test", "联想 R7000 2024 价格 ¥6999", "USER_PASTE")
+        val a2 = store.stageText(session, "com.test", "保修两年，支持七天无理由", "USER_PASTE")
+        val b1 = store.stageText(session, "com.test", "戴尔 灵越 价格 5999", "USER_PASTE")
+        store.setProductGroups(
+            session,
+            mapOf(a1.materialId to "g_0001", a2.materialId to "g_0001", b1.materialId to "g_0002"),
+            SOURCE_MANUAL,
+        )
+        groups.save(
+            session,
+            listOf(
+                GroupRecord("g_0001", "联想 R7000", 0L, "MANUAL"),
+                GroupRecord("g_0002", "戴尔 灵越", 0L, "MANUAL"),
+            ),
+        )
+
+        val docs = mapOf(
+            a1.materialId to PointsDoc(
+                a1.materialId,
+                "PRODUCT",
+                listOf(
+                    Point("MONEY", "VALUE", "¥6999", "¥6999", null),
+                    Point("COND", "VALUE", "包邮", "包邮", null),
+                ),
+                emptyList(),
+            ),
+            a2.materialId to PointsDoc(
+                a2.materialId,
+                "PRODUCT",
+                listOf(
+                    Point("COND", "VALUE", "保修两年", "保修两年", null),
+                    Point("COND", "VALUE", "七天无理由退货", "七天无理由退货", null),
+                ),
+                emptyList(),
+            ),
+            b1.materialId to PointsDoc(
+                b1.materialId,
+                "PRODUCT",
+                listOf(Point("MONEY", "VALUE", "5999", "价格 5999", null)),
+                emptyList(),
+            ),
+        )
+
+        val table = CrossGroupTable(store, groups) { docs[it.materialId] }.build(session)
+
+        assertEquals(listOf("g_0001", "g_0002"), table.groupKeys)
+        assertEquals(listOf("联想 R7000", "戴尔 灵越"), table.titles)
+
+        val price = table.rows.first { it.dim == "PRICE" }
+        assertEquals("¥6999", price.cells[0].value)
+        assertEquals(a1.materialId, price.cells[0].materialId)
+        assertEquals("5999", price.cells[1].value)
+
+        val shipping = table.rows.first { it.dim == "SHIPPING" }
+        assertEquals("包邮", shipping.cells[0].value)
+        assertNull(shipping.cells[1].value)
+
+        val warranty = table.rows.first { it.dim == "WARRANTY" }
+        assertEquals("保修两年", warranty.cells[0].value)
+        assertNull(warranty.cells[1].value)
+
+        val returns = table.rows.first { it.dim == "RETURNS" }
+        assertEquals("七天无理由退货", returns.cells[0].value)
+        assertNull(returns.cells[1].value)
+
+        val invoice = table.rows.first { it.dim == "INVOICE" }
+        assertNull(invoice.cells[0].value)
+        assertNull(invoice.cells[0].materialId)
+    }
+
+    @Test
+    fun `组内按 seq 取第一条命中的材料`() {
+        val root = tmp.root
+        val store = MaterialStore(root) { true }
+        val groups = GroupStore(root)
+        val session = "ses_order"
+        val first = store.stageText(session, "com.test", "价格 1000", "USER_PASTE")
+        val second = store.stageText(session, "com.test", "价格 2000", "USER_PASTE")
+        store.setProductGroups(session, mapOf(first.materialId to "g_0001", second.materialId to "g_0001"), SOURCE_MANUAL)
+        groups.save(session, listOf(GroupRecord("g_0001", "商品", 0L, "MANUAL")))
+
+        val table = CrossGroupTable(store, groups) { material ->
+            val text = if (material.materialId == first.materialId) "1000" else "2000"
+            PointsDoc(material.materialId, "PRODUCT", listOf(Point("MONEY", "VALUE", text, "价格 $text", null)), emptyList())
+        }.build(session)
+
+        assertEquals("1000", table.rows.first { it.dim == "PRICE" }.cells.single().value)
+        assertEquals(first.materialId, table.rows.first { it.dim == "PRICE" }.cells.single().materialId)
+    }
+}

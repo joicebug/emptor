@@ -194,6 +194,8 @@ object VerifyPayload {
         put("groups", JSONArray(groups.map { (material, points) ->
             JSONObject().apply {
                 put("material_id", material.materialId)
+                // 同一 product_key 才算同一个商品；空串表示没归组（过渡期仍按老逻辑互相可比）
+                put("product_key", material.productKey ?: "")
                 put("page_kind", points?.pageKind ?: JSONObject.NULL)
                 put("points", points?.toJson()?.optJSONArray("points") ?: JSONArray())
             }

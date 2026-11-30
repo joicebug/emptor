@@ -3,6 +3,7 @@ package com.emptor.engine.verify
 import com.emptor.engine.analyze.AnalysisService
 import com.emptor.engine.analyze.ModelClient
 import com.emptor.engine.analyze.PromptRepository
+import com.emptor.engine.group.GroupScope
 import com.emptor.engine.store.EngineFailure
 import com.emptor.engine.store.ErrorCode
 import com.emptor.engine.store.Material
@@ -52,6 +53,8 @@ class VerifyService(
         val views = LinkedHashMap<String, ViewDoc>()
         val groups = ArrayList<Pair<Material, com.emptor.engine.analyze.PointsDoc?>>()
         val skipped = ArrayList<String>()
+        // 材料号 → 商品组。跨组过滤与 payload 里的 product_key 都从这里取。
+        val materialGroups = LinkedHashMap<String, String?>()
 
         for (m in materials) {
             val points = analysis.loadPoints(m)
@@ -62,6 +65,7 @@ class VerifyService(
             val built = viewBuilder.build(m)
             views[m.materialId] = masker?.prepare(built, m) ?: built
             groups += m to points
+            materialGroups[m.materialId] = m.productKey
         }
 
         if (groups.isEmpty()) {
@@ -105,8 +109,15 @@ class VerifyService(
                 startSeq = seq,
                 version = version,
             )
-            store.save(sessionId, previous, result.findings)
-            return result.copy(skipped = skipped)
+            // 一次调用里模型可能跨商品引用；engine 不信它，按材料归属硬过滤并留痕。
+            val scoped = GroupScope.keepIntraGroup(result.findings, materialGroups)
+            val merged = result.copy(
+                findings = scoped.findings,
+                rejections = result.rejections + scoped.rejections,
+                rejectedRefs = result.rejectedRefs + scoped.rejectedRefs,
+            )
+            store.save(sessionId, previous, merged.findings)
+            return merged.copy(skipped = skipped)
         }
 
         throw EngineFailure(
