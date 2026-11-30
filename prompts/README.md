@@ -14,7 +14,7 @@ B 只交文件，不写代码，不参与运行时。D 在调模型前加载这�
 | `rules/trade-signals.md` | 交易信号词表与三级筛选阈值（清单 #8） | v1.0 |
 | `phrasing/sendable.md` | 可发送话术：六维 × 两场景 30 组 + 服务换算 + 多商品对照 | v1.2 |
 | `tests/cases.md` | 18 组边界用例与期望输出（含服务预付、推荐位/跨商品回归） | v1.2 |
-| `advice.md` | 建议层：只给关注点（`CHECK_FIRST` / `WATCH`），不做购买推荐（P67） | v2.0 · 未接入 |
+| `advice.md` | 建议层：只给关注点（`CHECK_FIRST` / `WATCH`），不做购买推荐（P67） | v2.1 · 未接入 |
 
 ## 三条硬规矩
 
