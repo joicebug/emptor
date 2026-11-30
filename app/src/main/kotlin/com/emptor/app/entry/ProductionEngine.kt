@@ -73,6 +73,11 @@ internal fun createProductionEngine(context: Context): EngineApi {
     // 两者都只做「单条材料的小改写」，且都在同一个会话锁里串行，不会互相踩索引。
     val sessions = SessionStore(root)
     val materials = MaterialStore(root, sessions::exists)
+    // 落盘后把材料归到商品：④ 的跨组过滤与跨组表都靠 product_key。
+    val grouper = com.emptor.engine.group.ProductGrouper(
+        materials = materials,
+        groups = com.emptor.engine.group.GroupStore(root),
+    )
     val viewBuilder = ViewBuilder(
         materialsDir = root,
         ocr = MlKitOcrEngine(),
@@ -99,7 +104,7 @@ internal fun createProductionEngine(context: Context): EngineApi {
         uriReader = uriReader,
         compare = reader,
         materialStore = materials,
-        pipeline = Pipeline(viewBuilder, materials::bySession, root),
+        pipeline = Pipeline(viewBuilder, materials::bySession, root, grouper = grouper),
         modelConfigured = { currentModelConfig() != null },
         runtimePipeline = {
             currentModelConfig()?.let { config ->
@@ -113,7 +118,7 @@ internal fun createProductionEngine(context: Context): EngineApi {
                     fetcher = HttpPageFetcher(allowlist), masker = masker,
                 )
                 val compare = CompareService(root, client, prompts, ConfirmRules(banned))
-                Pipeline(viewBuilder, materials::bySession, root, analysis, verify, compare)
+                Pipeline(viewBuilder, materials::bySession, root, analysis, verify, compare, grouper = grouper)
             }
         },
     )

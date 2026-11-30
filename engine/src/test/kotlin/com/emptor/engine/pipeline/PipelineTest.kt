@@ -75,12 +75,14 @@ class PipelineTest {
         analysis: AnalysisService? = null,
         verify: VerifyService? = null,
         materialsOf: (String) -> List<com.emptor.engine.store.Material> = { sid -> store.bySession(sid) },
+        grouper: com.emptor.engine.group.ProductGrouper? = null,
     ) = Pipeline(
         viewBuilder = viewBuilder,
         materialsOf = materialsOf,
         reportDir = root,
         analysis = analysis,
         verify = verify,
+        grouper = grouper,
     )
 
     private fun stageText(sessionId: String = "ses_test", text: String = "卖家说包邮。\n保修两年。"): String =
@@ -95,6 +97,20 @@ class PipelineTest {
         assertEquals(1, report.viewed)
         assertEquals(0, report.analyzed)
         assertTrue(report.failures.toString(), report.ok)
+    }
+
+    @Test
+    fun `落盘后自动归组：不同商品分成两组`() = runBlocking {
+        store.stageText("ses_g", "com.emptor.app", "联想 R7000 2024 商品页\n价格 6999", "USER_PASTE")
+        store.stageText("ses_g", "com.emptor.app", "惠普 战66 商品页\n价格 5299", "USER_PASTE")
+        val groups = com.emptor.engine.group.GroupStore(root)
+        val grouper = com.emptor.engine.group.ProductGrouper(store, groups)
+
+        val report = pipeline(grouper = grouper).run("ses_g", "job_g")
+
+        assertTrue(report.failures.toString(), report.ok)
+        assertEquals(2, groups.load("ses_g").size)
+        assertEquals(2, store.bySession("ses_g").mapNotNull { it.productKey }.distinct().size)
     }
 
     @Test
