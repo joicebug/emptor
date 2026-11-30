@@ -79,5 +79,8 @@ class GroupStore(private val materialsDir: File) {
     companion object {
         /** 组表文件名，和材料索引同目录。 */
         const val GROUPS_FILE = "groups.json"
+
+        /** 未归类在 `listGroups` 里的固定 key，与契约一致。 */
+        const val UNGROUPED = "UNGROUPED"
     }
 }

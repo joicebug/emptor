@@ -83,6 +83,20 @@ class EngineApiGroupTest {
         assertEquals(0, sessions.first { it.sessionId == sessionId }.pendingCount)
     }
 
+    @Test
+    fun `未归类材料在 listGroups 末尾单列一行`() {
+        val (sessionId, ids) = twoProducts()
+
+        ok(api.setMaterialGroup(sessionId, listOf(ids.first), null))
+
+        val groups = ok(api.listGroups(sessionId))
+        val ungrouped = groups.last()
+        assertEquals("UNGROUPED", ungrouped.groupKey)
+        assertEquals("未归类", ungrouped.title)
+        assertEquals(1, ungrouped.materialCount)
+        assertEquals(0, ungrouped.pendingCount)
+    }
+
     private fun <T> ok(result: EngineResult<T>): T = when (result) {
         is EngineResult.Ok -> result.data
         is EngineResult.Err -> throw AssertionError("期望成功，实际 ${result.code}：${result.message}")

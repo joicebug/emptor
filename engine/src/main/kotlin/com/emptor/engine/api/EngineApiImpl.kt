@@ -232,7 +232,7 @@ class EngineApiImpl(
         val keys = (stored.map { it.groupKey } + byKey.keys).distinct()
             .sortedBy { it.substringAfterLast('_').toIntOrNull() ?: Int.MAX_VALUE }
 
-        return keys.map { key ->
+        val groups = keys.map { key ->
             val members = byKey[key].orEmpty()
             ProductGroup(
                 groupKey = key,
@@ -242,6 +242,12 @@ class EngineApiImpl(
                 materialCount = members.size,
                 pendingCount = pending[key] ?: 0,
             )
+        }
+        val ungrouped = rows.count { it.productKey.isNullOrBlank() }
+        return if (ungrouped > 0) {
+            groups + ProductGroup(GroupStore.UNGROUPED, "未归类", ungrouped, 0)
+        } else {
+            groups
         }
     }
 
