@@ -8,6 +8,12 @@ import java.io.FileInputStream
 import java.io.InputStream
 import java.security.MessageDigest
 
+/** 归属由分组器算出；重算时可以改。 */
+const val SOURCE_AUTO = "AUTO"
+
+/** 归属由用户改过；重算时不许覆盖。 */
+const val SOURCE_MANUAL = "MANUAL"
+
 /** 一条材料入库后的最小视图；完整字段见 contracts/schemas/capture_bundle.schema.json。 */
 data class Material(
     val materialId: String,
@@ -28,6 +34,10 @@ data class Material(
     val masked: Int = 0,
     /** 遮盖副本的路径，相对 `materialsDir`；没遮盖为 null。 */
     val maskedPath: String? = null,
+    /** 所属商品组；null = 未归类（不参与组内核对）。 */
+    val productKey: String? = null,
+    /** 这个归属是谁定的：AUTO（分组器）/ MANUAL（用户改的，重算不覆盖）。 */
+    val productKeySource: String = SOURCE_AUTO,
 )
 
 /** 一次 [MaterialStore.ingestPending] 的结果：扫到几条新的、几条早已入库、哪几条坏了。 */
@@ -332,6 +342,43 @@ class MaterialStore(
         return next
     }
 
+    /**
+     * 批量写商品归属（分组器用）：只改 [sessionId] 下、且出现在 [assignments] 里的材料。
+     * [assignments] 的值是目标组，null 表示未归类；返回真实改动的份数。
+     */
+    @Synchronized
+    fun setProductGroups(sessionId: String, assignments: Map<String, String?>, source: String): Int {
+        val rows = readIndex()
+        var changed = 0
+        val next = rows.map { row ->
+            if (row.sessionId != sessionId || !assignments.containsKey(row.materialId)) return@map row
+            // 自动重算不许覆盖用户手动改过的归属。
+            if (source == SOURCE_AUTO && row.productKeySource == SOURCE_MANUAL) return@map row
+            val key = assignments[row.materialId]
+            if (row.productKey == key && row.productKeySource == source) return@map row
+            changed++
+            row.copy(productKey = key, productKeySource = source)
+        }
+        if (changed > 0) writeIndex(next)
+        return changed
+    }
+
+    /**
+     * 材料标题（尽力而为，生成组名用）：文字取第一行，读屏树取第一个非空 text，图片没有。
+     * 读不到返回 null，不编。
+     */
+    fun titleOf(material: Material): String? = when (material.sourceKind) {
+        KIND_TEXT -> runCatching {
+            File(materialsDir, material.rawPath).bufferedReader().useLines { lines ->
+                lines.take(200).firstOrNull { it.isNotBlank() }?.trim()
+            }
+        }.getOrNull()
+        KIND_A11Y_TREE -> runCatching {
+            A11Y_TEXT.find(File(materialsDir, material.rawPath).readText())?.groupValues?.get(1)?.trim()
+        }.getOrNull()
+        else -> null
+    }?.take(40)?.takeIf { it.isNotBlank() }
+
     private fun patchBundle(sessionId: String, materialId: String, patch: (BundleMeta) -> BundleMeta) {
         val metaFile = File(sessionDir(sessionId), "$materialId.bundle.json")
         if (!metaFile.isFile) return
@@ -541,6 +588,8 @@ class MaterialStore(
                         height = row.optInt("height", 0).takeIf { it > 0 },
                         masked = row.optInt("masked", 0),
                         maskedPath = row.optString("masked_path").takeIf { it.isNotEmpty() },
+                        productKey = row.optString("product_key").takeIf { it.isNotEmpty() },
+                        productKeySource = row.optString("product_key_source").ifEmpty { SOURCE_AUTO },
                     ),
                 )
             }
@@ -564,7 +613,9 @@ class MaterialStore(
                     .put("width", row.width ?: 0)
                     .put("height", row.height ?: 0)
                     .put("masked", row.masked)
-                    .put("masked_path", row.maskedPath ?: ""),
+                    .put("masked_path", row.maskedPath ?: "")
+                    .put("product_key", row.productKey ?: "")
+                    .put("product_key_source", row.productKeySource),
             )
         }
         val root = JSONObject().put("schema_version", BundleMeta.SCHEMA_VERSION).put("materials", array)
@@ -599,6 +650,9 @@ class MaterialStore(
         const val KIND_IMAGE = "IMAGE"
         const val KIND_TEXT = "TEXT"
         const val KIND_A11Y_TREE = "A11Y_TREE"
+
+        /** 读屏树里第一个像标题的文本（2–40 字，允许 JSON 转义）。 */
+        private val A11Y_TEXT = Regex("\"text\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.){2,40})\"")
 
         const val STATE_STAGING = "STAGING"
         const val STATE_PROMOTED = "PROMOTED"
