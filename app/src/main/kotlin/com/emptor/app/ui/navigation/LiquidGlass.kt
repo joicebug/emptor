@@ -13,11 +13,13 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -47,6 +49,12 @@ import androidx.compose.ui.unit.toIntSize
  * 采样到透明像素，整条 Dock 变成近黑的暗块（`mix(black, PineDeep, .42)` 正好等于实测值）。
  * 模糊路径不受影响，能正确读到背景切片，所以折射改为在绘制层用高光近似。
  */
+
+/** Do not record or blur an unrelated viewport: Scaffold normally reserves the dock's space. */
+internal fun backdropOverlaps(content: Rect, pane: Rect): Boolean =
+    content.width > 0f && content.height > 0f && pane.width > 0f && pane.height > 0f &&
+        content.left < pane.right && pane.left < content.right &&
+        content.top < pane.bottom && pane.top < content.bottom
 
 /** 背景模糊所需版本；低于它只能走不透明底。 */
 internal val liquidGlassSupported: Boolean
@@ -98,31 +106,35 @@ private const val RECORD_MIN_INTERVAL_NS = 80L * 1_000_000L
  *
  * 为什么不用「每帧 onPreScroll 起一个 delay 协程来恢复」：那样在惯性滚动 +
  * 边界回弹期间，每一帧都要 cancel 旧协程再 launch 新协程，几十次/秒的协程
- * 分配与取消正是回弹动画里 GC/调度的额外负担，回弹会一卡一卡。改成**一个常驻
- * 轮询循环**：onPreScroll 只记录「最后一次滚动时刻」这一个 Long，循环发现
- * 静止超过 [RECORD_RESUME_MS] 才把录制打开——滚动与回弹全程零协程分配。
+ * 分配与取消正是回弹动画里 GC/调度的额外负担，回弹会一卡一卡。改成**一个按滚动批次唤醒的协程**：滚动时只记录最后一帧时间，静止达到
+ * [RECORD_RESUME_MS] 恢复录制；空闲时挂起等待，不再定时轮询。
  */
 @Composable
 internal fun rememberScrollAwareCapture(): Pair<() -> Boolean, NestedScrollConnection> {
     val capturing = remember { mutableStateOf(true) }
     val lastScrollNanos = remember { mutableLongStateOf(0L) }
+    val wakeup = remember { Channel<Unit>(Channel.CONFLATED) }
     val connection = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 lastScrollNanos.longValue = System.nanoTime()
-                if (capturing.value) capturing.value = false
+                if (capturing.value) {
+                    capturing.value = false
+                    wakeup.trySend(Unit)
+                }
                 return Offset.Zero
             }
         }
     }
     LaunchedEffect(Unit) {
-        while (true) {
-            delay(24L)
-            if (!capturing.value &&
-                System.nanoTime() - lastScrollNanos.longValue > RECORD_RESUME_NS
-            ) {
-                capturing.value = true
+        for (signal in wakeup) {
+            // Only wake during a scroll burst; idle pages no longer poll every 24ms.
+            while (true) {
+                val remaining = RECORD_RESUME_NS - (System.nanoTime() - lastScrollNanos.longValue)
+                if (remaining <= 0L) break
+                delay((remaining / 1_000_000L).coerceAtLeast(1L))
             }
+            capturing.value = true
         }
     }
     return { capturing.value } to connection
@@ -160,7 +172,7 @@ internal fun Modifier.liquidGlassPane(
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             null
         } else {
-            RenderEffect.createBlurEffect(blurRadiusPx, blurRadiusPx, Shader.TileMode.CLAMP)
+            RenderEffect.createBlurEffect(blurRadiusPx, blurRadiusPx, Shader.TileMode.CLAMP).asComposeRenderEffect()
         }
     }
     this
@@ -170,7 +182,7 @@ internal fun Modifier.liquidGlassPane(
             this.shape = shape
             if (blur != null) {
                 compositingStrategy = CompositingStrategy.Offscreen
-                renderEffect = blur.asComposeRenderEffect()
+                renderEffect = blur
             }
         }
         .drawBehind {

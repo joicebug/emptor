@@ -39,7 +39,6 @@ import com.emptor.app.ui.components.CalmSection
 import com.emptor.app.ui.components.EditAction
 import com.emptor.app.ui.components.EditHeadline
 import com.emptor.app.ui.components.EditCard
-import com.emptor.app.ui.components.MultiProductNotice
 import com.emptor.engine.api.JobStatus
 import com.emptor.engine.api.JobState
 import com.emptor.engine.api.AnalysisPhase
@@ -87,7 +86,6 @@ fun MaterialInputSection(
     onReloadIntake: () -> Unit = {},
     draft: String = "",
     onDraftChange: (String) -> Unit = {},
-    onSeparateSession: () -> Unit = onOpenSession,
 ) {
     var visibleMaterials by remember(sessionId) { mutableIntStateOf(20) }
     val scrollState = rememberScrollState()
@@ -156,9 +154,6 @@ fun MaterialInputSection(
         if (busy && section != MaterialsSection.TASKS) {
             CalmNote("已有任务正在处理", "请等待任务结束后再添加，避免重复提交。")
             EditAction("查看处理进度", { onSelectSection(MaterialsSection.TASKS) }, Modifier.fillMaxWidth(), secondary = true)
-        }
-        if (section != MaterialsSection.TASKS && materials.status == UiStatus.READY) {
-            MultiProductNotice(materials.value.orEmpty().count { it.state != "DELETED" }, onSeparateSession)
         }
         when (section) {
             MaterialsSection.ADD -> {

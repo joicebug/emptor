@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.emptor.app.domain.ActiveSession
+import com.emptor.app.domain.TransactionDraftStore
+import com.emptor.app.domain.MemoryTransactionDraftStore
 import com.emptor.app.domain.RecoveryJournal
 import com.emptor.app.domain.MemoryRecoveryJournal
 import com.emptor.app.domain.PendingJobRef
@@ -71,6 +73,7 @@ class MaterialsViewModel(
     private val releaseImages: (List<String>) -> Unit = {},
     private val pendingStore: PendingMaterialStore = MemoryPendingMaterialStore(),
     private val pruneImages: (List<String>) -> Unit = {},
+    private val draftStore: TransactionDraftStore = MemoryTransactionDraftStore(),
 ) : ViewModel() {
     private val mutableUi = MutableStateFlow(MaterialsUiState())
     val ui = mutableUi.asStateFlow()
@@ -82,6 +85,7 @@ class MaterialsViewModel(
     private var restoreJob: Job? = null
     private val intakeMutex = Mutex()
     private var intake: PendingMaterials? = null
+    private var draftOwner: String? = null
 
     private fun publishIntake(clearError: Boolean = false) {
         val state = intake ?: return
@@ -141,7 +145,9 @@ class MaterialsViewModel(
                 pollingJob?.cancel()
                 restoreJob?.cancel()
                 val previous = mutableUi.value
+                draftOwner = sessionId
                 mutableUi.value = MaterialsUiState(
+                    textDraft = draftStore.read(sessionId),
                     selectedSection = if (previous.pendingShare.isNotEmpty()) MaterialsSection.ADD
                         else previous.selectedSection,
                     recoverableJob = journal.pendingJob()
@@ -167,7 +173,7 @@ class MaterialsViewModel(
     fun refreshMaterials() {
         val sessionId = activeSession.id.value ?: return
         materialsJob?.cancel()
-        mutableUi.value = mutableUi.value.copy(materials = DataState())
+        mutableUi.value = mutableUi.value.copy(materials = DataState(UiStatus.LOADING, mutableUi.value.materials.value))
         materialsJob = viewModelScope.launch {
             when (val result = withContext(Dispatchers.IO) { engine.getMaterials(sessionId) }) {
                 is EngineResult.Ok -> if (activeSession.id.value == sessionId) {
@@ -190,6 +196,31 @@ class MaterialsViewModel(
         }
     }
 
+    /** Read a visible conversation text excerpt through the public API only. */
+    suspend fun readDialogueText(sessionId: String, materialId: String): DataState<String> {
+        if (activeSession.id.value != sessionId || mutableUi.value.materials.value.orEmpty().none {
+            it.materialId == materialId && it.kind == "TEXT" && it.state != "DELETED"
+        }) return DataState(UiStatus.EMPTY)
+        val result = withContext(Dispatchers.IO) { engine.getMaterialText(materialId) }
+        if (activeSession.id.value != sessionId) return DataState(UiStatus.EMPTY)
+        return when (result) {
+            is EngineResult.Ok -> DataState(UiStatus.READY, result.data.take(800))
+            is EngineResult.Err -> DataState(UiStatus.ERROR, message = result.userFacingMessage())
+        }
+    }
+
+    suspend fun readDialogueImage(sessionId: String, materialId: String): DataState<AnchorImage> {
+        if (activeSession.id.value != sessionId || mutableUi.value.materials.value.orEmpty().none {
+            it.materialId == materialId && it.kind == "IMAGE" && it.state != "DELETED"
+        }) return DataState(UiStatus.EMPTY)
+        val result = withContext(Dispatchers.IO) { engine.getAnchorImage(materialId, null) }
+        if (activeSession.id.value != sessionId) return DataState(UiStatus.EMPTY)
+        return when (result) {
+            is EngineResult.Ok -> DataState(UiStatus.READY, result.data)
+            is EngineResult.Err -> DataState(UiStatus.ERROR, message = result.userFacingMessage())
+        }
+    }
+
     fun refreshVisible() {
         refreshMaterials()
         activeSession.id.value?.let(::restoreJobs)
@@ -209,6 +240,7 @@ class MaterialsViewModel(
 
     private fun restoreJobs(sessionId: String) {
         restoreJob?.cancel()
+        mutableUi.value = mutableUi.value.copy(taskRecoveryVerified = false)
         restoreJob = viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { engine.listJobs(sessionId) }
             if (activeSession.id.value != sessionId) return@launch
@@ -221,7 +253,10 @@ class MaterialsViewModel(
             mutableUi.value = mutableUi.value.copy(recentJobs = rows)
             rows.filter { it.state == JobState.DONE || it.state == JobState.FAILED }
                 .forEach { finishInputs(sessionId, it) }
-            if (submitJob?.isActive == true || pollingJob?.isActive == true) return@launch
+            if (submitJob?.isActive == true || pollingJob?.isActive == true) {
+                mutableUi.value = mutableUi.value.copy(taskRecoveryVerified = true)
+                return@launch
+            }
             // A disappeared job is not success; retain its original inputs as uncertain.
             try {
                 intakeMutex.withLock {
@@ -388,6 +423,8 @@ class MaterialsViewModel(
     }
 
     fun updateTextDraft(text: String) {
+        if (draftOwner != activeSession.id.value) return
+        draftStore.write(draftOwner, text)
         mutableUi.value = mutableUi.value.copy(textDraft = text)
     }
 
@@ -454,13 +491,17 @@ class MaterialsViewModel(
             return
         }
         if (items.isEmpty() && !captured) return
+        if (mutableUi.value.analysis.value?.ended == true) {
+            showInputError("历史交易只读，不能新增或重新核对材料。")
+            return
+        }
         if (!captured && (!mutableUi.value.intakeReady || mutableUi.value.intakeError != null ||
                     mutableUi.value.preparingImages > 0)) {
             showInputError("本机待提交记录尚未准备好，请重新读取后再提交。")
             return
         }
-        if (submitting()) {
-            mutableUi.value = mutableUi.value.copy(recoveryNotice = "已有材料正在处理，请等待任务结束再提交。")
+        if (submitting() || mutableUi.value.recoverableJob != null) {
+            mutableUi.value = mutableUi.value.copy(recoveryNotice = "已有材料正在处理或等待恢复，请先确认任务状态。")
             if (captured) refreshMaterials()
             return
         }
@@ -477,8 +518,12 @@ class MaterialsViewModel(
                             batches = state.batches - retry.toSet() + IntakeBatch(batchId, sessionId, items),
                         ))
                     }
-                    if (activeSession.id.value == sessionId && items.any { it.kind == "TEXT" && it.text == mutableUi.value.textDraft })
-                        mutableUi.value = mutableUi.value.copy(textDraft = "")
+                    // Only clear the original transaction's exact submitted draft after durable staging.
+                    items.filter { it.kind == "TEXT" }.mapNotNull { it.text }.forEach {
+                        draftStore.clearIfEqual(sessionId, it)
+                    }
+                    if (activeSession.id.value == sessionId && draftOwner == sessionId)
+                        mutableUi.value = mutableUi.value.copy(textDraft = draftStore.read(sessionId))
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) {
                     intakeError()
@@ -575,6 +620,7 @@ class MaterialsViewModel(
                 if (activeSession.id.value != sessionId) return@launch
                 when (val result = withContext(Dispatchers.IO) { engine.getJobStatus(jobId) }) {
                     is EngineResult.Err -> {
+                        if (activeSession.id.value != sessionId) return@launch
                         mutableUi.value = mutableUi.value.copy(
                             job = DataState(UiStatus.ERROR, message = result.userFacingMessage()),
                         )
@@ -644,11 +690,12 @@ class MaterialsViewModel(
             releaseImages: (List<String>) -> Unit = {},
             pendingStore: PendingMaterialStore = MemoryPendingMaterialStore(),
             pruneImages: (List<String>) -> Unit = {},
+            draftStore: TransactionDraftStore = MemoryTransactionDraftStore(),
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass.isAssignableFrom(MaterialsViewModel::class.java))
-                return MaterialsViewModel(engine, activeSession, events, journal, stageImages, releaseImages, pendingStore, pruneImages) as T
+                return MaterialsViewModel(engine, activeSession, events, journal, stageImages, releaseImages, pendingStore, pruneImages, draftStore) as T
             }
         }
     }

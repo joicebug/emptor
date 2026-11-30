@@ -4,6 +4,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Velocity
 import com.emptor.app.ui.PullLogoState
+import com.emptor.app.ui.RefreshResult
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -53,7 +55,7 @@ class PullLogoStateTest {
         val springScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         var calls = 0
         try {
-            val state = PullLogoState(92f, springScope) { calls++ }
+            val state = PullLogoState(92f, springScope) { calls++; RefreshResult.UPDATED }
             val connection = state.nestedConnection
             connection.onPostScroll(Offset.Zero, Offset(0f, 100f), NestedScrollSource.UserInput)
             assertTrue(!state.armed)
@@ -71,6 +73,35 @@ class PullLogoStateTest {
         } finally {
             springScope.cancel()
         }
+    }
+
+    @Test
+    fun explicitRefreshReportsRealFailureAndCoalescesTaps() = runTest {
+        val worker = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        try {
+            var calls = 0
+            val state = PullLogoState(92f, worker) { calls++; RefreshResult.FAILED }
+            state.requestRefresh()
+            state.requestRefresh()
+            testScheduler.runCurrent()
+            assertEquals(1, calls)
+            assertEquals(RefreshResult.FAILED, state.result)
+            state.reset()
+            assertEquals(null, state.result)
+        } finally { worker.cancel() }
+    }
+
+    @Test
+    fun timeoutIsNotReportedAsSuccess() = runTest {
+        val worker = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        try {
+            val state = PullLogoState(92f, worker) { delay(60_000); RefreshResult.UPDATED }
+            state.requestRefresh()
+            testScheduler.runCurrent()
+            testScheduler.advanceTimeBy(15_001)
+            assertEquals(RefreshResult.TIMEOUT, state.result)
+            state.reset()
+        } finally { worker.cancel() }
     }
 
     @Test

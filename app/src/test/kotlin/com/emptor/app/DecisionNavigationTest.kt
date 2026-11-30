@@ -57,7 +57,7 @@ class DecisionNavigationTest {
 
     @Test
     fun dockTabsAreNavigationNotBusinessStates() {
-        assertEquals(listOf("DECISIONS", "MATERIALS", "SESSION"), MainTab.entries.map { it.name })
+        assertEquals(listOf("核对", "我的"), MainTab.entries.map { it.label })
         assertEquals(listOf("LOADING", "EMPTY", "ERROR", "READY"), UiStatus.entries.map { it.name })
     }
 
@@ -65,41 +65,37 @@ class DecisionNavigationTest {
     fun draggedThumbSnapsToNearestDockTabAndClampsEdges() {
         assertEquals(MainTab.DECISIONS, dockTabForPosition(-1.4f))
         assertEquals(MainTab.DECISIONS, dockTabForPosition(0.49f))
-        assertEquals(MainTab.MATERIALS, dockTabForPosition(0.51f))
-        assertEquals(MainTab.MATERIALS, dockTabForPosition(1.49f))
-        assertEquals(MainTab.SESSION, dockTabForPosition(1.51f))
+        assertEquals(MainTab.SESSION, dockTabForPosition(0.51f))
         assertEquals(MainTab.SESSION, dockTabForPosition(4f))
     }
 
     @Test
-    fun navigationIsIndependentFromSessionAndFeatureStates() {
+    fun switchingTabsDoesNotChangeActiveSession() {
         val active = ActiveSession()
         active.activate("ses_actual_from_D")
         val nav = AppNavigator()
         assertEquals(MainTab.DECISIONS, nav.tab)
         assertFalse(nav.canGoBack)
-
+        nav.openSession("ses_actual_from_D")
+        nav.openLegacyReview()
         nav.openPoint("cp_actual_from_D")
         nav.openEvidence()
-        assertEquals(AppPage.Evidence, nav.page)
         assertTrue(nav.back())
         assertEquals(AppPage.Point("cp_actual_from_D"), nav.page)
-        nav.selectTab(MainTab.MATERIALS)
-        assertEquals(MainTab.MATERIALS, nav.tab)
-        assertEquals(AppPage.Root, nav.page)
         nav.selectTab(MainTab.SESSION)
+        assertEquals(AppPage.Root, nav.page)
         nav.selectTab(MainTab.DECISIONS)
         assertEquals(AppPage.Root, nav.page)
         assertEquals("ses_actual_from_D", active.id.value)
     }
 
     @Test
-    fun separateProductOpensCreationWithoutChangingActiveSession() {
+    fun creationStaysInReviewTabWithoutChangingActiveSession() {
         val active = ActiveSession()
         active.activate("ses_original")
         val nav = AppNavigator()
         nav.openNewProductSession()
-        assertEquals(MainTab.SESSION, nav.tab)
+        assertEquals(MainTab.DECISIONS, nav.tab)
         assertEquals(AppPage.SessionNewProduct, nav.page)
         assertEquals("ses_original", active.id.value)
         assertTrue(nav.back())
@@ -108,38 +104,56 @@ class DecisionNavigationTest {
     }
 
     @Test
-    fun groupedEvidenceCanOpenFromDecisionRoot() {
+    fun sessionIntakeAndReviewPreserveBackStack() {
         val nav = AppNavigator()
+        nav.openSession("ses_real")
+        nav.openLegacyReview()
+        nav.openPoint("cp_from_D")
         nav.openEvidence()
-        assertEquals(AppPage.Evidence, nav.page)
+        nav.back()
+        assertEquals(AppPage.Point("cp_from_D"), nav.page)
+        nav.back()
+        assertEquals(AppPage.LegacyReview, nav.page)
+        nav.back()
+        assertEquals(AppPage.SessionDetail("ses_real"), nav.page)
+        nav.openMaterials()
+        nav.openMaterial("mt_01")
+        assertEquals(MainTab.DECISIONS, nav.tab)
+        nav.back()
+        assertEquals(AppPage.SessionMaterials, nav.page)
+        nav.back()
+        nav.openSessionPermissions()
+        assertEquals(MainTab.DECISIONS, nav.tab)
+        assertEquals(AppPage.SessionPermissions, nav.page)
+        nav.back()
+        assertEquals(AppPage.SessionDetail("ses_real"), nav.page)
         nav.back()
         assertEquals(AppPage.Root, nav.page)
     }
 
     @Test
-    fun decisionAndMaterialsOwnDifferentChildRoutes() {
+    fun reselectingCurrentTabReturnsToDirectory() {
         val nav = AppNavigator()
-        nav.openPoint("cp_from_D")
-        assertEquals(AppPage.Point("cp_from_D"), nav.page)
-        nav.openEvidence()
-        assertEquals(AppPage.Evidence, nav.page)
-        nav.back()
-        assertEquals(AppPage.Point("cp_from_D"), nav.page)
-        nav.back()
+        nav.openSession("ses_real")
+        nav.openMaterials()
+        nav.selectTab(MainTab.DECISIONS)
         assertEquals(AppPage.Root, nav.page)
+        assertFalse(nav.canGoBack)
+    }
 
-        nav.openMaterial("mt_01")
-        assertEquals(MainTab.MATERIALS, nav.tab)
-        assertEquals(AppPage.Material("mt_01"), nav.page)
-        nav.back()
-        assertEquals(MainTab.MATERIALS, nav.tab)
-        assertEquals(AppPage.Root, nav.page)
-
-        nav.openSessionPermissions()
+    @Test
+    fun personalArchiveIsSeparateFromBusinessActions() {
+        val nav = AppNavigator()
+        nav.openArchive()
         assertEquals(MainTab.SESSION, nav.tab)
-        assertEquals(AppPage.SessionPermissions, nav.page)
+        assertEquals(AppPage.Archive, nav.page)
         nav.back()
-        assertEquals(MainTab.SESSION, nav.tab)
         assertEquals(AppPage.Root, nav.page)
+        nav.openSessionModel()
+        assertEquals(AppPage.SessionModel, nav.page)
+        nav.back()
+        assertEquals(AppPage.Root, nav.page)
+        nav.back()
+        assertEquals(MainTab.DECISIONS, nav.tab)
     }
 }

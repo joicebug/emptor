@@ -15,7 +15,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import com.emptor.app.data.PointAction
 import com.emptor.app.domain.ActiveSession
 import com.emptor.app.ui.components.BackRow
-import com.emptor.app.ui.components.FeatureSidebar
+import com.emptor.app.ui.components.LocalTaskTabs
+import com.emptor.app.ui.components.CalmMeta
 import com.emptor.engine.api.Anchor
 
 /** Only Decision pages and their local navigation callbacks are known here. */
@@ -37,7 +38,7 @@ fun DecisionRoute(
     onBack: () -> Unit,
     onRoot: () -> Unit,
     onModelSettings: () -> Unit = onSession,
-    onSeparateSession: () -> Unit = onSession,
+    legacyReadOnly: Boolean = false,
 ) {
     val ui by model.ui.collectAsState()
     val sessionId by session.id.collectAsState()
@@ -50,16 +51,13 @@ fun DecisionRoute(
         Toast.makeText(context, "已复制 · 可以发给卖家", Toast.LENGTH_SHORT).show()
     }
 
-    FeatureSidebar(
-        feature = "决策",
-        items = DecisionSection.entries.map(DecisionSection::navItem),
-        selectedId = ui.selectedSection.name,
-        showSections = screen == DecisionScreen.Summary,
-        onSelect = { id ->
-            model.selectSection(DecisionSection.valueOf(id))
-            if (screen != DecisionScreen.Summary) onRoot()
-        },
-    ) {
+    Column(Modifier.fillMaxSize()) {
+        if (screen == DecisionScreen.Summary) {
+            BackRow("交易", onBack)
+            CalmMeta("旧版会话核对 · 未按商品分组")
+            LocalTaskTabs(DecisionSection.entries, ui.selectedSection, { it.label }, model::selectSection)
+        }
+        Box(Modifier.weight(1f)) {
         when (screen) {
             DecisionScreen.Summary -> HomeScreen(
                 section = ui.selectedSection,
@@ -75,7 +73,6 @@ fun DecisionRoute(
                 onRetry = model::refreshSummary,
                 onAddMaterial = onMaterials,
                 onOpenSession = onSession,
-                onSeparateSession = onSeparateSession,
                 listState = listState,
                 pointsState = ui.points,
                 onOpenAnchor = { anchor -> model.loadAnchor(anchor); onOpenEvidence() },
@@ -83,13 +80,14 @@ fun DecisionRoute(
             )
             is DecisionScreen.Detail -> Column(Modifier.fillMaxSize()) {
             BackRow("决策清单", onBack = onBack)
+            if (legacyReadOnly) CalmMeta("旧版未分组结果 · 仅供查看")
             Box(Modifier.weight(1f)) {
                 PointDetailScreen(
                     detail = ui.detail,
                     actionNotice = ui.actionNotice,
                     actionSubmitting = ui.actionSubmitting,
                     actionError = ui.actionError,
-                    readOnly = ui.analysis.value?.ended == true,
+                    readOnly = legacyReadOnly || ui.analysis.value?.ended == true,
                     onOpenAnchor = { anchor ->
                         model.loadAnchor(anchor)
                         onOpenEvidence()
@@ -116,4 +114,5 @@ fun DecisionRoute(
             }
         }
     }
+}
 }

@@ -36,6 +36,7 @@ fun SessionRoute(
     onCaptured: (String) -> Unit = {},
     onModelChanged: () -> Unit = {},
     onModelSettings: () -> Unit = {},
+    modelBackLabel: String = "我的",
 ) {
     val state by model.ui.collectAsState()
     val app = LocalContext.current.applicationContext as? EmptorApplication
@@ -82,8 +83,8 @@ fun SessionRoute(
         )
         SessionScreen.Model -> Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            BackRow("会话", onBack)
-            EditHeadline("模型接入")
+            BackRow(modelBackLabel, onBack)
+            EditHeadline("模型设置")
             CalmMeta("使用你自己的模型服务进行核对。未配置时，材料只保存在本机。")
             if (app != null) ModelSettings(app, onModelChanged)
         }

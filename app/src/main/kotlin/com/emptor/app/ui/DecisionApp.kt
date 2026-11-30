@@ -5,64 +5,35 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Scaffold
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import com.emptor.engine.api.JobState
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.*
+import com.emptor.engine.api.JobState
+import com.emptor.app.EmptorApplication
 import com.emptor.app.domain.ActiveSession
-import com.emptor.app.ui.decision.DecisionRoute
-import com.emptor.app.ui.decision.DecisionScreen
-import com.emptor.app.ui.decision.DecisionViewModel
-import com.emptor.app.ui.decision.DecisionSection
-import com.emptor.app.ui.materials.MaterialsSection
-import com.emptor.app.ui.components.FeatureNavItem
-import com.emptor.app.ui.components.FeatureSidebar
-import com.emptor.app.ui.components.FullScreenFeatureDrawer
-import com.emptor.app.ui.components.LocalFeatureDrawerVisible
-import com.emptor.app.ui.materials.MaterialsRoute
-import com.emptor.app.ui.materials.MaterialsScreen
-import com.emptor.app.ui.materials.MaterialsViewModel
-import com.emptor.app.ui.navigation.AppNavigator
-import com.emptor.app.ui.navigation.AppPage
-import com.emptor.app.ui.navigation.BottomDock
-import com.emptor.app.ui.navigation.MainTab
-import com.emptor.app.ui.navigation.captureBackdrop
-import com.emptor.app.ui.navigation.liquidGlassSupported
-import com.emptor.app.ui.navigation.rememberScrollAwareCapture
-import com.emptor.app.ui.navigation.trackRootPosition
-import com.emptor.app.ui.session.SessionRoute
-import com.emptor.app.ui.session.SessionScreen
-import com.emptor.app.ui.session.SessionViewModel
+import com.emptor.app.ui.decision.*
+import com.emptor.app.ui.materials.*
+import com.emptor.app.ui.navigation.*
+import com.emptor.app.ui.session.*
+import com.emptor.app.ui.dialogue.*
 import com.emptor.app.ui.theme.EmptorTheme
 import com.emptor.app.ui.theme.Mono
 
-private val sessionMenu = listOf(
-    FeatureNavItem("overview", "会话", "○", "管理当前交易"),
-    FeatureNavItem("permissions", "读屏", "▧", "读取页面与授权"),
-    FeatureNavItem("model", "设置", "⚙", "模型服务与密钥"),
-)
-
-/** The shell owns full-screen navigation, the Dock and pull-to-reveal Logo. */
+/** Two global tabs; intake and review are scoped to a real session. */
 @Composable
 fun DecisionApp(
     navigator: AppNavigator,
@@ -75,157 +46,238 @@ fun DecisionApp(
     EmptorTheme {
         val glassActive = remember { liquidGlassSupported }
         val backdropLayer = rememberGraphicsLayer()
-        var contentOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+        var contentBounds by remember { mutableStateOf(Rect.Zero) }
+        var dockBounds by remember { mutableStateOf(Rect.Zero) }
+        val hasBackdrop = glassActive && backdropOverlaps(contentBounds, dockBounds)
         val (capturing, scrollCapture) = rememberScrollAwareCapture()
         val logoHeightPx = with(LocalDensity.current) { 108.dp.toPx() }
         val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         val page = navigator.page
+        val dialogueStates = rememberSaveableStateHolder()
         val tab = navigator.tab
-        val pullLogoState = rememberPullLogoState {
-            when (val destination = page) {
-                is AppPage.Point -> decisions.refreshForPull(pointId = destination.id)
-                AppPage.Evidence -> decisions.refreshForPull(evidence = true)
-                is AppPage.Material -> materials.refreshForPull(materialId = destination.id)
-                else -> when (tab) {
-                    MainTab.DECISIONS -> decisions.refreshForPull()
-                    MainTab.MATERIALS -> materials.refreshForPull()
-                    MainTab.SESSION -> sessions.refreshForPull()
-                }
-            }
-        }
+        val app = LocalContext.current.applicationContext as? EmptorApplication
         val decisionUi by decisions.ui.collectAsState()
         val materialUi by materials.ui.collectAsState()
         val sessionUi by sessions.ui.collectAsState()
-        val currentSessionTitle = sessionUi.history.value.orEmpty().firstOrNull {
-            it.sessionId == sessionUi.sessionId
-        }?.title
-        val currentSessionEndedAt = sessionUi.history.value.orEmpty().firstOrNull {
-            it.sessionId == sessionUi.sessionId
-        }?.endedAt
-
-        LaunchedEffect(tab, currentSessionEndedAt) {
-            when (tab) {
-                MainTab.DECISIONS -> decisions.refreshSummary()
-                MainTab.MATERIALS -> {
-                    // 材料页每次从底部进来都落在「添加」：上次停在「清单」会让人以为点了添加却没跳。
-                    materials.selectSection(MaterialsSection.ADD)
-                    materials.refreshVisible()
+        val session = sessionUi.history.value.orEmpty().firstOrNull { it.sessionId == sessionUi.sessionId }
+        val refreshEnabled = page in listOf(AppPage.Root, AppPage.SessionMaterials, AppPage.TradeDialogue, AppPage.LegacyReview, AppPage.Archive, AppPage.Evidence) ||
+            page is AppPage.SessionDetail || page is AppPage.Point || page is AppPage.Material
+        val pullLogoState = rememberPullLogoState {
+            fun outcome(vararg status: UiStatus): RefreshResult = when {
+                status.any { it == UiStatus.ERROR || it == UiStatus.LOADING } -> RefreshResult.FAILED
+                else -> RefreshResult.UPDATED
+            }
+            when (val destination = page) {
+                is AppPage.Point -> {
+                    if (decisions.ui.value.actionSubmitting) RefreshResult.UNAVAILABLE
+                    else { decisions.refreshForPull(pointId = destination.id); outcome(decisions.ui.value.detail.status) }
                 }
-                MainTab.SESSION -> sessions.refreshHistory()
+                AppPage.Evidence -> {
+                    if (decisions.ui.value.anchor == null) RefreshResult.UNAVAILABLE
+                    else { decisions.refreshForPull(evidence = true); outcome(decisions.ui.value.image.status, decisions.ui.value.anchorText.status) }
+                }
+                is AppPage.Material, AppPage.SessionMaterials -> {
+                    if (activeSession.id.value == null) RefreshResult.UNAVAILABLE
+                    else {
+                        materials.refreshForPull(materialId = (destination as? AppPage.Material)?.id)
+                        val data = materials.ui.value
+                        if (destination is AppPage.Material) outcome(data.materials.status, data.analysis.status, data.image.status, data.originalText.status)
+                        else outcome(data.materials.status, data.analysis.status)
+                    }
+                }
+                AppPage.TradeDialogue -> {
+                    if (activeSession.id.value == null) RefreshResult.UNAVAILABLE
+                    else {
+                        materials.refreshForPull(); decisions.refreshForPull()
+                        outcome(materials.ui.value.materials.status, decisions.ui.value.points.status, decisions.ui.value.analysis.status)
+                    }
+                }
+                AppPage.LegacyReview -> {
+                    if (activeSession.id.value == null) RefreshResult.UNAVAILABLE
+                    else { decisions.refreshForPull(); val data = decisions.ui.value; outcome(data.summary.status, data.points.status, data.analysis.status) }
+                }
+                is AppPage.SessionDetail -> {
+                    sessions.refreshForPull()
+                    decisions.refreshForPull()
+                    outcome(sessions.ui.value.history.status, decisions.ui.value.analysis.status)
+                }
+                AppPage.Archive -> outcome(sessions.refreshArchiveForPull())
+                AppPage.Root -> { sessions.refreshForPull(); outcome(sessions.ui.value.history.status) }
+                else -> RefreshResult.UNAVAILABLE
             }
         }
-        // 核对跑完后决策页要自己跟上：以前停在材料页看「处理完成」，再切到决策页
-        // 才发现没刷新（LaunchedEffect 只在换 tab 时触发，同一个 tab 内不重跑）。
+        val openMaterials: () -> Unit = {
+            materials.selectSection(MaterialsSection.ADD)
+            navigator.openMaterials()
+        }
+        val openReview: () -> Unit = {
+            decisions.selectSection(DecisionSection.CHECKLIST)
+            navigator.openLegacyReview()
+        }
+        // Both root tabs consume the same history; a tab switch is not a data invalidation.
+        LaunchedEffect(page, session?.endedAt) {
+            when (page) {
+                AppPage.Root -> sessions.refreshHistory()
+                is AppPage.SessionDetail, AppPage.LegacyReview -> decisions.refreshSummary()
+                AppPage.SessionMaterials -> materials.refreshVisible()
+                AppPage.TradeDialogue -> { materials.refreshVisible(); decisions.refreshSummary() }
+                AppPage.Archive -> sessions.refreshArchive()
+                else -> Unit
+            }
+        }
+        LaunchedEffect(tab, page) { pullLogoState.reset() }
         val finishedJob = materialUi.job?.value
         LaunchedEffect(finishedJob?.jobId, finishedJob?.state) {
             if (finishedJob?.state == JobState.DONE || finishedJob?.state == JobState.FAILED) {
                 decisions.refreshSummary()
+                sessions.refreshHistory()
             }
         }
-        val menuItems = when (tab) {
-            MainTab.DECISIONS -> DecisionSection.entries.map { it.navItem() }
-            MainTab.MATERIALS -> MaterialsSection.entries.map { it.navItem() }
-            MainTab.SESSION -> sessionMenu
-        }
-        val selectedSection = when (tab) {
-            MainTab.DECISIONS -> decisionUi.selectedSection.name
-            MainTab.MATERIALS -> materialUi.selectedSection.name
-            MainTab.SESSION -> when (page) {
-                AppPage.SessionPermissions -> "permissions"
-                AppPage.SessionModel -> "model"
-                else -> "overview"
-            }
-        }
-
-        LaunchedEffect(tab, page, selectedSection) { pullLogoState.reset() }
-        FullScreenFeatureDrawer(
-            feature = tab.label,
-            items = menuItems,
-            selectedId = selectedSection,
-            onSelect = { id ->
-                when (tab) {
-                    MainTab.DECISIONS -> { decisions.selectSection(DecisionSection.valueOf(id)); navigator.selectTab(tab) }
-                    MainTab.MATERIALS -> { materials.selectSection(MaterialsSection.valueOf(id)); navigator.selectTab(tab) }
-                    MainTab.SESSION -> when (id) {
-                        "permissions" -> navigator.openSessionPermissions()
-                        "model" -> navigator.openSessionModel()
-                        else -> navigator.selectTab(tab)
-                    }
-                }
-            },
-        ) {
-        val drawerVisible = LocalFeatureDrawerVisible.current
         Scaffold(
             modifier = Modifier.fillMaxSize().imePadding(),
             containerColor = Mono.Paper,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
-                if (!keyboardVisible) BottomDock(
-                    selected = tab,
-                    onSelect = navigator::selectTab,
-                    backdrop = if (glassActive && !drawerVisible) backdropLayer else null,
-                    backdropOriginInRoot = contentOriginInRoot,
+                if (!keyboardVisible && page == AppPage.Root) BottomDock(
+                    selected = tab, onSelect = navigator::selectTab,
+                    backdrop = if (hasBackdrop) backdropLayer else null,
+                    backdropOriginInRoot = contentBounds.topLeft,
+                    onPaneBounds = { dockBounds = it },
                 )
             },
         ) { padding ->
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = Modifier.fillMaxSize()
                     .nestedScroll(scrollCapture)
-                    .nestedScroll(pullLogoState.nestedConnection)
-                    .releasePullLogoOnPointerUp(pullLogoState)
+                    .then(if (refreshEnabled) Modifier.nestedScroll(pullLogoState.nestedConnection)
+                        .releasePullLogoOnPointerUp(pullLogoState)
+                        .semantics { customActions = listOf(CustomAccessibilityAction("刷新当前页面") { pullLogoState.requestRefresh(); true }) }
+                    else Modifier)
                     .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())
                     .statusBarsPadding()
-                    .trackRootPosition { if (!drawerVisible) contentOriginInRoot = it }
-                    .captureBackdrop(if (glassActive) backdropLayer else null) { !drawerVisible && capturing() }
+                    .then(if (page != AppPage.Root) Modifier.navigationBarsPadding() else Modifier)
+                    .onGloballyPositioned { contentBounds = it.boundsInRoot() }
+                    .captureBackdrop(if (hasBackdrop && page == AppPage.Root && !keyboardVisible) backdropLayer else null) { capturing() && pullLogoState.pulledPx == 0f }
                     .background(Mono.Paper),
             ) {
                 PullLogoOverlay(pullLogoState, logoHeightPx) {
-                    SpatialPage(Triple(tab, page, selectedSection)) {
-                    when (page) {
-                        is AppPage.Point -> DecisionSection(
-                            DecisionScreen.Detail(page.id), navigator, decisions, activeSession,
-                        )
-                        AppPage.Evidence -> DecisionSection(
-                            DecisionScreen.Evidence, navigator, decisions, activeSession,
-                        )
-                        is AppPage.Material -> MaterialsSection(
-                            MaterialsScreen.Preview(page.id), navigator, materials, activeSession, currentSessionTitle,
-                        )
-                        AppPage.SessionPermissions -> SessionSection(
-                            SessionScreen.Permissions, navigator, sessions, materials::analyzeCaptured,
-                            { decisions.refreshSummary(); materials.refreshMaterials() },
-                        )
-                        AppPage.SessionNewProduct -> SessionSection(
-                            SessionScreen.NewProduct, navigator, sessions, materials::analyzeCaptured,
-                            { decisions.refreshSummary(); materials.refreshMaterials() },
-                        )
-                        AppPage.SessionModel -> SessionSection(
-                            SessionScreen.Model, navigator, sessions, materials::analyzeCaptured,
-                            { decisions.refreshSummary(); materials.refreshMaterials() },
-                        )
-                        AppPage.Root -> when (tab) {
-                            MainTab.DECISIONS -> DecisionSection(
-                                DecisionScreen.Summary, navigator, decisions, activeSession,
+                    SpatialPage(Pair(tab, page)) {
+                        when (page) {
+                            AppPage.Root -> if (tab == MainTab.DECISIONS) SessionDirectoryScreen(
+                                sessionUi, navigator::openNewProductSession,
+                                onOpen = { id ->
+                                    app?.manualCapture?.stop()
+                                    if (sessions.selectSession(id)) navigator.openSession(id)
+                                },
+                                onRefresh = pullLogoState::requestRefresh,
+                            ) else MyScreen(
+                                sessionUi, navigator::openArchive, navigator::openPrivacy,
+                                navigator::openCaptureSettings, navigator::openSessionModel, navigator::openAbout,
+                                onRefresh = pullLogoState::requestRefresh,
                             )
-                            MainTab.MATERIALS -> MaterialsSection(
-                                MaterialsScreen.List, navigator, materials, activeSession, currentSessionTitle,
+                            is AppPage.SessionDetail -> SessionDirectoryDetail(
+                                session = session?.takeIf { it.sessionId == page.id },
+                                analysis = decisionUi.analysis,
+                                onBack = { navigator.back() },
+                                onMaterials = {
+                                    if (session?.endedAt != null) {
+                                        materials.selectSection(MaterialsSection.LIST)
+                                        navigator.openMaterials()
+                                    } else openMaterials()
+                                },
+                                onCapture = navigator::openSessionPermissions,
+                                onReview = openReview,
+                                onDialogue = navigator::openDialogue,
+                                onEnd = { app?.manualCapture?.stop(); sessions.endCurrentSession() },
+                                changing = sessionUi.changing, notice = sessionUi.sessionNotice,
+                                historyStatus = sessionUi.history.status, onRefresh = pullLogoState::requestRefresh,
                             )
-                            MainTab.SESSION -> FeatureSidebar(
-                                feature = "会话",
-                                items = sessionMenu,
-                                selectedId = "overview",
-                                onSelect = { if (it == "permissions") navigator.openSessionPermissions() else if (it == "model") navigator.openSessionModel() },
-                            ) {
-                                SessionSection(SessionScreen.Overview, navigator, sessions, materials::analyzeCaptured,
-                                    { decisions.refreshSummary(); materials.refreshMaterials() })
+                            AppPage.TradeDialogue -> dialogueStates.SaveableStateProvider("dialogue:" + (sessionUi.sessionId ?: "none")) {
+                                TradeDialogueScreen(
+                                    sessionId = sessionUi.sessionId,
+                                    title = session?.title?.ifBlank { "未命名交易" } ?: "交易记录",
+                                    ended = session == null || session.endedAt != null || decisionUi.analysis.value?.ended == true,
+                                    intake = DialogueIntake(
+                                        materials = materialUi.materials, analysis = materialUi.analysis,
+                                        submission = materialUi.submission, job = materialUi.job,
+                                        pendingShareCount = materialUi.pendingShare.size,
+                                        textDraft = materialUi.textDraft, intakeReady = materialUi.intakeReady,
+                                        intakeError = materialUi.intakeError, preparingImages = materialUi.preparingImages,
+                                        uncertainSubmission = materialUi.uncertainSubmission,
+                                        recoveryNotice = materialUi.recoveryNotice,
+                                        taskRecoveryVerified = materialUi.taskRecoveryVerified,
+                                        recoverableJob = materialUi.recoverableJob != null,
+                                    ),
+                                    review = DialogueReview(decisionUi.analysis, decisionUi.points),
+                                    onBack = { navigator.back() }, onRefresh = pullLogoState::requestRefresh,
+                                    onDraft = materials::updateTextDraft,
+                                    onSubmit = { text -> materials.submitText(text) },
+                                    onAttach = openMaterials,
+                                    onPrepareImages = { uris -> materials.prepareImages(uris, "USER_CAPTURE") },
+                                    onCapture = navigator::openSessionPermissions,
+                                    onResumeTask = materials::retryPendingJob,
+                                    onReloadIntake = materials::reloadIntake,
+                                    onOpenMaterial = { material -> materials.loadMaterialImage(material); navigator.openMaterial(material.materialId) },
+                                    onPoint = { id -> decisions.loadPoint(id); navigator.openPoint(id) },
+                                    onProgress = { materials.selectSection(MaterialsSection.TASKS); navigator.openMaterials() },
+                                    onRetryAnalysis = materials::analyzePending,
+                                    onCopySuggestion = { suggestion ->
+                                        app?.getSystemService(android.content.ClipboardManager::class.java)
+                                            ?.setPrimaryClip(android.content.ClipData.newPlainText("交易确认问法", suggestion))
+                                        app?.let { android.widget.Toast.makeText(it, "已复制问法", android.widget.Toast.LENGTH_SHORT).show() }
+                                    },
+                                    onModelSettings = navigator::openReviewModel,
+                                    readText = materials::readDialogueText,
+                                    readImage = materials::readDialogueImage,
+                                )
                             }
+                            AppPage.LegacyReview, is AppPage.Point, AppPage.Evidence -> DecisionRoute(
+                                screen = when (page) {
+                                    is AppPage.Point -> DecisionScreen.Detail(page.id)
+                                    AppPage.Evidence -> DecisionScreen.Evidence
+                                    else -> DecisionScreen.Summary
+                                },
+                                model = decisions, session = activeSession,
+                                onOpenPoint = navigator::openPoint, onOpenEvidence = navigator::openEvidence,
+                                onMaterials = openMaterials, onSession = navigator::openDirectory,
+                                onBack = { navigator.back() }, onRoot = navigator::openLegacyReview,
+                                onModelSettings = navigator::openReviewModel,
+                                legacyReadOnly = true,
+                            )
+                            AppPage.SessionMaterials, is AppPage.Material -> MaterialsRoute(
+                                screen = if (page is AppPage.Material) MaterialsScreen.Preview(page.id) else MaterialsScreen.List,
+                                model = materials, session = activeSession,
+                                onOpenMaterial = navigator::openMaterial, onDecisions = openReview,
+                                onSession = navigator::openDirectory, onBack = { navigator.back() },
+                                onRoot = navigator::openMaterials, onReadScreen = navigator::openSessionPermissions,
+                                onModelSettings = navigator::openReviewModel, sessionTitle = session?.title,
+                            )
+                            AppPage.SessionNewProduct, AppPage.SessionPermissions, AppPage.SessionModel -> SessionRoute(
+                                screen = when (page) {
+                                    AppPage.SessionNewProduct -> SessionScreen.NewProduct
+                                    AppPage.SessionPermissions -> SessionScreen.Permissions
+                                    else -> SessionScreen.Model
+                                },
+                                model = sessions,
+                                onMaterials = {
+                                    sessionUi.sessionId?.let { navigator.openSession(it) }
+                                    openMaterials()
+                                },
+                                onDecisions = openReview, onPermissions = navigator::openSessionPermissions,
+                                onBack = { navigator.back() },
+                                onCaptured = { id -> materials.analyzeCaptured(id); navigator.openMaterials(); materials.selectSection(MaterialsSection.TASKS) },
+                                onModelChanged = { decisions.refreshSummary(); materials.refreshMaterials() },
+                                modelBackLabel = if (tab == MainTab.DECISIONS) "核对" else "我的",
+                                onModelSettings = navigator::openSessionModel,
+                            )
+                            AppPage.Archive -> ArchiveScreen(sessions, onBack = { navigator.back() }, onRefresh = pullLogoState::requestRefresh)
+                            AppPage.Privacy -> MyInformationScreen("数据与隐私", "交易材料保存于本机；启用模型核对时，经隐私检查的内容会发送至你配置的模型服务。", { navigator.back() })
+                            AppPage.CaptureSettings -> CaptureSettingsScreen(app, { navigator.back() })
+                            AppPage.About -> MyInformationScreen("关于", "交易有据 · 买前核验助手", { navigator.back() })
                         }
-                    }
                     }
                 }
             }
-        }
         }
     }
 }
@@ -235,79 +287,14 @@ fun DecisionApp(
 private fun SpatialPage(destination: Any, content: @Composable () -> Unit) {
     val entrance = remember(destination) { Animatable(0f) }
     LaunchedEffect(entrance) {
-        entrance.animateTo(1f, tween(280, easing = FastOutSlowInEasing))
+        entrance.animateTo(1f, tween(180, easing = FastOutSlowInEasing))
     }
     Box(Modifier.fillMaxSize().graphicsLayer {
         val remaining = 1f - entrance.value
-        translationX = size.width * .045f * remaining
-        scaleX = 1f - .035f * remaining
+        // Opaque, short slide: no full-screen translucent offscreen surface.
+        translationX = size.width * .025f * remaining
+        scaleX = 1f - .012f * remaining
         scaleY = scaleX
-        rotationY = -4f * remaining
-        cameraDistance = size.width.coerceAtLeast(1f) * 2.5f
         transformOrigin = TransformOrigin(.5f, .5f)
-        alpha = 1f - .12f * remaining
     }) { content() }
-}
-
-@Composable
-private fun DecisionSection(
-    screen: DecisionScreen,
-    nav: AppNavigator,
-    model: DecisionViewModel,
-    session: ActiveSession,
-) = DecisionRoute(
-    screen = screen,
-    model = model,
-    session = session,
-    onOpenPoint = nav::openPoint,
-    onOpenEvidence = nav::openEvidence,
-    onMaterials = { nav.selectTab(MainTab.MATERIALS) },
-    onSession = { nav.selectTab(MainTab.SESSION) },
-    onModelSettings = nav::openSessionModel,
-    onSeparateSession = nav::openNewProductSession,
-    onBack = { nav.back() },
-    onRoot = { nav.selectTab(MainTab.DECISIONS) },
-)
-
-@Composable
-private fun MaterialsSection(
-    screen: MaterialsScreen,
-    nav: AppNavigator,
-    model: MaterialsViewModel,
-    session: ActiveSession,
-    sessionTitle: String?,
-) = MaterialsRoute(
-    screen = screen,
-    model = model,
-    session = session,
-    onOpenMaterial = nav::openMaterial,
-    onDecisions = { nav.selectTab(MainTab.DECISIONS) },
-    onSession = { nav.selectTab(MainTab.SESSION) },
-    onModelSettings = nav::openSessionModel,
-    onBack = { nav.back() },
-    onRoot = { nav.selectTab(MainTab.MATERIALS) },
-    onReadScreen = nav::openSessionPermissions,
-    sessionTitle = sessionTitle,
-    onSeparateSession = nav::openNewProductSession,
-)
-
-@Composable
-private fun SessionSection(
-    screen: SessionScreen,
-    nav: AppNavigator,
-    model: SessionViewModel,
-    onCaptured: (String) -> Unit,
-    onModelChanged: () -> Unit,
-) {
-    SessionRoute(
-        screen = screen,
-        model = model,
-        onMaterials = { nav.selectTab(MainTab.MATERIALS) },
-        onDecisions = { nav.selectTab(MainTab.DECISIONS) },
-        onPermissions = nav::openSessionPermissions,
-        onBack = { nav.back() },
-        onCaptured = { id -> onCaptured(id); nav.selectTab(MainTab.MATERIALS) },
-        onModelChanged = onModelChanged,
-        onModelSettings = nav::openSessionModel,
-    )
 }

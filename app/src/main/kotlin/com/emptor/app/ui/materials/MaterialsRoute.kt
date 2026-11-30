@@ -14,7 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.emptor.app.domain.ActiveSession
 import com.emptor.app.ui.components.BackRow
 import com.emptor.app.ui.components.CalmNote
-import com.emptor.app.ui.components.FeatureSidebar
+import com.emptor.app.ui.components.LocalTaskTabs
 
 /** Materials owns its four menu destinations, without knowing the Decision feature. */
 sealed interface MaterialsScreen {
@@ -35,7 +35,6 @@ fun MaterialsRoute(
     onReadScreen: () -> Unit = onSession,
     onModelSettings: () -> Unit = onSession,
     sessionTitle: String? = null,
-    onSeparateSession: () -> Unit = onSession,
 ) {
     val state by model.ui.collectAsState()
     val sessionId by session.id.collectAsState()
@@ -56,16 +55,12 @@ fun MaterialsRoute(
         }
     }
 
-    FeatureSidebar(
-        feature = "材料",
-        items = MaterialsSection.entries.map(MaterialsSection::navItem),
-        selectedId = state.selectedSection.name,
-        showSections = screen == MaterialsScreen.List,
-        onSelect = { id ->
-            model.selectSection(MaterialsSection.valueOf(id))
-            if (screen != MaterialsScreen.List) onRoot()
-        },
-    ) {
+    Column(Modifier.fillMaxSize()) {
+        if (screen == MaterialsScreen.List) {
+            BackRow("交易", onBack)
+            LocalTaskTabs(MaterialsSection.entries, state.selectedSection, { it.label }, model::selectSection)
+        }
+        Box(Modifier.weight(1f)) {
         when (screen) {
             MaterialsScreen.List -> MaterialInputSection(
                 section = state.selectedSection,
@@ -98,7 +93,6 @@ fun MaterialsRoute(
                 },
                 onSelectSection = model::selectSection,
                 onOpenSession = onSession,
-                onSeparateSession = onSeparateSession,
                 onOpenMaterial = { material ->
                     model.loadMaterialImage(material)
                     onOpenMaterial(material.materialId)
@@ -130,4 +124,5 @@ fun MaterialsRoute(
             }
         }
     }
+}
 }

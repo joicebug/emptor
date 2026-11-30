@@ -3,6 +3,8 @@ package com.emptor.app.ui.products
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
@@ -41,7 +43,7 @@ internal fun ProductGroupPicker(
                 if (choices.isEmpty()) CalmMeta("暂无可选商品")
                 choices.forEach { (key, label) ->
                     Row(
-                        Modifier.fillMaxWidth().selectable(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
                             selected = key == selected,
                             enabled = !saving,
                             role = Role.RadioButton,

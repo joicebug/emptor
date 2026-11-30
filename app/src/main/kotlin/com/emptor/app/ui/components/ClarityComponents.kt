@@ -74,7 +74,8 @@ fun CalmRow(
                 .size(34.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(leading, color = EditPalette.Forest, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            if (leading in studioIconKeys) StudioGlyph(leading)
+            else Text(leading, color = EditPalette.Forest, fontSize = 16.sp, fontWeight = FontWeight.Medium)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium,
@@ -82,14 +83,14 @@ fun CalmRow(
             Text(supporting, fontSize = 14.sp, lineHeight = 20.sp,
                 color = EditPalette.Subtext, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
-        Text("›", fontSize = 22.sp, color = EditPalette.Subtext)
+        StudioGlyph("chevron", Modifier.size(18.dp), EditPalette.Subtext)
     }
     CalmDivider()
 }
 
 @Composable
 fun CalmDivider() {
-    Box(Modifier.fillMaxWidth().padding(start = 48.dp).background(EditPalette.Outline).heightIn(min = 1.dp))
+    Box(Modifier.fillMaxWidth().padding(start = 48.dp).background(EditPalette.Outline).heightIn(min = 0.5.dp))
 }
 
 @Composable

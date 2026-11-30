@@ -49,6 +49,84 @@ class SessionViewModel(
     }
     val ui = mutableUi.asStateFlow()
     private var historyJob: Job? = null
+    private val mutableArchive = MutableStateFlow<DataState<List<ArchivedMaterial>>>(DataState(UiStatus.EMPTY))
+    val archive = mutableArchive.asStateFlow()
+    private var archiveJob: Job? = null
+
+    fun refreshArchive() {
+        archiveJob?.cancel()
+        if (mutableArchive.value.value == null) mutableArchive.value = DataState(UiStatus.LOADING)
+        archiveJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                when (val history = engine.listSessions()) {
+                    is EngineResult.Err -> history
+                    is EngineResult.Ok -> {
+                        val rows = mutableListOf<ArchivedMaterial>()
+                        var failure: EngineResult.Err? = null
+                        for (session in history.data) {
+                            when (val list = engine.getMaterials(session.sessionId)) {
+                                is EngineResult.Ok -> rows.addAll(list.data.filter { it.state != "DELETED" }.map { ArchivedMaterial(session, it) })
+                                is EngineResult.Err -> { failure = list; break }
+                            }
+                        }
+                        failure ?: EngineResult.Ok(rows.sortedByDescending { it.material.capturedAt })
+                    }
+                }
+            }
+            mutableArchive.value = when (result) {
+                is EngineResult.Ok -> DataState(UiStatus.READY, result.data)
+                is EngineResult.Err -> DataState(UiStatus.ERROR, message = result.userFacingMessage())
+            }
+        }
+    }
+
+    suspend fun refreshArchiveForPull(): UiStatus {
+        val preview = archivePreviewRow
+        if (preview != null) {
+            loadArchiveMaterial(preview)
+            previewJob?.join()
+            return if (preview.material.kind == "IMAGE") mutableArchiveImage.value.status
+                else mutableArchiveText.value.status
+        }
+        refreshArchive()
+        archiveJob?.join()
+        return mutableArchive.value.status
+    }
+
+    private val mutableArchiveText = MutableStateFlow<DataState<String>>(DataState(UiStatus.EMPTY))
+    val archiveText = mutableArchiveText.asStateFlow()
+    private val mutableArchiveImage = MutableStateFlow<DataState<com.emptor.engine.api.AnchorImage>>(DataState(UiStatus.EMPTY))
+    val archiveImage = mutableArchiveImage.asStateFlow()
+    private var previewJob: Job? = null
+    private var archivePreviewRow: ArchivedMaterial? = null
+
+    fun clearArchivePreview() {
+        previewJob?.cancel()
+        archivePreviewRow = null
+    }
+
+    fun loadArchiveMaterial(row: ArchivedMaterial) {
+        previewJob?.cancel()
+        archivePreviewRow = row
+        mutableArchiveText.value = DataState(UiStatus.EMPTY)
+        mutableArchiveImage.value = DataState(UiStatus.EMPTY)
+        previewJob = viewModelScope.launch {
+            if (row.material.kind != "IMAGE") {
+                mutableArchiveText.value = DataState(UiStatus.LOADING)
+                mutableArchiveText.value = when (val result = withContext(Dispatchers.IO) { engine.getMaterialText(row.material.materialId) }) {
+                    is EngineResult.Ok -> DataState(UiStatus.READY, result.data)
+                    is EngineResult.Err -> DataState(UiStatus.ERROR, message = result.userFacingMessage())
+                }
+            }
+            if (row.material.kind != "TEXT") {
+                mutableArchiveImage.value = DataState(UiStatus.LOADING)
+                mutableArchiveImage.value = when (val result = withContext(Dispatchers.IO) { engine.getAnchorImage(row.material.materialId, null) }) {
+                    is EngineResult.Ok -> DataState(UiStatus.READY, result.data)
+                    is EngineResult.Err -> DataState(UiStatus.ERROR, message = result.userFacingMessage())
+                }
+            }
+        }
+    }
 
     init {
         viewModelScope.launch {
@@ -80,11 +158,14 @@ class SessionViewModel(
         historyJob?.join()
     }
 
-    fun selectSession(id: String) {
-        if (mutableUi.value.changing || mutableUi.value.history.value.orEmpty().none { it.sessionId == id }) return
+    fun selectSession(id: String): Boolean {
+        val state = mutableUi.value
+        if (state.changing || state.history.value.orEmpty().none { it.sessionId == id }) return false
         journal.saveSession(id)
         activeSession.activate(id)
-        mutableUi.value = mutableUi.value.copy(sessionId = id, sessionNotice = null)
+        mutableUi.value = if (state.sessionId == id) mutableUi.value.copy(sessionNotice = null)
+        else SessionUiState(sessionId = id, history = state.history, recoverableSessionId = suggestedPreviousSession(id))
+        return true
     }
 
     fun endCurrentSession() {
@@ -104,10 +185,6 @@ class SessionViewModel(
 
     fun createSession(title: String) {
         if (mutableUi.value.changing) return
-        if (title.isBlank()) {
-            mutableUi.value = mutableUi.value.copy(sessionNotice = "请填写交易名称")
-            return
-        }
         mutableUi.value = mutableUi.value.copy(changing = true)
         viewModelScope.launch {
             when (val result = withContext(Dispatchers.IO) { engine.createSession(title) }) {

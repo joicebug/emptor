@@ -9,6 +9,7 @@ import androidx.core.view.WindowCompat
 import androidx.compose.runtime.LaunchedEffect
 import com.emptor.app.domain.PrivateRecoveryJournal
 import com.emptor.app.domain.PrivatePendingMaterialStore
+import com.emptor.app.domain.PrivateTransactionDraftStore
 import com.emptor.app.entry.EntryPoint
 import com.emptor.app.entry.IncomingShare
 import com.emptor.app.entry.TemporaryImageMaterial
@@ -17,7 +18,7 @@ import com.emptor.app.ui.AppScopeViewModel
 import com.emptor.app.ui.DecisionApp
 import com.emptor.app.ui.decision.DecisionViewModel
 import com.emptor.app.ui.materials.MaterialsViewModel
-import com.emptor.app.ui.navigation.MainTab
+import com.emptor.app.ui.materials.MaterialsSection
 import com.emptor.app.ui.session.SessionViewModel
 
 /**
@@ -36,7 +37,8 @@ class MainActivity : ComponentActivity() {
     private val materialsViewModel: MaterialsViewModel by viewModels {
         MaterialsViewModel.factory(engine, appScope.activeSession, appScope.events, recoveryJournal,
             stageImages = temporaryImages::stage, releaseImages = temporaryImages::release,
-            pendingStore = PrivatePendingMaterialStore(applicationContext), pruneImages = temporaryImages::prune)
+            pendingStore = PrivatePendingMaterialStore(applicationContext), pruneImages = temporaryImages::prune,
+            draftStore = PrivateTransactionDraftStore(applicationContext))
     }
     private val sessionViewModel: SessionViewModel by viewModels {
         SessionViewModel.factory(engine, appScope.activeSession, recoveryJournal)
@@ -78,11 +80,13 @@ class MainActivity : ComponentActivity() {
         val incoming = try {
             EntryPoint.parse(intent)
         } catch (_: RuntimeException) {
-            appScope.navigator.selectTab(MainTab.MATERIALS)
+            materialsViewModel.selectSection(MaterialsSection.ADD)
+            appScope.navigator.openMaterials()
             materialsViewModel.showInputError("这份分享无法读取，请重新分享或在应用内选图。")
             return
         } ?: return
-        appScope.navigator.selectTab(MainTab.MATERIALS)
+        materialsViewModel.selectSection(MaterialsSection.ADD)
+        appScope.navigator.openMaterials()
         when (incoming) {
             is IncomingShare.UriFiles ->
                 materialsViewModel.prepareImages(incoming.uris.map { it.toString() }, "USER_SHARE")

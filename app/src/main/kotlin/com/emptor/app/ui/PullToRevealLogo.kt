@@ -21,6 +21,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.CircularProgressIndicator
 import com.emptor.app.ui.components.EditPalette
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.*
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -47,10 +56,12 @@ import kotlinx.coroutines.launch
  * unconsumed drag distance. Drag updates the render layer directly (no animation
  * competing with the finger); only the release runs a spring.
  */
+internal enum class RefreshResult(val label: String) { UPDATED("已刷新"), FAILED("刷新失败 · 请重试"), UNAVAILABLE("暂无可刷新内容"), TIMEOUT("读取超时 · 请重试") }
+
 internal class PullLogoState(
     private val maxPullPx: Float,
     private val scope: CoroutineScope,
-    private val onRefresh: suspend () -> Unit = {},
+    private val onRefresh: suspend () -> RefreshResult = { RefreshResult.UPDATED },
 ) {
     companion object {
         private const val RESISTANCE = 0.55f
@@ -62,6 +73,8 @@ internal class PullLogoState(
     var refreshing by mutableStateOf(false)
         private set
     val armed by derivedStateOf { pulledPx >= maxPullPx * .76f }
+    var result by mutableStateOf<RefreshResult?>(null)
+        private set
     private var settleJob: Job? = null
 
     val nestedConnection: NestedScrollConnection = object : NestedScrollConnection {
@@ -84,6 +97,7 @@ internal class PullLogoState(
         ): Offset {
             if (refreshing || source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
             stopSettle()
+            result = null
             pulledPx = (pulledPx + available.y * RESISTANCE).coerceAtMost(maxPullPx)
             // Keep platform overscroll from simultaneously stretching the page.
             return Offset(0f, available.y)
@@ -104,15 +118,23 @@ internal class PullLogoState(
         if (pulledPx <= 0f || refreshing || settleJob?.isActive == true) return
         val trigger = armed
         if (trigger) refreshing = true
+        result = null
         settleJob = scope.launch {
             if (trigger) {
                 pulledPx = maxPullPx
                 try {
-                    onRefresh()
-                    delay(250)
+                    result = try {
+                        withTimeoutOrNull(15_000L) { onRefresh() } ?: RefreshResult.TIMEOUT
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        RefreshResult.FAILED
+                    }
+                    delay(300)
                 } finally {
                     refreshing = false
                 }
+                delay(650)
             }
             Animatable(pulledPx).animateTo(
                 targetValue = 0f,
@@ -124,19 +146,27 @@ internal class PullLogoState(
                 pulledPx = value
             }
             pulledPx = 0f
+            result = null
         }
+    }
+
+    fun requestRefresh() {
+        if (refreshing || settleJob?.isActive == true) return
+        pulledPx = maxPullPx
+        release()
     }
 
     /** Navigation changes must not carry a half-visible logo to another page. */
     fun reset() {
         stopSettle()
         refreshing = false
+        result = null
         pulledPx = 0f
     }
 }
 
 @Composable
-internal fun rememberPullLogoState(onRefresh: suspend () -> Unit): PullLogoState {
+internal fun rememberPullLogoState(onRefresh: suspend () -> RefreshResult): PullLogoState {
     val maxPullPx = with(LocalDensity.current) { 108.dp.toPx() }
     val scope = rememberCoroutineScope()
     val refresh by rememberUpdatedState(onRefresh)
@@ -166,9 +196,16 @@ internal fun PullLogoOverlay(
     maxHeightPx: Float,
     content: @Composable () -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(state.armed) {
+        if (state.armed && !state.refreshing && state.result == null) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+    val hasPull by remember(state) { derivedStateOf { state.pulledPx > 0f || state.refreshing } }
+    val visible = state.armed || state.refreshing || state.result != null
+    val label = if (state.refreshing && state.result == null) "正在刷新…" else state.result?.label ?: if (state.armed) "松手刷新" else "下拉刷新"
     Box(Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier.align(Alignment.TopCenter).graphicsLayer {
+        if (hasPull) Column(
+            modifier = Modifier.align(Alignment.TopCenter).then(if (visible) Modifier.semantics { liveRegion = LiveRegionMode.Polite; contentDescription = label } else Modifier.clearAndSetSemantics {}).graphicsLayer {
                 val progress = (state.pulledPx / maxHeightPx).coerceIn(0f, 1f)
                 alpha = progress
                 translationY = -28.dp.toPx() * (1f - progress)
@@ -178,14 +215,18 @@ internal fun PullLogoOverlay(
             Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
                 Image(painterResource(R.drawable.emptor_logo), contentDescription = null,
                     modifier = Modifier.size(48.dp), contentScale = ContentScale.Fit)
-                if (state.refreshing) CircularProgressIndicator(
+                if (state.refreshing && state.result == null) CircularProgressIndicator(
                     modifier = Modifier.size(56.dp), color = EditPalette.Forest, strokeWidth = 2.dp,
-                )
+                ) else Canvas(Modifier.size(56.dp)) {
+                    val fraction = (state.pulledPx / maxHeightPx).coerceIn(0f, 1f)
+                    drawArc(if (state.result == RefreshResult.FAILED || state.result == RefreshResult.TIMEOUT) EditPalette.Coral else EditPalette.Forest,
+                        -90f, 360f * fraction, false, style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round))
+                }
             }
             Text(
-                if (state.refreshing) "正在刷新…" else if (state.armed) "松手刷新" else "继续下拉刷新",
+                label,
                 color = EditPalette.Subtext,
-                modifier = Modifier.padding(top = 2.dp),
+                modifier = Modifier.padding(top = 2.dp).clearAndSetSemantics {},
             )
         }
         Box(
