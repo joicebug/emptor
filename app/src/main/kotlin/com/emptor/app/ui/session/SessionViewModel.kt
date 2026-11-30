@@ -10,6 +10,9 @@ import com.emptor.app.ui.userFacingMessage
 import com.emptor.engine.api.EngineApi
 import com.emptor.engine.api.EngineResult
 import com.emptor.engine.api.SessionInfo
+import com.emptor.engine.api.ProductGroup
+import com.emptor.engine.api.GroupTable
+import com.emptor.engine.api.AnalysisPhase
 import com.emptor.app.ui.DataState
 import com.emptor.app.ui.UiStatus
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +52,100 @@ class SessionViewModel(
     }
     val ui = mutableUi.asStateFlow()
     private var historyJob: Job? = null
+    private var groupJob: Job? = null
+    private var tableJob: Job? = null
+    private var groupOwner: String? = null
+    private fun resetGroupScope(id: String?) {
+        if (groupOwner == id) return
+        groupJob?.cancel(); tableJob?.cancel()
+        groupOwner = id
+        mutableGroups.value = DataState(UiStatus.EMPTY)
+        mutableTable.value = DataState(UiStatus.EMPTY)
+        mutableGroupError.value = null
+    }
+    private val mutableGroups = MutableStateFlow<DataState<List<ProductGroup>>>(DataState(UiStatus.EMPTY))
+    val groups = mutableGroups.asStateFlow()
+    private val mutableTable = MutableStateFlow<DataState<GroupTable>>(DataState(UiStatus.EMPTY))
+    val groupTable = mutableTable.asStateFlow()
+    private val mutableGroupSaving = MutableStateFlow(false)
+    val groupSaving = mutableGroupSaving.asStateFlow()
+    private val mutableGroupError = MutableStateFlow<String?>(null)
+    val groupError = mutableGroupError.asStateFlow()
+
+    fun refreshGroups() {
+        val id = activeSession.id.value ?: return
+        groupJob?.cancel()
+        resetGroupScope(id)
+        mutableGroups.value = DataState(UiStatus.LOADING, mutableGroups.value.value)
+        groupJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { engine.listGroups(id) }
+            if (activeSession.id.value != id || groupOwner != id) return@launch
+            mutableGroups.value = when (result) {
+                is EngineResult.Ok -> DataState(UiStatus.READY, result.data)
+                is EngineResult.Err -> DataState(UiStatus.ERROR, mutableGroups.value.value, result.userFacingMessage())
+            }
+        }
+    }
+
+    fun refreshGroupTable() {
+        val id = activeSession.id.value ?: return
+        resetGroupScope(id)
+        tableJob?.cancel()
+        mutableTable.value = DataState(UiStatus.LOADING)
+        tableJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { engine.getGroupTable(id) }
+            if (activeSession.id.value != id) return@launch
+            mutableTable.value = when (result) {
+                is EngineResult.Ok -> DataState(UiStatus.READY, result.data)
+                is EngineResult.Err -> DataState(UiStatus.ERROR, message = result.userFacingMessage())
+            }
+        }
+    }
+
+    suspend fun refreshGroupData(includeTable: Boolean = false) {
+        refreshGroups()
+        groupJob?.join()
+        if (includeTable) { refreshGroupTable(); tableJob?.join() }
+    }
+
+    fun clearGroupError() { mutableGroupError.value = null }
+
+    fun changeMaterialGroup(id: String, materialIds: List<String>, key: String?, onSaved: () -> Unit) {
+        if (activeSession.id.value != id || groupOwner != id || mutableGroupSaving.value || materialIds.isEmpty()) return
+        val session = mutableUi.value.history.value.orEmpty().firstOrNull { it.sessionId == id }
+        if (session == null || session.endedAt != null || mutableGroups.value.status != UiStatus.READY) return
+        val target = key?.takeUnless { it.isBlank() || it == "UNGROUPED" }
+        if (target != null && mutableGroups.value.value.orEmpty().none { it.groupKey == target }) return
+        mutableGroupSaving.value = true
+        mutableGroupError.value = null
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    when (val status = engine.getAnalysisStatus(id)) {
+                        is EngineResult.Err -> status
+                        is EngineResult.Ok -> if (status.data.ended || status.data.phase == AnalysisPhase.PROCESSING)
+                            EngineResult.Err("E_INVALID_ACTION", "交易已结束或正在核对，请稍后再试")
+                        else engine.setMaterialGroup(id, materialIds.distinct(), target)
+                    }
+                }
+                if (activeSession.id.value != id) return@launch
+                when (result) {
+                    is EngineResult.Ok -> {
+                        groupJob?.cancel()
+                        tableJob?.cancel()
+                        mutableGroups.value = DataState(UiStatus.READY, result.data)
+                        mutableTable.value = DataState(UiStatus.EMPTY)
+                        refreshHistory()
+                        onSaved()
+                    }
+                    is EngineResult.Err -> mutableGroupError.value = result.userFacingMessage()
+                }
+            } finally {
+                mutableGroupSaving.value = false
+            }
+        }
+    }
+
     private val mutableArchive = MutableStateFlow<DataState<List<ArchivedMaterial>>>(DataState(UiStatus.EMPTY))
     val archive = mutableArchive.asStateFlow()
     private var archiveJob: Job? = null
@@ -131,6 +228,7 @@ class SessionViewModel(
     init {
         viewModelScope.launch {
             activeSession.id.collectLatest { id ->
+                resetGroupScope(id)
                 if (id != mutableUi.value.sessionId) {
                     mutableUi.value = SessionUiState(
                         sessionId = id,
@@ -161,6 +259,7 @@ class SessionViewModel(
     fun selectSession(id: String): Boolean {
         val state = mutableUi.value
         if (state.changing || state.history.value.orEmpty().none { it.sessionId == id }) return false
+        resetGroupScope(id)
         journal.saveSession(id)
         activeSession.activate(id)
         mutableUi.value = if (state.sessionId == id) mutableUi.value.copy(sessionNotice = null)
@@ -222,6 +321,7 @@ class SessionViewModel(
             )
             return
         }
+        resetGroupScope(sessionId)
         activeSession.activate(sessionId)
         journal.saveSession(sessionId)
         mutableUi.value = SessionUiState(

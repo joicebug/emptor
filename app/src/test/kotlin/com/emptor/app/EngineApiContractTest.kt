@@ -14,6 +14,7 @@ import org.junit.Test
  * 接口④ 的方法集合被冻结，加方法要 A 点头。
  * 2026-11-18：A 在 `app/docs/A_TO_D_DECISIONS_20261118.md` 同意加 `getMaterialText` / `listPoints`，
  * 冻结集从 9 个变 11 个；`JobStatus` 同时多了 `skipped` / `truncated` 两个带默认值的字段（不改调用）。
+ * 2026-11-30：按 contracts/README.md §10 和 main 5add158，增加商品组三接口。
  */
 class EngineApiContractTest {
     @Test
@@ -22,11 +23,23 @@ class EngineApiContractTest {
             setOf("createSession", "setScreenRead", "getMaterials", "getSessionSummary",
                 "getPointDetail", "listPoints", "getMaterialText", "getAnchorImage",
                 "submitMaterials", "analyzeCapturedMaterials", "recordAction", "getJobStatus",
-                "listSessions", "endSession", "getAnalysisStatus", "listJobs", "retryAnalysis"),
+                "listSessions", "endSession", "getAnalysisStatus", "listJobs", "retryAnalysis",
+                "listGroups", "setMaterialGroup", "getGroupTable"),
             EngineApi::class.java.declaredMethods.map { it.name }.toSet(),
         )
         assertEquals(2, EngineApi::class.java.declaredMethods.count { it.name == "getPointDetail" })
         assertEquals(2, EngineApi::class.java.declaredMethods.count { it.name == "recordAction" })
+    }
+
+    @Test
+    fun groupMethodsMatchV11Contract() {
+        val methods = EngineApi::class.java
+        val move = methods.getDeclaredMethod("setMaterialGroup", String::class.java, List::class.java, String::class.java)
+        assertEquals("com.emptor.engine.api.EngineResult<java.util.List<com.emptor.engine.api.ProductGroup>>", move.genericReturnType.typeName)
+        assertEquals("com.emptor.engine.api.EngineResult<com.emptor.engine.api.GroupTable>",
+            methods.getDeclaredMethod("getGroupTable", String::class.java).genericReturnType.typeName)
+        assertEquals("com.emptor.engine.api.EngineResult<java.util.List<com.emptor.engine.api.ProductGroup>>",
+            methods.getDeclaredMethod("listGroups", String::class.java).genericReturnType.typeName)
     }
 
     @Test

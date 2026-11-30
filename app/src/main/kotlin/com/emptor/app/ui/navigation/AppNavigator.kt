@@ -8,6 +8,8 @@ import androidx.compose.runtime.setValue
 sealed interface AppPage {
     data object Root : AppPage
     data class SessionDetail(val id: String) : AppPage
+    data class ProductDetail(val sessionId: String, val groupKey: String) : AppPage
+    data class Comparison(val sessionId: String) : AppPage
     data object SessionMaterials : AppPage
     data object TradeDialogue : AppPage
     data object LegacyReview : AppPage
@@ -52,6 +54,9 @@ class AppNavigator {
         if (tab != MainTab.SESSION) selectTab(MainTab.SESSION)
         push(page)
     }
+    fun openProduct(sessionId: String, groupKey: String) { require(sessionId.isNotBlank() && groupKey.isNotBlank()); reviewPage(AppPage.ProductDetail(sessionId, groupKey)) }
+    fun openComparison(sessionId: String) { require(sessionId.isNotBlank()); reviewPage(AppPage.Comparison(sessionId)) }
+    val productOrigin: AppPage.ProductDetail? get() = trail.filterIsInstance<AppPage.ProductDetail>().lastOrNull()
     fun openMaterials() = reviewPage(AppPage.SessionMaterials)
     fun openDialogue() = reviewPage(AppPage.TradeDialogue)
     fun openLegacyReview() = reviewPage(AppPage.LegacyReview)

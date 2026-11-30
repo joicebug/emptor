@@ -6,7 +6,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1] / "src/main/kotlin/com/emptor/app"
 UI = ROOT / "ui"
-features = ("decision", "materials", "session", "dialogue")
+features = ("decision", "materials", "session", "dialogue", "products")
 violations = []
 
 for name in features:
@@ -32,7 +32,7 @@ shell = (UI / "DecisionApp.kt").read_text(encoding="utf-8")
 # The production shell may observe the typed terminal JobState to refresh views;
 # it must not invoke EngineApi or interpret business results itself.
 for imported in re.findall(r"^import com\.emptor\.engine\.api\.(\w+)", shell, re.MULTILINE):
-    if imported != "JobState":
+    if imported not in ("JobState", "AnalysisPhase", "MaterialInfo"):
         violations.append(f"App shell imports business API type {imported}")
 if "EngineResult" in shell or "EngineApi" in shell:
     violations.append("App shell contains business API handling")

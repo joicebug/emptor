@@ -39,6 +39,7 @@ fun DecisionRoute(
     onRoot: () -> Unit,
     onModelSettings: () -> Unit = onSession,
     legacyReadOnly: Boolean = false,
+    expectedGroupKey: String? = null,
 ) {
     val ui by model.ui.collectAsState()
     val sessionId by session.id.collectAsState()
@@ -80,9 +81,12 @@ fun DecisionRoute(
             )
             is DecisionScreen.Detail -> Column(Modifier.fillMaxSize()) {
             BackRow("决策清单", onBack = onBack)
-            if (legacyReadOnly) CalmMeta("旧版未分组结果 · 仅供查看")
+            if (legacyReadOnly) CalmMeta("当前结果 · 仅供查看")
             Box(Modifier.weight(1f)) {
-                PointDetailScreen(
+                val point = ui.detail.value
+                if (point != null && expectedGroupKey != null && point.groupKey != expectedGroupKey) {
+                    com.emptor.app.ui.components.CalmNote("确认点归属已变化", "请返回商品详情刷新后再查看。")
+                } else PointDetailScreen(
                     detail = ui.detail,
                     actionNotice = ui.actionNotice,
                     actionSubmitting = ui.actionSubmitting,

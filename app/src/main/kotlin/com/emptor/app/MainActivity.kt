@@ -75,18 +75,22 @@ class MainActivity : ComponentActivity() {
         (application as EmptorApplication).captureService?.checkNotificationSetting()
     }
 
-    /** System sharing targets Materials. It cannot change Decision or Session internals. */
+    /** Sharing returns to the session directory, with material intake staged locally. */
+    private fun openShareDestination() {
+        val id = appScope.activeSession.id.value
+        if (id != null) appScope.navigator.openSession(id) else appScope.navigator.openDirectory()
+    }
     private fun handleIncoming(intent: Intent?) {
         val incoming = try {
             EntryPoint.parse(intent)
         } catch (_: RuntimeException) {
             materialsViewModel.selectSection(MaterialsSection.ADD)
-            appScope.navigator.openMaterials()
+            openShareDestination()
             materialsViewModel.showInputError("这份分享无法读取，请重新分享或在应用内选图。")
             return
         } ?: return
         materialsViewModel.selectSection(MaterialsSection.ADD)
-        appScope.navigator.openMaterials()
+        openShareDestination()
         when (incoming) {
             is IncomingShare.UriFiles ->
                 materialsViewModel.prepareImages(incoming.uris.map { it.toString() }, "USER_SHARE")

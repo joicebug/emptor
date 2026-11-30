@@ -47,7 +47,7 @@ class RecoveryAndFeedbackTest {
 
         val pendingPoint = ConfirmPoint(
             "cp-1", "ses-1", "确认交易条件", "COND", "MONEY", 2,
-            "请确认具体条款", "PENDING", emptyList(),
+            "请确认具体条款", "PENDING", emptyList(), groupKey = "g_test",
         )
         override fun createSession(title: String): EngineResult<String> =
             EngineResult.Ok("ses-1")

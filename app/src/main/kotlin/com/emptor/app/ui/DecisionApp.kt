@@ -7,6 +7,14 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.emptor.app.ui.products.*
+import com.emptor.app.ui.components.*
+import com.emptor.engine.api.AnalysisPhase
+import com.emptor.engine.api.MaterialInfo
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
@@ -60,8 +68,17 @@ fun DecisionApp(
         val materialUi by materials.ui.collectAsState()
         val sessionUi by sessions.ui.collectAsState()
         val session = sessionUi.history.value.orEmpty().firstOrNull { it.sessionId == sessionUi.sessionId }
+        val groupData by sessions.groups.collectAsState()
+        val tableData by sessions.groupTable.collectAsState()
+        val groupSaving by sessions.groupSaving.collectAsState()
+        val groupError by sessions.groupError.collectAsState()
+        val rows = groupRows(groupData)
+        val processing = materialUi.job?.value?.state in listOf(JobState.QUEUED,JobState.RUNNING) || materialUi.analysis.value?.phase == AnalysisPhase.PROCESSING || decisionUi.analysis.value?.phase == AnalysisPhase.PROCESSING
+        val ended = session?.endedAt != null || decisionUi.analysis.value?.ended == true
+        var groupEdit by remember(page,sessionUi.sessionId) { mutableStateOf<MaterialInfo?>(null) }
+        val reloadProducts: () -> Unit = { sessions.refreshGroups(); materials.refreshMaterials(); decisions.refreshSummary(); sessions.refreshHistory() }
         val refreshEnabled = page in listOf(AppPage.Root, AppPage.SessionMaterials, AppPage.TradeDialogue, AppPage.LegacyReview, AppPage.Archive, AppPage.Evidence) ||
-            page is AppPage.SessionDetail || page is AppPage.Point || page is AppPage.Material
+            page is AppPage.SessionDetail || page is AppPage.ProductDetail || page is AppPage.Comparison || page is AppPage.Point || page is AppPage.Material
         val pullLogoState = rememberPullLogoState {
             fun outcome(vararg status: UiStatus): RefreshResult = when {
                 status.any { it == UiStatus.ERROR || it == UiStatus.LOADING } -> RefreshResult.FAILED
@@ -96,10 +113,11 @@ fun DecisionApp(
                     if (activeSession.id.value == null) RefreshResult.UNAVAILABLE
                     else { decisions.refreshForPull(); val data = decisions.ui.value; outcome(data.summary.status, data.points.status, data.analysis.status) }
                 }
-                is AppPage.SessionDetail -> {
+                is AppPage.SessionDetail, is AppPage.ProductDetail, is AppPage.Comparison -> {
                     sessions.refreshForPull()
-                    decisions.refreshForPull()
-                    outcome(sessions.ui.value.history.status, decisions.ui.value.analysis.status)
+                    sessions.refreshGroupData(destination is AppPage.Comparison)
+                    materials.refreshForPull(); decisions.refreshForPull()
+                    outcome(sessions.groups.value.status, materials.ui.value.materials.status, decisions.ui.value.analysis.status, if(destination is AppPage.Comparison) sessions.groupTable.value.status else UiStatus.READY)
                 }
                 AppPage.Archive -> outcome(sessions.refreshArchiveForPull())
                 AppPage.Root -> { sessions.refreshForPull(); outcome(sessions.ui.value.history.status) }
@@ -118,7 +136,9 @@ fun DecisionApp(
         LaunchedEffect(page, session?.endedAt) {
             when (page) {
                 AppPage.Root -> sessions.refreshHistory()
-                is AppPage.SessionDetail, AppPage.LegacyReview -> decisions.refreshSummary()
+                is AppPage.SessionDetail, is AppPage.ProductDetail -> reloadProducts()
+                is AppPage.Comparison -> { reloadProducts(); sessions.refreshGroupTable() }
+                AppPage.LegacyReview -> decisions.refreshSummary()
                 AppPage.SessionMaterials -> materials.refreshVisible()
                 AppPage.TradeDialogue -> { materials.refreshVisible(); decisions.refreshSummary() }
                 AppPage.Archive -> sessions.refreshArchive()
@@ -131,7 +151,22 @@ fun DecisionApp(
             if (finishedJob?.state == JobState.DONE || finishedJob?.state == JobState.FAILED) {
                 decisions.refreshSummary()
                 sessions.refreshHistory()
+                sessions.refreshGroups()
+                if(page is AppPage.Comparison) sessions.refreshGroupTable()
             }
+        }
+        LaunchedEffect(decisionUi.detail.value?.status) {
+            if (decisionUi.detail.value?.status != null && decisionUi.detail.value?.status != "PENDING") { sessions.refreshHistory(); sessions.refreshGroups() }
+        }
+        groupEdit?.let { material ->
+            ProductGroupPicker(
+                choices = orderedGroupRows(rows.value.orEmpty()).filterNot { it.ungrouped }.map { it.key to it.title } + listOf("UNGROUPED" to "未归类"),
+                currentKey = materialGroupKey(material.groupKey), saving=groupSaving, error=groupError,
+                onDismiss={ groupEdit=null; sessions.clearGroupError() },
+                onConfirm={ key -> sessionUi.sessionId?.let { id -> sessions.changeMaterialGroup(id,listOf(material.materialId),key) {
+                    groupEdit=null; reloadProducts(); materials.analyzePending()
+                } } },
+            )
         }
         Scaffold(
             modifier = Modifier.fillMaxSize().imePadding(),
@@ -170,28 +205,65 @@ fun DecisionApp(
                                     if (sessions.selectSession(id)) navigator.openSession(id)
                                 },
                                 onRefresh = pullLogoState::requestRefresh,
+                                processingSessionId = sessionUi.sessionId.takeIf { processing },
+                                pendingShareCount=materialUi.pendingShare.size,
+                                intakeNotice=materialUi.intakeError,
                             ) else MyScreen(
                                 sessionUi, navigator::openArchive, navigator::openPrivacy,
                                 navigator::openCaptureSettings, navigator::openSessionModel, navigator::openAbout,
                                 onRefresh = pullLogoState::requestRefresh,
                             )
-                            is AppPage.SessionDetail -> SessionDirectoryDetail(
-                                session = session?.takeIf { it.sessionId == page.id },
-                                analysis = decisionUi.analysis,
-                                onBack = { navigator.back() },
-                                onMaterials = {
-                                    if (session?.endedAt != null) {
-                                        materials.selectSection(MaterialsSection.LIST)
-                                        navigator.openMaterials()
-                                    } else openMaterials()
-                                },
-                                onCapture = navigator::openSessionPermissions,
-                                onReview = openReview,
-                                onDialogue = navigator::openDialogue,
-                                onEnd = { app?.manualCapture?.stop(); sessions.endCurrentSession() },
-                                changing = sessionUi.changing, notice = sessionUi.sessionNotice,
-                                historyStatus = sessionUi.history.status, onRefresh = pullLogoState::requestRefresh,
-                            )
+                            is AppPage.SessionDetail -> {
+                                if (sessionUi.sessionId != page.id || session == null) {
+                                    Column(Modifier.padding(20.dp)) { BackRow("交易目录", { navigator.back() }); CalmMeta("正在读取交易…"); TextButton(onClick=reloadProducts){Text("重新读取")} }
+                                } else ProductDirectory(
+                                    title=session.title.ifBlank { "未命名交易 · " + directoryTime(session.createdAt) },
+                                    groups=rows, historical=ended, onBack={navigator.back()},
+                                    onCapture=navigator::openSessionPermissions, onComparison={navigator.openComparison(page.id)},
+                                    onGroup={key -> navigator.openProduct(page.id,key)}, onRetry=pullLogoState::requestRefresh,
+                                    onMaterials={ if(ended) { materials.selectSection(MaterialsSection.LIST); navigator.openMaterials() } else openMaterials() },
+                                    onDialogue=navigator::openDialogue, onEnd={app?.manualCapture?.stop();sessions.endCurrentSession()},
+                                    processing=processing, changing=sessionUi.changing || groupSaving, notice=sessionUi.sessionNotice ?: materialUi.recoveryNotice ?: materialUi.intakeError,
+                                    pendingShareCount=materialUi.pendingShare.size,
+                                )
+                            }
+                            is AppPage.ProductDetail -> {
+                                val group=rows.value.orEmpty().firstOrNull { it.key==page.groupKey }.takeIf { sessionUi.sessionId==page.sessionId }
+                                if (group == null) Column(Modifier.padding(20.dp)) {
+                                    BackRow("商品目录",{navigator.back()})
+                                    CalmMeta(if(rows.status==UiStatus.LOADING) "正在读取商品…" else if(rows.status==UiStatus.ERROR) "商品读取失败" else "该商品组已无材料或不存在")
+                                    TextButton(onClick=reloadProducts){Text("重新读取")}
+                                } else {
+                                    val scopedMaterials=groupMaterials(page.groupKey,materialUi.materials.value.orEmpty())
+                                    val scopedPoints=groupPoints(page.groupKey,decisionUi.points.value.orEmpty().filter{it.sessionId==page.sessionId},scopedMaterials)
+                                    ProductDetail(group,scopedPoints,scopedMaterials,ended,
+                                        onBack={navigator.back()}, onAdd={},onCaptureOne={},
+                                        onPoint={id -> decisions.loadPoint(id); navigator.openPoint(id)},
+                                        onMaterial={m -> materials.loadMaterialImage(m); navigator.openMaterial(m.materialId)},
+                                        onChangeGroup={m -> sessions.clearGroupError(); groupEdit=m},
+                                        onAnchor={a -> decisions.loadAnchor(a); navigator.openEvidence()},
+                                        materialsStatus=materialUi.materials.status, pointsStatus=decisionUi.points.status,
+                                        processing=processing || groupSaving || rows.status!=UiStatus.READY,
+                                        onRetry=reloadProducts, onRecheck=materials::analyzePending,
+                                        notice=materialUi.submission?.message ?: materialUi.recoveryNotice,
+                                        analysisPhase=decisionUi.analysis.value?.phase,
+                                    )
+                                }
+                            }
+                            is AppPage.Comparison -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                                BackRow("商品目录",{navigator.back()})
+                                val columns=tableData.value?.let(::comparisonColumns)
+                                when {
+                                    sessionUi.sessionId!=page.sessionId -> CalmMeta("交易已切换，请返回目录")
+                                    tableData.status==UiStatus.LOADING -> CalmMeta("正在读取横向对照…")
+                                    tableData.status==UiStatus.ERROR || columns==null -> { CalmNote("无法读取对照表",tableData.message ?: "对照数据格式不完整"); TextButton(onClick=sessions::refreshGroupTable){Text("重试")} }
+                                    else -> ProductComparison(columns,
+                                        onOpenPoint={id -> decisions.loadPoint(id);navigator.openPoint(id)},
+                                        onOpenGroup={key -> navigator.openProduct(page.sessionId,key)},
+                                        onOpenAnchor={a -> decisions.loadAnchor(a); navigator.openEvidence()},
+                                    )
+                                }
+                            }
                             AppPage.TradeDialogue -> dialogueStates.SaveableStateProvider("dialogue:" + (sessionUi.sessionId ?: "none")) {
                                 TradeDialogueScreen(
                                     sessionId = sessionUi.sessionId,
@@ -239,15 +311,16 @@ fun DecisionApp(
                                 },
                                 model = decisions, session = activeSession,
                                 onOpenPoint = navigator::openPoint, onOpenEvidence = navigator::openEvidence,
-                                onMaterials = openMaterials, onSession = navigator::openDirectory,
-                                onBack = { navigator.back() }, onRoot = navigator::openLegacyReview,
+                                onMaterials = { if(navigator.productOrigin!=null) navigator.back() else openMaterials() }, onSession = navigator::openDirectory,
+                                onBack = { navigator.back() }, onRoot = { navigator.back() },
                                 onModelSettings = navigator::openReviewModel,
-                                legacyReadOnly = true,
+                                legacyReadOnly = navigator.productOrigin == null || ended || processing || groupSaving,
+                                expectedGroupKey = navigator.productOrigin?.groupKey,
                             )
                             AppPage.SessionMaterials, is AppPage.Material -> MaterialsRoute(
                                 screen = if (page is AppPage.Material) MaterialsScreen.Preview(page.id) else MaterialsScreen.List,
                                 model = materials, session = activeSession,
-                                onOpenMaterial = navigator::openMaterial, onDecisions = openReview,
+                                onOpenMaterial = navigator::openMaterial, onDecisions = { sessionUi.sessionId?.let(navigator::openSession) },
                                 onSession = navigator::openDirectory, onBack = { navigator.back() },
                                 onRoot = navigator::openMaterials, onReadScreen = navigator::openSessionPermissions,
                                 onModelSettings = navigator::openReviewModel, sessionTitle = session?.title,
@@ -263,7 +336,7 @@ fun DecisionApp(
                                     sessionUi.sessionId?.let { navigator.openSession(it) }
                                     openMaterials()
                                 },
-                                onDecisions = openReview, onPermissions = navigator::openSessionPermissions,
+                                onDecisions = { sessionUi.sessionId?.let(navigator::openSession) }, onPermissions = navigator::openSessionPermissions,
                                 onBack = { navigator.back() },
                                 onCaptured = { id -> materials.analyzeCaptured(id); navigator.openMaterials(); materials.selectSection(MaterialsSection.TASKS) },
                                 onModelChanged = { decisions.refreshSummary(); materials.refreshMaterials() },
