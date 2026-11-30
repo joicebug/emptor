@@ -5,16 +5,17 @@
 
 把判断变成能看懂的东西：首屏「还有 N 件事没确认」、详情页、点开原文高亮，以及用户选图 / 分享 / 粘贴的入口。
 
-## 2026-11-30 · 多商品分组（实施中，阶段 A）
+## 2026-11-30 · 多商品分组（实施中，阶段 A，界面为三层目录）
 
-一个会话里可以有多个商品。A 这一轮加四块界面，数据全来自 D 的新接口，**A 不自己做分组、不跨组算数**：
+一个会话里可以有多个商品。A 这一轮把界面改成**三层目录**，数据全来自 D 的新接口，**A 不自己做分组、不跨组算数**：
 
-1. **顶部提示条**：OVERVIEW / CHECKLIST 顶部按 `listGroups` 显示「识别到 N 个商品」+「调整归属」；单商品时不显示。旧口径的 `MultiProductNotice`（建议分开建会话）留作兜底，只在没有组数据时出现。
-2. **材料卡按组**：列表「按商品」视图按 `groupKey` 折叠；`groupKey` 为空或 `UNGROUPED` 的材料放最底部「未归类（N 份）· 不参与核对」，不产生确认点。卡片上一行「属于：<组名> ▾」可改归属（`setMaterialGroup`），改完重取。
-3. **OVERVIEW 商品卡 + 六维横表**：每个商品一张卡（组名 / 起价 / 材料数），下面一张 `价格 / 运费 / 保修 / 退换 / 发货 / 发票` 的表，值取自 `getGroupTable`；缺项显式显示「—（没写）」并可点开对应确认点。**不排序、不标红、不写推荐语。**
-4. **待确认按商品分区**：CHECKLIST 按组分区，组内是该商品自己的确认点；未归类材料不进来。
+1. **第 1 层 · 首页 = 会话目录**：一行一个会话（会话名 + 「2 个商品 · 3 件待确认」/「核对中…」/「已结束」+ 时间），首页不出现商品名与价格；没有会话时只有新建引导。数据用 `listSessions()` 的 `groupCount` / `pendingCount`。
+2. **第 2 层 · 会话详情 = 商品目录**：第一行固定「横向对照」（少于 2 个商品灰掉并注「至少需要两个商品」）；中间每个商品一行「18 份材料 · 2 件待确认」；最后一行「未归类 · 3 份 · 不参与核对」。数据用 `listGroups()` 的 `materialCount` / `pendingCount`。
+3. **第 3 层 · 商品详情**：`‹ 返回` + 商品名 + 汇总；页内三小节「待确认 / 材料 / 原文依据」，去掉左侧分区栏；材料行「修改归属」（`setMaterialGroup`）改完刷新本页与目录数字。
+4. **横向对照页**：`getGroupTable` 六维 × 商品，缺项显示「—（没写）」并可点开对应确认点。**不排序、不标红、不写推荐语。**
+5. **Tab 调整**：只留「决策」（首页会话目录）与「会话」（读屏开关 / 模型设置）；删「材料」Tab；删 `MultiProductNotice`（系统已经自动分组，不再劝用户手动分会话）。
 
-接口：`listGroups` / `setMaterialGroup` / `getGroupTable`，`MaterialInfo` 加 `title`、`groupKey`。口径见 [contracts/README.md](../contracts/README.md) §10 与 [功能流程 md](../docs/plan/多商品分组与横向对照_功能流程_20261130.md)。
+接口：`listSessions`（`groupCount` / `pendingCount`）/ `listGroups`（`materialCount` / `pendingCount`）/ `setMaterialGroup` / `getGroupTable`，`MaterialInfo` 加 `title`、`groupKey`。口径见 [contracts/README.md](../contracts/README.md) §10 与 [功能流程 md](../docs/plan/多商品分组与横向对照_功能流程_20261130.md) §3–§4。
 
 ## 2026-11-18 · A 正式引擎对接与修复（功能分支）
 

@@ -64,14 +64,16 @@
 无障碍服务开起来、`uiautomator dump` 也读得到文本，但采到的包没有进 engine。A（触发）、C（服务入口与落盘目录）、D（入库扫描）各一段，
 谁做完就把 P44 里自己那行的状态改掉。
 
-## 2026-11-30 · 多商品分组（实施中，阶段 A）
+## 2026-11-30 · 多商品分组（实施中，阶段 A，界面为三层目录）
 
-一个会话里会有好几个商品（实测堆到 31 份材料）。契约 v1.1 已落，A 只消费、不自己造字段：
+一个会话里会有好几个商品（实测堆到 31 份材料）。契约 v1.1 已落，A 只消费、不自己造字段。界面是**三层目录**，横向对照挂在第 2 层，不铺首页：
 
-- **顶部提示条**：「识别到 N 个商品 · <组名>（M 份）… [调整归属]」；只有 1 组且有未归类时显示「N 份还没归组，未参与核对 [现在归组]」。
-- **材料卡**加「属于：<组名> ▾」，未归类块单独一栏、置底，点一下能改（调 `setMaterialGroup` 后重核）。
-- **决策页 OVERVIEW 加「商品对照」**：商品卡（组名 / 起价 / 材料数 / 改归属）+ 六维横表；缺项显示「—（没写）」且点得进确认点；**不排序、不标红、不给推荐**。
-- **待确认按商品分区**；未归类块只写「未参与核对」，不产生确认点。
+- **第 1 层 · 首页 = 会话目录**：一行一个会话（会话名 + 「2 个商品 · 3 件待确认」/「核对中…」/「已结束」+ 时间），没有会话时整页只有新建引导。**首页不出现商品名、价格、确认点。** 数据用 `listSessions()` 的 `groupCount` / `pendingCount`。
+- **第 2 层 · 会话详情 = 商品目录**：第一行固定「横向对照」（少于 2 个商品时灰掉）；中间每个商品一行「18 份材料 · 2 件待确认」；最后一行「未归类 · 3 份 · 不参与核对」。数据用 `listGroups()` 的 `materialCount` / `pendingCount`。
+- **第 3 层 · 商品详情**：`‹ 返回` + 商品名 + 「18 份材料 · 2 件待确认」；页内三小节「待确认 / 材料 / 原文依据」，**去掉左侧分区栏**；材料行「修改归属」调 `setMaterialGroup`，保存后本页与目录数字刷新。
+- **横向对照页**：复用 `ProductComparison`，六维 × 商品，缺项「—（没写）」且点得进该商品的确认点；**不排序、不标红、不给推荐**。
+- **Tab 与删除项**：只留「决策」（首页会话目录）与「会话」（读屏开关 / 模型设置）；删「材料」Tab；删 `MultiProductNotice`（系统已经分好，再劝用户手动分会话是自相矛盾）。
+- 新增导航页：`SessionDetail(sessionId)`、`ProductDetail(sessionId, groupKey)`、`Comparison(sessionId)`；`AppPage.Material(id)` 保留给原文跳转用。
 - 正确率兜底：宁可在界面上显示「2 个商品 + 3 份未归类」，也不显示一个假组。
 
-接口：`listGroups` / `setMaterialGroup` / `getGroupTable`；`MaterialInfo` 已加 `title` / `groupKey`。完整字段见 [`contracts/README.md`](../../contracts/README.md) §10；流程见 [`docs/plan/多商品分组与横向对照_功能流程_20261130.md`](../../docs/plan/多商品分组与横向对照_功能流程_20261130.md)。
+接口：`listSessions`（`groupCount` / `pendingCount`）/ `listGroups`（`materialCount` / `pendingCount`）/ `setMaterialGroup` / `getGroupTable`；`MaterialInfo` 已加 `title` / `groupKey`。完整字段见 [`contracts/README.md`](../../contracts/README.md) §10；流程见 [`docs/plan/多商品分组与横向对照_功能流程_20261130.md`](../../docs/plan/多商品分组与横向对照_功能流程_20261130.md) §3–§4。
