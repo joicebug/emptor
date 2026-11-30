@@ -11,6 +11,7 @@
       "severity": 3,
       "suggestion": "前面说 4500 包邮，后面又说运费到付，到底是哪一种？",
       "status": "PENDING",
+      "group_key": "g_camera",
       "anchors": [
         {
           "material_id": "mt_0001",
@@ -33,6 +34,7 @@
       "severity": 3,
       "suggestion": "保修是走官方还是店保？没有发票还能保吗？",
       "status": "PENDING",
+      "group_key": "g_camera",
       "anchors": [
         {
           "material_id": "mt_0003",
@@ -55,6 +57,7 @@
       "severity": 2,
       "suggestion": "付款后多久发货？发什么快递？",
       "status": "PENDING",
+      "group_key": "g_camera",
       "anchors": [
         {
           "material_id": "mt_0001",

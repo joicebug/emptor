@@ -70,10 +70,9 @@
 无障碍服务开起来、`uiautomator dump` 也读得到文本，但采到的包没有进 engine。A（触发）、C（服务入口与落盘目录）、D（入库扫描）各一段，
 谁做完就把 P44 里自己那行的状态改掉。
 
-## 2026-11-29 · 采集页标题（P66，设计已定、未实施）
+## 2026-11-30 · 采集页标题（P66 修正：本轮不改）
 
-多商品会话要靠「这是哪个商品」分组，最便宜的信号来自采集端：写包时多带一个 `page_title`。
+原计划写包时多带一个 `page_title`，**本轮取消**：`AccessibilityTreeReader.read()` 只接收 `AccessibilityNodeInfo`，不取窗口标题；`CaptureService` 手里有 `windowId`，但没有可读的标题文本。树内标题由 engine 生成组名时从 View 里取。
 
-- `AccessibilityTreeReader` 已经能拿到窗口标题，写进 `CaptureBundle.page_title`（截到 40 字，空串就写空串，不许编）。
-- 只在 `A11Y_TREE` 里填；`IMAGE` / `TEXT` 由 D 侧兜底，C 不管。
-- 0.5 天。字段名、可空性与《项目约定》表 7 对齐；schema 还没升，先按 P66 的设计写，**别自己改 `schema_version`**。
+- C 的代码本轮**不动**；分组用现有的 `seq` / `source_app` / `captured_at` 就够（同 app 连续采集 + 时间相邻是强信号）。
+- 若阶段 C 要 `page_title`：先改 `AccessibilityTreeReader` 的取值口径与 `CaptureBundle` schema，再按《项目约定》§9 通知下游；不要现在自行加字段。

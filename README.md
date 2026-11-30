@@ -29,12 +29,16 @@
                  D 接口层
    ① 落盘＋sha256　② 组装 View　③ 调模型
    ④ 严格子串校验　⑤ 比对出确认点
+   ⓖ 归组（一个会话里的材料分成几个商品）
                       │
-                ConfirmPoint[]
-                      │
+        ┌─────────────┴─────────────┐
+   组内核对 ConfirmPoint[]    跨组对照 CrossGroupTable
+        └─────────────┬─────────────┘
                       ▼
                   A 渲染
 ```
+
+一个会话里可以有几个商品：先由 `ProductGrouper` 按采集连续性 / 页面框架把材料归组，**归不进的进「未归类」、不硬分**；同一商品组内才跑模型与减法，**跨组只按维度拼一张表、不调模型**，所以不会出现 A 商品的价格去跟 B 商品比。流程细节见 [多商品分组与横向对照_功能流程_20261130.md](docs/plan/多商品分组与横向对照_功能流程_20261130.md)。
 
 **B 不在这条链上**：B 交三份提示词文件，D 加载执行；改提示词不动 D 的代码，换模型不改 B 的文案。如果每次调模型都要经过 B，B 就成了第二个单点。
 
@@ -46,8 +50,8 @@
 |---|---|---|---|
 | `contracts/` | **D** | 四个接口的 JSON Schema、演示 fixture、契约说明 | 只读 |
 | `contracts-kotlin/` | **D** | 四个接口的 Kotlin 数据类（`:app` / `:collect` / `:engine` 共用的唯一代码区，纯 JVM） | 只读 |
-| `engine/` | **D** | 落盘 / 哈希 / 去重 / View 组装 / 调模型 / 严格子串校验 / 比对 / A 侧接口 | 只读 |
-| `app/` | **A** | Compose 界面：首屏、详情、原文高亮、三个送料入口 | 只读 |
+| `engine/` | **D** | 落盘 / 哈希 / 去重 / View 组装 / 调模型 / 严格子串校验 / 比对 / **商品分组与跨组对照** / A 侧接口 | 只读 |
+| `app/` | **A** | Compose 界面：首屏、详情、原文高亮、三个送料入口、**商品对照** | 只读 |
 | `collect/` | **C** | 读屏、截图、剪贴板 → CaptureBundle（库模块，`AccessibilityService` 与清单在库内） | 只读 |
 | `collect/preview/` | **C** | 采集试用版 APK，挂成 `:collect-preview`（工具性质，不算四模块之一） | 只读 |
 | `prompts/` | **B** | 三份提示词、六类判定条件、违禁词、可发送话术 | 只读 |
@@ -64,9 +68,9 @@
 | ① | CaptureBundle | C → D（A 送料也走这条） | `.json` 节点树 / `.png` / `.txt` ＋ 元数据 | D |
 | ② | View | D 内部产物，B 的输入 | `items[{text, box, align, depth, vid}]` | D |
 | ③ | point JSON | B → D（模型输出） | `points[{dim, state, value_raw, quote, box}]` | schema 由 D 定，内容由 B 填 |
-| ④ | ConfirmPoint | D → A | 结论 ＋ 锚点 ＋ 风险等级 ＋ 状态，配 A 侧九个接口 | D |
+| ④ | ConfirmPoint | D → A | 结论 ＋ 锚点 ＋ 风险等级 ＋ 状态 ＋ 所属商品组，配 A 侧十二个接口 | D |
 
-A 只能通过 `EngineApi` 的九个函数拿数据、送料、改状态，返回值统一是 `EngineResult`。A 不读数据库、不触发分析、不自己编状态。
+A 只能通过 `EngineApi` 的十二个函数拿数据、送料、改状态，返回值统一是 `EngineResult`。A 不读数据库、不触发分析、不自己编状态。v1.1 起多三个商品组接口：`listGroups`（组名与材料数）、`setMaterialGroup`（手工改归属）、`getGroupTable`（六维对照表，缺项显式 `MISSING`）。
 
 ## 5. 五分钟开工
 

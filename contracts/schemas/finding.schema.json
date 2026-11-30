@@ -17,6 +17,11 @@
       "description": "只陈述对不上，不滑到定性：写「未出现在官方授权名单中」，不写「卖假货」"
     },
     "impact": { "enum": ["USAGE", "MONEY", "REFUND", "PRIVACY"] },
+    "scope": {
+      "enum": ["INTRA", "CROSS"],
+      "default": "INTRA",
+      "description": "INTRA = 同一商品组内部比对；CROSS = 跨组对照。缺省按组内处理，旧数据不填也合法。"
+    },
     "state": { "enum": ["ACTIVE", "SUPERSEDED", "EXCLUDED"] },
     "carried_from": { "type": "string", "pattern": "^fd_[0-9]{4}$" },
     "refs": {

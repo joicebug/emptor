@@ -62,14 +62,16 @@
 - 不替用户决定「这条重要不重要」之外的事：不写话术，不做法律定性。
 - 不把模型输出直接当结论；所有结论必须过校验器。
 
-## 2026-11-29 · 多商品分组（P66，设计已定、未实施）
+## 2026-11-30 · 多商品分组（实施中，阶段 A）
 
 一个会话里放多个商品时，现在的做法是全部材料两两比，跨商品比价直接产噪音（实测 31 份材料、180 个要点、模型在 verify 阶段沉默）。改法：
 
-- 材料带 `product_key`（`normalize(source_app + 页面标题前 20 字)`），组内核对（`Finding.scope = INTRA`），跨组只做同维度对齐（`CROSS`：价格/运费/保修/退换/发货/发票，只给「怎么写 / 谁没写」）。
-- 契约 v1.1 四个字段：`CaptureBundle.page_title`、`Material.product_key`、`Finding.scope`、`ConfirmPoint.group_key`；旧的 `index.json` 没有 `product_key` 时必须能读能跑（缺省 `UNGROUPED`）。
-- 归组只给建议，不自动拍板；三档：高置信归组 / 差异大新组 / 证据弱进「未归类」且**不参与核对**。
-- 必写的单测：同会话放「A 页 + A 聊天 + B 页 + B 聊天」，断言不出现「A 的价格对 B 的价格」。
-- 3.5 天（阶段 1+2）；校赛前只做阶段 0（A 侧的提示 + 材料上限），不动契约。
+- **契约 v1.1 已落**：`material/index.json` 的 `product_key`、`Finding.scope`（INTRA/CROSS）、`ConfirmPoint.group_key`，全部可选、旧数据照跑；`check_contracts.py` 501 项 OK。`CaptureBundle.page_title` **缓议**（C 读不到可靠窗口标题）。
+- **`ProductGrouper`** 只用不变量当证据：采集连续性（同 app + `seq` 相邻 + 时间相邻）+ 页面框架锚点（店名 / SKU 区 / 底栏）；标题为弱证据，价格只做量级校验，**文本相似度不用**。三档结论：归组 / 新组 / 未归类；**默认宁可拆，不合并**。
+- **组内核对**：`verifySession` / `MoneyScan` 只在本组材料间跑（`scope=INTRA`）；跨组 `CrossGroupTable` 按维度拼表，不调模型（`CROSS`），只给「各家怎么写 / 谁没写」。
+- **抽点净化**：推荐位 / 广告位不进本商品点（`mt_0006` 已实证），提示词侧见 `extract.md` v1.6。
+- 接口 `listGroups` / `setMaterialGroup` / `getGroupTable`；`MaterialInfo` 加 `title` / `groupKey`。
+- 必写单测：同会话放「A 页 + A 聊天 + B 页 + B 聊天」，断言不出现「A 的价格对 B 的价格」；同商品滚 5 页不分裂；无 `seq` 进未归类。
+- 估时 4 天。
 
-字段口径见 [`docs/plan/待决问题.md`](../../docs/plan/待决问题.md) **P66** 与《项目约定》v1.2 的表 7 / 表 16。
+流程见 [`docs/plan/多商品分组与横向对照_功能流程_20261130.md`](../../docs/plan/多商品分组与横向对照_功能流程_20261130.md)；台账见 [`docs/plan/待决问题.md`](../../docs/plan/待决问题.md) **P66 / P68**。

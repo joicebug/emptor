@@ -150,15 +150,23 @@
 - 摘要里的 `point_id` 都能在 `confirm_points.json` 找到，且状态为 `PENDING`；
 - `anchors` 不超过 3 条，`severity / risk` 与对应 ConfirmPoint 一致。
 
-## 10. 计划中的 schema v1.1（未实施）
+## 10. schema v1.1（2026-11-30 定稿，实施中）
 
-一个会话里放多个商品的需求（见 [`docs/plan/待决问题.md`](../docs/plan/待决问题.md) **P66**，《项目约定》v1.2）会加四个字段，**现在只冻结设计、还没改 schema**：
+一个会话里放多个商品（`docs/plan/待决问题.md` P66；流程见 [`docs/plan/多商品分组与横向对照_功能流程_20261130.md`](../docs/plan/多商品分组与横向对照_功能流程_20261130.md)）落地为 **v1.1**。新增字段**全部可选**，旧数据不填照跑。
 
-| 文件 | 新增字段 | 类型 | 说明 |
-|---|---|---|---|
-| `capture_bundle.schema.json` | `page_title` | string，≤40，可空 | 采集页标题，只有 `A11Y_TREE` 由 C 填 |
-| `material`（`index.json`） | `product_key` | string，≤40 | 归组键；缺省 `UNGROUPED` |
-| `finding.schema.json` | `scope` | `INTRA` / `CROSS` | 缺省 `INTRA`，旧 fixture 不用改 |
-| `confirm_point.schema.json` | `group_key` | string，可空 | 跨组对照的确认点属于哪个组 |
+**JSON 契约三处**：
 
-落地时的硬要求：**旧数据必须照跑**（没有 `product_key` 就按 `UNGROUPED` 处理，不报错）；`check_contracts.py` 要对新字段做缺失与越界两类检查；`schema_version` 从 `1.0` 升到 `1.1`，并按 §8 的流程当天通知 B / D / A。
+| 文件 | 新增字段 | 类型 | 缺省 | 说明 |
+|---|---|---|---|---|
+| `materials/index.json` | `product_key` | string，≤40，可空 | `UNGROUPED` | 材料归到哪个商品组 |
+| `finding.schema.json` | `scope` | `INTRA` / `CROSS` | `INTRA` | 组内比对 / 跨组对照 |
+| `confirm_point.schema.json` | `group_key` | string，≤40，可空 | 空 | 该确认点属于哪个组；空 = 未归类或跨组点 |
+
+**接口层两处**（不在 JSON schema 里，A 直接消费）：
+
+- `MaterialInfo` 增 `title: String?`（组名展示用）、`groupKey: String?`（当前归属）；
+- `EngineApi` 增 `listGroups(sessionId)`、`setMaterialGroup(sessionId, materialId, groupKey?)`、`getGroupTable(sessionId)`。
+
+**缓议**：P66 原计划的 `CaptureBundle.page_title`（C 填窗口标题）**本轮不加**——`AccessibilityTreeReader` 只读节点树，拿不到可靠窗口标题，树内标题由 engine 自己取；后续要加再走 §8。记入 `待决问题.md` P68。
+
+落地硬要求：**旧数据必须照跑**（没有 `product_key` 就按 `UNGROUPED` 处理，不报错）；`check_contracts.py` 要对新字段做缺失与越界两类检查；`schema_version` 的 `const "1.0"` 改成 `enum ["1.0","1.1"]`，新旧双方都能读；按 §8 当天通知 B / C / D / A。

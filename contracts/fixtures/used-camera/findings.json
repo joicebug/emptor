@@ -11,6 +11,7 @@
       "statement": "聊天里说 4500 包邮，另一份材料里说运费到付，两处对不上",
       "impact": "MONEY",
       "state": "ACTIVE",
+      "scope": "INTRA",
       "refs": [
         {
           "kind": "material",
@@ -34,6 +35,7 @@
       "statement": "商品页写明无发票，聊天里的保修承诺缺少可核验的依据",
       "impact": "REFUND",
       "state": "ACTIVE",
+      "scope": "INTRA",
       "refs": [
         {
           "kind": "material",
@@ -57,6 +59,7 @@
       "statement": "三份材料都没有约定发货时间",
       "impact": "USAGE",
       "state": "ACTIVE",
+      "scope": "INTRA",
       "refs": [
         {
           "kind": "material",
@@ -74,6 +77,7 @@
       "statement": "快门数只有聊天里的口头数字，商品页参数区未标注",
       "impact": "USAGE",
       "state": "ACTIVE",
+      "scope": "INTRA",
       "refs": [
         {
           "kind": "material",

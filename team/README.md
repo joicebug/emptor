@@ -24,13 +24,26 @@
 | A → D | 同 ①，走 `submitMaterials`（D 自己写盘，不调 C 的 writer） | D | A |
 | D → B | View | D | D 先看 View 缺不缺字段 |
 | B → D | 三份提示词 + point JSON 输出 | schema 归 D | B 先看 quote 命中率 |
-| D → A | ConfirmPoint + EngineApi | D | D 先看返回结构，A 再看渲染 |
+| D → A | ConfirmPoint + EngineApi（v1.1 起含商品组 `listGroups` / `setMaterialGroup` / `getGroupTable`） | D | D 先看返回结构，A 再看渲染 |
 
 ## 三条共同规矩
 
 1. 只传数据，不传行为：D 不调 C 的方法，A 不读 D 的文件。
 2. 不在自己这一段里替别人做判断：C 不解析字段，A 不算风险，B 不下结论。
 3. 谁改契约谁跑 `python tools\check_contracts.py`，并在群里说影响谁。
+
+## 2026-11-30 · 多商品分组（P66 阶段 A，全员按这份开工）
+
+一句话：**组内核对、跨组只对照、不判断哪个更好**。流程单一事实源是 [`docs/plan/多商品分组与横向对照_功能流程_20261130.md`](../../docs/plan/多商品分组与横向对照_功能流程_20261130.md)，本表只是分工索引。
+
+| 人 | 这一轮做什么 | 估时 |
+|---|---|---|
+| D | 契约 v1.1（**已落**）→ `ProductGrouper` → 组内过滤 → 抽点净化 → `CrossGroupTable` → 三个接口 | 4 天 |
+| A | 顶部提示条、材料按组折叠 + 未归类块、OVERVIEW 商品卡 + 六维横表、改归属 | 3.5 天 |
+| B | `extract.md` v1.6 推荐位不抽；`verify.md` v1.6 只在组内比 | 1 天 |
+| C | 本轮不改代码（`page_title` 缓议） | 0 |
+
+验收口径：同会话「A 页 + A 聊天 + B 页 + B 聊天」不出现 A 价 vs B 价；`mt_0006` 不抽推荐位；无 `seq` 进未归类且不参与核对。正确率策略见 `待决问题.md` P68。
 
 ## 2026-11-21 · 每人都在自己机器上装一个模拟器
 

@@ -33,6 +33,11 @@
       "description": "用户动作；只有 PENDING 计入未确认条数。A 不能自己改，写入走 D 的 recordAction",
       "default": "PENDING"
     },
+    "group_key": {
+      "type": "string",
+      "maxLength": 40,
+      "description": "可选：该确认点属于哪个商品组（schema v1.1）。空 = 未归类或跨组对照点。"
+    },
     "anchors": {
       "type": "array",
       "minItems": 1,
