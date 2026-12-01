@@ -87,7 +87,7 @@ internal fun ProductDirectory(
         val rows = orderedGroupRows(groups.value.orEmpty())
         val real = rows.filter { !it.ungrouped && it.materialCount > 0 }
         if (groups.value != null) {
-            item { CalmMeta("${real.size} 个商品 · ${real.sumOf { it.materialCount }} 份材料 · ${real.sumOf { it.pendingCount }} 件待确认") }
+            item { CalmMeta("${real.size} 个商品 · ${rows.sumOf { it.materialCount }} 份材料 · ${real.sumOf { it.pendingCount }} 件待确认") }
             item {
                 if (canCompareGroups(rows)) CalmRow("横向对照", "${real.size} 个商品 · 六维并列", onComparison, leading = "▥")
                 else {
