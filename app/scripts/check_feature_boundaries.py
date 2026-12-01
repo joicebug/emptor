@@ -6,7 +6,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1] / "src/main/kotlin/com/emptor/app"
 UI = ROOT / "ui"
-features = ("decision", "materials", "session")
+features = ("decision", "materials", "session", "dialogue", "products")
 violations = []
 
 for name in features:
@@ -29,16 +29,25 @@ navigator = (UI / "navigation/AppNavigator.kt").read_text(encoding="utf-8")
 if "import com.emptor.engine.api" in navigator:
     violations.append("AppNavigator depends on EngineApi domain models")
 shell = (UI / "DecisionApp.kt").read_text(encoding="utf-8")
-if "import com.emptor.engine.api" in shell or "EngineResult" in shell:
+# The production shell may observe the typed terminal JobState to refresh views;
+# it must not invoke EngineApi or interpret business results itself.
+for imported in re.findall(r"^import com\.emptor\.engine\.api\.(\w+)", shell, re.MULTILINE):
+    if imported not in ("JobState",):
+        violations.append(f"App shell imports business API type {imported}")
+if "EngineResult" in shell or "EngineApi" in shell:
     violations.append("App shell contains business API handling")
-if "ApplicationInfo.FLAG_DEBUGGABLE" not in shell:
-    violations.append("Design workbench entry is not debug-gated")
-if not (UI / "design/ProductionComponentShowcase.kt").exists():
-    violations.append("Missing isolated preview of production components")
+# The old debug workbench was intentionally removed in v0.9; do not require it
+# back. Check the new production route and no runtime fixtures instead.
+for source in (ROOT / "ui").rglob("*.kt"):
+    code = source.read_text(encoding="utf-8")
+    if re.search(r"\b(?:FixtureEngineApi|AwaitingEngineApi|ProductionComponentShowcase|MultiProductNotice)\b", code):
+        violations.append(f"{source.name}: obsolete preview, fixture or notice in production")
+if "MainTab.MATERIALS" in shell or "FullScreenFeatureDrawer(" in shell:
+    violations.append("Obsolete global material tab or full-screen drawer still mounted")
 
 if violations:
     print("FAIL feature boundaries:")
     for item in violations:
         print(" -", item)
     sys.exit(1)
-print("PASS: three independent features; production copy separate from debug workbench; shell and navigation contain no EngineApi.")
+print("PASS: independent features, no production fixtures or obsolete global drawer, no direct EngineApi handling in shell.")

@@ -12,7 +12,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.newSingleThreadContext
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
@@ -20,11 +22,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Internal left navigation cannot mutate the other feature or the active session. */
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, DelicateCoroutinesApi::class, ExperimentalStdlibApi::class)
 class FeatureSidebarSectionTest {
     @Test
     fun eachFeatureSelectsOnlyItsOwnSubpage() = runBlocking {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val main = newSingleThreadContext("sidebar-main")
+        Dispatchers.setMain(main)
         val models = TestViewModels()
         try {
             val active = ActiveSession()
@@ -36,27 +39,31 @@ class FeatureSidebarSectionTest {
             assertEquals(DecisionSection.OVERVIEW, decisions.ui.value.selectedSection)
             assertEquals(MaterialsSection.ADD, materials.ui.value.selectedSection)
 
-            decisions.selectSection(DecisionSection.EVIDENCE)
+            withContext(main) { decisions.selectSection(DecisionSection.EVIDENCE) }
             assertEquals(DecisionSection.EVIDENCE, decisions.ui.value.selectedSection)
             assertEquals(MaterialsSection.ADD, materials.ui.value.selectedSection)
 
-            materials.selectSection(MaterialsSection.TEXT)
+            withContext(main) { materials.selectSection(MaterialsSection.TEXT) }
             assertEquals(MaterialsSection.TEXT, materials.ui.value.selectedSection)
             assertEquals(DecisionSection.EVIDENCE, decisions.ui.value.selectedSection)
 
-            active.activate("test-session")
+            withContext(main) { active.activate("test-session") }
+            withTimeout(3000L) { materials.ui.first { it.taskRecoveryVerified } }
             assertEquals(DecisionSection.EVIDENCE, decisions.ui.value.selectedSection)
             assertEquals(MaterialsSection.TEXT, materials.ui.value.selectedSection)
             assertEquals("test-session", active.id.value)
 
-            decisions.selectSection(DecisionSection.FEEDBACK)
-            materials.selectSection(MaterialsSection.TASKS)
+            withContext(main) {
+                decisions.selectSection(DecisionSection.FEEDBACK)
+                materials.selectSection(MaterialsSection.TASKS)
+            }
             assertEquals(DecisionSection.FEEDBACK, decisions.ui.value.selectedSection)
             assertEquals(MaterialsSection.TASKS, materials.ui.value.selectedSection)
         } finally {
             // Cancel both infinite StateFlow subscriptions before restoring Main.
             models.close()
             Dispatchers.resetMain()
+            main.close()
         }
     }
 

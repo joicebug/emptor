@@ -27,8 +27,8 @@ internal data class ProductMaterialSection(
     val materials: List<MaterialInfo>,
 )
 
-internal fun ungroupedFirst(sections: List<ProductMaterialSection>): List<ProductMaterialSection> =
-    sections.sortedBy { it.groupKey != null }
+internal fun productDirectoryOrder(sections: List<ProductMaterialSection>): List<ProductMaterialSection> =
+    sections.sortedWith(compareBy<ProductMaterialSection> { it.groupKey == null || it.groupKey == "UNGROUPED" }.thenBy { it.title })
 
 /** The caller owns loading, mutations and refresh. This UI never guesses a product identity. */
 @Composable
@@ -42,11 +42,11 @@ internal fun ProductMaterialDirectory(
         if (sections.all { it.materials.isEmpty() }) {
             CalmMeta("暂无商品材料")
         }
-        ungroupedFirst(sections).filter { it.materials.isNotEmpty() }.forEach { section ->
+        productDirectoryOrder(sections).filter { it.materials.isNotEmpty() }.forEach { section ->
             key(section.groupKey) {
-                var expanded by rememberSaveable { mutableStateOf(section.groupKey == null) }
+                var expanded by rememberSaveable { mutableStateOf(section.groupKey == null || section.groupKey == "UNGROUPED") }
                 EditCard(Modifier.fillMaxWidth()) {
-                    val title = if (section.groupKey == null) "未归类" else section.title
+                    val title = if (section.groupKey == null || section.groupKey == "UNGROUPED") "未归类" else section.title
                     CalmRow(
                         title,
                         "${section.materials.size} 份材料 · " + if (expanded) "收起" else "展开",
@@ -54,7 +54,7 @@ internal fun ProductMaterialDirectory(
                         leading = if (expanded) "⌄" else "›",
                     )
                     if (expanded) {
-                        if (section.groupKey == null) {
+                        if (section.groupKey == null || section.groupKey == "UNGROUPED") {
                             CalmMeta("这些材料尚未归组，因此未参与组内核对。")
                         }
                         section.materials.forEach { material ->

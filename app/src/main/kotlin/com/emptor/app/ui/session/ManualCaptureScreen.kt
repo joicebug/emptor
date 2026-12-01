@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -44,6 +45,8 @@ import com.emptor.app.ui.components.CalmSection
 import com.emptor.app.ui.components.EditAction
 import com.emptor.app.ui.components.EditHeadline
 import com.emptor.app.ui.components.EditPalette
+import com.emptor.app.ui.components.EvidenceArt
+import com.emptor.app.ui.components.EvidenceMotif
 import com.emptor.collect.capture.SystemScreenshotObserver
 
 /**
@@ -70,11 +73,14 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
         Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        BackRow("会话", onBack)
-        EditHeadline("读取页面")
+        BackRow("交易", onBack)
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            EditHeadline("读取页面",Modifier.weight(1f))
+            EvidenceArt(EvidenceMotif.SCAN,Modifier.size(74.dp))
+        }
         CalmNote(
-            if (capture.reading) "监听中" else "打开监听，读到什么就存什么",
-            "开始监听后切到目标应用浏览页面，再回到这里保存。读到页面结构时，材料标「读屏抓取」，能看到原文那一句的位置；读不到结构就截一张图，材料标「截图识别」。",
+            if (capture.reading) "监听中" else "开始前",
+            "选择应用 → 浏览页面 → 返回保存。读不到页面结构时可收集截图。",
         )
 
         if (!capture.reading) {

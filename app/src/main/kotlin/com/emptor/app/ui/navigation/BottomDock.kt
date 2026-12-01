@@ -3,7 +3,7 @@ package com.emptor.app.ui.navigation
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -28,10 +28,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +42,8 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -58,9 +63,8 @@ import com.emptor.app.ui.theme.Mono
 import kotlin.math.roundToInt
 
 enum class MainTab(val label: String) {
-    DECISIONS("决策"),
-    MATERIALS("材料"),
-    SESSION("会话"),
+    DECISIONS("核对"),
+    SESSION("我的"),
 }
 
 fun dockTabForPosition(position: Float): MainTab =
@@ -69,7 +73,7 @@ fun dockTabForPosition(position: Float): MainTab =
 private val DockHeight = 58.dp
 // 容器是圆角矩形（用户定的形状），不是两端全圆的胶囊。
 private val DockCorner = 20.dp
-private val GlassBlur = 16.dp
+private val GlassBlur = 12.dp
 
 /**
  * Apple Liquid Glass 风格的常驻 Dock（A 端自研 Compose 近似）。
@@ -93,11 +97,11 @@ fun BottomDock(
     backdrop: GraphicsLayer? = null,
     backdropOriginInRoot: Offset = Offset.Zero,
     modifier: Modifier = Modifier,
+    onPaneBounds: (Rect) -> Unit = {},
 ) {
     var dragging by remember { mutableStateOf(false) }
+    var settleFromDrag by remember { mutableStateOf(false) }
     var dragPosition by remember { mutableFloatStateOf(selected.ordinal.toFloat()) }
-    var fingerLight by remember { mutableFloatStateOf(.28f) }
-    var dragDirection by remember { mutableFloatStateOf(0f) }
     var paneOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     val interactions = MainTab.entries.map { tab ->
         remember(tab) { MutableInteractionSource() }
@@ -106,15 +110,21 @@ fun BottomDock(
     val pressedStates = interactions.map { source -> source.collectIsPressedAsState().value }
     val tabPressed = pressedStates.any { it }
     val density = LocalDensity.current
+    val currentSelected by rememberUpdatedState(selected)
+    val currentOnSelect by rememberUpdatedState(onSelect)
 
-    val lensPosition by animateFloatAsState(
-        targetValue = if (dragging) dragPosition else selected.ordinal.toFloat(),
-        animationSpec = if (dragging) snap() else spring(
-            dampingRatio = .76f,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "lens-position",
-    )
+    val lens = remember { Animatable(selected.ordinal.toFloat()) }
+    LaunchedEffect(dragging, selected) {
+        if (!dragging) {
+            if (settleFromDrag) {
+                lens.snapTo(dragPosition)
+                settleFromDrag = false
+            }
+            lens.animateTo(selected.ordinal.toFloat(), spring(
+                dampingRatio = .76f, stiffness = Spring.StiffnessMedium,
+            ))
+        }
+    }
     val lensElasticity by animateFloatAsState(
         // 轻点也会压一下镜片；拖动拉伸更明显。
         targetValue = if (dragging) 1f else if (tabPressed) .55f else 0f,
@@ -127,17 +137,7 @@ fun BottomDock(
         animationSpec = spring(dampingRatio = .58f, stiffness = Spring.StiffnessMediumLow),
         label = "lens-squish",
     )
-    val highlightX by animateFloatAsState(
-        targetValue = if (dragging) fingerLight else .27f,
-        animationSpec = if (dragging) snap() else tween(260),
-        label = "lens-specular-position",
-    )
-    val edgeDirection by animateFloatAsState(
-        targetValue = if (dragging) dragDirection else 0f,
-        animationSpec = spring(dampingRatio = .73f, stiffness = Spring.StiffnessMedium),
-        label = "lens-edge-direction",
-    )
-    val visibleTab = if (dragging) dockTabForPosition(dragPosition) else selected
+    val visibleTab by remember { derivedStateOf { if (dragging) dockTabForPosition(dragPosition) else currentSelected } }
 
     Box(
         modifier = modifier
@@ -149,7 +149,10 @@ fun BottomDock(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(DockHeight)
-                .onGloballyPositioned { paneOriginInRoot = it.positionInRoot() },
+                .onGloballyPositioned {
+                    paneOriginInRoot = it.positionInRoot()
+                    onPaneBounds(it.boundsInRoot())
+                },
         ) {
             val itemWidth = maxWidth / MainTab.entries.size
             val itemWidthPx = with(density) { itemWidth.toPx() }
@@ -160,7 +163,7 @@ fun BottomDock(
                 modifier = Modifier
                     .fillMaxSize()
                     .shadow(
-                        elevation = 14.dp,
+                        elevation = 8.dp,
                         shape = RoundedCornerShape(DockCorner),
                         clip = false,
                         ambientColor = Mono.PineDeep,
@@ -240,15 +243,17 @@ fun BottomDock(
                         )
                         val lensBaseW = size.width / MainTab.entries.size
                         // 镜片随拖动方向拉长、垂直方向压扁；不跟手就只是贴纸。
-                        val lensWidth = lensBaseW * (1f + lensSquish * .09f)
-                        val lensHeight = (size.height - 10f * dp) * (1f - lensSquish * .05f)
                         // 圆角矩形按钮（用户定的形状），不再用全圆胶囊。
                         val lensRadius = CornerRadius(15f * dp, 15f * dp)
                         // 选中按钮位置：跟随手指滑动；形变时围绕中心缩放。
-                        val lensLeft = lensPosition * lensBaseW +
-                            (lensBaseW - lensWidth) / 2f + 5f * dp
 
                         onDrawBehind {
+                            // Animation values are read only during drawing. Static brushes stay cached.
+                            val squish = lensSquish
+                            val position = if (dragging || settleFromDrag) dragPosition else lens.value
+                            val lensWidth = lensBaseW * (1f + squish * .09f)
+                            val lensHeight = (size.height - 10f * dp) * (1f - squish * .05f)
+                            val lensLeft = position * lensBaseW + (lensBaseW - lensWidth) / 2f + 5f * dp
                             drawRoundRect(brush = frost, cornerRadius = radius)
                             drawRoundRect(brush = topSheen, cornerRadius = radius)
                             drawRoundRect(
@@ -295,31 +300,23 @@ fun BottomDock(
                     // 做手势，它会成为最上层命中节点，把轻点整个吞掉（踩过）。
                     .pointerInput(itemWidthPx) {
                         detectHorizontalDragGestures(
-                            onDragStart = { start ->
-                                dragPosition = lensPosition
-                                fingerLight = ((start.x - lensPosition * itemWidthPx) /
-                                    itemWidthPx).coerceIn(.13f, .87f)
-                                dragDirection = 0f
+                            onDragStart = {
+                                if (!settleFromDrag) dragPosition = lens.value
+                                settleFromDrag = false
                                 dragging = true
                             },
                             onHorizontalDrag = { change, delta ->
                                 dragPosition = (dragPosition + delta / itemWidthPx)
                                     .coerceIn(0f, MainTab.entries.lastIndex.toFloat())
-                                fingerLight = ((change.position.x -
-                                    dragPosition * itemWidthPx) / itemWidthPx)
-                                    .coerceIn(.13f, .87f)
-                                dragDirection = when {
-                                    delta > .05f -> 1f
-                                    delta < -.05f -> -1f
-                                    else -> 0f
-                                }
                                 change.consume()
                             },
                             onDragEnd = {
-                                onSelect(dockTabForPosition(dragPosition))
+                                val target = dockTabForPosition(dragPosition)
+                                settleFromDrag = true
+                                if (target != currentSelected) currentOnSelect(target)
                                 dragging = false
                             },
-                            onDragCancel = { dragging = false },
+                            onDragCancel = { settleFromDrag = true; dragging = false },
                         )
                     }
                     .selectableGroup()
@@ -355,7 +352,7 @@ fun BottomDock(
                                 interactionSource = interaction,
                                 indication = null,
                                 role = Role.Tab,
-                                onClick = { if (tab != selected) onSelect(tab) },
+                                onClick = { onSelect(tab) },
                             )
                             .graphicsLayer {
                                 scaleX = opticalMagnification
@@ -421,41 +418,6 @@ private fun DockGlyph(tab: MainTab, tint: Color, active: Boolean) {
                     line(.41f, .88f, .41f, .61f)
                     line(.41f, .61f, .59f, .61f)
                     line(.59f, .61f, .59f, .88f)
-                }
-            }
-            MainTab.MATERIALS -> {
-                if (active) {
-                    // 选中：实心卡片，加号用白色抠空。
-                    drawRoundRect(
-                        color = tint,
-                        topLeft = Offset(.16f * s, .16f * s),
-                        size = Size(.68f * s, .68f * s),
-                        cornerRadius = CornerRadius(.15f * s),
-                    )
-                    drawLine(
-                        color = Color.White,
-                        start = Offset(.50f * s, .33f * s),
-                        end = Offset(.50f * s, .67f * s),
-                        strokeWidth = 2.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                    drawLine(
-                        color = Color.White,
-                        start = Offset(.33f * s, .50f * s),
-                        end = Offset(.67f * s, .50f * s),
-                        strokeWidth = 2.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                } else {
-                    drawRoundRect(
-                        color = tint,
-                        topLeft = Offset(.16f * s, .16f * s),
-                        size = Size(.68f * s, .68f * s),
-                        cornerRadius = CornerRadius(.15f * s),
-                        style = Stroke(2.dp.toPx()),
-                    )
-                    line(.50f, .33f, .50f, .67f)
-                    line(.33f, .50f, .67f, .50f)
                 }
             }
             MainTab.SESSION -> {

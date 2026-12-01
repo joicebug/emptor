@@ -25,7 +25,9 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.newSingleThreadContext
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
@@ -35,7 +37,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, DelicateCoroutinesApi::class, ExperimentalStdlibApi::class)
 class FeatureIsolationTest {
     private class FakeEngine : EngineApi {
         val summaryReads = AtomicInteger()
@@ -74,7 +76,8 @@ class FeatureIsolationTest {
 
     @Test
     fun sessionIdentityChangesResetIndependentFeatureData() = runBlocking {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val main = newSingleThreadContext("feature-isolation-main")
+        Dispatchers.setMain(main)
         val store = ViewModelStore()
         val jobs = mutableListOf<Job>()
         try {
@@ -91,7 +94,7 @@ class FeatureIsolationTest {
                 materials.viewModelScope.coroutineContext[Job], sessions.viewModelScope.coroutineContext[Job])
 
             assertNull(sessions.ui.value.sessionId)
-            active.activate("ses_A")
+            withContext(main) { active.activate("ses_A") }
             withTimeout(4_000L) {
                 decisions.ui.first {
                     it.summary.status == UiStatus.READY &&
@@ -103,9 +106,9 @@ class FeatureIsolationTest {
                 }
             }
 
-            decisions.loadPoint("cp1")
+            withContext(main) { decisions.loadPoint("cp1") }
             withTimeout(4_000L) { decisions.ui.first { it.detail.status == UiStatus.READY } }
-            active.activate("ses_B")
+            withContext(main) { active.activate("ses_B") }
             withTimeout(4_000L) {
                 decisions.ui.first { it.summary.value?.sessionId == "ses_B" }
                 materials.ui.first {
@@ -120,12 +123,14 @@ class FeatureIsolationTest {
             store.clear()
             jobs.joinAll()
             Dispatchers.resetMain()
+            main.close()
         }
     }
 
     @Test
     fun completedMaterialsJobNotifiesDecisionsWithoutCrossViewModelCall() = runBlocking {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val main = newSingleThreadContext("feature-isolation-main")
+        Dispatchers.setMain(main)
         val store = ViewModelStore()
         val jobs = mutableListOf<Job>()
         try {
@@ -137,13 +142,13 @@ class FeatureIsolationTest {
             store.put("decisions", decisions)
             store.put("materials", materials)
             jobs += listOfNotNull(decisions.viewModelScope.coroutineContext[Job], materials.viewModelScope.coroutineContext[Job])
-            active.activate("ses_A")
+            withContext(main) { active.activate("ses_A") }
             withTimeout(4_000L) {
                 decisions.ui.first { it.summary.status == UiStatus.READY }
-                materials.ui.first { it.materials.status == UiStatus.READY && it.intakeReady }
+                materials.ui.first { it.materials.status == UiStatus.READY && it.intakeReady && it.taskRecoveryVerified }
             }
             val before = engine.summaryReads.get()
-            materials.submitText("真实文字")
+            withContext(main) { materials.submitText("真实文字") }
             withTimeout(4_000L) {
                 materials.ui.first { it.job?.value?.state == JobState.DONE }
                 decisions.ui.first { engine.summaryReads.get() > before && it.points.status == UiStatus.READY }
@@ -154,6 +159,7 @@ class FeatureIsolationTest {
             store.clear()
             jobs.joinAll()
             Dispatchers.resetMain()
+            main.close()
         }
     }
 }

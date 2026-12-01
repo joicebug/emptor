@@ -46,25 +46,24 @@ internal fun NewProductSessionScreen(
         Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        BackRow("会话", onBack)
-        EditHeadline("按商品新建会话")
-        CalmNote("每个商品单独核对", "原会话和材料均保留。新会话创建后，请添加该商品的材料。")
+        BackRow("交易目录", onBack)
+        EditHeadline("新建交易")
         OutlinedTextField(
             value = title,
             onValueChange = { title = it },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("商品名称或型号") },
+            label = { Text("交易名称（选填）") },
             singleLine = true,
             enabled = !changing,
         )
         EditAction(
-            if (changing) "正在创建…" else "创建商品会话",
+            if (changing) "正在创建…" else "创建交易",
             onClick = {
                 submitted = true
                 onCreate(title.trim())
             },
             modifier = Modifier.fillMaxWidth(),
-            enabled = title.isNotBlank() && !changing,
+            enabled = !changing,
         )
         if (submitted && !changing) notice?.let { CalmMeta(it) }
     }

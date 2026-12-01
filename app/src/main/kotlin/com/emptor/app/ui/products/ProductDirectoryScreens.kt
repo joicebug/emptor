@@ -1,0 +1,186 @@
+package com.emptor.app.ui.products
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.emptor.app.ui.DataState
+import com.emptor.app.ui.UiStatus
+import com.emptor.app.ui.components.*
+import com.emptor.app.ui.theme.severityLabel
+import com.emptor.engine.api.Anchor
+import com.emptor.engine.api.ConfirmPoint
+import com.emptor.engine.api.MaterialInfo
+import com.emptor.engine.api.ProductGroup
+import com.emptor.engine.api.AnalysisPhase
+
+/**
+ * UI-only inputs: counts and identities must be supplied by D's real listGroups response.
+ * Not an EngineApi or substitute for grouping.
+ */
+internal data class GroupDirectoryRow(
+    val key: String,
+    val title: String,
+    val materialCount: Int,
+    val pendingCount: Int,
+) {
+    val ungrouped: Boolean get() = key == "UNGROUPED"
+}
+
+internal fun orderedGroupRows(rows: List<GroupDirectoryRow>): List<GroupDirectoryRow> =
+    rows.sortedWith(compareBy<GroupDirectoryRow> { it.ungrouped }.thenBy { it.title })
+
+internal fun canCompareGroups(rows: List<GroupDirectoryRow>): Boolean =
+    rows.filter { !it.ungrouped && it.materialCount > 0 }.map { it.key }.distinct().size >= 2
+
+internal fun groupRows(data: DataState<List<ProductGroup>>): DataState<List<GroupDirectoryRow>> =
+    DataState(data.status, data.value?.map { GroupDirectoryRow(it.groupKey,it.title,it.materialCount,it.pendingCount) }, data.message)
+
+internal fun materialGroupKey(key: String?): String = key?.takeIf { it.isNotBlank() } ?: "UNGROUPED"
+internal fun groupMaterials(key: String, rows: List<MaterialInfo>) =
+    rows.filter { it.state != "DELETED" && materialGroupKey(it.groupKey) == key }
+internal fun groupPoints(key: String, rows: List<ConfirmPoint>, materials: List<MaterialInfo>): List<ConfirmPoint> {
+    if (key == "UNGROUPED") return emptyList()
+    val ids = materials.map { it.materialId }.toSet()
+    return rows.filter { it.groupKey == key && it.anchors.all { a -> a.materialId in ids } }
+}
+
+@Composable
+internal fun ProductDirectory(
+    title: String,
+    groups: DataState<List<GroupDirectoryRow>>,
+    historical: Boolean,
+    onBack: () -> Unit,
+    onCapture: () -> Unit,
+    onComparison: () -> Unit,
+    onGroup: (String) -> Unit,
+    onRetry: () -> Unit,
+    onMaterials: () -> Unit,
+    onDialogue: () -> Unit,
+    onEnd: () -> Unit,
+    processing: Boolean = false,
+    changing: Boolean = false,
+    notice: String? = null,
+    pendingShareCount: Int = 0,
+) {
+    var confirmEnd by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (confirmEnd) androidx.compose.material3.AlertDialog(onDismissRequest={confirmEnd=false}, title={Text("结束本次交易？")}, text={Text("结束后保留材料与记录，不再接收新材料。")}, confirmButton={TextButton(onClick={confirmEnd=false; onEnd()}){Text("结束交易")}}, dismissButton={TextButton(onClick={confirmEnd=false}){Text("取消")}})
+    LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) { Box(Modifier.weight(1f)) { BackRow("交易目录",onBack) }; RefreshIcon(onRetry) } }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                EditHeadline(title, Modifier.weight(1f))
+                if (!historical) TextButton(onClick = onCapture, enabled=!changing, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("开始监听")
+                }
+            }
+            if (historical) CalmMeta("历史交易 · 只读")
+        }
+        val rows = orderedGroupRows(groups.value.orEmpty())
+        val real = rows.filter { !it.ungrouped && it.materialCount > 0 }
+        if (groups.value != null) {
+            item { CalmMeta("${real.size} 个商品 · ${real.sumOf { it.materialCount }} 份材料 · ${real.sumOf { it.pendingCount }} 件待确认") }
+            item {
+                if (canCompareGroups(rows)) CalmRow("横向对照", "${real.size} 个商品 · 六维并列", onComparison, leading = "▥")
+                else {
+                    Text("横向对照", style = MaterialTheme.typography.titleMedium, color = EditPalette.Subtext)
+                    CalmMeta("至少需要两个商品")
+                }
+            }
+        }
+        if (processing || groups.status == UiStatus.LOADING) item { CalmMeta("正在辨认商品…") }
+        if (groups.status == UiStatus.ERROR) item {
+            CalmNote("无法读取商品目录", groups.message ?: "请重新读取")
+            EditAction("重试", onRetry, Modifier.fillMaxWidth())
+        }
+        items(rows, key = { it.key }) { row ->
+            if (row.ungrouped) CalmRow("未归类", "${row.materialCount} 份材料 · 不参与核对", { onGroup(row.key) }, leading = "▧")
+            else CalmRow(row.title, "${row.materialCount} 份材料 · ${row.pendingCount} 件待确认", { onGroup(row.key) }, leading = "▤")
+        }
+        if (groups.status == UiStatus.READY && rows.isEmpty()) item { CalmMeta("暂无商品，添加材料后由系统分组。") }
+        notice?.let { item { CalmMeta(it) } }
+        item { CalmRow(if(historical) "查看材料" else "添加或查看材料",if(!historical && pendingShareCount>0) "${pendingShareCount} 份待提交材料 · 确认后提交" else "会话级材料 · 由系统分组",onMaterials,leading="▧") }
+        item { CalmRow("核对对话","会话级材料与核对进度",onDialogue,leading="▤") }
+        if (!historical) item { TextButton(onClick={confirmEnd=true},enabled=!changing && !processing){Text("结束交易")} }
+    }
+}
+
+/** All points/materials must have been scoped by D before reaching this component. */
+@Composable
+internal fun ProductDetail(
+    group: GroupDirectoryRow,
+    points: List<ConfirmPoint>,
+    materials: List<MaterialInfo>,
+    historical: Boolean,
+    onBack: () -> Unit,
+    onAdd: () -> Unit,
+    onCaptureOne: () -> Unit,
+    onPoint: (String) -> Unit,
+    onMaterial: (MaterialInfo) -> Unit,
+    onChangeGroup: (MaterialInfo) -> Unit,
+    onAnchor: (Anchor) -> Unit,
+    materialsStatus: UiStatus = UiStatus.READY,
+    pointsStatus: UiStatus = UiStatus.READY,
+    processing: Boolean = false,
+    onRetry: () -> Unit = {},
+    onRecheck: (() -> Unit)? = null,
+    notice: String? = null,
+    analysisPhase: AnalysisPhase? = null,
+) {
+    val pending = points.filter { it.status == "PENDING" }
+    LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { BackRow("商品目录", onBack) }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                EditHeadline(if (group.ungrouped) "未归类" else group.title, Modifier.weight(1f))
+            }
+            CalmMeta(if (group.ungrouped) "${group.materialCount} 份材料 · 不参与核对"
+                else "${group.materialCount} 份材料 · ${group.pendingCount} 件待确认")
+            if (historical) CalmMeta("历史交易 · 只读")
+            else if (!group.ungrouped) CalmMeta("新增材料请在交易目录导入，导入后可在这里调整归属。")
+            if (processing) CalmMeta("核对中… · 已有结果仅供查看")
+            notice?.let { CalmMeta(it) }
+            if(!historical && !processing && onRecheck!=null) TextButton(onClick=onRecheck) { Text("重新核对交易材料") }
+        }
+        if (!group.ungrouped) {
+            item { CalmSection("待确认", group.pendingCount.toString()) }
+            if (pointsStatus == UiStatus.ERROR) item { CalmNote("确认点读取失败","请重新读取"); TextButton(onClick=onRetry){Text("重试")} }
+            else if (pointsStatus == UiStatus.LOADING || processing) item { CalmMeta("正在读取核对结果…") }
+            else if (pending.isEmpty()) item {
+                CalmMeta(when {
+                    group.pendingCount > 0 -> "确认点尚未同步，请刷新或重新核对。"
+                    analysisPhase == AnalysisPhase.MODEL_REQUIRED -> "材料已保存，尚未配置核对模型。"
+                    analysisPhase != AnalysisPhase.COMPLETE -> "暂无已生成的确认点 · 核对尚未完成。"
+                    else -> "这件商品目前没有待确认的事项"
+                })
+            }
+            items(pending, key = { "point-" + it.pointId }) { point ->
+                CalmRow(point.title, "${severityLabel(point.severity)} · ${point.suggestion}", { onPoint(point.pointId) })
+            }
+        }
+        item { CalmSection("材料", group.materialCount.toString()) }
+        if (materialsStatus == UiStatus.ERROR) item { CalmNote("材料读取失败","请重新读取"); TextButton(onClick=onRetry){Text("重试")} }
+        else if (materialsStatus == UiStatus.LOADING) item { CalmMeta("正在读取材料…") }
+        items(materials.filter { it.state != "DELETED" }, key = { "material-" + it.materialId }) { material ->
+            val label = when (material.kind) { "IMAGE" -> "截图 / 图片"; "TEXT" -> "文字材料"; else -> "读屏抓取" }
+            CalmRow(material.title?.takeIf { it.isNotBlank() } ?: label, "$label · 第 ${material.seq} 份", { onMaterial(material) }, leading = "▧")
+            if (!historical) TextButton(onClick = { onChangeGroup(material) }, enabled = !processing && materialsStatus == UiStatus.READY, modifier = Modifier.heightIn(min = 48.dp)) { Text("修改归属") }
+        }
+        if (!group.ungrouped) {
+            item { CalmSection("原文依据") }
+            points.forEach { point ->
+                items(point.anchors.take(3), key = null) { anchor ->
+                    CalmRow("材料 " + anchor.materialId, anchor.quote, { onAnchor(anchor) }, leading = "▧")
+                }
+            }
+        }
+    }
+}

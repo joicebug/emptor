@@ -4,21 +4,30 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** Navigation owns destinations only. It knows nothing about EngineApi or data loading. */
+/** Navigation state only; all IDs originate from D. */
 sealed interface AppPage {
     data object Root : AppPage
+    data class SessionDetail(val id: String) : AppPage
+    data class ProductDetail(val sessionId: String, val groupKey: String) : AppPage
+    data class Comparison(val sessionId: String) : AppPage
+    data object SessionMaterials : AppPage
+    data object TradeDialogue : AppPage
+    data object LegacyReview : AppPage
     data class Point(val id: String) : AppPage
     data object Evidence : AppPage
     data object SessionPermissions : AppPage
     data object SessionModel : AppPage
     data object SessionNewProduct : AppPage
+    data object Archive : AppPage
+    data object Privacy : AppPage
+    data object CaptureSettings : AppPage
+    data object About : AppPage
     data class Material(val id: String) : AppPage
 }
 
 class AppNavigator {
     var tab by mutableStateOf(MainTab.DECISIONS)
         private set
-
     private var trail by mutableStateOf<List<AppPage>>(emptyList())
     val page: AppPage get() = trail.lastOrNull() ?: AppPage.Root
     val canGoBack: Boolean get() = trail.isNotEmpty() || tab != MainTab.DECISIONS
@@ -28,49 +37,44 @@ class AppNavigator {
         tab = next
         trail = emptyList()
     }
-
-    fun openPoint(id: String) {
+    fun openDirectory() { tab = MainTab.DECISIONS; trail = emptyList() }
+    fun openSession(id: String) {
         require(id.isNotBlank())
         tab = MainTab.DECISIONS
-        trail = listOf(AppPage.Point(id))
+        trail = listOf(AppPage.SessionDetail(id))
     }
-
-    fun openEvidence() {
-        require(tab == MainTab.DECISIONS && (trail.isEmpty() || trail.lastOrNull() is AppPage.Point))
-        trail = trail + AppPage.Evidence
+    private fun push(page: AppPage) {
+        if (trail.lastOrNull() != page) trail = trail + page
     }
-
-    fun openMaterial(materialId: String) {
-        require(materialId.isNotBlank())
-        tab = MainTab.MATERIALS
-        trail = listOf(AppPage.Material(materialId))
+    private fun reviewPage(page: AppPage) {
+        if (tab != MainTab.DECISIONS) openDirectory()
+        push(page)
     }
-
-    fun openSessionPermissions() {
-        tab = MainTab.SESSION
-        trail = listOf(AppPage.SessionPermissions)
+    private fun myPage(page: AppPage) {
+        if (tab != MainTab.SESSION) selectTab(MainTab.SESSION)
+        push(page)
     }
+    fun openProduct(sessionId: String, groupKey: String) { require(sessionId.isNotBlank() && groupKey.isNotBlank()); reviewPage(AppPage.ProductDetail(sessionId, groupKey)) }
+    fun openComparison(sessionId: String) { require(sessionId.isNotBlank()); reviewPage(AppPage.Comparison(sessionId)) }
+    val productOrigin: AppPage.ProductDetail? get() = trail.filterIsInstance<AppPage.ProductDetail>().lastOrNull()
+    fun openMaterials() = reviewPage(AppPage.SessionMaterials)
+    fun openDialogue() = reviewPage(AppPage.TradeDialogue)
+    fun openLegacyReview() = reviewPage(AppPage.LegacyReview)
+    fun openPoint(id: String) { require(id.isNotBlank()); reviewPage(AppPage.Point(id)) }
+    fun openEvidence() = reviewPage(AppPage.Evidence)
+    fun openMaterial(id: String) { require(id.isNotBlank()); push(AppPage.Material(id)) }
+    fun openSessionPermissions() = reviewPage(AppPage.SessionPermissions)
+    fun openNewProductSession() = reviewPage(AppPage.SessionNewProduct)
+    fun openSessionModel() = myPage(AppPage.SessionModel)
+    fun openReviewModel() = reviewPage(AppPage.SessionModel)
+    fun openArchive() = myPage(AppPage.Archive)
+    fun openPrivacy() = myPage(AppPage.Privacy)
+    fun openCaptureSettings() = myPage(AppPage.CaptureSettings)
+    fun openAbout() = myPage(AppPage.About)
 
-    fun openNewProductSession() {
-        tab = MainTab.SESSION
-        trail = listOf(AppPage.SessionNewProduct)
-    }
-
-    fun openSessionModel() {
-        tab = MainTab.SESSION
-        trail = listOf(AppPage.SessionModel)
-    }
-
-    /** Back pops only the current feature page; never erases business state. */
     fun back(): Boolean {
-        if (trail.isNotEmpty()) {
-            trail = trail.dropLast(1)
-            return true
-        }
-        if (tab != MainTab.DECISIONS) {
-            selectTab(MainTab.DECISIONS)
-            return true
-        }
+        if (trail.isNotEmpty()) { trail = trail.dropLast(1); return true }
+        if (tab != MainTab.DECISIONS) { openDirectory(); return true }
         return false
     }
 }

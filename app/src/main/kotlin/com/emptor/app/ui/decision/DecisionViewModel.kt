@@ -81,7 +81,7 @@ class DecisionViewModel(
     fun refreshSummary() {
         val sessionId = activeSession.id.value ?: return
         summaryJob?.cancel()
-        mutableUi.value = mutableUi.value.copy(summary = DataState(), points = DataState(), analysis = DataState())
+        mutableUi.value = mutableUi.value.copy(summary = DataState(UiStatus.LOADING, mutableUi.value.summary.value), points = DataState(UiStatus.LOADING, mutableUi.value.points.value), analysis = DataState(UiStatus.LOADING, mutableUi.value.analysis.value))
         summaryJob = viewModelScope.launch {
             when (val result = withContext(Dispatchers.IO) { engine.getAnalysisStatus(sessionId) }) {
                 is EngineResult.Ok -> if (activeSession.id.value == sessionId)
@@ -187,7 +187,7 @@ class DecisionViewModel(
             current.detail.value?.status != "PENDING" || current.actionSubmitting
         ) return
         val sessionId = activeSession.id.value ?: return
-        if (current.detail.value.sessionId != sessionId) return
+        if (current.detail.value.sessionId != sessionId || current.detail.value.groupKey == "UNGROUPED" || current.analysis.value?.ended == true) return
         mutableUi.value = current.copy(
             actionSubmitting = true, actionNotice = null, actionError = false,
         )
