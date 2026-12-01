@@ -35,6 +35,7 @@ class CapturePreviewApp : Application(), CaptureServiceHost {
     internal var sessions by mutableStateOf(emptyList<PreviewSession>())
         private set
     internal val current get() = sessions.firstOrNull()
+    override val captureSessionId: String? get() = current?.id
     internal var materials by mutableStateOf(emptyList<PreviewMaterial>())
         private set
     internal var busy by mutableStateOf(true)
@@ -53,7 +54,7 @@ class CapturePreviewApp : Application(), CaptureServiceHost {
 
     private var savedFrame: CaptureFrame? = null
     private var readWindow: ScreenCaptureService.ReadWindow? = null
-    private var lastAutoSave: Pair<String, String>? = null
+    private var lastAutoSave: Triple<String, String, String>? = null
     private var screenshotWatch by mutableStateOf<Job?>(null)
     internal val awaitingScreenshot: Boolean get() = screenshotWatch != null
 
@@ -84,6 +85,7 @@ class CapturePreviewApp : Application(), CaptureServiceHost {
     }
 
     internal fun configureAutoCapture(options: AutoCaptureOptions) {
+        if (options.enabled && current == null) return show("请先新建会话，再开启自动采集")
         val chosen = options.copy(enabled = options.enabled && options.hasTargets)
         if (autoCapture == chosen) return
         autoCapture = chosen
@@ -100,6 +102,7 @@ class CapturePreviewApp : Application(), CaptureServiceHost {
 
     internal fun newSession(target: String) {
         if (busy) return
+        if (autoCapture.enabled) configureAutoCapture(autoCapture.copy(enabled = false))
         captureService?.stop(null)
         busy = true
         scope.launch {
@@ -207,21 +210,15 @@ class CapturePreviewApp : Application(), CaptureServiceHost {
         stillActive: () -> Boolean,
     ) {
         if (!autoCapture.enabled || !stillActive()) return
+        val active = current ?: return show("请先新建会话，再开启自动采集")
         autoReadingTarget = captureLabel(target.sessionTarget)
         if (busy) return
-        val active = current
-        if (active?.target == target.sessionTarget && lastAutoSave == (active.id to fingerprint)) return
+        if (lastAutoSave == Triple(active.id, target.sessionTarget, fingerprint)) return
 
         busy = true
         scope.launch {
             try {
-                if (active?.target != target.sessionTarget) {
-                    val existing = sessions
-                    sessions = withContext(Dispatchers.IO) { store.createSession(target.sessionTarget, existing) }
-                    gate.onSessionChanged(current?.id)
-                    materials = emptyList()
-                }
-                val session = current ?: return@launch
+                val session = current?.takeIf { it.id == active.id } ?: return@launch
                 if (!stillActive()) return@launch
                 val window = gate.start(session.id, Trigger.AUTO_OBSERVE)
                 val result = withContext(Dispatchers.IO) {
@@ -230,7 +227,7 @@ class CapturePreviewApp : Application(), CaptureServiceHost {
                     }
                 } ?: return@launch
                 addMaterial(result)
-                lastAutoSave = session.id to fingerprint
+                lastAutoSave = Triple(session.id, target.sessionTarget, fingerprint)
                 message = if (result.truncated) "已自动保存页面可读部分" else "已自动保存页面原文"
             } catch (_: IOException) {
                 message = "自动保存失败，请检查可用空间"

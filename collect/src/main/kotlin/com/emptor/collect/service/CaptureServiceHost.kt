@@ -9,6 +9,9 @@ interface CaptureServiceHost {
     var captureService: CaptureService?
     val autoCapture: AutoCaptureOptions
 
+    /** D's current session. Null keeps automatic reads disabled until the host binds a session. */
+    val captureSessionId: String? get() = null
+
     fun captureLabel(target: String): String = target
     fun onCaptureStopped(reason: String?)
     fun onManualFrame(frame: CaptureFrame?)

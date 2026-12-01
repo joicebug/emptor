@@ -1,6 +1,7 @@
 package com.emptor.collect.service
 
 import com.emptor.collect.capture.CaptureNode
+import com.emptor.collect.capture.isValidSessionId
 import java.security.MessageDigest
 import java.util.Base64
 
@@ -22,6 +23,9 @@ data class AutoCaptureOptions(
     val wechatMiniPrograms: Set<String> = emptySet(),
 ) {
     val hasTargets: Boolean get() = apps.isNotEmpty() || wechatMiniPrograms.isNotEmpty()
+
+    internal fun canStartAutomatically(sessionId: String?, manualReadActive: Boolean): Boolean =
+        enabled && hasTargets && isValidSessionId(sessionId) && !manualReadActive
 
     internal fun acceptsWindow(pkg: String, windowClass: String, hostPackage: String): Boolean {
         if (!enabled || pkg == hostPackage) return false

@@ -26,6 +26,8 @@ C 把用户选定或授权采集的商品页面、沟通原文和付款材料交
 
 正式 App 加入 `implementation(project(":collect"))` 后，由库清单提供 `CaptureService`、`StopReceiver` 和所需权限。宿主的 `Application` 实现 `CaptureServiceHost`，通过它接收连接、停止、手动预览和自动帧。自动帧来自所选平台，写盘前应检查回调的 `stillActive()`。
 
+2026-12-01 起，自动采集还要求宿主提供 `CaptureServiceHost.captureSessionId`，返回 D 的当前会话 ID；缺省为 `null`，不允许自动读屏。绑定会话、调整设置后调用 `refreshOptions()`。自动模式可以从空闲状态启动，但不能抢占手动读屏。切换会话应先停采集并关闭当前会话的自动开关；`onAutomaticCapturePaused()` 应关闭该开关，不能只保留空实现。旧宿主仍可使用手动读屏，需由 A 接续绑定此属性和暂停回调才能启用自动采集。
+
 宿主用 `ScreenCaptureService.onSessionChanged` 同步 D 的会话，再调用 `start` 或 `stop` 控制写入。关闭、切换会话或重开读屏后，旧回调的 `ReadWindow` 失效。无操作 10 分钟关闭读屏，会话仍可接收主动提交的材料。可用 C 侧[采集试用版](preview/README.md)验证系统读屏。
 
 ### 正式 App 联调
@@ -48,9 +50,33 @@ C 把用户选定或授权采集的商品页面、沟通原文和付款材料交
 
 ### 多商品分组（2026-11-30，P66）
 
-本轮 C **不动代码**。分组用现有字段：`seq`（同会话采集顺序）、`source_app`、`captured_at` 已足够表达「同 app 连续采集 + 时间相邻」这个强信号。
+P66 不要求 C 新增分组字段。分组用现有字段：D 入库分配的 `seq`（同会话采集顺序）、`source_app`、`captured_at` 已足够表达「同 app 连续采集 + 时间相邻」这个强信号。2026-12-01 的采集修复和单次抓屏是用户另外授权的 C 侧更新。
 
 原计划在 bundle 里加 `page_title`，**已取消**：`AccessibilityTreeReader.read()` 只接收 `AccessibilityNodeInfo`，不取窗口标题，拿不到可靠值；树内标题由 D 生成组名时从 View 取。若阶段 C 再要，先改取值口径与 schema 再通知下游。
+
+### 单次抓屏交接给 A（2026-12-01）
+
+`CaptureService.captureOnce(sourceApp, stillActive)` 在 Android 11 / API 30 及以上调用系统抓屏，一次返回 `CapturedScreen(sourceApp, capturedAt, pngBytes)`。它不打开持续监听，不要求先开启读屏。目标外部应用必须已经在前台；A 负责用户触发、切换目标应用以及入口位置，不能在本应用页面直接抓到一张自己的界面。
+
+抓屏期间显示独立通知，可取消；成功或失败后通知撤销。锁屏、通知权限不足、目标窗口变化、请求过期、服务断开或 15 秒超时均不交付图片。Android 10 / API 29 和系统拒绝抓屏的页面提示使用系统截图后导入，不生成 `AUTO_CAPTURE`。
+
+C 的写盘门禁独立管理单次请求，调用顺序如下（`gate` 与 D 共用 `filesDir/engine`）：
+
+```kotlin
+gate.onSessionChanged(sessionId) // D 提供的当前会话；切换时也必须同步
+val request = gate.beginSingleCapture(sessionId)
+try {
+    val screenshot = service.captureOnce(targetPackage) { gate.isSingleCaptureActive(request) }
+    val bundle = withContext(Dispatchers.IO) { gate.saveSingleCapture(request, screenshot) }
+    // 非空 bundle 已发布，后续沿用 D 的待入库扫描；C 不调用 D。
+} finally {
+    gate.cancelSingleCapture(request)
+}
+```
+
+停止、切换会话、取消或被新请求替代后，旧请求不能写盘；同一请求最多发布一份。单次请求不会替换持续读屏的 `ReadWindow`。生成的材料为 `IMAGE / USER_CAPTURE`，PNG 字节直接写盘、`masked: 0`，仍采用兼容契约 v1.1 的 CaptureBundle v1.0 形状，没有新增 `page_title` 或商品字段。所有 `writeTree` 默认是 `USER_CAPTURE`；自动读屏必须显式传 `AUTO_OBSERVE`。
+
+业务入口仍由 A 接入：持续监听只放会话详情，商品级只调用单次抓屏；商品归属由 A/D 现有接口处理，C 不猜商品、不写组名。C 调试壳不会因切换平台自行新建会话，也不会在重启后恢复上次自动开关。
 
 ## 脱敏与上传
 
@@ -71,6 +97,6 @@ D 在调模型前核验文本与图片各自的副本。图片遮盖保留尺寸
 python tools/check_contracts.py
 ```
 
-单元测试使用假节点树、虚构聊天文本和测试图片验证写盘与采集边界。上一版原型（非本分支）曾在华为 Mate 70 Pro+ 上读到部分淘宝商品详情文本，并验证一次手动停止。当前版本的真机联调需另行验证。
+单元测试使用假节点树、虚构聊天文本和测试图片验证写盘与采集边界，包括单次请求不重复发布、取消/停止/切换会话后拒收、持续读屏窗口不受单次请求影响，以及手动/自动触发标记。系统抓屏回调、通知取消、API 29 降级及安全页面拒绝仍需在设备上验收；JVM 门禁测试不代表硬件抓屏已经验收。上一版原型（非本分支）曾在华为 Mate 70 Pro+ 上读到部分淘宝商品详情文本，并验证一次手动停止。当前版本的真机联调需另行验证。
 
 P45：Chrome 只有一个有内容的 WebView 时，仅保留该子树；已识别的京东价格页过滤 `m_common_tip` 和 `m_common_header`，并去除文本与坐标完全相同的同级叶节点。无 WebView、多个 WebView 或其他应用沿用原树；其他平台的推广内容仍需样本验证。P46：手动和自动读屏分别记录 `USER_CAPTURE` 和 `AUTO_OBSERVE`。P48：试用版应用和无障碍服务标注「调试」，正式版名称不变；演示设备仍需卸载试用版。

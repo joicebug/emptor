@@ -18,9 +18,11 @@ import java.io.InputStream
  */
 class ScreenCaptureService(private val writer: CaptureBundleWriter) {
     class ReadWindow internal constructor(internal val sessionId: String, internal val trigger: Trigger)
+    class SingleCapture internal constructor(internal val sessionId: String)
 
     private var sessionId: String? = null
     private var activeRead: ReadWindow? = null
+    private var activeSingleCapture: SingleCapture? = null
 
     val screenReadEnabled: Boolean
         @Synchronized get() = activeRead != null
@@ -31,11 +33,13 @@ class ScreenCaptureService(private val writer: CaptureBundleWriter) {
         if (this.sessionId != next) {
             this.sessionId = next
             activeRead = null
+            activeSingleCapture = null
         }
     }
 
     @Synchronized
     fun start(sessionId: String, trigger: Trigger = Trigger.USER_CAPTURE): ReadWindow {
+        require(trigger == Trigger.USER_CAPTURE || trigger == Trigger.AUTO_OBSERVE)
         if (sessionId != this.sessionId) {
             throw CaptureException("E_SESSION_MISSING", "读屏需要 D 的当前会话")
         }
@@ -45,6 +49,33 @@ class ScreenCaptureService(private val writer: CaptureBundleWriter) {
     @Synchronized
     fun stop() {
         activeRead = null
+        activeSingleCapture = null
+    }
+
+    /** A single image request does not enable or replace continuous screen reading. */
+    @Synchronized
+    fun beginSingleCapture(sessionId: String): SingleCapture {
+        if (sessionId != this.sessionId) {
+            throw CaptureException("E_SESSION_MISSING", "抓屏需要 D 的当前会话")
+        }
+        return SingleCapture(sessionId).also { activeSingleCapture = it }
+    }
+
+    @Synchronized
+    fun isSingleCaptureActive(request: SingleCapture): Boolean = request === activeSingleCapture
+
+    @Synchronized
+    fun cancelSingleCapture(request: SingleCapture) {
+        if (request === activeSingleCapture) activeSingleCapture = null
+    }
+
+    /** Call on a worker. A completed, cancelled or superseded request cannot publish again. */
+    @Synchronized
+    fun saveSingleCapture(request: SingleCapture, screenshot: CapturedScreen): CaptureBundle? {
+        if (request !== activeSingleCapture) return null
+        activeSingleCapture = null
+        val source = CaptureSource(request.sessionId, screenshot.sourceApp, screenshot.capturedAt)
+        return writer.writeImage(source, "image/png", Trigger.USER_CAPTURE) { screenshot.pngBytes.inputStream() }
     }
 
     fun onTreeCaptured(

@@ -13,6 +13,18 @@ class AutoCaptureOptionsTest {
     private val shop = "com.taobao.taobao"
     private val otherShop = "com.taobao.idlefish"
 
+    @Test fun automaticReadsCanStartFromIdleOnlyWithAnExplicitCurrentSession() {
+        val enabled = AutoCaptureOptions(enabled = true, apps = setOf(shop))
+        val session = "ses_20261201_c1"
+        assertTrue(enabled.canStartAutomatically(session, manualReadActive = false))
+        assertFalse(enabled.canStartAutomatically(session, manualReadActive = true))
+        for (invalid in listOf(null, "", "../invalid")) {
+            assertFalse(enabled.canStartAutomatically(invalid, manualReadActive = false))
+        }
+        assertFalse(enabled.copy(enabled = false).canStartAutomatically(session, false))
+        assertFalse(enabled.copy(apps = emptySet()).canStartAutomatically(session, false))
+    }
+
     @Test fun onlySelectedAppsAreEligibleAfterEnabling() {
         val defaults = AutoCaptureOptions(apps = setOf(shop))
         assertFalse(defaults.acceptsWindow(shop, "Shopping", host))
