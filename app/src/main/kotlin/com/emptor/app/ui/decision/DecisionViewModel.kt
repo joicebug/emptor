@@ -187,7 +187,7 @@ class DecisionViewModel(
             current.detail.value?.status != "PENDING" || current.actionSubmitting
         ) return
         val sessionId = activeSession.id.value ?: return
-        if (current.detail.value.sessionId != sessionId || current.detail.value.groupKey.isNullOrBlank() || current.detail.value.groupKey == "UNGROUPED" || current.analysis.value?.ended == true) return
+        if (current.detail.value.sessionId != sessionId || current.detail.value.groupKey == "UNGROUPED" || current.analysis.value?.ended == true) return
         mutableUi.value = current.copy(
             actionSubmitting = true, actionNotice = null, actionError = false,
         )

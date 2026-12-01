@@ -1,5 +1,6 @@
 package com.emptor.app.ui.session
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -7,6 +8,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.BackHandler
 import com.emptor.app.EmptorApplication
@@ -67,11 +71,10 @@ internal fun CaptureSettingsScreen(app: EmptorApplication?, onBack: () -> Unit) 
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("自动读取")
-                    CalmMeta("开启监听需要在具体交易中操作。")
+                    CalmMeta("开启后切到目标应用自动读取；监听仍需在具体交易中开始。")
                 }
-                // Disabling an existing preference is safe here; enabling capture belongs to the session.
-                Switch(checked = app?.autoCapture?.enabled == true, enabled = app?.autoCapture?.enabled == true,
-                    onCheckedChange = { if (!it) app?.setAutoRead(false) })
+                Switch(checked = app?.autoCapture?.enabled == true, enabled = app != null,
+                    onCheckedChange = { app?.setAutoRead(it) })
             }
         }
     }
@@ -84,6 +87,8 @@ internal fun ArchiveScreen(model: SessionViewModel, onBack: () -> Unit, onRefres
     val image by model.archiveImage.collectAsState()
     var selected by remember { mutableStateOf<ArchivedMaterial?>(null) }
     var bySession by rememberSaveable { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val material = selected
     val closePreview = { model.clearArchivePreview(); selected = null }
     DisposableEffect(model) { onDispose { model.clearArchivePreview() } }
@@ -102,6 +107,12 @@ internal fun ArchiveScreen(model: SessionViewModel, onBack: () -> Unit, onRefres
                     }
                     else -> CalmMeta(text.message ?: "原文暂不可用")
                 }
+            }
+            if (material.material.kind != "IMAGE" && text.status == UiStatus.READY) item {
+                TextButton(onClick = {
+                    clipboard.setText(AnnotatedString(if (material.material.kind == "A11Y_TREE") readableMaterialText(text.value.orEmpty()) else text.value.orEmpty()))
+                    Toast.makeText(context, "已复制原文", Toast.LENGTH_SHORT).show()
+                }, modifier = Modifier.heightIn(min = 48.dp)) { Text("复制原文") }
             }
             if (material.material.kind == "A11Y_TREE" && image.status == UiStatus.READY) item { OriginalImageState(image) }
         } else {

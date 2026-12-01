@@ -13,8 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.emptor.app.ui.products.*
 import com.emptor.app.ui.components.*
-import com.emptor.engine.api.AnalysisPhase
-import com.emptor.engine.api.MaterialInfo
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
@@ -40,6 +38,9 @@ import com.emptor.app.ui.session.*
 import com.emptor.app.ui.dialogue.*
 import com.emptor.app.ui.theme.EmptorTheme
 import com.emptor.app.ui.theme.Mono
+
+/** Shell-local view of the material being regrouped; no engine type crosses the boundary. */
+private data class GroupEditTarget(val materialId: String, val groupKey: String?)
 
 /** Two global tabs; intake and review are scoped to a real session. */
 @Composable
@@ -73,9 +74,10 @@ fun DecisionApp(
         val groupSaving by sessions.groupSaving.collectAsState()
         val groupError by sessions.groupError.collectAsState()
         val rows = groupRows(groupData)
-        val processing = materialUi.job?.value?.state in listOf(JobState.QUEUED,JobState.RUNNING) || materialUi.analysis.value?.phase == AnalysisPhase.PROCESSING || decisionUi.analysis.value?.phase == AnalysisPhase.PROCESSING
+        val processing = materialUi.job?.value?.state in listOf(JobState.QUEUED,JobState.RUNNING) ||
+            materialUi.analysis.value?.phase?.name == "PROCESSING" || decisionUi.analysis.value?.phase?.name == "PROCESSING"
         val ended = session?.endedAt != null || decisionUi.analysis.value?.ended == true
-        var groupEdit by remember(page,sessionUi.sessionId) { mutableStateOf<MaterialInfo?>(null) }
+        var groupEdit by remember(page,sessionUi.sessionId) { mutableStateOf<GroupEditTarget?>(null) }
         val reloadProducts: () -> Unit = { sessions.refreshGroups(); materials.refreshMaterials(); decisions.refreshSummary(); sessions.refreshHistory() }
         val refreshEnabled = page in listOf(AppPage.Root, AppPage.SessionMaterials, AppPage.TradeDialogue, AppPage.LegacyReview, AppPage.Archive, AppPage.Evidence) ||
             page is AppPage.SessionDetail || page is AppPage.ProductDetail || page is AppPage.Comparison || page is AppPage.Point || page is AppPage.Material
@@ -158,12 +160,12 @@ fun DecisionApp(
         LaunchedEffect(decisionUi.detail.value?.status) {
             if (decisionUi.detail.value?.status != null && decisionUi.detail.value?.status != "PENDING") { sessions.refreshHistory(); sessions.refreshGroups() }
         }
-        groupEdit?.let { material ->
+        groupEdit?.let { target ->
             ProductGroupPicker(
                 choices = orderedGroupRows(rows.value.orEmpty()).filterNot { it.ungrouped }.map { it.key to it.title } + listOf("UNGROUPED" to "未归类"),
-                currentKey = materialGroupKey(material.groupKey), saving=groupSaving, error=groupError,
+                currentKey = materialGroupKey(target.groupKey), saving=groupSaving, error=groupError,
                 onDismiss={ groupEdit=null; sessions.clearGroupError() },
-                onConfirm={ key -> sessionUi.sessionId?.let { id -> sessions.changeMaterialGroup(id,listOf(material.materialId),key) {
+                onConfirm={ key -> sessionUi.sessionId?.let { id -> sessions.changeMaterialGroup(id,listOf(target.materialId),key) {
                     groupEdit=null; reloadProducts(); materials.analyzePending()
                 } } },
             )
@@ -240,7 +242,7 @@ fun DecisionApp(
                                         onBack={navigator.back()}, onAdd={},onCaptureOne={},
                                         onPoint={id -> decisions.loadPoint(id); navigator.openPoint(id)},
                                         onMaterial={m -> materials.loadMaterialImage(m); navigator.openMaterial(m.materialId)},
-                                        onChangeGroup={m -> sessions.clearGroupError(); groupEdit=m},
+                                        onChangeGroup={m -> sessions.clearGroupError(); groupEdit=GroupEditTarget(m.materialId,m.groupKey)},
                                         onAnchor={a -> decisions.loadAnchor(a); navigator.openEvidence()},
                                         materialsStatus=materialUi.materials.status, pointsStatus=decisionUi.points.status,
                                         processing=processing || groupSaving || rows.status!=UiStatus.READY,

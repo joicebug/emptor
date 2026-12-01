@@ -141,15 +141,11 @@ internal fun ProductDetail(
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 EditHeadline(if (group.ungrouped) "未归类" else group.title, Modifier.weight(1f))
-                if (!historical && !group.ungrouped) TextButton(onClick = onAdd, enabled = false, modifier = Modifier.heightIn(min = 48.dp)) { Text("补充材料") }
             }
             CalmMeta(if (group.ungrouped) "${group.materialCount} 份材料 · 不参与核对"
                 else "${group.materialCount} 份材料 · ${group.pendingCount} 件待确认")
             if (historical) CalmMeta("历史交易 · 只读")
-            else if (!group.ungrouped) {
-                TextButton(onClick = onCaptureOne, enabled=false, modifier = Modifier.heightIn(min = 48.dp)) { Text("抓一张当前页面") }
-                CalmMeta("指定商品投料接口尚未提供，可返回交易导入后修改归属。")
-            }
+            else if (!group.ungrouped) CalmMeta("新增材料请在交易目录导入，导入后可在这里调整归属。")
             if (processing) CalmMeta("核对中… · 已有结果仅供查看")
             notice?.let { CalmMeta(it) }
             if(!historical && !processing && onRecheck!=null) TextButton(onClick=onRecheck) { Text("重新核对交易材料") }
