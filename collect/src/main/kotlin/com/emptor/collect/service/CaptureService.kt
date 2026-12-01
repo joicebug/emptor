@@ -34,14 +34,17 @@ class CaptureService : AccessibilityService() {
     private val notifications get() = getSystemService(NotificationManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
+    private val singleCapture by lazy { SingleScreenCapture(this, worker) }
     private val timeout = Runnable {
         val inactive = if (automatic) target else null
+        if (automatic) host?.onAutomaticCapturePaused()
         stop("10 分钟未操作，读屏已关闭。会话仍可继续使用。")
         idleTarget = inactive
     }
     private val sample = Runnable(::sampleWindow)
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            singleCapture.cancel()
             if (readToken != null) stop("屏幕已关闭，读屏已停止")
         }
     }
@@ -51,6 +54,7 @@ class CaptureService : AccessibilityService() {
     @Volatile private var shadeOpen = false
     private var target: String? = null
     private var automatic = false
+    private var automaticSessionId: String? = null
     private var idleTarget: String? = null
     private var startedAt = 0L
     private var lastInteraction = 0L
@@ -62,6 +66,10 @@ class CaptureService : AccessibilityService() {
 
     /** A connected service can be idle. This is true only while a read is active. */
     val isReading: Boolean get() = readToken != null
+
+    /** API 30+. Call only after a user request; use the C gate's request guard as [stillActive]. */
+    suspend fun captureOnce(sourceApp: String, stillActive: () -> Boolean): CapturedScreen =
+        singleCapture.capture(sourceApp, stillActive)
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -118,6 +126,7 @@ class CaptureService : AccessibilityService() {
             .build())
         this.target = target
         automatic = auto
+        automaticSessionId = if (auto) host?.captureSessionId else null
         readToken = token
         startedAt = SystemClock.uptimeMillis()
         refreshOptions()
@@ -125,10 +134,12 @@ class CaptureService : AccessibilityService() {
     }
 
     fun stop(reason: String? = null) {
+        singleCapture.cancel()
         val wasReading = readToken != null
         readToken = null
         target = null
         automatic = false
+        automaticSessionId = null
         idleTarget = null
         shadeOpen = false
         samplePending = false
@@ -143,6 +154,7 @@ class CaptureService : AccessibilityService() {
     }
 
     internal fun stopFromNotification(token: String?) {
+        if (singleCapture.cancel(token)) return
         if (token == null || token != readToken) return
         if (automatic) {
             host?.onAutomaticCapturePaused()
@@ -152,13 +164,20 @@ class CaptureService : AccessibilityService() {
     }
 
     fun checkNotificationSetting() {
+        if (!canNotify()) singleCapture.cancel()
         if (readToken != null && !canNotify()) stop("采集通知已关闭，读屏已停止")
     }
 
     fun refreshOptions() {
+        if (automatic && (host?.autoCapture?.canStartAutomatically(host?.captureSessionId, false) != true ||
+                automaticSessionId != host?.captureSessionId)
+        ) {
+            stop("当前会话的自动采集已停止")
+            return
+        }
         serviceInfo?.let { info ->
             val pkg = target
-            val autoEnabled = host?.autoCapture?.enabled == true
+            val autoEnabled = host?.autoCapture?.canStartAutomatically(host?.captureSessionId, false) == true
             info.packageNames = if (autoEnabled || pkg == null) emptyArray() else arrayOf(pkg)
             info.eventTypes = when {
                 target != null -> ACTIVE_EVENTS
@@ -173,9 +192,14 @@ class CaptureService : AccessibilityService() {
         checkNotificationSetting()
         val owner = event.packageName?.toString() ?: return
         val options = host?.autoCapture ?: return
-        // 只有「自动模式下的自己」才交给自动分支；手动的监听不能被自动开关抢走，
-        // 否则滚一下页面、弹个浮层就会触发 stop()，看起来像「读屏自己关了」。
-        if (automatic && options.enabled) {
+        if (automatic && (automaticSessionId != host?.captureSessionId ||
+                !options.canStartAutomatically(host?.captureSessionId, false))
+        ) {
+            stop("当前会话的自动采集已停止")
+            return
+        }
+        // Idle automatic mode may start, but it must not take over an active manual read.
+        if (options.canStartAutomatically(host?.captureSessionId, readToken != null && !automatic)) {
             onAutomaticEvent(owner, event, options)
             return
         }
@@ -257,8 +281,12 @@ class CaptureService : AccessibilityService() {
         val pkg = target ?: return
         val window = eventWindow
         val auto = automatic
+        val session = if (auto) automaticSessionId else null
         val wechatNames = if (auto && pkg == WECHAT) host?.autoCapture?.wechatMiniPrograms.orEmpty() else emptySet()
-        val stillActive: () -> Boolean = { readToken == token && eventWindow == window && !shadeOpen }
+        val stillActive: () -> Boolean = {
+            readToken == token && eventWindow == window && !shadeOpen &&
+                (!auto || (session != null && host?.captureSessionId == session && host?.autoCapture?.enabled == true))
+        }
         sampleInProgress = true
         lastSample = SystemClock.uptimeMillis()
         worker.execute {
@@ -365,11 +393,13 @@ class CaptureService : AccessibilityService() {
 
     override fun onDestroy() {
         disconnect()
-        worker.shutdownNow()
+        // Drain obsolete callbacks so their hardware buffers are still released.
+        worker.shutdown()
         super.onDestroy()
     }
 
     private fun disconnect() {
+        singleCapture.cancel()
         host?.let { owner ->
             if (owner.captureService === this) {
                 stop("无障碍服务已断开，读屏已停止")

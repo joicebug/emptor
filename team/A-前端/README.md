@@ -98,3 +98,15 @@
 5. **我的**（`ui/session/MyScreen.kt`）：材料补「删除 / 导出」；采集设置补「截图自动读取」，且默认关闭时也能开启（现在 `enabled = autoCapture.enabled`，等于永远开不了）。
 6. **收口**：删 `ui/components/FeatureSidebar.kt`（316 行，已无调用）；`DecisionApp.kt` 四处 `when(page)` 收成一张页表；`PullToRevealLogo.kt:127` 去掉 `catch (_: Exception)`；`openPoint` 不要先清栈，返回键要回来源页；分享入口指向会话详情，别再跳旧材料页；收敛 `LegacyReview`「旧版会话核对」页；自写的 `app/docs/UI_V16_*.md` 删掉或改为引用功能流程 md。
 7. **验收**：按功能流程 md §9 九条走一遍；`.\gradlew :app:testDebugUnitTest` 绿；补「会话目录三态 + 商品行点击进详情」的 UI 测试。
+
+## 2026-11-30 · 39a50a6 复审（对上面清单的回应）
+
+分支已推进到 `39a50a6`（含 merge main `3052050`）。本机 `.\gradlew :app:testDebugUnitTest :engine:testDebugUnitTest --rerun-tasks`：287 通过 / 0 失败 / 2 跳过；`:collect:testDebugUnitTest` 21 项绿；`python tools/check_contracts.py` 501 项 OK。上面清单的 1、2、3、5 已做（三层目录真接线、三接口对齐、未归类不生成确认点、会话行三态、分享改道）。剩 4 处要改，1 处建议：
+
+1. **必改**：`app/scripts/check_feature_boundaries.py:35` 白名单被放宽成 `("JobState","AnalysisPhase","MaterialInfo")`——shell 直接 import 业务类型，等于把边界检查关掉了。回退到只放行 `data/api` 包，展示用的字段由 A 自己的展示模型承接。
+2. **必改**：`app/src/main/kotlin/com/emptor/app/ui/decision/DecisionViewModel.kt:190` 对 `groupKey.isNullOrBlank()` 直接 return。D1/D2 期间产生的旧确认点没有 `group_key`，会静默提交不了；旧数据要么按「未归类」放行，要么在 UI 上标出，不能静默吞。
+3. **缺口**：商品级「补充材料 / 抓一张当前页面」还是 `onAdd={}`、`onCaptureOne={}` 的空实现（按钮 disabled）——要么接 D 的定向投料（`setMaterialGroup` 之后 `submitMaterials` 带组），要么先隐藏，别让用户点了没反应。
+4. **缺口**：「我的」还差材料导出/删除；`app/src/main/kotlin/com/emptor/app/ui/session/MyScreen.kt:73` 的开关 `enabled` 跟随 `checked`，默认关时永远打不开——改成可点，点的时候再要权限。
+5. 建议：`ui/components/FeatureSidebar.kt` 已无调用方（310 行死代码，可删）；`groupPoints` 的 `anchors.all {}` 对空锚点返回 true，建议 `anchors.isNotEmpty() && anchors.all { ... }`。
+
+测试口径：A 报的 306 与实测差 2，实际是 287（app+engine）+ 21（collect）= **308**；报数请以 `--rerun-tasks` 的输出为准。

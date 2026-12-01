@@ -41,13 +41,12 @@ internal class PreviewStore(context: Context) {
         val apps = settings.getStringSet("auto_apps", defaults.apps).orEmpty().filter { isAutoApp(it, hostPackage) }.toSet()
         val miniPrograms = settings.getStringSet("auto_wechat_names", emptySet()).orEmpty()
             .filter { it.isNotBlank() && it.length <= 80 }.toSet()
-        val enabled = settings.getBoolean("auto_enabled", false) && (apps.isNotEmpty() || miniPrograms.isNotEmpty())
-        return AutoCaptureOptions(enabled, apps, miniPrograms)
+        // Restore target preferences, never a previous process's authorization to read.
+        return AutoCaptureOptions(false, apps, miniPrograms)
     }
 
     fun saveAutoCaptureOptions(options: AutoCaptureOptions) {
         settings.edit()
-            .putBoolean("auto_enabled", options.enabled)
             .putStringSet("auto_apps", options.apps)
             .putStringSet("auto_wechat_names", options.wechatMiniPrograms)
             .apply()

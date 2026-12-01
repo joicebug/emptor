@@ -29,11 +29,13 @@ class CaptureException(val code: String, message: String) : IOException(message)
 
 private val SESSION_ID = Regex("""ses_[0-9]{8}_[a-z0-9]+""")
 
+internal fun isValidSessionId(sessionId: String?): Boolean = sessionId != null && SESSION_ID.matches(sessionId)
+
 internal fun requireSessionId(sessionId: String?): String {
-    if (sessionId == null || !SESSION_ID.matches(sessionId)) {
+    if (!isValidSessionId(sessionId)) {
         throw CaptureException("E_SESSION_MISSING", "需要 D 提供有效的会话 ID")
     }
-    return sessionId
+    return requireNotNull(sessionId)
 }
 
 /** Writes input files under the app-private root shared with D for CaptureBundle handoff. */
@@ -125,13 +127,16 @@ class CaptureBundleWriter(private val privateRoot: File) {
     fun writeTree(
         source: CaptureSource,
         observed: CaptureTree,
-        trigger: Trigger = Trigger.AUTO_OBSERVE,
+        trigger: Trigger = Trigger.USER_CAPTURE,
         openScreenshot: (() -> InputStream)? = null,
-    ): CaptureBundle = writeBundle(source, SourceKind.A11Y_TREE, trigger, "json", openScreenshot) { raw ->
-        val tree = CaptureTreeJson().serialize(observed.root)
-        if (observed.truncated) tree.put("truncated", true)
-        writeUtf8(raw, tree.toString())
-        tree.getBoolean("truncated")
+    ): CaptureBundle {
+        require(trigger == Trigger.USER_CAPTURE || trigger == Trigger.AUTO_OBSERVE)
+        return writeBundle(source, SourceKind.A11Y_TREE, trigger, "json", openScreenshot) { raw ->
+            val tree = CaptureTreeJson().serialize(observed.root)
+            if (observed.truncated) tree.put("truncated", true)
+            writeUtf8(raw, tree.toString())
+            tree.getBoolean("truncated")
+        }
     }
 
     private fun writeBundle(

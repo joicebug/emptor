@@ -70,7 +70,7 @@ class CaptureBundleWriterTest {
         val rootJson = tree.getJSONObject("root")
 
         assertEquals("A11Y_TREE", meta.getString("source_kind"))
-        assertEquals("AUTO_OBSERVE", meta.getString("trigger"))
+        assertEquals("USER_CAPTURE", meta.getString("trigger"))
         assertEquals(setOf("cls", "vid", "text", "desc", "box", "click", "children"), rootJson.keySet())
         assertEquals(9, rootJson.getJSONArray("children").length())
         assertEquals("4500包邮", rootJson.getString("text"))
@@ -92,6 +92,18 @@ class CaptureBundleWriterTest {
         assertTrue(tree.getBoolean("truncated"))
         assertEquals(4999, tree.getJSONObject("root").getJSONArray("children").length())
         assertFalse(meta.has("screenshot_path"))
+    }
+
+    @Test fun automaticTreesRequireAnExplicitTriggerAndOtherTriggersCannotPublish() {
+        val manual = writer.writeTree(source, CaptureTree(node))
+        val automatic = writer.writeTree(source, CaptureTree(node), Trigger.AUTO_OBSERVE)
+        assertEquals("USER_CAPTURE", metadata(manual).getString("trigger"))
+        assertEquals("AUTO_OBSERVE", metadata(automatic).getString("trigger"))
+        val before = manual.file.parentFile!!.listFiles()!!.size
+        for (trigger in listOf(Trigger.USER_SHARE, Trigger.USER_PASTE, Trigger.AUTO_CAPTURE)) {
+            assertThrows(IllegalArgumentException::class.java) { writer.writeTree(source, CaptureTree(node), trigger) }
+        }
+        assertEquals(before, manual.file.parentFile!!.listFiles()!!.size)
     }
 
     @Test fun childrenBelowDepthSixtyAreTruncated() {
