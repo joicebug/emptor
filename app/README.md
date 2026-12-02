@@ -15,6 +15,17 @@
 
 示例：`adb shell am broadcast -a com.emptor.app.DEBUG_START -p com.emptor.app`（不带 target 就用上次选的应用），随后 `adb shell monkey -p com.taobao.taobao -c android.intent.category.LAUNCHER 1`，`DEBUG_STATUS` 看 `reading/pages/notice`，`DEBUG_SAVE` 保存。
 
+## 2026-12-03 · 商品可以改名，抽不到名字显示「待命名 N」
+
+原来读屏抓的商品组名几乎全是「商品」，界面分不出是 iPhone 17 还是别的——根因在 D 侧没从无障碍树里抽到标题（淘宝把标题放在 `desc` 字段），修法见 [P71](../docs/plan/待决问题.md)。A 这一轮补两处：
+
+1. **兜底文案**：组名为空时不再显示「商品」，改成「待命名 1」「待命名 2」——明确告诉用户「这个还没认出来」，而不是假装有个名字。
+2. **改名入口**：商品详情页标题右侧「改名」按钮，`AlertDialog` + 输入框，最多 24 字；核对中或已结束时灰掉。提交走 `SessionViewModel.renameGroup(sessionId, groupKey, title)` → `EngineApi.renameGroup`，成功的组在 `groups.json` 里标 `source = MANUAL`，之后重新分组不再覆盖。
+
+改名的不是契约字段，不升 `schema_version`；`EngineApi.renameGroup` 的基类默认实现返回 `E_INVALID_ACTION`，老引擎接上也不会崩。
+
+调试入口新增 `com.emptor.app.DEBUG_ANALYZE`（强制重跑分析，用来让分组按新材料重算），同样只在 `src/debug`。
+
 ## 2026-11-30 · 多商品分组（实施中，阶段 A，界面为三层目录）
 
 一个会话里可以有多个商品。A 这一轮把界面改成**三层目录**，数据全来自 D 的新接口，**A 不自己做分组、不跨组算数**：
