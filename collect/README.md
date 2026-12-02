@@ -26,13 +26,15 @@ C 把用户选定或授权采集的商品页面、沟通原文和付款材料交
 
 正式 App 加入 `implementation(project(":collect"))` 后，由库清单提供 `CaptureService`、`StopReceiver` 和所需权限。宿主的 `Application` 实现 `CaptureServiceHost`，通过它接收连接、停止、手动预览和自动帧。自动帧来自所选平台，写盘前应检查回调的 `stillActive()`。
 
+2026-12-03 起，读屏在被系统重建后能自己恢复。切页、拉通知栏、系统回收都会让 Android 销毁并重建无障碍服务，以前一重建就等于「监听莫名结束」。现在宿主把「用户想要的那次读屏」用 `CaptureServiceHost.desiredRead` 记着（`DesiredRead(sessionId, target, automatic)`），服务在 `begin()` 成功时回调 `onReadStarted`、真正停止时回调 `onReadCleared`；`CaptureServiceHost.onCaptureStopped(reason, recover)` 的 `recover = true` 表示「服务没了但用户还想要」，界面应显示「正在自动恢复」并轮询 `captureService` 等到 `isReading`，而不是提示「已断开」。宿主在 `start()` 里要先登记 `desiredRead` 再去等服务的 2.5 秒握手，否则握手期间的重建会读到空值而放过恢复。
+
 2026-12-01 起，自动采集还要求宿主提供 `CaptureServiceHost.captureSessionId`，返回 D 的当前会话 ID；缺省为 `null`，不允许自动读屏。绑定会话、调整设置后调用 `refreshOptions()`。自动模式可以从空闲状态启动，但不能抢占手动读屏。切换会话应先停采集并关闭当前会话的自动开关；`onAutomaticCapturePaused()` 应关闭该开关，不能只保留空实现。旧宿主仍可使用手动读屏，需由 A 接续绑定此属性和暂停回调才能启用自动采集。
 
 宿主用 `ScreenCaptureService.onSessionChanged` 同步 D 的会话，再调用 `start` 或 `stop` 控制写入。关闭、切换会话或重开读屏后，旧回调的 `ReadWindow` 失效。无操作 10 分钟关闭读屏，会话仍可接收主动提交的材料。可用 C 侧[采集试用版](preview/README.md)验证系统读屏。
 
 ### 正式 App 联调
 
-1. A 根据 `CaptureServiceHost.captureService` 判断服务是否已连接。未连接时引导用户开启无障碍；已连接但 `canNotify()` 返回 `false` 时，引导用户开启采集通知。用 `CaptureService.isReading` 显示实际读屏状态，并在 `onCaptureStopped`、服务断开和页面恢复时刷新。
+1. A 根据 `CaptureServiceHost.captureService` 判断服务是否已连接。未连接时引导用户开启无障碍；已连接但 `canNotify()` 返回 `false` 时，引导用户开启采集通知。用 `CaptureService.isReading` 显示实际读屏状态，并在 `onCaptureStopped`、服务断开和页面恢复时刷新；`recover = true` 属于「正在恢复」，不要当失败处理。
 2. A 用 D 返回的当前会话 ID 建立 `ReadWindow`。切换会话时停止旧读屏并同步新的会话 ID；用户再次开启后才接受新材料。自动帧在写盘的工作线程上先检查 `stillActive()`，再交给 `onTreeCaptured`，由其核对当前 `ReadWindow`。
 3. 宿主的 `CaptureBundleWriter` 和 D 使用同一个私有根，当前为 `filesDir/engine`。验收时分别在两个会话采一帧，刷新各自的 `getMaterials`，确认各有一份 `A11Y_TREE` 且互不串入；关闭后或切换前排队的旧帧应被丢弃。
 

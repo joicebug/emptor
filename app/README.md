@@ -5,6 +5,16 @@
 
 把判断变成能看懂的东西：首屏「还有 N 件事没确认」、详情页、点开原文高亮，以及用户选图 / 分享 / 粘贴的入口。
 
+## 2026-12-03 · 读屏被系统重启后自动恢复，加 adb 调试控制面
+
+真机上「一按开始监听就停」的根因不在按钮，而在无障碍服务：切页、拉通知栏、`uiautomator dump` 都会让 Android 销毁并重建服务，旧代码在 `onServiceConnected()` 里无条件 `stop(null)`，于是用户看到「刚开始就结束」。这一轮：
+
+1. **恢复**：`ManualCapture.start()` 先登记 `EmptorApplication.desiredRead`（会话 + 目标 + 是否自动）再去等服务的 2.5 秒握手，避免握手期间的重建读到空值；服务重建后 `onServiceConnected()` 按它续上并打 `resume read target=…`。`onCaptureStopped(reason, recover)` 的 `recover = true` 表示「服务没了但用户还想要」，界面改为提示「读屏被系统重启，正在自动恢复…」并每 200ms 轮询到 `isReading`，15 秒没恢复才提示去系统设置里重开无障碍。用户主动「停止监听」才清 `desiredRead`。
+2. **目标应用记忆**：选过的应用写进 `AutoReadPrefs`（`target`），重启 App、换会话不用每次重选；选「其他」时的空白不落盘。
+3. **adb 调试控制面**（仅 `src/debug`，release 不含）：`DebugControlReceiver` 支持 `com.emptor.app.DEBUG_START / DEBUG_TARGET / DEBUG_STOP / DEBUG_SAVE / DEBUG_STATUS`，状态同时写 logcat（tag `EmptorDbg`）和 `filesDir/debug_capture.log`。联调只用广播 + `logcat -s EmptorDbg:*`，不要用 `uiautomator dump` 定位控件——dump 会打断服务，坐标也随横竖屏缩放漂移。
+
+示例：`adb shell am broadcast -a com.emptor.app.DEBUG_START -p com.emptor.app`（不带 target 就用上次选的应用），随后 `adb shell monkey -p com.taobao.taobao -c android.intent.category.LAUNCHER 1`，`DEBUG_STATUS` 看 `reading/pages/notice`，`DEBUG_SAVE` 保存。
+
 ## 2026-11-30 · 多商品分组（实施中，阶段 A，界面为三层目录）
 
 一个会话里可以有多个商品。A 这一轮把界面改成**三层目录**，数据全来自 D 的新接口，**A 不自己做分组、不跨组算数**：
