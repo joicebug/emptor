@@ -24,6 +24,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.util.Collections
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 
 /** Process-owned manual capture; the user chooses the target and confirms each saved page. */
 class ManualCapture(private val app: EmptorApplication) {
@@ -37,6 +41,17 @@ class ManualCapture(private val app: EmptorApplication) {
     private var autoWindow: ScreenCaptureService.ReadWindow? = null
     private var lastAutoKey: String? = null
     private val flagMutex = Mutex()
+
+    /**
+     * 边采边写：每读到一页就排进单线程队列落盘。
+     *
+     * 读屏服务会被系统随时解绑（小米尤其明显），如果页面只存在内存里，服务一断就全丢。
+     * 先写盘、保存时只做「确认」，断线也不影响已经读到的材料。
+     */
+    private val writeQueue = Executors.newSingleThreadExecutor()
+    private val writeJobs = Collections.synchronizedList(mutableListOf<Future<Boolean>>())
+    private val persisted = Collections.synchronizedSet(mutableSetOf<Long>())
+    private var savedPages by mutableStateOf(0)
 
     private suspend fun setReadFlag(id: String, enabled: Boolean): EngineResult<Unit> =
         flagMutex.withLock { withContext(Dispatchers.IO) { app.engine.setScreenRead(id, enabled) } }
@@ -85,6 +100,9 @@ class ManualCapture(private val app: EmptorApplication) {
                 window = gate.start(id)
                 target = pkg
                 frame = null
+                pages = emptyList()
+                persisted.clear()
+                savedPages = 0
                 service.begin(pkg)
                 reading = true
                 notice = "请切换到目标应用，浏览要采集的页面，再返回这里预览。"
@@ -103,7 +121,26 @@ class ManualCapture(private val app: EmptorApplication) {
     fun onFrame(value: CaptureFrame?) {
         if (!reading || busy || value == null) return
         frame = value
-        if (pages.lastOrNull()?.summary != value.summary) pages = pages + value
+        if (pages.lastOrNull()?.summary != value.summary) {
+            pages = pages + value
+            enqueueWrite(value)
+        }
+    }
+
+    /** 把一页排进写盘队列；同一页（capturedAt 相同）只写一次。 */
+    private fun enqueueWrite(page: CaptureFrame) {
+        val active = window ?: return
+        val pkg = target ?: return
+        if (!persisted.add(page.capturedAt)) return
+        writeJobs += writeQueue.submit<Boolean> {
+            val saved = try {
+                gate.onTreeCaptured(active, pkg, page.capturedAt, page.tree) != null
+            } catch (_: Exception) {
+                false
+            }
+            if (saved) scope.launch { savedPages += 1 }
+            saved
+        }
     }
 
     fun stop() {
@@ -119,18 +156,15 @@ class ManualCapture(private val app: EmptorApplication) {
         watch = null
         watching = false
         shots = emptyList()
-        pages = emptyList()
         autoWindow = null
         lastAutoKey = null
-        gate.stop()
-        window = null
-        target = null
         reading = false
-        frame = null
+        // 不清 pages / window / target：读屏被系统解绑时，已经写盘的页还要能保存
         if (wasActive && id != null) scope.launch {
             setReadFlag(id, false)
         }
         if (reason != null) notice = reason
+        else if (pages.isNotEmpty()) notice = "读屏已暂停，已读的 ${pages.size} 页仍可保存"
     }
 
     /**
@@ -143,9 +177,14 @@ class ManualCapture(private val app: EmptorApplication) {
         val id = sessionId ?: return
         val active = window ?: return
         val pkg = target ?: return
-        if (busy || !reading) return
+        if (busy) return
         val batch = pages.ifEmpty { listOfNotNull(frame) }
-        if (batch.isEmpty()) return
+        if (batch.isEmpty() && shots.isEmpty()) {
+            notice = "还没有读到页面，先切到目标应用浏览一下"
+            return
+        }
+        // 断线前最后一帧可能没来得及入队，这里补上
+        batch.forEach { if (!persisted.contains(it.capturedAt)) enqueueWrite(it) }
         // 等系统截图时也要能存：先取消等待，否则两个按钮会一起变灰
         watch?.cancel()
         watch = null
@@ -153,23 +192,31 @@ class ManualCapture(private val app: EmptorApplication) {
         busy = true
         scope.launch {
             try {
-                var saved = 0
+                val pending = synchronized(writeJobs) { writeJobs.toList() }
+                val results = withContext(Dispatchers.IO) {
+                    pending.map { runCatching { it.get(20, TimeUnit.SECONDS) }.getOrDefault(false) }
+                }
+                val saved = results.count { it }
                 var shotSaved = 0
                 val pendingShots = shots
-                withContext(Dispatchers.IO) {
-                    batch.forEach { page ->
-                        if (gate.onTreeCaptured(active, pkg, page.capturedAt, page.tree) != null) saved++
-                    }
-                    // 攒着的截图一起提交：只留「读屏页」会把截图丢在原地，用户不知道它们还在不在
-                    pendingShots.forEach { shot ->
-                        if (gate.onScreenshotCaptured(active, app.contentResolver, shot) != null) shotSaved++
+                if (pendingShots.isNotEmpty()) {
+                    withContext(Dispatchers.IO) {
+                        pendingShots.forEach { shot ->
+                            if (gate.onScreenshotCaptured(active, app.contentResolver, shot) != null) shotSaved++
+                        }
                     }
                 }
                 if (sessionId != id) return@launch
-                if (saved == 0 && shotSaved == 0) { notice = "采集已停止或会话已切换，请重新读取"; return@launch }
+                if (saved == 0 && shotSaved == 0) {
+                    notice = "采集没能写进材料目录，请重新读取"
+                    return@launch
+                }
                 shots = emptyList()
-                watch = null
                 stop()
+                pages = emptyList()
+                frame = null
+                persisted.clear()
+                savedPages = 0
                 notice = buildString {
                     append("已保存本次 ")
                     if (saved > 0) append("$saved 页材料")

@@ -52,7 +52,10 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             LaunchedEffect(Unit) {
-                appScope.activeSession.id.collect { (application as EmptorApplication).manualCapture.bind(it) }
+                appScope.activeSession.id.collect {
+                    (application as EmptorApplication).currentSessionId = it
+                    (application as EmptorApplication).manualCapture.bind(it)
+                }
             }
             DecisionApp(appScope.navigator, appScope.activeSession, decisionViewModel,
                 materialsViewModel, sessionViewModel)

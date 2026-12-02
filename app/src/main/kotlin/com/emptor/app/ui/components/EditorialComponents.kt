@@ -3,6 +3,7 @@ package com.emptor.app.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -98,6 +99,7 @@ fun EditAction(
             .background(if (enabled) bg else EditPalette.Cream)
             .then(if (secondary || inverted) Modifier.border(1.dp, EditPalette.Outline, EditSmallRound) else Modifier)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .focusable(enabled = enabled)
             .padding(horizontal = 18.dp, vertical = 13.dp),
         contentAlignment = Alignment.Center,
     ) {

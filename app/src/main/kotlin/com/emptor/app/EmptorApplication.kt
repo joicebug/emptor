@@ -24,6 +24,13 @@ class EmptorApplication : Application(), CaptureServiceHost {
     override var autoCapture: AutoCaptureOptions by mutableStateOf(AutoCaptureOptions())
         private set
 
+    /** 当前会话；自动读屏据此判断「会话没换」。由 MainActivity 跟随 ActiveSession 写入。 */
+    @Volatile
+    var currentSessionId: String? = null
+
+    override val captureSessionId: String?
+        get() = currentSessionId
+
     /** 读 SharedPreferences 要等 attachBaseContext 之后；构造函数里读会 NPE。 */
     override fun onCreate() {
         super.onCreate()

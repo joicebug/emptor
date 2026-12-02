@@ -79,11 +79,28 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
             EvidenceArt(EvidenceMotif.SCAN,Modifier.size(74.dp))
         }
         CalmNote(
-            if (capture.reading) "监听中" else "开始前",
+            when {
+                capture.reading -> "监听中"
+                capture.pages.isNotEmpty() -> "已暂停 · 已读 ${capture.pages.size} 页"
+                else -> "开始前"
+            },
             "选择应用 → 浏览页面 → 返回保存。读不到页面结构时可收集截图。",
         )
 
         if (!capture.reading) {
+            if (capture.pages.isNotEmpty()) {
+                CalmNote(
+                    "已读到 ${capture.pages.size} 页，可以先保存",
+                    "读屏被系统暂停不影响已读页；先保存，或重新开始监听继续读。",
+                )
+                EditAction(
+                    "保存已读的 ${capture.pages.size} 页",
+                    { capture.saveAll(onSaved) },
+                    Modifier.fillMaxWidth(),
+                    enabled = !capture.busy,
+                )
+                CalmSection("继续读取")
+            }
             if (app.captureService == null) EditAction("开启系统无障碍权限", {
                 context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }, Modifier.fillMaxWidth())
@@ -178,7 +195,7 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
             }
         }
         if (sessionId == null) CalmMeta("请先创建交易会话。")
-        capture.notice?.let { CalmMeta(it) }
+        capture.notice?.let { CalmNote("读屏提示", it) }
     }
 }
 
