@@ -48,7 +48,13 @@ object PageKindJudge {
      */
     fun judge(items: List<ViewItem>, allowStructural: Boolean = true): String {
         val joined = items.joinToString("\n") { it.text }
-        if (PAYMENT_WORDS.any { joined.contains(it) }) return PAYMENT
+
+        // 支付页也要有「钱」的证据：光出现「付款」「发货」是商品页的说明文案。
+        val paymentWord = PAYMENT_WORDS.any { joined.contains(it) }
+        val paymentStrong = paymentWord && (
+            joined.contains('¥') || joined.contains('￥') || Regex("\\d{6,}").containsMatchIn(joined)
+            )
+        if (paymentStrong) return PAYMENT
 
         if (allowStructural && looksLikeChat(items)) return CHAT
 
@@ -57,6 +63,9 @@ object PageKindJudge {
         if (PRODUCT_WORDS.any { joined.contains(it) } || joined.contains('¥') || joined.contains('￥')) {
             return PRODUCT
         }
+
+        // 有支付动作词、又没有商品描述：才按支付页算。
+        if (paymentWord) return PAYMENT
 
         if (CHAT_WEAK_WORDS.any { joined.contains(it) }) return CHAT
 
