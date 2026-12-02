@@ -136,14 +136,14 @@ class CapturePreviewApp : Application(), CaptureServiceHost {
             message = null
         } catch (_: RuntimeException) {
             connected.stop()
-            onCaptureStopped("读屏未能启动，请检查系统权限")
+            onCaptureStopped("读屏未能启动，请检查系统权限", false)
         } catch (_: CaptureException) {
             connected.stop()
-            onCaptureStopped("会话不可用，请重新打开 App")
+            onCaptureStopped("会话不可用，请重新打开 App", false)
         }
     }
 
-    override fun onCaptureStopped(reason: String?) {
+    override fun onCaptureStopped(reason: String?, recover: Boolean) {
         if (awaitingScreenshot) cancelScreenshotWatch()
         gate.stop()
         readWindow = null

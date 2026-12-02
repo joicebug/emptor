@@ -60,7 +60,7 @@ import com.emptor.collect.capture.SystemScreenshotObserver
 fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (String) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val capture = app.manualCapture
-    var target by rememberSaveable { mutableStateOf("com.android.chrome") }
+    val target = capture.selectedTarget
     var customTarget by rememberSaveable { mutableStateOf(false) }
     val targets = listOf("Chrome" to "com.android.chrome", "京东" to "com.jingdong.app.mall",
         "淘宝" to "com.taobao.taobao", "闲鱼" to "com.taobao.idlefish", "微信" to "com.tencent.mm")
@@ -89,9 +89,6 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
         )
 
         val hasService = app.captureService != null || CaptureService.live != null
-        androidx.compose.runtime.LaunchedEffect(hasService) {
-            android.util.Log.w("EmptorCap", "screen hasService=$hasService app=${app.captureService} live=${CaptureService.live}")
-        }
         if (!capture.reading) {
             if (capture.pages.isNotEmpty()) {
                 CalmNote(
@@ -121,7 +118,7 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
                                 .border(1.dp, if (active) EditPalette.Forest else EditPalette.Outline, shape)
                                 .selectable(selected = active, role = Role.RadioButton, onClick = {
                                     customTarget = pkg.isEmpty()
-                                    target = pkg
+                                    capture.selectTarget(pkg)
                                 }).padding(12.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center) {
@@ -133,7 +130,7 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
                     }
                 }
             }
-            if (customTarget) OutlinedTextField(value = target, onValueChange = { target = it }, label = { Text("应用包名") },
+            if (customTarget) OutlinedTextField(value = target, onValueChange = { capture.selectTarget(it) }, label = { Text("应用包名") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
             CalmSection("自动读取")
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

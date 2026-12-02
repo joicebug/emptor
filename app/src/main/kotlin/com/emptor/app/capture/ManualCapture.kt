@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.emptor.app.EmptorApplication
+import com.emptor.app.entry.AutoReadPrefs
 import com.emptor.collect.capture.CaptureBundle
 import com.emptor.collect.capture.CaptureBundleWriter
 import com.emptor.collect.capture.SystemScreenshot
@@ -11,6 +12,7 @@ import com.emptor.collect.capture.SystemScreenshotObserver
 import com.emptor.collect.service.AutoTarget
 import com.emptor.collect.service.CaptureFrame
 import com.emptor.collect.service.CaptureService
+import com.emptor.collect.service.DesiredRead
 import com.emptor.collect.service.ScreenCaptureService
 import com.emptor.collect.service.isExternalAppPackage
 import com.emptor.engine.api.EngineResult
@@ -38,6 +40,9 @@ class ManualCapture(private val app: EmptorApplication) {
     private var window: ScreenCaptureService.ReadWindow? = null
     private var target: String? = null
     private var watch: Job? = null
+
+    /** 服务被系统重建后的自动续采；用户主动停止时取消。 */
+    private var recovery: Job? = null
     private var generation = 0L
     private var autoWindow: ScreenCaptureService.ReadWindow? = null
     private var lastAutoKey: String? = null
@@ -58,6 +63,17 @@ class ManualCapture(private val app: EmptorApplication) {
         flagMutex.withLock { withContext(Dispatchers.IO) { app.engine.setScreenRead(id, enabled) } }
     var frame by mutableStateOf<CaptureFrame?>(null)
         private set
+
+    /** 选中的目标应用；界面与 adb 调试广播共用这一个值，免得两边显示不一致。 */
+    var selectedTarget by mutableStateOf(AutoReadPrefs.target(app) ?: "com.android.chrome")
+        private set
+
+    /** 换目标应用时同时记下来，重启 App 或换会话后不用每次重选。 */
+    fun selectTarget(packageName: String) {
+        selectedTarget = packageName
+        // 选「其他」时这里是空串，别把空值记成上次的选择。
+        if (packageName.isNotBlank()) AutoReadPrefs.saveTarget(app, packageName)
+    }
     var reading by mutableStateOf(false)
         private set
     var busy by mutableStateOf(false)
@@ -81,7 +97,12 @@ class ManualCapture(private val app: EmptorApplication) {
 
     fun start(id: String, pkg: String) {
         if (reading || busy) return
+        recovery?.cancel()
+        recovery = null
         bind(id)
+        // 先把「要读什么」登记下来：系统在这几秒里重建无障碍服务时，新实例会照这个需求直接续上，
+        // 不会因为这次点击把正在进行的监听清掉（那就是「一按开始又莫名结束」的来源）。
+        app.desiredRead = DesiredRead(id, pkg, automatic = false)
         busy = true
         val attempt = ++generation
         scope.launch {
@@ -94,16 +115,19 @@ class ManualCapture(private val app: EmptorApplication) {
                 svc = app.captureService ?: CaptureService.live
             }
             if (svc == null) {
+                app.desiredRead = null
                 notice = "读屏服务还没有连上：到系统设置的无障碍里把「交易有据」关掉再打开，然后回来重试。"
                 busy = false
                 return@launch
             }
             if (!svc.canNotify()) {
+                app.desiredRead = null
                 notice = "请允许采集通知，才能开启读屏"
                 busy = false
                 return@launch
             }
             if (!isExternalAppPackage(pkg, app.packageName) || pkg == "com.android.systemui" || pkg == "android") {
+                app.desiredRead = null
                 notice = "请选择有效的目标应用"
                 busy = false
                 return@launch
@@ -111,10 +135,15 @@ class ManualCapture(private val app: EmptorApplication) {
             try {
                 val result = setReadFlag(id, true)
                 if (sessionId != id || generation != attempt || (app.captureService ?: CaptureService.live) !== svc) {
+                    // 服务在这几秒里被重建过：desiredRead 还留着，新实例会自己把读屏续上。
                     if (result is EngineResult.Ok) setReadFlag(id, false)
                     return@launch
                 }
-                if (result !is EngineResult.Ok) { notice = "无法开启当前会话的读屏"; return@launch }
+                if (result !is EngineResult.Ok) {
+                    app.desiredRead = null
+                    notice = "无法开启当前会话的读屏"
+                    return@launch
+                }
                 window = gate.start(id)
                 this@ManualCapture.target = pkg
                 frame = null
@@ -125,6 +154,7 @@ class ManualCapture(private val app: EmptorApplication) {
                 reading = true
                 notice = "请切换到目标应用，浏览要采集的页面，再返回这里预览。"
             } catch (_: Exception) {
+                app.desiredRead = null
                 if (svc.isReading) svc.stop("读屏启动失败，请检查系统权限")
                 else onStopped("读屏启动失败，请检查系统权限")
                 setReadFlag(id, false)
@@ -162,11 +192,14 @@ class ManualCapture(private val app: EmptorApplication) {
     }
 
     fun stop() {
+        recovery?.cancel()
+        recovery = null
+        app.desiredRead = null
         if ((app.captureService ?: CaptureService.live)?.isReading == true) (app.captureService ?: CaptureService.live)?.stop()
         else onStopped(null)
     }
 
-    fun onStopped(reason: String?) {
+    fun onStopped(reason: String?, recover: Boolean = false) {
         generation++
         val wasActive = window != null
         val id = sessionId
@@ -181,8 +214,45 @@ class ManualCapture(private val app: EmptorApplication) {
         if (wasActive && id != null) scope.launch {
             setReadFlag(id, false)
         }
-        if (reason != null) notice = reason
-        else if (pages.isNotEmpty()) notice = "读屏已暂停，已读的 ${pages.size} 页仍可保存"
+        if (!recover) {
+            recovery?.cancel()
+            recovery = null
+            app.desiredRead = null
+            if (reason != null) notice = reason
+            else if (pages.isNotEmpty()) notice = "读屏已暂停，已读的 ${pages.size} 页仍可保存"
+            return
+        }
+        // 系统重启了无障碍服务：用户不用重来，这里等它回来并续上。
+        notice = "读屏被系统重启，正在自动恢复…"
+        scheduleRecovery()
+    }
+
+    /**
+     * 等被系统重建的无障碍服务回来。
+     *
+     * 小米会在切前台、权限弹窗、甚至 `uiautomator dump` 时把服务销毁重建，重建后旧代码会直接
+     * 停在「已停止」。这里最多等 15 秒：服务回来（服务侧会按 desiredRead 自己 begin）就接着采，
+     * 等不到再让用户手动重开。
+     */
+    private fun scheduleRecovery() {
+        val id = sessionId ?: return
+        recovery?.cancel()
+        recovery = scope.launch {
+            val deadline = System.currentTimeMillis() + 15_000
+            while (System.currentTimeMillis() < deadline) {
+                if (app.desiredRead?.sessionId != id) return@launch
+                val svc = app.captureService ?: CaptureService.live
+                if (svc != null && svc.isReading) {
+                    setReadFlag(id, true)
+                    reading = true
+                    notice = "读屏已自动恢复，继续浏览并回来预览"
+                    return@launch
+                }
+                kotlinx.coroutines.delay(200)
+            }
+            if (app.desiredRead?.sessionId != id) return@launch
+            notice = "读屏没有自动恢复：到系统设置的无障碍里关掉「交易有据」再打开，然后回来点「开始监听」。"
+        }
     }
 
     /**

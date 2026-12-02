@@ -84,12 +84,32 @@ class CaptureService : AccessibilityService() {
         live = this
         host?.captureService = this
         android.util.Log.w("EmptorCap", "service connected host=${host != null}")
-        stop(null)
         if (!receiverRegistered) {
             ContextCompat.registerReceiver(
                 this, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED,
             )
             receiverRegistered = true
+        }
+        // 系统重建服务（切前台、权限弹窗、uiautomator 抓界面都会）后，把用户还在用的读屏续上；
+        // 没有可续的就保持空闲。不能无条件 stop：那样每次重建都会把正在进行的监听停掉。
+        val wanted = host?.desiredRead
+        if (wanted != null && wanted.sessionId != null && wanted.sessionId == host?.captureSessionId &&
+            isExternalAppPackage(wanted.target, packageName) && canNotify()
+        ) {
+            try {
+                begin(wanted.target, wanted.automatic)
+                android.util.Log.w("EmptorCap", "resume read target=${wanted.target} auto=${wanted.automatic}")
+            } catch (_: RuntimeException) {
+                android.util.Log.w("EmptorCap", "resume failed target=${wanted.target}")
+                stop(null)
+            }
+        } else {
+            android.util.Log.w(
+                "EmptorCap",
+                "no resume wanted=$wanted session=${host?.captureSessionId} " +
+                    "external=${wanted?.let { isExternalAppPackage(it.target, packageName) }} notify=${canNotify()}",
+            )
+            stop(null)
         }
     }
 
@@ -141,9 +161,14 @@ class CaptureService : AccessibilityService() {
         startedAt = SystemClock.uptimeMillis()
         refreshOptions()
         restartTimeout()
+        host?.onReadStarted(DesiredRead(host?.captureSessionId, target, auto))
     }
 
-    fun stop(reason: String? = null) {
+    /**
+     * @param recover true only for a system rebuild (`onUnbind`/`onDestroy`); the host keeps the
+     * intent and resumes when the service comes back instead of telling the user the read stopped.
+     */
+    fun stop(reason: String? = null, recover: Boolean = false) {
         singleCapture.cancel()
         val wasReading = readToken != null
         readToken = null
@@ -158,7 +183,8 @@ class CaptureService : AccessibilityService() {
         lastSample = 0L
         handler.removeCallbacks(sample)
         handler.removeCallbacks(timeout)
-        if (wasReading) host?.onCaptureStopped(reason)
+        if (wasReading) host?.onCaptureStopped(reason, recover)
+        if (!recover) host?.onReadCleared()
         notifications.cancel(NOTIFICATION_ID)
         refreshOptions()
     }
@@ -415,7 +441,13 @@ class CaptureService : AccessibilityService() {
         if (live === this) live = null
         host?.let { owner ->
             if (owner.captureService === this) {
-                stop("无障碍服务已断开，读屏已停止")
+                // 有未完成的读屏需求时这是「系统重启服务」，不是用户要停：交给宿主恢复。
+                val wanted = owner.desiredRead
+                stop(
+                    if (wanted != null) "无障碍服务被系统重启，正在恢复读屏"
+                    else "无障碍服务已断开，读屏已停止",
+                    recover = wanted != null,
+                )
                 owner.captureService = null
             }
         }

@@ -12,6 +12,7 @@ import com.emptor.collect.service.AutoCaptureOptions
 object AutoReadPrefs {
     private const val FILE = "emptor_auto_read"
     private const val KEY = "enabled"
+    private const val KEY_TARGET = "target"
 
     /** 自动读取覆盖的购物类应用；跟「读取页面」里给的默认目标一致。 */
     val apps = setOf(
@@ -30,5 +31,13 @@ object AutoReadPrefs {
 
     fun save(context: Context, on: Boolean) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY, on).apply()
+    }
+
+    /** 上次选的目标应用；换会话、重启 App 后不用每次重选。 */
+    fun target(context: Context): String? =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_TARGET, null)
+
+    fun saveTarget(context: Context, packageName: String) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_TARGET, packageName).apply()
     }
 }

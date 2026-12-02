@@ -9,6 +9,7 @@ import com.emptor.collect.service.AutoTarget
 import com.emptor.collect.service.CaptureFrame
 import com.emptor.collect.service.CaptureService
 import com.emptor.collect.service.CaptureServiceHost
+import com.emptor.collect.service.DesiredRead
 import com.emptor.app.capture.ManualCapture
 import com.emptor.app.entry.AutoReadPrefs
 import com.emptor.app.entry.createProductionEngine
@@ -31,6 +32,13 @@ class EmptorApplication : Application(), CaptureServiceHost {
     override val captureSessionId: String?
         get() = currentSessionId
 
+    /**
+     * 用户想要保持的读屏；服务被系统重建时据此自动续上，用户点「停止监听」时清空。
+     * 只活在进程内存里：进程被杀说明读屏也没了，重建一页都没意义。
+     */
+    @Volatile
+    override var desiredRead: DesiredRead? = null
+
     /** 读 SharedPreferences 要等 attachBaseContext 之后；构造函数里读会 NPE。 */
     override fun onCreate() {
         super.onCreate()
@@ -47,7 +55,16 @@ class EmptorApplication : Application(), CaptureServiceHost {
         captureService?.refreshOptions()
     }
 
-    override fun onCaptureStopped(reason: String?) = manualCapture.onStopped(reason)
+    override fun onCaptureStopped(reason: String?, recover: Boolean) = manualCapture.onStopped(reason, recover)
+
+    override fun onReadStarted(desired: DesiredRead) {
+        desiredRead = desired
+    }
+
+    override fun onReadCleared() {
+        desiredRead = null
+    }
+
     override fun onManualFrame(frame: CaptureFrame?) = manualCapture.onFrame(frame)
     override fun onAutomaticCapturePaused() = Unit
     override fun onAutomaticFrame(target: AutoTarget, frame: CaptureFrame, fingerprint: String, stillActive: () -> Boolean) =

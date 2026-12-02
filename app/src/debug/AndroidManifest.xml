@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Debug 构建专用：adb 调试广播入口，release 不含。见 DebugControlReceiver。 -->
+    <application>
+        <receiver
+            android:name=".DebugControlReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.emptor.app.DEBUG_START" />
+                <action android:name="com.emptor.app.DEBUG_STOP" />
+                <action android:name="com.emptor.app.DEBUG_SAVE" />
+                <action android:name="com.emptor.app.DEBUG_STATUS" />
+                <action android:name="com.emptor.app.DEBUG_TARGET" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
