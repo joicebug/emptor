@@ -59,7 +59,7 @@ class ProductGrouper(
                 if (!known.containsKey(manualKey)) {
                     known[manualKey] = GroupRecord(
                         groupKey = manualKey,
-                        title = title?.take(24) ?: "商品",
+                        title = title?.take(24).orEmpty(),
                         createdAt = row.capturedAt,
                         source = GroupRecord.SOURCE_MANUAL,
                     )
@@ -77,14 +77,15 @@ class ProductGrouper(
 
             if (continues(prev, current, row, anchors, titles)) {
                 assignments[row.materialId] = current
-            } else if (title.isNullOrBlank()) {
+            } else if (title.isNullOrBlank() && anchor.isEmpty()) {
+                // 没有标题、也没有页面骨架（文字/图片）：分不出商品，进未归类。
                 current = null
                 assignments[row.materialId] = null
             } else {
                 val key = groups.nextKey(known.values)
                 known[key] = GroupRecord(
                     groupKey = key,
-                    title = title.take(24),
+                    title = title?.take(24).orEmpty(),
                     createdAt = row.capturedAt,
                     source = GroupRecord.SOURCE_AUTO,
                 )
@@ -119,12 +120,17 @@ class ProductGrouper(
         if (prev == null || current == null) return false
         if (row.seq - prev.seq > MAX_SEQ_GAP) return false
         if (row.capturedAt <= 0 || prev.capturedAt <= 0) return false
-        val gap = row.capturedAt - prev.capturedAt
-        if (gap < 0 || gap > MAX_GAP_MS) return false
+        // 入库序号与采集时间不一定同序（批量写入会乱序），间隔按绝对值算。
+        val gap = kotlin.math.abs(row.capturedAt - prev.capturedAt)
+        if (gap > MAX_GAP_MS) return false
 
         val before = anchors[prev.materialId].orEmpty()
         val after = anchors[row.materialId].orEmpty()
         val same = sameTitle(titles[prev.materialId], titles[row.materialId])
+        // 两页都没有标题、又隔得很近：用户就是在一页一页往下翻，按连续处理。
+        if (gap <= SHORT_GAP_MS && titles[prev.materialId].isNullOrBlank() && titles[row.materialId].isNullOrBlank()) {
+            return true
+        }
         // 文字 / 图片没有结构可比，沿用标题判据。
         if (before.isEmpty() || after.isEmpty()) return same
 

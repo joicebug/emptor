@@ -152,4 +152,17 @@ class ProductGrouperTest {
         assertEquals(SOURCE_MANUAL, saved.productKeySource)
         assertTrue(again.groups.any { it.groupKey == "g_0002" })
     }
+
+    @Test
+    fun untitledPagesWithOutOfOrderTimesStayTogether() {
+        build()
+        stageTree((1..20).map { "v$it" }, "", 3_000L)
+        stageTree((21..40).map { "w$it" }, "", 1_000L)
+        stageTree((41..60).map { "x$it" }, "", 2_000L)
+
+        val result = grouper.assign(session)
+
+        assertEquals(1, result.groups.size)
+        assertEquals(3, result.materialGroups.size)
+    }
 }

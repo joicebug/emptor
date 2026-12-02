@@ -232,13 +232,13 @@ class EngineApiImpl(
         val keys = (stored.map { it.groupKey } + byKey.keys).distinct()
             .sortedBy { it.substringAfterLast('_').toIntOrNull() ?: Int.MAX_VALUE }
 
-        val groups = keys.map { key ->
+        val groups = keys.mapIndexed { index, key ->
             val members = byKey[key].orEmpty()
             ProductGroup(
                 groupKey = key,
                 title = storedByKey[key]?.title?.takeIf { it.isNotBlank() }
                     ?: members.sortedBy { it.seq }.firstNotNullOfOrNull { materials.titleOf(it) }
-                    ?: "商品",
+                    ?: "商品 ${index + 1}",
                 materialCount = members.size,
                 pendingCount = pending[key] ?: 0,
             )

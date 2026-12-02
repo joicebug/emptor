@@ -56,6 +56,9 @@ class CrossGroupTable(
                 // 关键词可能只出现在原文里（如 value_raw=「5999」、quote=「价格 5999」），两边都看。
                 val haystack = listOfNotNull(value, quote).joinToString(" ")
                 if (haystack.isBlank()) continue
+                // 营销话术常带「价」字（赠价值 4500 元礼包），价格列必须有数字、且不能是赠品/权益。
+                if (column.excluded.any { it in haystack }) continue
+                if (column.requireDigit && haystack.none { it.isDigit() }) continue
                 if (column.keywords.any { it in haystack }) {
                     return GroupTableCell(
                         value = (value ?: quote)?.trim()?.take(40),
@@ -73,11 +76,21 @@ class CrossGroupTable(
         return key.substringAfterLast('_').toIntOrNull() ?: Int.MAX_VALUE - 1
     }
 
-    private data class Column(val dim: String, val keywords: List<String>)
+    private data class Column(
+        val dim: String,
+        val keywords: List<String>,
+        val excluded: List<String> = emptyList(),
+        val requireDigit: Boolean = false,
+    )
 
     private companion object {
         val COLUMNS = listOf(
-            Column("PRICE", listOf("价格", "售价", "¥", "￥", "价")),
+            Column(
+                "PRICE",
+                listOf("价格", "售价", "¥", "￥"),
+                excluded = listOf("赠", "价值", "权益", "礼包", "优惠", "券", "免息"),
+                requireDigit = true,
+            ),
             Column("SHIPPING", listOf("运费", "包邮", "邮费", "快递费")),
             Column("WARRANTY", listOf("保修", "质保")),
             Column("RETURNS", listOf("退换", "退货", "包退")),

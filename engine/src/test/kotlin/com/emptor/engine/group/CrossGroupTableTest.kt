@@ -110,4 +110,25 @@ class CrossGroupTableTest {
         assertEquals("1000", table.rows.first { it.dim == "PRICE" }.cells.single().value)
         assertEquals(first.materialId, table.rows.first { it.dim == "PRICE" }.cells.single().materialId)
     }
+
+    @Test
+    fun `赠品营销文案不会被当成价格`() {
+        val store = MaterialStore(tmp.root) { true }
+        val groups = GroupStore(tmp.root)
+        val session = "ses_promo"
+        val id = store.stageText(session, "com.test", "赠价值超4500元互联网权益礼包", "USER_PASTE")
+        store.setProductGroups(session, mapOf(id.materialId to "g_0001"), SOURCE_MANUAL)
+        groups.save(session, listOf(GroupRecord("g_0001", "商品", 0L, "MANUAL")))
+
+        val table = CrossGroupTable(store, groups) { material ->
+            PointsDoc(
+                material.materialId,
+                "PRODUCT",
+                listOf(Point("MONEY", "VALUE", "赠价值超4500元互联网权益礼包", "赠价值超4500元互联网权益礼包", null)),
+                emptyList(),
+            )
+        }.build(session)
+
+        assertNull(table.rows.first { it.dim == "PRICE" }.cells.single().value)
+    }
 }

@@ -364,20 +364,36 @@ class MaterialStore(
     }
 
     /**
-     * 材料标题（尽力而为，生成组名用）：文字取第一行，读屏树取第一个非空 text，图片没有。
+     * 材料标题（尽力而为，生成组名用）：文字取非空行，读屏树取所有 text。
+     * 先剔掉「参数规格 / 机构认证 / 江西南昌」这类页面噪声，再优先品牌名、否则取最长候选。
      * 读不到返回 null，不编。
      */
-    fun titleOf(material: Material): String? = when (material.sourceKind) {
-        KIND_TEXT -> runCatching {
-            File(materialsDir, material.rawPath).bufferedReader().useLines { lines ->
-                lines.take(200).firstOrNull { it.isNotBlank() }?.trim()
-            }
-        }.getOrNull()
-        KIND_A11Y_TREE -> runCatching {
-            A11Y_TEXT.find(File(materialsDir, material.rawPath).readText())?.groupValues?.get(1)?.trim()
-        }.getOrNull()
-        else -> null
-    }?.take(40)?.takeIf { it.isNotBlank() }
+    fun titleOf(material: Material): String? {
+        val raw = when (material.sourceKind) {
+            KIND_TEXT -> runCatching {
+                File(materialsDir, material.rawPath).bufferedReader().useLines { lines ->
+                    lines.take(200).map { it.trim() }.filter { it.isNotBlank() }.toList()
+                }
+            }.getOrNull().orEmpty()
+            KIND_A11Y_TREE -> runCatching {
+                A11Y_TEXT.findAll(File(materialsDir, material.rawPath).readText())
+                    .map { it.groupValues[1].trim() }.toList()
+            }.getOrNull().orEmpty()
+            else -> emptyList()
+        }
+        return pickTitle(raw, brandOnly = material.sourceKind == KIND_A11Y_TREE)
+    }
+
+    /** 从一堆页面文本里挑组名：先剔噪声，再优先品牌名，否则取最长候选。 */
+    internal fun pickTitle(texts: List<String>, brandOnly: Boolean = false): String? {
+        val candidates = texts.filter { it.length in 4..40 }
+            .filterNot { text -> TITLE_NOISE.any { text.contains(it) } }
+            .filterNot { text -> text.all { c -> c.isDigit() || c in ".-()% " } }
+            .filterNot { text -> text.contains('¥') || text.contains('￥') }
+            .distinct()
+        candidates.firstOrNull { text -> TITLE_BRANDS.any { text.contains(it) } }?.let { return it }
+        return if (brandOnly) null else candidates.maxByOrNull { it.length }
+    }
 
     /**
      * 页面结构锚点：读屏树里所有非空 view id。同一商品不同滚动位置共用底栏、店铺卡等骨架，
@@ -665,9 +681,24 @@ class MaterialStore(
         const val KIND_TEXT = "TEXT"
         const val KIND_A11Y_TREE = "A11Y_TREE"
 
-        /** 读屏树里第一个像标题的文本（2–40 字，允许 JSON 转义）。 */
+        /** 读屏树里所有像标题的文本（2–40 字，允许 JSON 转义）。 */
         private val A11Y_TEXT = Regex("\"text\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.){2,40})\"")
         private val A11Y_VID = Regex("\"vid\"\\s*:\\s*\"([^\"]+)\"")
+
+        /** 页面框架噪声：出现在商品名位置、但不是商品名。 */
+        private val TITLE_NOISE = listOf(
+            "参数", "规格", "机构", "认证", "直播", "讲解", "评价", "问大家", "客服",
+            "宝贝", "详情", "推荐", "搜索", "收藏", "购物车", "立即购买", "店铺",
+            "资质", "证号", "公益", "捐赠", "五星", "星星", "包邮", "已售", "热卖",
+            "排行", "优惠", "领券", "加入购物车", "门店", "专营店", "旗舰店", "专卖店", "官方旗舰",
+        )
+
+        /** 品牌词：命中则优先当作商品名，比「最长文本」稳。 */
+        private val TITLE_BRANDS = listOf(
+            "联想", "ThinkPad", "拯救者", "小新", "华为", "荣耀", "小米", "Redmi",
+            "Apple", "iPhone", "MacBook", "戴尔", "华硕", "惠普", "ROG", "天选",
+            "机械革命", "雷神", "神舟", "微星", "外星人", "OPPO", "vivo", "一加", "三星",
+        )
 
         const val STATE_STAGING = "STAGING"
         const val STATE_PROMOTED = "PROMOTED"
