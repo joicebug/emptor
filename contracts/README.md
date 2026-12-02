@@ -209,6 +209,8 @@
   )
   ```
 
-**缓议**：P66 原计划的 `CaptureBundle.page_title`（C 填窗口标题）**本轮不加**——`AccessibilityTreeReader` 只读节点树，拿不到可靠窗口标题，树内标题由 engine 自己取；后续要加再走 §8。记入 `待决问题.md` P68。
+**缓议**：P66 原计划的 `CaptureBundle.page_title`（C 填窗口标题）**本轮不加**——`AccessibilityTreeReader` 只读节点树，拿不到可靠窗口标题，树内标题由 engine 自己取；后续要加再走 §8。记入 `待决问题.md` P68。2026-12-03 复核：组名「全是商品」已按「engine 从树里抽标题」解决（`MaterialStore.titleOf` 现算，见 `待决问题.md` P71），`page_title` 仍不加。
+
+**组名的口径（2026-12-03 补）**：`ProductGroup.title` / `GroupTable.titles` 是**展示用字符串**，由 engine 每次重算时从材料原文现算，**不落盘成独立契约字段、不参与校验**；`MaterialInfo.title` 同理。新增的 `EngineApi.renameGroup(sessionId, groupKey, title)` 只改 `groups.json` 里该组的 `title` 与 `source=MANUAL`，不改任何 schema，故 `schema_version` 不动。空标题时 A 显示「待命名 N」，不是「商品」。
 
 落地硬要求：**旧数据必须照跑**（没有 `product_key` 就按 `UNGROUPED` 处理，不报错）；`check_contracts.py` 要对新字段做缺失与越界两类检查；`schema_version` 的 `const "1.0"` 改成 `enum ["1.0","1.1"]`，新旧双方都能读；按 §8 当天通知 B / C / D / A。
