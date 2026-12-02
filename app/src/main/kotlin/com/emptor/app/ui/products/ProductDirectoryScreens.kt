@@ -134,13 +134,36 @@ internal fun ProductDetail(
     onRecheck: (() -> Unit)? = null,
     notice: String? = null,
     analysisPhase: AnalysisPhase? = null,
+    onRename: ((String) -> Unit)? = null,
 ) {
     val pending = points.filter { it.status == "PENDING" }
+    var renaming by androidx.compose.runtime.remember(group.key) { androidx.compose.runtime.mutableStateOf(false) }
+    var draft by androidx.compose.runtime.remember(group.key, group.title) { androidx.compose.runtime.mutableStateOf(group.title) }
+    if (renaming && onRename != null) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { renaming = false },
+        title = { Text("改组名") },
+        text = {
+            Column {
+                androidx.compose.material3.OutlinedTextField(
+                    value = draft, onValueChange = { draft = it.take(24) }, singleLine = true,
+                    label = { Text("商品名") },
+                )
+                CalmMeta("改过的名字标为手动，重新分组不会覆盖。")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { renaming = false; val name = draft.trim(); if (name.isNotEmpty()) onRename(name) }) { Text("保存") }
+        },
+        dismissButton = { TextButton(onClick = { renaming = false }) { Text("取消") } },
+    )
     LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { BackRow("商品目录", onBack) }
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 EditHeadline(if (group.ungrouped) "未归类" else group.title, Modifier.weight(1f))
+                if (onRename != null && !group.ungrouped) {
+                    TextButton(onClick = { draft = group.title; renaming = true }, enabled = !historical && !processing) { Text("改名") }
+                }
             }
             CalmMeta(if (group.ungrouped) "${group.materialCount} 份材料 · 不参与核对"
                 else "${group.materialCount} 份材料 · ${group.pendingCount} 件待确认")

@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Debug 构建专用：给 adb 一个不经过 uiautomator 的控制面。
@@ -57,6 +60,27 @@ class DebugControlReceiver : BroadcastReceiver() {
 
             ACTION_STATUS -> report(context, "status ${status(app)}")
 
+            ACTION_ANALYZE -> {
+                val session = app.currentSessionId
+                if (session == null) {
+                    report(context, "analyze:failed 没有当前会话")
+                    return
+                }
+                val pending = goAsync()
+                report(context, "analyze:queued session=$session")
+                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        // 用 force 版：材料都分析过时非 force 会直接跳过整条链，分组也不会重算。
+                        val result = app.engine.retryAnalysis(session)
+                        report(context, "analyze:done $result")
+                    } catch (t: Throwable) {
+                        report(context, "analyze:failed ${t.javaClass.simpleName}: ${t.message}")
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
+
             else -> report(context, "unknown action=${intent.action}")
         }
     }
@@ -93,6 +117,7 @@ class DebugControlReceiver : BroadcastReceiver() {
         const val ACTION_SAVE = "com.emptor.app.DEBUG_SAVE"
         const val ACTION_STATUS = "com.emptor.app.DEBUG_STATUS"
         const val ACTION_TARGET = "com.emptor.app.DEBUG_TARGET"
+        const val ACTION_ANALYZE = "com.emptor.app.DEBUG_ANALYZE"
         const val EXTRA_TARGET = "target"
     }
 }

@@ -12,6 +12,7 @@
                 <action android:name="com.emptor.app.DEBUG_SAVE" />
                 <action android:name="com.emptor.app.DEBUG_STATUS" />
                 <action android:name="com.emptor.app.DEBUG_TARGET" />
+                <action android:name="com.emptor.app.DEBUG_ANALYZE" />
             </intent-filter>
         </receiver>
     </application>

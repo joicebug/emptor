@@ -29,10 +29,10 @@ class CrossGroupTable(
         // 组名以 groups.json 为准；历史数据没有组表时用组内首份材料的标题补。
         val stored = groups.load(sessionId).map { it.groupKey to it.title }.toMap()
         val keys = byGroup.keys.sortedBy { keyOrder(it) }
-        val titles = keys.map { key ->
+        val titles = keys.mapIndexed { index, key ->
             stored[key]?.takeIf { it.isNotBlank() }
                 ?: byGroup[key].orEmpty().sortedBy { it.seq }.firstNotNullOfOrNull { materials.titleOf(it) }
-                ?: "商品"
+                ?: "待命名 ${index + 1}"
         }
 
         return GroupTable(

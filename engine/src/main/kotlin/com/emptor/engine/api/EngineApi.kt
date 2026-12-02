@@ -168,6 +168,14 @@ interface EngineApi {
     fun getGroupTable(sessionId: String): EngineResult<GroupTable> =
         EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持跨组对照")
 
+    /**
+     * 改组名：`title` 去空白后 1–24 字，超长截断；未知组报 `E_NOT_FOUND`。
+     *
+     * 改过的组标成 MANUAL，分组器重算时不会覆盖；未归类（`UNGROUPED`）不能改名。
+     */
+    fun renameGroup(sessionId: String, groupKey: String, title: String): EngineResult<List<ProductGroup>> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持改组名")
+
     // ---- 读 ----
 
     fun getSessionSummary(sessionId: String): EngineResult<SessionSummary>

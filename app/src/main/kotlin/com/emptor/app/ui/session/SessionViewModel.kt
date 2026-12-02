@@ -146,6 +146,45 @@ class SessionViewModel(
         }
     }
 
+    /**
+     * 改组名。和改归属一样先看交易是否已结束 / 正在核对；改过的组名由引擎标成 MANUAL，
+     * 重新分组不会覆盖（见引擎 `renameGroup`）。
+     */
+    fun renameGroup(id: String, groupKey: String, title: String, onSaved: () -> Unit) {
+        if (activeSession.id.value != id || groupOwner != id || mutableGroupSaving.value) return
+        val session = mutableUi.value.history.value.orEmpty().firstOrNull { it.sessionId == id }
+        if (session == null || session.endedAt != null || mutableGroups.value.status != UiStatus.READY) return
+        val name = title.trim().take(24)
+        if (name.isEmpty() || groupKey == "UNGROUPED") return
+        mutableGroupSaving.value = true
+        mutableGroupError.value = null
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    when (val status = engine.getAnalysisStatus(id)) {
+                        is EngineResult.Err -> status
+                        is EngineResult.Ok -> if (status.data.ended || status.data.phase == AnalysisPhase.PROCESSING)
+                            EngineResult.Err("E_INVALID_ACTION", "交易已结束或正在核对，请稍后再试")
+                        else engine.renameGroup(id, groupKey, name)
+                    }
+                }
+                if (activeSession.id.value != id) return@launch
+                when (result) {
+                    is EngineResult.Ok -> {
+                        groupJob?.cancel()
+                        tableJob?.cancel()
+                        mutableGroups.value = DataState(UiStatus.READY, result.data)
+                        mutableTable.value = DataState(UiStatus.EMPTY)
+                        onSaved()
+                    }
+                    is EngineResult.Err -> mutableGroupError.value = result.userFacingMessage()
+                }
+            } finally {
+                mutableGroupSaving.value = false
+            }
+        }
+    }
+
     private val mutableArchive = MutableStateFlow<DataState<List<ArchivedMaterial>>>(DataState(UiStatus.EMPTY))
     val archive = mutableArchive.asStateFlow()
     private var archiveJob: Job? = null

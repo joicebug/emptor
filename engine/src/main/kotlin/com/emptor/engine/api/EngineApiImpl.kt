@@ -221,6 +221,34 @@ class EngineApiImpl(
         groupTable.build(sessionId)
     }
 
+    override fun renameGroup(
+        sessionId: String,
+        groupKey: String,
+        title: String,
+    ): EngineResult<List<ProductGroup>> = guard {
+        requireSession(sessionId)
+        val name = title.trim().replace(Regex("\\s+"), " ").take(24)
+        if (name.isEmpty()) throw EngineFailure(ErrorCode.INVALID_ACTION, "组名不能为空")
+        if (groupKey == GroupStore.UNGROUPED) {
+            throw EngineFailure(ErrorCode.INVALID_ACTION, "未归类不支持改名")
+        }
+        val all = groups.load(sessionId)
+        if (all.none { it.groupKey == groupKey }) {
+            throw EngineFailure(ErrorCode.NOT_FOUND, "商品组不存在：$groupKey")
+        }
+        groups.save(
+            sessionId,
+            all.map {
+                if (it.groupKey == groupKey) {
+                    it.copy(title = name, source = GroupRecord.SOURCE_MANUAL)
+                } else {
+                    it
+                }
+            },
+        )
+        listGroupsOf(sessionId)
+    }
+
     /** 组表 + 统计；组名以 groups.json 为准，材料改动产生的新组没有组表时用首份材料标题补。 */
     private fun listGroupsOf(sessionId: String): List<ProductGroup> {
         val rows = materials.bySession(sessionId).filter { it.state != MaterialStore.STATE_DELETED }
@@ -238,7 +266,7 @@ class EngineApiImpl(
                 groupKey = key,
                 title = storedByKey[key]?.title?.takeIf { it.isNotBlank() }
                     ?: members.sortedBy { it.seq }.firstNotNullOfOrNull { materials.titleOf(it) }
-                    ?: "商品 ${index + 1}",
+                    ?: "待命名 ${index + 1}",
                 materialCount = members.size,
                 pendingCount = pending[key] ?: 0,
             )

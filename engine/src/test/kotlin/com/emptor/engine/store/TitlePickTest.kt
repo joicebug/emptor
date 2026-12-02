@@ -10,41 +10,67 @@ class TitlePickTest {
     private val store = MaterialStore(File(System.getProperty("java.io.tmpdir"), "title-pick-test"), { true })
 
     @Test
-    fun pageNoiseBeforeBrandDoesNotWin() {
+    fun taobaoDescWithPriceYieldsModelName() {
+        // 真机树实测：标题在 desc 里，末尾拼着价格与付款人数。
         assertEquals(
-            "联想y7000x",
-            store.pickTitle(listOf("参数规格", "机构认证", "江西南昌", "联想y7000x"), brandOnly = true),
-        )
-    }
-
-    @Test
-    fun readTreeWithoutBrandYieldsNullNotShopDistrict() {
-        assertNull(store.pickTitle(listOf("参数规格", "机构认证", "江西南昌", "2kg(含)-2.5kg(不含)"), brandOnly = true))
-    }
-
-    @Test
-    fun brandWinsOverLongerGenericText() {
-        assertEquals(
-            "Apple iPhone 17 Pro",
+            "iPhone 17",
             store.pickTitle(
-                listOf("每笔成交将为 智能焕新生·公益宝贝计划 捐赠 0.5元 ，已累计捐赠 6112 笔。", "Apple iPhone 17 Pro", "淘宝五星好店"),
-                brandOnly = true,
+                listOf(
+                    "苹果iPhone 17 256GB 国行全新原封未激活 5771.00元 6人付款",
+                    "语音搜索",
+                    "参数规格",
+                ),
             ),
         )
     }
 
     @Test
-    fun shopNameIsNoiseNotProduct() {
-        assertNull(
-            store.pickTitle(listOf("门店：Apple授权专营店-长沙洋湖店", "直播讲解", "参数规格"), brandOnly = true),
+    fun promoPrefixAndPaidCountAreCut() {
+        assertEquals(
+            "iPhone 17 Pro",
+            store.pickTitle(listOf("【下单立发/超长续航】Apple/苹果iPhone 17 Pro 手机 7858.56元 全网20万+人付款")),
         )
     }
 
     @Test
-    fun pastedTextFallsBackToLongestCleanCandidate() {
+    fun pageNoiseBeforeModelDoesNotWin() {
         assertEquals(
-            "全新未拆封游戏笔记本",
-            store.pickTitle(listOf("参数规格", "全新未拆封游戏笔记本"), brandOnly = false),
+            "联想y7000x",
+            store.pickTitle(listOf("参数规格", "机构认证", "江西南昌", "联想y7000x")),
         )
+    }
+
+    @Test
+    fun specSheetWithoutModelYieldsNull() {
+        assertNull(store.pickTitle(listOf("参数规格", "机构认证", "江西南昌", "2kg(含)-2.5kg(不含)")))
+    }
+
+    @Test
+    fun shopNameIsNoiseNotProduct() {
+        assertNull(store.pickTitle(listOf("门店：Apple授权专营店-长沙洋湖店", "直播讲解", "参数规格")))
+    }
+
+    @Test
+    fun pastedTextFallsBackToLongestCleanCandidate() {
+        assertEquals("全新未拆封游戏笔记本", store.pickTitle(listOf("参数规格", "全新未拆封游戏笔记本")))
+    }
+
+    @Test
+    fun promoBannersAreNoiseNotProducts() {
+        assertNull(
+            store.pickTitle(
+                listOf("超级立减1%省", "120Hz高刷", "4号晚8开卖", "物流速度4.9高平均11小时发货", "识别到最新相册图"),
+            ),
+        )
+    }
+
+    @Test
+    fun lowercaseModelBecomesCanonical() {
+        assertEquals("iPhone 17 Pro", store.pickTitle(listOf("iphone17pro 超级爆款")))
+    }
+
+    @Test
+    fun appleAliasBecomesIphone() {
+        assertEquals("iPhone 17", store.pickTitle(listOf("苹果17 512gb 国行")))
     }
 }

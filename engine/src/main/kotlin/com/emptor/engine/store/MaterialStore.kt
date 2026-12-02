@@ -364,8 +364,10 @@ class MaterialStore(
     }
 
     /**
-     * 材料标题（尽力而为，生成组名用）：文字取非空行，读屏树取所有 text。
-     * 先剔掉「参数规格 / 机构认证 / 江西南昌」这类页面噪声，再优先品牌名、否则取最长候选。
+     * 材料标题（尽力而为，生成组名用）：文字取非空行，读屏树取 text 与 desc 两个字段。
+     *
+     * 淘宝把商品名放在 `desc` 里（`text` 是空的），而且是「商品名 + 价格 + N人付款」拼成的一长串，
+     * 所以先 [cleanTitle] 切干净，再优先归一成「品牌 + 型号 + 容量」，匹配不到才退到最长候选。
      * 读不到返回 null，不编。
      */
     fun titleOf(material: Material): String? {
@@ -377,22 +379,72 @@ class MaterialStore(
             }.getOrNull().orEmpty()
             KIND_A11Y_TREE -> runCatching {
                 A11Y_TEXT.findAll(File(materialsDir, material.rawPath).readText())
-                    .map { it.groupValues[1].trim() }.toList()
+                    .map { it.groupValues[1] }.toList()
             }.getOrNull().orEmpty()
             else -> emptyList()
         }
-        return pickTitle(raw, brandOnly = material.sourceKind == KIND_A11Y_TREE)
+        return pickTitle(raw)
     }
 
-    /** 从一堆页面文本里挑组名：先剔噪声，再优先品牌名，否则取最长候选。 */
-    internal fun pickTitle(texts: List<String>, brandOnly: Boolean = false): String? {
-        val candidates = texts.filter { it.length in 4..40 }
+    /**
+     * 从一堆页面文本里挑组名：清洗 → 剔噪声 → 打分 → 归一。
+     *
+     * 2026-12-03 之前对读屏树是「不命中品牌词就返回 null」，淘宝那种「苹果iPhone 17 …5771.00元 6人付款」
+     * 既超 40 字、又整串带价格，于是一路 null，组名全空、界面上全叫「商品」。
+     */
+    internal fun pickTitle(texts: List<String>): String? {
+        val candidates = texts.asSequence()
+            .map { cleanTitle(it) }
+            .filter { it.length in 4..40 }
             .filterNot { text -> TITLE_NOISE.any { text.contains(it) } }
+            .filterNot { text -> SPEC_FIELD.containsMatchIn(text) }
+            .filterNot { text -> DECORATED.matches(text) }
+            .filterNot { text -> EVAL_SUMMARY.matches(text) }
             .filterNot { text -> text.all { c -> c.isDigit() || c in ".-()% " } }
             .filterNot { text -> text.contains('¥') || text.contains('￥') }
             .distinct()
-        candidates.firstOrNull { text -> TITLE_BRANDS.any { text.contains(it) } }?.let { return it }
-        return if (brandOnly) null else candidates.maxByOrNull { it.length }
+            .toList()
+        if (candidates.isEmpty()) return null
+        val best = candidates.maxByOrNull { scoreTitle(it) } ?: return null
+        if (scoreTitle(best) < MIN_TITLE_SCORE) return null
+        val model = normalizeTitle(best) ?: return best.take(24)
+        // 短标题本身已经够干净（如「联想 R7000 2024 拯救者」），收窄成型号反而丢掉年份与系列；
+        // 但带「Apple/苹果…手机」这类品牌前缀与泛词的串，还是裁到型号更好认。
+        val keepWhole = best.length <= 24 && !GENERIC_WORD.containsMatchIn(best) && model.length < best.length
+        return (if (keepWhole) best else model).take(24)
+    }
+
+    /** 去掉促前缀、价格、付款人数、markup 与多余空白：`【下单立发】苹果iPhone 17 …5771.00元 6人付款` → `苹果iPhone 17 …`。 */
+    internal fun cleanTitle(raw: String): String {
+        var text = raw.replace("\\/", "/").replace(MARKUP, "")
+        text = text.replace(PROMO_PREFIX, "")
+        text = text.split(PRICE_CUT).first()
+        text = text.replace(PAID_CUT, "")
+        text = text.replace(PROMO_SUFFIX, "")
+        text = APPLE_ALIAS.replace(text) { "iPhone " + it.groupValues[1] }
+        text = text.replace(WHITESPACE, " ")
+        return text.trim().trim(' ', '·', '，', ',', '、', '/', '-', '—', '|')
+    }
+
+    /** 品牌 + 型号 + 容量：`苹果iPhone 17 Pro Max 256GB …` → `iPhone 17 Pro Max`。匹配不到返回 null。 */
+    internal fun normalizeTitle(text: String): String? {
+        val hit = MODEL_PATTERNS.firstNotNullOfOrNull { it.find(text) } ?: return null
+        var out = hit.value.replace(WHITESPACE, " ")
+        out = out.replace(MODEL_SPACE) { canonicalBrand(it.groupValues[1]) + " " + it.groupValues[2] }
+        out = out.replace(MODEL_TAIL_CASE) { " " + it.value.lowercase().replaceFirstChar { c -> c.uppercase() } }
+        out = out.replace(WHITESPACE, " ")
+        return out.trim().take(24)
+    }
+
+    /** 越像「品牌 + 型号」分越高；逗号堆砌的可选项（`款式1,可选`）扣分。 */
+    internal fun scoreTitle(text: String): Int {
+        var score = 0
+        if (normalizeTitle(text) != null) score += 10
+        if (text.any { it.isDigit() }) score += 4
+        if (text.length in 6..24) score += 4
+        if (text.count { it.isLetter() && it.code < 128 } >= 3) score += 1
+        if (text.any { it == '，' || it == ',' }) score -= 3
+        return score
     }
 
     /**
@@ -681,24 +733,100 @@ class MaterialStore(
         const val KIND_TEXT = "TEXT"
         const val KIND_A11Y_TREE = "A11Y_TREE"
 
-        /** 读屏树里所有像标题的文本（2–40 字，允许 JSON 转义）。 */
-        private val A11Y_TEXT = Regex("\"text\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.){2,40})\"")
+        /**
+         * 读屏树里像标题的文本：`text` 与 `desc` 两个字段都要。
+         *
+         * 淘宝的列表项与详情页标题放在 `desc` 里、`text` 是空的（2026-12-03 真机树实测），
+         * 只抓 `text` 会让整棵树一个字都取不到。上限放到 80：desc 是「标题 + 价格 + 人数」整串，
+         * 先抓全再由 [cleanTitle] 切。
+         */
+        private val A11Y_TEXT = Regex("\"(?:text|desc)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.){2,80})\"")
         private val A11Y_VID = Regex("\"vid\"\\s*:\\s*\"([^\"]+)\"")
 
         /** 页面框架噪声：出现在商品名位置、但不是商品名。 */
         private val TITLE_NOISE = listOf(
+            // 电商页面框架
             "参数", "规格", "机构", "认证", "直播", "讲解", "评价", "问大家", "客服",
             "宝贝", "详情", "推荐", "搜索", "收藏", "购物车", "立即购买", "店铺",
             "资质", "证号", "公益", "捐赠", "五星", "星星", "包邮", "已售", "热卖",
             "排行", "优惠", "领券", "加入购物车", "门店", "专营店", "旗舰店", "专卖店", "官方旗舰",
+            // 读屏树里混进来的界面文字与规格值（2026-12-03 45 份真机树实测）
+            "按钮", "可选", "更多", "返回", "问:", "答:", "券", "加购", "全网热销",
+            "刷新率", "电池容量", "操作系统", "芯片:", "CPU", "内存", "外观",
+            "添加图片", "没有更多内容", "kg", "cm)", "mAh", "(含)", "不含",
+            // 促销条 / 悬浮条（2026-12-03 真机会话里独立成组的噪声）
+            "超级立减", "立减", "开卖", "高刷", "相册", "物流", "发货", "秒杀", "补贴",
+            "红包", "预售", "直降", "满减", "免息", "分期", "优惠券", "抢购", "识别到",
+            "至高", "便捷", "搜此图", "可一键", "使用体验", "手感", "外观好看", "性价比",
+            "超视网膜", "XDR", "服务保障", "服务体验", "续航", "快充", "像素", "屏幕",
+            "接口", "退货宝", "价保", "无理由", "正品保障", "已选中", "单品购买", "进口税", "含税",
         )
 
-        /** 品牌词：命中则优先当作商品名，比「最长文本」稳。 */
-        private val TITLE_BRANDS = listOf(
-            "联想", "ThinkPad", "拯救者", "小新", "华为", "荣耀", "小米", "Redmi",
-            "Apple", "iPhone", "MacBook", "戴尔", "华硕", "惠普", "ROG", "天选",
-            "机械革命", "雷神", "神舟", "微星", "外星人", "OPPO", "vivo", "一加", "三星",
+        /** 评价摘要条：`使用体验很好 14`、`性价比高 12`，中文短语 + 小数字。 */
+        private val EVAL_SUMMARY = Regex("^[\\u4e00-\\u9fa5]{2,10}\\s+\\d{1,3}$")
+
+        /** 「属性:值」形态的规格字段，不是商品名。 */
+        private val SPEC_FIELD = Regex("^[^:：]{1,8}[:：]")
+
+        /** 被引号包住的短句（`“双卡双待”`）是卖点标签，不是商品名。 */
+        private val DECORATED = Regex("^[\"“'「][^\"”'」]{1,20}[\"”'」]$")
+
+        /** 促销前缀：`【下单立发】`、`[限时]`。 */
+        private val PROMO_PREFIX = Regex("^\\s*(【[^】]*】|\\[[^\\]]*\\])\\s*")
+
+        /** 促销尾巴：`iphone17pro 超级爆款` → `iphone17pro`。 */
+        private val PROMO_SUFFIX = Regex("\\s*(超级爆款|爆款|热卖|限时直降|直降|补贴价)$")
+
+        /** 「苹果17」在手机语境里就是 iPhone 17，先换成型号再归一。 */
+        private val APPLE_ALIAS = Regex("(?:苹果|apple)\\s*(\\d{1,2})(?=\\s|$|[^0-9])", RegexOption.IGNORE_CASE)
+
+        /** 价格起点：`5771.00元`、`¥5228`。 */
+        private val PRICE_CUT = Regex("[¥￥]\\s*\\d|\\d[\\d,.]*\\s*元")
+
+        /** 付款/加购人数：`6人付款`、`500+人付款`、`20万+人付款`。 */
+        private val PAID_CUT = Regex("\\d+(?:\\.\\d+)?万?\\+?\\s*人(付款|加购|收藏|想要)")
+
+        /** 品牌前缀 / 泛词：命中时标题收窄成型号（`Apple/苹果iPhone 17 Pro 手机` → `iPhone 17 Pro`）。 */
+        private val GENERIC_WORD = Regex("(手机|正品|官方|旗舰|包邮|全新|现货|出厂|国行|原封|未激活|拆封|联保|速发|港版|美版|顺丰)")
+
+        private val MARKUP = Regex("</?[a-zA-Z]+>")
+        private val WHITESPACE = Regex("\\s+")
+
+        /** 型号紧跟数字时补一个空格：`iPhone17` → `iPhone 17`；大小写也一并规范。 */
+        private val MODEL_SPACE = Regex("(iPhone|Redmi|Galaxy|Mate|nova|Pura)(\\d)", RegexOption.IGNORE_CASE)
+
+        /** 型号后缀大小写：`17pro` → `17Pro`。 */
+        private val MODEL_TAIL_CASE = Regex("(?<=\\d)(pro|max|plus|air|ultra|rs)\\b", RegexOption.IGNORE_CASE)
+
+        private fun canonicalBrand(name: String): String = when (name.lowercase()) {
+            "iphone" -> "iPhone"
+            "redmi" -> "Redmi"
+            "galaxy" -> "Galaxy"
+            "mate" -> "Mate"
+            "nova" -> "nova"
+            "pura" -> "Pura"
+            else -> name
+        }
+
+        /**
+         * 品牌 + 型号模式，按顺序匹配，命中即作为组名。
+         * 只列有稳定「型号」写法的品类；不在表里的（如罗技 MX Master）退到最长候选。
+         */
+        private val MODEL_PATTERNS = listOf(
+            Regex("iPhone\\s*\\d{1,2}\\s*(?:Pro\\s*Max|Pro|Plus|Air|mini|e)?", RegexOption.IGNORE_CASE),
+            Regex("Mate\\s*\\d{1,2}\\s*(?:Pro\\s*Max|Pro|RS|Ultra)?", RegexOption.IGNORE_CASE),
+            Regex("nova\\s*\\d{1,2}\\s*(?:Pro|Ultra)?", RegexOption.IGNORE_CASE),
+            Regex("Pura\\s*\\d{1,2}\\s*(?:Pro|Ultra)?", RegexOption.IGNORE_CASE),
+            Regex("Redmi\\s*[A-Z]?\\d{1,2}[A-Za-z]?", RegexOption.IGNORE_CASE),
+            Regex("(?:小米|华为|荣耀|OPPO|vivo|iQOO|三星|一加|真我|努比亚)\\s*[A-Z]{0,4}\\d{1,3}[A-Za-z]{0,6}", RegexOption.IGNORE_CASE),
+            Regex("Galaxy\\s*[A-Z]\\d{1,2}", RegexOption.IGNORE_CASE),
+            Regex("(?:拯救者|天选|ROG|外星人)\\s*[A-Z]?\\d{1,2}\\s*[A-Za-z]?", RegexOption.IGNORE_CASE),
+            Regex("(?:联想|ThinkPad)\\s*[A-Za-z]?\\d{3,4}[A-Za-z]?", RegexOption.IGNORE_CASE),
+            Regex("MacBook\\s*(?:Air|Pro)?\\s*(?:M\\d)?", RegexOption.IGNORE_CASE),
         )
+
+        /** 低于这个分不认：纯中文、无型号、长度又不够的短句（`江西南昌`）当噪声。 */
+        private const val MIN_TITLE_SCORE = 4
 
         const val STATE_STAGING = "STAGING"
         const val STATE_PROMOTED = "PROMOTED"

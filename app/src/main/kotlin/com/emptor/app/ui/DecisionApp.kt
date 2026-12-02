@@ -249,6 +249,7 @@ fun DecisionApp(
                                         onRetry=reloadProducts, onRecheck=materials::analyzePending,
                                         notice=materialUi.submission?.message ?: materialUi.recoveryNotice,
                                         analysisPhase=decisionUi.analysis.value?.phase,
+                                        onRename={name -> sessions.renameGroup(page.sessionId,page.groupKey,name){ reloadProducts() }},
                                     )
                                 }
                             }

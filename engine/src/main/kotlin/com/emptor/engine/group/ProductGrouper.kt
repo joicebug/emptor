@@ -63,6 +63,9 @@ class ProductGrouper(
                         createdAt = row.capturedAt,
                         source = GroupRecord.SOURCE_MANUAL,
                     )
+                } else if (!title.isNullOrBlank()) {
+                    val record = known.getValue(manualKey)
+                    if (record.title.isBlank()) known[manualKey] = record.copy(title = title.take(24))
                 }
                 assignments[row.materialId] = manualKey
                 prev = row
@@ -77,6 +80,14 @@ class ProductGrouper(
 
             if (continues(prev, current, row, anchors, titles)) {
                 assignments[row.materialId] = current
+                // 组名先到先得：老组名空着就把这一页读到的补上（已有名字不覆盖，用户改过的也不会丢）。
+                val key = current
+                if (key != null && !title.isNullOrBlank()) {
+                    val record = known[key]
+                    if (record != null && record.title.isBlank()) {
+                        known[key] = record.copy(title = title.take(24))
+                    }
+                }
             } else if (title.isNullOrBlank() && anchor.isEmpty()) {
                 // 没有标题、也没有页面骨架（文字/图片）：分不出商品，进未归类。
                 current = null
@@ -93,6 +104,23 @@ class ProductGrouper(
                 assignments[row.materialId] = key
             }
             prev = row
+        }
+
+        // AUTO 组名每次重算都跟着新算法走：老版本可能把「超级立减1%省」这类促销条当成了组名，
+        // 只做「空名才补」的话这些错名会一直留着。用户手改过的组（SOURCE_MANUAL）不动。
+        val autoTitles = HashMap<String, String>()
+        for (row in rows) {
+            val key = assignments[row.materialId] ?: continue
+            val fresh = titles[row.materialId]
+            if (!fresh.isNullOrBlank() && !autoTitles.containsKey(key)) autoTitles[key] = fresh.take(24)
+        }
+        known.replaceAll { _, record ->
+            if (record.source == GroupRecord.SOURCE_AUTO) {
+                val fresh = autoTitles[record.groupKey]
+                if (!fresh.isNullOrBlank()) record.copy(title = fresh) else record
+            } else {
+                record
+            }
         }
 
         val changed = materials.setProductGroups(sessionId, assignments, SOURCE_AUTO)
