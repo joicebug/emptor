@@ -71,9 +71,19 @@ class CaptureService : AccessibilityService() {
     suspend fun captureOnce(sourceApp: String, stillActive: () -> Boolean): CapturedScreen =
         singleCapture.capture(sourceApp, stillActive)
 
+    override fun onCreate() {
+        super.onCreate()
+        live = this
+        android.util.Log.w("EmptorCap", "service onCreate live=$live")
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
+        // MIUI can bind the service before the Application is created; keep a
+        // process-wide handle so the UI still finds it after onCreate.
+        live = this
         host?.captureService = this
+        android.util.Log.w("EmptorCap", "service connected host=${host != null}")
         stop(null)
         if (!receiverRegistered) {
             ContextCompat.registerReceiver(
@@ -392,6 +402,7 @@ class CaptureService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        android.util.Log.w("EmptorCap", "service onDestroy")
         disconnect()
         // Drain obsolete callbacks so their hardware buffers are still released.
         worker.shutdown()
@@ -399,7 +410,9 @@ class CaptureService : AccessibilityService() {
     }
 
     private fun disconnect() {
+        android.util.Log.w("EmptorCap", "disconnect called, live=$live")
         singleCapture.cancel()
+        if (live === this) live = null
         host?.let { owner ->
             if (owner.captureService === this) {
                 stop("无障碍服务已断开，读屏已停止")
@@ -413,6 +426,10 @@ class CaptureService : AccessibilityService() {
     }
 
     companion object {
+        /** Process-wide handle; survives the case where the service binds before Application.onCreate. */
+        @Volatile
+        var live: CaptureService? = null
+
         internal const val EXTRA_TOKEN = "com.emptor.collect.READ_TOKEN"
         private const val CHANNEL = "capture-session"
         private const val NOTIFICATION_ID = 1

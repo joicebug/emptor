@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.emptor.app.EmptorApplication
+import com.emptor.collect.service.CaptureService
 import com.emptor.app.ui.components.BackRow
 import com.emptor.app.ui.components.CalmMeta
 import com.emptor.app.ui.components.CalmNote
@@ -87,6 +88,10 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
             "选择应用 → 浏览页面 → 返回保存。读不到页面结构时可收集截图。",
         )
 
+        val hasService = app.captureService != null || CaptureService.live != null
+        androidx.compose.runtime.LaunchedEffect(hasService) {
+            android.util.Log.w("EmptorCap", "screen hasService=$hasService app=${app.captureService} live=${CaptureService.live}")
+        }
         if (!capture.reading) {
             if (capture.pages.isNotEmpty()) {
                 CalmNote(
@@ -101,7 +106,7 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
                 )
                 CalmSection("继续读取")
             }
-            if (app.captureService == null) EditAction("开启系统无障碍权限", {
+            if (!hasService) EditAction("开启系统无障碍权限", {
                 context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }, Modifier.fillMaxWidth())
             CalmSection("选择要读取的应用")
@@ -142,7 +147,7 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
                         if (on) sessionId?.let { capture.bind(it) }
                         app.setAutoRead(on)
                     },
-                    enabled = sessionId != null && app.captureService != null && !capture.busy,
+                    enabled = sessionId != null && !capture.busy,
                 )
             }
             EditAction("开始监听", {
@@ -150,7 +155,7 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
                 if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                     notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                 else capture.start(id, target.trim())
-            }, Modifier.fillMaxWidth(), enabled = sessionId != null && app.captureService != null && !capture.busy && target.isNotBlank())
+            }, Modifier.fillMaxWidth(), enabled = sessionId != null && !capture.busy && target.isNotBlank())
             CalmMeta("监听只在本次会话内有效；灭屏、切换交易或 10 分钟无操作即停止。")
         } else {
             if (capture.frame != null) FramePreview("来源：读屏抓取 · 页面结构", capture.frame?.summary)

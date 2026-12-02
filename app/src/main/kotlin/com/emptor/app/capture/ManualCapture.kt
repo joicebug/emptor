@@ -10,6 +10,7 @@ import com.emptor.collect.capture.SystemScreenshot
 import com.emptor.collect.capture.SystemScreenshotObserver
 import com.emptor.collect.service.AutoTarget
 import com.emptor.collect.service.CaptureFrame
+import com.emptor.collect.service.CaptureService
 import com.emptor.collect.service.ScreenCaptureService
 import com.emptor.collect.service.isExternalAppPackage
 import com.emptor.engine.api.EngineResult
@@ -81,33 +82,50 @@ class ManualCapture(private val app: EmptorApplication) {
     fun start(id: String, pkg: String) {
         if (reading || busy) return
         bind(id)
-        val service = app.captureService
-        if (service == null) { notice = "请先在无障碍设置启用正式版读屏"; return }
-        if (!service.canNotify()) { notice = "请允许采集通知，才能开启读屏"; return }
-        if (!isExternalAppPackage(pkg, app.packageName) || pkg == "com.android.systemui" || pkg == "android") {
-            notice = "请选择有效的目标应用"; return
-        }
         busy = true
         val attempt = ++generation
         scope.launch {
+            // 切换页面时系统可能重建无障碍服务；等它回来再开，不要立即失败。
+            var svc = app.captureService ?: CaptureService.live
+            var waited = 0
+            while (svc == null && waited < 2500) {
+                kotlinx.coroutines.delay(150)
+                waited += 150
+                svc = app.captureService ?: CaptureService.live
+            }
+            if (svc == null) {
+                notice = "读屏服务还没有连上：到系统设置的无障碍里把「交易有据」关掉再打开，然后回来重试。"
+                busy = false
+                return@launch
+            }
+            if (!svc.canNotify()) {
+                notice = "请允许采集通知，才能开启读屏"
+                busy = false
+                return@launch
+            }
+            if (!isExternalAppPackage(pkg, app.packageName) || pkg == "com.android.systemui" || pkg == "android") {
+                notice = "请选择有效的目标应用"
+                busy = false
+                return@launch
+            }
             try {
                 val result = setReadFlag(id, true)
-                if (sessionId != id || generation != attempt || app.captureService !== service) {
+                if (sessionId != id || generation != attempt || (app.captureService ?: CaptureService.live) !== svc) {
                     if (result is EngineResult.Ok) setReadFlag(id, false)
                     return@launch
                 }
                 if (result !is EngineResult.Ok) { notice = "无法开启当前会话的读屏"; return@launch }
                 window = gate.start(id)
-                target = pkg
+                this@ManualCapture.target = pkg
                 frame = null
                 pages = emptyList()
                 persisted.clear()
                 savedPages = 0
-                service.begin(pkg)
+                svc.begin(pkg)
                 reading = true
                 notice = "请切换到目标应用，浏览要采集的页面，再返回这里预览。"
             } catch (_: Exception) {
-                if (service.isReading) service.stop("读屏启动失败，请检查系统权限")
+                if (svc.isReading) svc.stop("读屏启动失败，请检查系统权限")
                 else onStopped("读屏启动失败，请检查系统权限")
                 setReadFlag(id, false)
             } finally { busy = false }
@@ -144,7 +162,7 @@ class ManualCapture(private val app: EmptorApplication) {
     }
 
     fun stop() {
-        if (app.captureService?.isReading == true) app.captureService?.stop()
+        if ((app.captureService ?: CaptureService.live)?.isReading == true) (app.captureService ?: CaptureService.live)?.stop()
         else onStopped(null)
     }
 
@@ -250,7 +268,7 @@ class ManualCapture(private val app: EmptorApplication) {
             val observer = SystemScreenshotObserver(app.contentResolver)
             while (isActive && watching) {
                 val shot = observer.awaitNext() ?: break
-                if (!reading || sessionId != id || app.captureService?.isReading != true) break
+                if (!reading || sessionId != id || (app.captureService ?: CaptureService.live)?.isReading != true) break
                 shots = shots + shot
                 notice = "已收到 ${shots.size} 张，继续截或回来提交。"
             }

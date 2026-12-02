@@ -35,6 +35,9 @@ class EmptorApplication : Application(), CaptureServiceHost {
     override fun onCreate() {
         super.onCreate()
         autoCapture = AutoReadPrefs.load(this)
+        // The accessibility service may have bound before this Application existed.
+        CaptureService.live?.let { captureService = it }
+        android.util.Log.w("EmptorCap", "app onCreate live=${CaptureService.live}")
     }
 
     /** 用户显式打开/关闭「自动读取」；别的组件只读 autoCapture。 */
