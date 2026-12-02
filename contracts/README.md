@@ -213,4 +213,6 @@
 
 **组名的口径（2026-12-03 补）**：`ProductGroup.title` / `GroupTable.titles` 是**展示用字符串**，由 engine 每次重算时从材料原文现算，**不落盘成独立契约字段、不参与校验**；`MaterialInfo.title` 同理。新增的 `EngineApi.renameGroup(sessionId, groupKey, title)` 只改 `groups.json` 里该组的 `title` 与 `source=MANUAL`，不改任何 schema，故 `schema_version` 不动。空标题时 A 显示「待命名 N」，不是「商品」。
 
+**模型判组的结果也不是契约（2026-12-03 补）**：模型返回的 `{"groups":[{"title","material_ids"}],"ungrouped":[]}` 只在 D 内部流转，由 `engine/.../group/GroupingOutput` 解析校验后直接写 `index.json` 的 `product_key`；它没有 schema 文件、不进 `contracts/schemas/`，因此不升 `schema_version`。对外可见的仍然只有 `ProductGroup` / `GroupTable` 这两个已有结构。
+
 落地硬要求：**旧数据必须照跑**（没有 `product_key` 就按 `UNGROUPED` 处理，不报错）；`check_contracts.py` 要对新字段做缺失与越界两类检查；`schema_version` 的 `const "1.0"` 改成 `enum ["1.0","1.1"]`，新旧双方都能读；按 §8 当天通知 B / C / D / A。
