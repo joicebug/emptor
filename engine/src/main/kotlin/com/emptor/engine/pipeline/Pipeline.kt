@@ -2,7 +2,7 @@ package com.emptor.engine.pipeline
 
 import com.emptor.engine.analyze.AnalysisService
 import com.emptor.engine.compare.CompareService
-import com.emptor.engine.group.ProductGrouper
+import com.emptor.engine.group.MaterialGrouper
 import com.emptor.engine.store.EngineFailure
 import com.emptor.engine.store.Material
 import com.emptor.engine.verify.VerifyService
@@ -48,7 +48,12 @@ data class PipelineReport(
 }
 
 /**
- * 六步串成一条链：**落盘之后**依次跑 ② 建 View、③ 出点、④ 查证、⑤ 减法。
+ * 六步串成一条链：**落盘之后**依次跑 ② 建 View、③ 出点、④ 查证、⑤ 减法、⑥ 归组。
+ *
+ * 归组为什么放到最后（2026-12-03 用户要求）：
+ * 组名与「哪几页是同一个商品」本质上是看内容得出的结论，先分组再核对等于让模型在没看过页面的
+ * 情况下判组，只能靠页面骨架硬猜。现在 ②③ 让模型逐份看完，⑥ 再让它按内容判组；
+ * 没配模型时 ②③ 跳过，⑥ 退回 [ProductGrouper] 的纯规则，链路照样能跑完。
  *
  * 设计上有意让每一步都可缺省（[analysis]/[verify]/[compare] 给 null 就跳过）：
  * 本机没配模型 key 时只跑到 ② 也能用；A 拿到真接口后不需要改调用方式。
@@ -64,21 +69,14 @@ class Pipeline(
     private val analysis: AnalysisService? = null,
     private val verify: VerifyService? = null,
     private val compare: CompareService? = null,
-    /** 落盘后先归组；null 时不动归属（老测试与不关心分组的场景）。 */
-    private val grouper: ProductGrouper? = null,
+    /** 归组主路径（配了模型是 [com.emptor.engine.group.AiGrouper]）；null 时只跑 [fallbackGrouper]。 */
+    private val grouper: MaterialGrouper? = null,
+    /** 主路径失败时的退路：AI 归组挂了退回纯规则，别让整场会话没有组。 */
+    private val fallbackGrouper: MaterialGrouper? = null,
 ) {
 
     suspend fun run(sessionId: String, jobId: String, materialIds: List<String>? = null): PipelineReport {
-        // 落盘后先归组：④ 的跨组过滤与跨组表都靠 product_key。
-        // 归组失败不静默——进 failures，job 会被标 FAILED。
         val failures = ArrayList<String>()
-        if (grouper != null) {
-            try {
-                grouper.assign(sessionId)
-            } catch (e: Exception) {
-                failures += "group: ${e.message}"
-            }
-        }
         val targets = materialsOf(sessionId).filter { materialIds == null || it.materialId in materialIds }
         val skipped = ArrayList<String>()
         // 同一份材料可能在 ② 和 ④ 各被跳过一次（没建出 View、于是也没出点）；合成一行，别让 A 看见同一个 id 两遍
@@ -123,6 +121,14 @@ class Pipeline(
             }
         }
 
+        // ④ 之前先做一次**过渡分组**：只用纯规则（不调模型、本地算）把还没归属的材料补上，
+// 好让 ④ 的跨组硬过滤有 `product_key` 可用——首次运行全是未归类时它拦不住任何跨商品比较。
+// 它不决定最终分组，⑥ 的 AI 分组会整轮覆盖。
+        val warm = fallbackGrouper
+        if (grouper != null && warm != null) {
+            runCatching { warm.reassign(sessionId) }
+        }
+
         // ④ 查证（可选）
         // 覆盖范围是「本会话所有已经出过点的材料」，不是只有本批（P33）：④ 的 save 会整轮替换
         // ACTIVE 结论，若只看本批，用户补第二份料时第一份算出的矛盾会被静默清空。
@@ -164,6 +170,30 @@ class Pipeline(
         }
         if (compare != null && findings == 0 && verifiedComplete) {
             compare.resolveEmptyRound(sessionId)
+        }
+
+        // ⑥ 归组（可选；2026-12-03 起挪到 ②③④⑤ 之后）。
+        // 主路径挂了先记 failure，再退回纯规则——分组失败不该让用户看到「没有商品」。
+        val primary = grouper
+        if (primary != null) {
+            try {
+                primary.reassign(sessionId)
+            } catch (e: Exception) {
+                failures += "group: ${e.message}"
+                if (fallbackGrouper != null) {
+                    try {
+                        fallbackGrouper.reassign(sessionId)
+                    } catch (inner: Exception) {
+                        failures += "group-fallback: ${inner.message}"
+                    }
+                }
+            }
+        } else if (fallbackGrouper != null) {
+            try {
+                fallbackGrouper.reassign(sessionId)
+            } catch (e: Exception) {
+                failures += "group: ${e.message}"
+            }
         }
 
         val report = PipelineReport(

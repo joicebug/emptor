@@ -32,7 +32,10 @@ data class GroupAssignment(
 class ProductGrouper(
     private val materials: MaterialStore,
     private val groups: GroupStore,
-) {
+) : MaterialGrouper {
+
+    /** 规则分组也可以当 [MaterialGrouper] 用：没有模型时它就是唯一的实现。 */
+    override suspend fun reassign(sessionId: String): GroupAssignment = assign(sessionId)
 
     fun assign(sessionId: String): GroupAssignment {
         val rows = materials.bySession(sessionId)
@@ -125,6 +128,68 @@ class ProductGrouper(
 
         val changed = materials.setProductGroups(sessionId, assignments, SOURCE_AUTO)
         // 重算后没有材料引用的 AUTO 组要清掉；MANUAL 组即使暂时没材料也留着（用户手动建的）。
+        val used = assignments.values.filterNotNull().toSet()
+        known.entries.removeAll { it.value.groupKey !in used && it.value.source == GroupRecord.SOURCE_AUTO }
+        val ordered = known.values.sortedBy { it.groupKey }
+        groups.save(sessionId, ordered)
+        return GroupAssignment(
+            groups = ordered,
+            materialGroups = assignments.filterValues { it != null }.mapValues { it.value!! },
+            ungrouped = assignments.values.count { it == null },
+            changed = changed,
+        )
+    }
+
+    /**
+     * 按模型给出的方案落盘（2026-12-03 起的分组主路径）。
+     *
+     * 模型只决定「哪几份是同一个商品、这一组叫什么」；下面这些都由代码兜住：
+     * - 用户手动改过归属的材料不参与，原样保留；
+     * - 组 key 优先沿用组内材料已有的 AUTO key，重算时 key 稳定，界面上的组不会来回跳；
+     * - 组名取模型给的，为空时用组内首份材料抽到的标题，再空就留空（界面显示「待命名 N」）；
+     * - 编造的材料号在 [GroupingOutput] 解析阶段就丢了，这里拿到的 id 一定存在；
+     * - 没被模型提到的材料保持原归属（分批送模型时，超出上限的那批不受影响）。
+     */
+    fun applyPlan(sessionId: String, plan: GroupingPlan): GroupAssignment {
+        val rows = materials.bySession(sessionId)
+            .filter { it.state != MaterialStore.STATE_DELETED }
+            .sortedBy { it.seq }
+        val byId = rows.associateBy { it.materialId }
+        val known = groups.load(sessionId).associateBy { it.groupKey }.toMutableMap()
+        val assignments = LinkedHashMap<String, String?>()
+        rows.forEach { assignments[it.materialId] = it.productKey }
+
+        val taken = HashSet<String>()
+        for (planned in plan.groups) {
+            val members = planned.materialIds.filter { id ->
+                val row = byId[id] ?: return@filter false
+                row.productKeySource != SOURCE_MANUAL
+            }
+            if (members.isEmpty()) continue
+            // 同一个旧组被模型拆成两组时，key 不能用两次，后一组另起。
+            val reuse = members.mapNotNull { id ->
+                val row = byId.getValue(id)
+                if (row.productKeySource == SOURCE_AUTO) row.productKey else null
+            }.filter { it !in taken }
+            val key = reuse.minOrNull() ?: groups.nextKey(known.values)
+            taken += key
+            val fallbackTitle = members.firstNotNullOfOrNull { id ->
+                byId[id]?.let { materials.titleOf(it) }?.takeIf { it.isNotBlank() }?.take(24)
+            }.orEmpty()
+            known[key] = GroupRecord(
+                groupKey = key,
+                title = planned.title.ifBlank { fallbackTitle },
+                createdAt = known[key]?.createdAt ?: byId.getValue(members.first()).capturedAt,
+                source = GroupRecord.SOURCE_AUTO,
+            )
+            members.forEach { assignments[it] = key }
+        }
+        for (id in plan.ungrouped) {
+            val row = byId[id] ?: continue
+            if (row.productKeySource != SOURCE_MANUAL) assignments[id] = null
+        }
+
+        val changed = materials.setProductGroups(sessionId, assignments, SOURCE_AUTO)
         val used = assignments.values.filterNotNull().toSet()
         known.entries.removeAll { it.value.groupKey !in used && it.value.source == GroupRecord.SOURCE_AUTO }
         val ordered = known.values.sortedBy { it.groupKey }

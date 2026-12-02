@@ -19,6 +19,17 @@ class PromptRepository(private val source: TextSource) {
 
     fun confirmPoints(): String = load(CONFIRM_POINTS)
 
+    /**
+     * 归组提示词（2026-12-03 起）。
+     *
+     * 与上面三份不同：这份**允许缺失**。分组是「用户先看到结果」的必经一步，
+     * 不能因为 B 还没交 `prompts/grouping.md` 就把整条流程报 `提示词缺失` 卡住，
+     * 缺了就用 [com.emptor.engine.group.GroupingPrompt.DEFAULT] 兜底，B 补上文件后自动改读文件。
+     */
+    fun grouping(): String = cache.getOrPut(GROUPING) {
+        source.read(GROUPING) ?: com.emptor.engine.group.GroupingPrompt.DEFAULT
+    }
+
     private fun load(name: String): String = cache.getOrPut(name) {
         source.read(name) ?: throw EngineFailure(
             ErrorCode.NOT_FOUND,
@@ -30,6 +41,7 @@ class PromptRepository(private val source: TextSource) {
         const val EXTRACT = "extract.md"
         const val VERIFY = "verify.md"
         const val CONFIRM_POINTS = "confirm_points.md"
+        const val GROUPING = "grouping.md"
     }
 }
 

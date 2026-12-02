@@ -73,7 +73,7 @@ internal fun createProductionEngine(context: Context): EngineApi {
     // 两者都只做「单条材料的小改写」，且都在同一个会话锁里串行，不会互相踩索引。
     val sessions = SessionStore(root)
     val materials = MaterialStore(root, sessions::exists)
-    // 落盘后把材料归到商品：④ 的跨组过滤与跨组表都靠 product_key。
+    // 落盘后把材料归到商品：⑥ 的最终归属由模型判（AiGrouper），没配模型或模型挂了退回这里。
     val grouper = com.emptor.engine.group.ProductGrouper(
         materials = materials,
         groups = com.emptor.engine.group.GroupStore(root),
@@ -118,7 +118,24 @@ internal fun createProductionEngine(context: Context): EngineApi {
                     fetcher = HttpPageFetcher(allowlist), masker = masker,
                 )
                 val compare = CompareService(root, client, prompts, ConfirmRules(banned))
-                Pipeline(viewBuilder, materials::bySession, root, analysis, verify, compare, grouper = grouper)
+                // ⑥ 归组：模型看过 ②③ 的每一页之后，按商品名/型号把页归到一组。
+                // 它挂了（超时、吐坏 JSON）由 Pipeline 退回 grouper 的纯规则。
+                val grouping = com.emptor.engine.group.AiGrouper(
+                    materials = materials,
+                    groups = com.emptor.engine.group.GroupStore(root),
+                    client = client,
+                    prompts = prompts,
+                    linesOf = { material ->
+                        runCatching {
+                            masker.prepare(viewBuilder.build(material), material).items.map { it.text }
+                        }.getOrDefault(emptyList())
+                    },
+                    outboundCheck = masker::assertClean,
+                )
+                Pipeline(
+                    viewBuilder, materials::bySession, root, analysis, verify, compare,
+                    grouper = grouping, fallbackGrouper = grouper,
+                )
             }
         },
     )

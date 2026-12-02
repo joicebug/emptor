@@ -21,4 +21,13 @@ interface ModelClient {
      */
     suspend fun confirmPoints(inputJson: String, prompt: String): String =
         extractPoints(inputJson, prompt)
+
+    /**
+     * 归组（2026-12-03 起）：若干页摘要 → 分组方案 JSON（`{"groups":[…],"ungrouped":[…]}`）。
+     *
+     * 通道与 [extractPoints] 相同（同样是 JSON 进、JSON 出、同样要过结构校验），
+     * 所以默认直接复用；单独开一个方法是为了让「哪天要给分组单独换模型 / 换温度」有地方改。
+     */
+    suspend fun groupMaterials(pagesJson: String, prompt: String): String =
+        extractPoints(pagesJson, prompt)
 }
