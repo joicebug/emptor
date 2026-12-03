@@ -14,7 +14,7 @@ B 只交文件，不写代码，不参与运行时。D 在调模型前加载这�
 | `rules/banned_words.txt` | 违禁词表（拦），38 词 + 灰名单 + 放行词 | v1.0 |
 | `rules/trade-signals.md` | 交易信号词表与三级筛选阈值（清单 #8） | v1.0 |
 | `phrasing/sendable.md` | 可发送话术：六维 × 两场景 30 组 + 服务换算 + 多商品对照 | v1.2 |
-| `tests/cases.md` | 18 组边界用例与期望输出（含服务预付、推荐位/跨商品回归） | v1.2 |
+| `tests/cases.md` | 19 组边界用例与期望输出（含服务预付、推荐位/跨商品、归组回归） | v1.3 |
 | `advice.md` | 建议层：只给关注点（`CHECK_FIRST` / `WATCH`），不做购买推荐（P67） | v2.1 · 未接入 |
 
 ## 三条硬规矩
@@ -39,7 +39,7 @@ B 只交文件，不写代码，不参与运行时。D 在调模型前加载这�
 - 每条 `quote` 都能在 `items[].text` 里逐字找到；
 - `MISSING` 的点没有 `quote` / `box`；
 - 没有把「明确没有」写成「没提」；
-- 再看 `tests/cases.md` 的 18 组断言，逐条对。
+- 再看 `tests/cases.md` 的 19 组断言，逐条对。
 
 `python tools/check_contracts.py` 会替你核 fixture 的形状与 quote，但**核不了提示词**——提示词的效果只能靠人工或跑模型验。
 
