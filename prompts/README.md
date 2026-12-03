@@ -6,16 +6,16 @@ B 只交文件，不写代码，不参与运行时。D 在调模型前加载这�
 
 | 路径 | 内容 | 版本 |
 |---|---|---|
-| `extract.md` | 抽取提示词：View → point JSON（接口③） | v1.7 |
+| `extract.md` | 抽取提示词：View → point JSON（接口③） | v1.8 |
 | `verify.md` | 查证提示词：points + 抓取正文 → 发现候选（S9，D 内部结构） | v1.7 |
 | `confirm_points.md` | 确认点生成提示词：findings + 画像 → 确认点候选（S12） | v1.6 |
-| `grouping.md` | 归组提示词：若干页摘要 → `{"groups":[{title,material_ids}],"ungrouped":[]}`（P72 第六步） | v1.0 |
+| `grouping.md` | 归组提示词：若干页摘要 → `{"groups":[{title,material_ids}],"ungrouped":[]}`（P72 第六步） | v1.1 |
 | `rules/six-class.md` | 六维 33 条确认点判定条件（清单 #6） | v1.3 |
 | `rules/banned_words.txt` | 违禁词表（拦），38 词 + 灰名单 + 放行词 | v1.0 |
 | `rules/trade-signals.md` | 交易信号词表与三级筛选阈值（清单 #8） | v1.0 |
 | `phrasing/sendable.md` | 可发送话术：六维 × 两场景 30 组 + 服务换算 + 多商品对照 | v1.2 |
 | `tests/cases.md` | 19 组边界用例与期望输出（含服务预付、推荐位/跨商品、归组回归） | v1.3 |
-| `advice.md` | 建议层：只给关注点（`CHECK_FIRST` / `WATCH`），不做购买推荐（P67） | v2.1 · 未接入 |
+| `advice.md` | 建议层：只给关注点（`CHECK_FIRST` / `WATCH`），不做购买推荐（P67） | v2.2 · 未接入 |
 
 ## 三条硬规矩
 
@@ -26,10 +26,10 @@ B 只交文件，不写代码，不参与运行时。D 在调模型前加载这�
 ## 版本与交接
 
 - 文件名不变，版本写在文件头：`> 版本 v1.0 · 2026-11-16 · 改了什么`。
-- **D 怎么加载**：`:engine` 把仓库根的 `prompts/` 挂进 APK 的 assets（`rootProject.file("prompts")`，见 `docs/plan/工程初始化.md` §5），运行时用 `BuildConfig.PROMPT_DIR`（值为 `prompts`）打开 `extract.md` / `verify.md` / `confirm_points.md`。**文件名与相对路径不能改**，改了要当天通知 D。
+- **D 怎么加载**：`:engine` 把仓库根的 `prompts/` 挂进 APK 的 assets（`rootProject.file("prompts")`，见 `docs/plan/工程初始化.md` §5），运行时用 `BuildConfig.PROMPT_DIR`（值为 `prompts`）打开 `extract.md` / `verify.md` / `confirm_points.md` / `grouping.md`（归组，P72；允许缺失，缺了用代码里的 DEFAULT 兜底）。`advice.md` 暂未被加载（P67 后仍是未接入状态）。**文件名与相对路径不能改**，改了要当天通知 D。
 - **`grouping.md` 是唯一允许缺失的一份**（2026-12-03 定，v1.0 已交）：D 保留 `engine/.../group/GroupingPrompt.kt` 里的内置兜底，只在文件缺失或加载失败时生效；文件在就用文件。它的输出结构（`groups[].title` / `groups[].material_ids` / `ungrouped[]`）由 D 的 `GroupingOutput` 解析器定，**不是 `contracts/schemas/` 里的契约**，但改字段同样要当天通知 D。
 - `rules/` 与 `phrasing/` 是**文档，不是运行时加载项**：D 只读 `banned_words.txt`（校验器），其余是 B 与调参时人看的口径。
-- 交接给 D 的方式：提交到 `feat/<主题>` 分支 → PR → 群里说一句「extract.md 到 v1.0，输出结构未变」。
+- 交接给 D 的方式：提交到 `feat/<主题>` 分支 → PR → 群里说一句「extract.md 到 v1.8，输出结构未变」。
 
 ## 怎么验
 
