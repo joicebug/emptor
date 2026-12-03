@@ -8,14 +8,14 @@ B 只交文件，不写代码，不参与运行时。D 在调模型前加载这�
 |---|---|---|
 | `extract.md` | 抽取提示词：View → point JSON（接口③） | v1.8 |
 | `verify.md` | 查证提示词：points + 抓取正文 → 发现候选（S9，D 内部结构） | v1.7 |
-| `confirm_points.md` | 确认点生成提示词：findings + 画像 → 确认点候选（S12） | v1.6 |
+| `confirm_points.md` | 确认点生成提示词：findings + 画像 → 确认点候选（S12） | v1.7 |
 | `grouping.md` | 归组提示词：若干页摘要 → `{"groups":[{title,material_ids}],"ungrouped":[]}`（P72 第六步） | v1.1 |
 | `rules/six-class.md` | 六维 33 条确认点判定条件（清单 #6） | v1.3 |
 | `rules/banned_words.txt` | 违禁词表（拦），38 词 + 灰名单 + 放行词 | v1.0 |
-| `rules/trade-signals.md` | 交易信号词表与三级筛选阈值（清单 #8） | v1.0 |
+| `rules/trade-signals.md` | 交易信号词表与三级筛选阈值（清单 #8）；**② 暂无实现消费，见该文件 §7** | v1.1 |
 | `phrasing/sendable.md` | 可发送话术：六维 × 两场景 30 组 + 服务换算 + 多商品对照 | v1.2 |
 | `tests/cases.md` | 19 组边界用例与期望输出（含服务预付、推荐位/跨商品、归组回归） | v1.3 |
-| `advice.md` | 建议层：只给关注点（`CHECK_FIRST` / `WATCH`），不做购买推荐（P67） | v2.2 · 未接入 |
+| `advice.md` | 建议层：只给关注点（`CHECK_FIRST` / `WATCH`），不做购买推荐（P67） | v2.3 · 未接入 |
 
 ## 三条硬规矩
 
@@ -29,7 +29,7 @@ B 只交文件，不写代码，不参与运行时。D 在调模型前加载这�
 - **D 怎么加载**：`:engine` 把仓库根的 `prompts/` 挂进 APK 的 assets（`rootProject.file("prompts")`，见 `docs/plan/工程初始化.md` §5），运行时用 `BuildConfig.PROMPT_DIR`（值为 `prompts`）打开 `extract.md` / `verify.md` / `confirm_points.md` / `grouping.md`（归组，P72；允许缺失，缺了用代码里的 DEFAULT 兜底）。`advice.md` 暂未被加载（P67 后仍是未接入状态）。**文件名与相对路径不能改**，改了要当天通知 D。
 - **`grouping.md` 是唯一允许缺失的一份**（2026-12-03 定，v1.0 已交）：D 保留 `engine/.../group/GroupingPrompt.kt` 里的内置兜底，只在文件缺失或加载失败时生效；文件在就用文件。它的输出结构（`groups[].title` / `groups[].material_ids` / `ungrouped[]`）由 D 的 `GroupingOutput` 解析器定，**不是 `contracts/schemas/` 里的契约**，但改字段同样要当天通知 D。
 - `rules/` 与 `phrasing/` 是**文档，不是运行时加载项**：D 只读 `banned_words.txt`（校验器），其余是 B 与调参时人看的口径。
-- 交接给 D 的方式：提交到 `feat/<主题>` 分支 → PR → 群里说一句「extract.md 到 v1.8，输出结构未变」。
+- 交接方式：`prompts/` 下是纯文档（`*.md` / `*.txt`），按 `AGENTS.md` §6 直推 `main`，不占 `feat/` 分支；推完在群里说一句「extract.md 到 v1.8，输出结构未变」。**若改了输出结构或运行时加载方式（文件名、目录、加载时机），当天通知 D**——那是 `AGENTS.md` §5 的契约流程，不能只推走了事。
 
 ## 怎么验
 
@@ -52,8 +52,8 @@ B 的交付物已齐（三份提示词、六类判定、违禁词、话术、交
 | ~~白名单域名（清单 #5）~~ | ~~D~~ | D 已落 `tools/allowlist.txt`（品牌官网 / 平台规则页 / 消协市监，10 条），`verify.md` §5 与它一致 | **已解决** |
 | ~~`verify_input` / `candidates` 升成 `contracts/schemas/`~~ | ~~D~~ | P13 已裁决（2026-11-23）：查证输入**不进契约**，B 只维护提示词 | **已关闭** |
 | 抓取正文的裁剪策略 | D | 现在不假设正文长度，长正文可能吃满上下文 | 等 |
-| 六类判定规则的回灌 | B | `confirm_points.md` 与 `rules/six-class.md` 已有映射，等 S9 的 `findings` 四类落定后补全 | 部分 |
-| 真实截图校准 | B + C | `rules/trade-signals.md` 的阈值是拍脑袋的初值 | 待调参 |
+| ~~六类判定规则的回灌~~ | ~~B~~ | 已在 `confirm_points.md` v1.7 §3.5 落地：四类 → 确认点的映射表（处理方式、`dim` 取法、四条不出、1:1 与三个例外） | **已解决** |
+| 真实截图校准 | B + C | ② 在 C 侧尚未实现（`AutoCaptureOptions` 只按目标应用过滤），**校准前置不成立**，见 `trade-signals.md` §7 | 前置未满足 |
 | ~~三份 fixture 的 `points` 与本文口径对齐~~ | ~~D~~ | 已在 `db65120` / `3a519d9` 对齐 | **已解决** |
 
 ## 与 fixture 的两处差异（已由 D 解决，2026-11-16）

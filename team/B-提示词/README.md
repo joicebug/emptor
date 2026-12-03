@@ -156,3 +156,26 @@ B 已推 `c54d57b`（`advice.md` v2.1 + README/`confirm_points.md`/`six-class.md
 - 例 2 第二问「保修走官方还是店保？」配的证据是「保修剩三个月」——问的是渠道、证据是时长，还是对不上。要么把问题改成「保修还剩多久」，要么补一条写「官方 / 店保」的原话。
 
 本轮 D 不动 `prompts/` 下的文件；这两处 B 自己改，改完推主分支即可。
+
+## 2026-12-04 · 四类映射表落地 + 两处前置澄清
+
+上一轮记的 2 处已在 `8f538fe` / `5522f4d` 收掉。这一轮把「B 还欠什么」清了一遍，只动 `prompts/`：
+
+| 文件 | 版本 | 改了什么 |
+|---|---|---|
+| `confirm_points.md` | v1.6 → **v1.7** | 新增 §3.5「④ 的四类怎么落到确认点」；§9 自检加第 8 条 |
+| `advice.md` | v2.2 → **v2.3** | §1 的 `scope` 依赖改成两形态都接得住的写法 |
+| `rules/trade-signals.md` | v1.0 → **v1.1** | 删单字「券」；补 §6.1 静态自检结果与 §7 实现现状 |
+| `prompts/README.md` | — | 版本表同步；交接方式改成与 `AGENTS.md` §6 一致 |
+
+**1. 四类映射表（v1.7 §3.5）**　这条在 §10 挂了很久，一直写「等 S9 契约」。核查后前置其实早就齐了：四类在 `finding.schema.json` 定死，`Verifier.check()` 也按同一套门禁卡过（`CONTRADICTION` 要 2 处不同来源、`ABSENCE` 要材料内对照物、`DEVIATION`/`MISMATCH` 要 2 条 refs）。表里给四类各自的处理方式、起点 `severity`、`anchors` 摆法；`dim` 按现场字段取而不是按 `type` 取；另加四条「不出」与 1:1 的三个例外（拆／并／`MISMATCH` 并入 `CONTRADICTION`）。
+
+**2. `advice.md` 的 `scope` 依赖（v2.3）**　核查发现 `Finding` 数据类**没有** `scope` 字段（`VerifyModels.kt`），跨组是在 `VerifyService` 里用 `GroupScope.keepIntraGroup()` 落盘前就滤掉的；而 `finding.schema.json` 和 `findings.json` fixture 里都有 `scope`。原来写「只看 `scope=INTRA`」，在现行实现下读到的是空值。已改成：带 `scope` 只读 `INTRA`，不带就当全是 `INTRA`，并明说不要因为字段缺失就拒读。
+
+> **请 D 看一眼这条契约/实现漂移**：schema 有 `scope`（default `INTRA`）、fixture 也写了，但 `Finding.toJson()` 不输出它。要么补字段，要么把 schema 的 `scope` 标成「实现未落」。
+
+**3. `trade-signals` 的实现现状**　静态自检抓到一个真错：弱信号表里有单字「券」，违反本文自己定的「最短两个汉字」，子串匹配会误伤「证券」「债券」，已拆成「优惠券 / 领券 / 券后」。
+
+更要紧的是：**② 在 `collect/` 里没有实现**。`AutoCaptureOptions` 只按用户选定的目标应用／微信小程序过滤（`apps` / `wechatMiniPrograms`），没有任何按词判断的分支；全仓库除测试数据外查不到词表的消费方。所以 §4 的「200 张真实截图校准」**前置不成立**——没有装样子做校准，等 C 与队长定走哪条（C 接 ②，还是承认「目标应用过滤」已替代 ②、把本文降为参考）。
+
+**仍然卡在别人手上（未变）**：抓取正文裁剪策略（D）、真实截图校准（C）、`advice.md` 接入（D 定是否加载第 4 份提示词）。
