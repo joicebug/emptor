@@ -132,6 +132,19 @@ class MaterialStore(
         return material
     }
 
+    @Synchronized
+    internal fun ingestProductCapture(bundle: File, sessionId: String, groupKey: String): Material {
+        val meta = BundleJson.read(bundle)
+        val raw = File(bundle.parentFile, bundle.name.removeSuffix(BUNDLE_SUFFIX) + ".png")
+        if (meta.sessionId != sessionId || meta.sourceKind != KIND_IMAGE || meta.trigger != "USER_CAPTURE" ||
+            meta.rawPath != "$META_ROOT/$sessionId/${raw.name}" || meta.materialId != null
+        ) {
+            throw EngineFailure(ErrorCode.SCHEMA_INVALID, "抓屏采集包与当前请求不符")
+        }
+        if (!raw.isFile) throw EngineFailure(ErrorCode.NOT_FOUND, "抓屏原图已不存在")
+        return registerTracked(meta, "png", groupKey) { FileInputStream(raw) }.first
+    }
+
     /**
      * 扫 C 采集侧写进共享私有根目录、但还没入库的 bundle，逐条走 [ingest]。
      *
@@ -554,7 +567,7 @@ class MaterialStore(
      */
     @Synchronized
     private fun register(meta: BundleMeta, extension: String, open: () -> InputStream): Material =
-        registerTracked(meta, extension, open).first
+        registerTracked(meta, extension, open = open).first
 
     /**
      * 入库，并告诉调用方这次是**新入库**还是**字节已存在**（C02）。
@@ -562,7 +575,12 @@ class MaterialStore(
      * 用 `Pair` 而不是给 [Material] 加字段：材料是契约对象，不能因为「本批次」的临时属性变形；
      * 调用方也只需要这一个 bit，不够单开类型。
      */
-    private fun registerTracked(meta: BundleMeta, extension: String, open: () -> InputStream): Pair<Material, Boolean> {
+    private fun registerTracked(
+        meta: BundleMeta,
+        extension: String,
+        productKey: String? = null,
+        open: () -> InputStream,
+    ): Pair<Material, Boolean> {
         val sessionId = meta.sessionId.ifBlank {
             throw EngineFailure(ErrorCode.SESSION_MISSING, "sessionId 为空")
         }
@@ -612,6 +630,14 @@ class MaterialStore(
         }
         if (duplicate != null) {
             incoming.delete() // 去重：字节不再落第二份
+            if (productKey != null) {
+                if (duplicate.productKey != productKey) {
+                    val location = if (duplicate.productKey == null) "在未归类材料中" else "在另一商品组中"
+                    throw EngineFailure(ErrorCode.INVALID_ACTION, "这张截图已$location，可在材料列表调整归属")
+                }
+                setProductGroups(sessionId, mapOf(duplicate.materialId to productKey), SOURCE_MANUAL)
+                return duplicate.copy(productKeySource = SOURCE_MANUAL) to true
+            }
             return duplicate to true
         }
 
@@ -639,6 +665,8 @@ class MaterialStore(
             height = meta.height,
             masked = meta.masked,
             maskedPath = meta.maskedPath,
+            productKey = productKey,
+            productKeySource = if (productKey == null) SOURCE_AUTO else SOURCE_MANUAL,
         )
         BundleJson.write(
             meta.copy(

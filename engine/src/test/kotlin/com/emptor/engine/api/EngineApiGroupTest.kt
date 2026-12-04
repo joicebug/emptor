@@ -3,6 +3,8 @@ package com.emptor.engine.api
 import com.emptor.engine.group.GroupStore
 import com.emptor.engine.group.ProductGrouper
 import com.emptor.engine.store.MaterialStore
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -10,6 +12,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.UUID
 
 /** 2026-11-30 D3：商品组三接口与统计字段。 */
 class EngineApiGroupTest {
@@ -95,6 +98,53 @@ class EngineApiGroupTest {
         assertEquals("未归类", ungrouped.title)
         assertEquals(1, ungrouped.materialCount)
         assertEquals(0, ungrouped.pendingCount)
+    }
+
+    @Test
+    fun `定向抓屏固定归属，同组重试幂等且其他组不能抢走`() = runBlocking {
+        val (sessionId, _) = twoProducts()
+        val (groupA, groupB) = ok(api.listGroups(sessionId))
+        val bundle = screenshotBundle(sessionId)
+        assertEquals(2, ok(api.getMaterials(sessionId)).size)
+
+        val captured = ok(api.saveProductCapture(sessionId, groupA.groupKey, bundle))
+        assertEquals(captured, ok(api.saveProductCapture(sessionId, groupA.groupKey, bundle)))
+        val error = api.saveProductCapture(sessionId, groupB.groupKey, screenshotBundle(sessionId))
+        assertEquals("E_INVALID_ACTION", (error as EngineResult.Err).code)
+
+        val store = MaterialStore(root) { true }
+        ProductGrouper(store, GroupStore(root)).assign(sessionId)
+        val materials = ok(api.getMaterials(sessionId))
+        assertEquals(3, materials.size)
+        assertEquals(groupA.groupKey, materials.single { it.materialId == captured }.groupKey)
+        assertEquals("STAGING", materials.single { it.materialId == captured }.state)
+    }
+
+    @Test
+    fun `过期商品组与结束交易都拒收抓屏`() = runBlocking {
+        val (sessionId, _) = twoProducts()
+        val group = ok(api.listGroups(sessionId)).first().groupKey
+        val bundle = screenshotBundle(sessionId)
+        val missing = api.saveProductCapture(sessionId, "g_missing", bundle)
+        assertEquals("E_NOT_FOUND", (missing as EngineResult.Err).code)
+
+        ok(api.endSession(sessionId))
+        val ended = api.saveProductCapture(sessionId, group, bundle)
+        assertEquals("E_SESSION_ENDED", (ended as EngineResult.Err).code)
+        assertEquals(2, ok(api.getMaterials(sessionId)).size)
+    }
+
+    private fun screenshotBundle(sessionId: String): String {
+        val folder = File(root, "$PRODUCT_CAPTURE_HANDOFF/materials/$sessionId").apply { mkdirs() }
+        val stem = "cap_${UUID.randomUUID()}"
+        val raw = File(folder, "$stem.png").apply { writeBytes(byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47)) }
+        return File(folder, "$stem.bundle.json").apply {
+            writeText(JSONObject()
+                .put("schema_version", "1.0").put("session_id", sessionId)
+                .put("source_app", "com.android.chrome").put("captured_at", 1L)
+                .put("source_kind", "IMAGE").put("trigger", "USER_CAPTURE")
+                .put("raw_path", "materials/$sessionId/${raw.name}").put("masked", 0).toString())
+        }.name
     }
 
     private fun <T> ok(result: EngineResult<T>): T = when (result) {
