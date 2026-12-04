@@ -76,11 +76,25 @@
 
 流程见 [`docs/plan/多商品分组与横向对照_功能流程_20261130.md`](../../docs/plan/多商品分组与横向对照_功能流程_20261130.md)；台账见 [`docs/plan/待决问题.md`](../../docs/plan/待决问题.md) **P66 / P68**。
 
-## 2026-12-04 · 审查 23 项整改：你是支撑方，三条独立活
+## 2026-12-04 · 审查 23 项整改：D 侧五项已交付
 
 来源 `模拟器使用问题与改进清单.html`（提交 `c9e989c`），分工表见 [`docs/plan/审查整改分工_20261204.md`](../../docs/plan/审查整改分工_20261204.md)。
 
-- **已完成**：E03 的 `CellStatus` 三态（P73，`e455b85`）。
-- **独立做**：B03 多格式解析（**另立版本，不排本轮**）、E05 错误分类（损坏 / 不支持 / 空 / 权限 / 服务不可用分开）、A05 OCR 坐标契约。
-- **支撑 A**：C02 的「本次新增 0 份」写进返回体；E06 的失败结构要能按材料聚合；D01 直接用现成的 `AnalysisPhase`；B01 的归纳数据必须带出处。
-- 红线不变：B01 归纳、A05 修订都不能变成无出处摘要，每条要能点回材料。E03 那条混成 `null` 的教训就是——**说「没写」之前，得先确认自己真的看过。**
+**D 侧五项全部交付**（`:engine` 250 个测试全绿，`check_contracts.py` 521 项 OK）：
+
+| 项 | 做了什么 | 在哪 |
+|---|---|---|
+| E03 | 对照表每格带 `CellStatus`，`ABSENT`（没写）与 `UNANALYZED`（未分析）分开 | `CrossGroupTable.kt`；`group_table.schema.json` + fixture |
+| E05 | 新增 `E_IMAGE_BROKEN` / `E_OCR_UNAVAILABLE`，图片坏了不再说成「没配 OCR」 | `EngineFailure.kt`、`MlKitOcrEngine.kt`、`Pipeline.kt` |
+| E06 | `JobStatus` 加 `problemMaterials` / `problemReasons`，同材料多原因按材料聚合 | `EngineApi.kt`、`EngineApiImpl.kt` 的 `Job.toStatus()` |
+| C02 | `JobStatus.duplicates`：「已存在、没重复入库」，**重复项不进分析任务**（不再白跑模型） | `JobStore.kt`、`MaterialStore.kt` 的 `*Tracked`、`EngineApiImpl.runIngestLocked` |
+| A05 | `getMaterialLines(materialId)` 返回逐行 `text` + `box` + `align` + `depth`；View 落盘，不现场重跑 OCR | `EngineApi.kt`、`Pipeline.persistView`、`EngineApiImpl.getMaterialLines` |
+
+**B01 无新增代码**：`getGroupTable` 每格已有 `status` + `materialId` + `quote`，商品详情里「已知信息标材料号、未分析单独标」直接用这份数据即可，剩下是 A 的页面工作。
+
+**给 A 的两个注意点**：
+
+- 逐行对照走 `getMaterialLines`，别用 `getMaterialText`（后者只服务「看全文」）；没核对过的材料回 `E_NOT_FOUND`，A 应显示「先核对一次再看逐行对照」——不现场重跑，因为两次 OCR 的框对不上。
+- `duplicates` 不是 `skipped`：前者是「这份早就在了」，后者是「这份没做成」。提示语别混着说。
+
+红线不变：B01 归纳、A05 修订都不能变成无出处摘要，每条要能点回材料。E03 那条混成 `null` 的教训就是——**说「没写」之前，得先确认自己真的看过。**

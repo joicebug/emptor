@@ -237,6 +237,44 @@ class MaterialStore(
         height = height,
     )
 
+    /** 同 [stageText]，把「新入库 / 字节已存在」一起带回去（C02）。 */
+    fun stageTextTracked(
+        sessionId: String,
+        sourceApp: String,
+        text: String,
+        trigger: String,
+        masked: Boolean = false,
+    ): Pair<Material, Boolean> = stageBytesTracked(
+        sessionId = sessionId,
+        sourceApp = sourceApp,
+        sourceKind = KIND_TEXT,
+        extension = "txt",
+        bytes = text.toByteArray(Charsets.UTF_8),
+        trigger = trigger,
+        masked = masked,
+    )
+
+    /** 同 [stageImage]，把「新入库 / 字节已存在」一起带回去（C02）。 */
+    fun stageImageTracked(
+        sessionId: String,
+        sourceApp: String,
+        bytes: ByteArray,
+        trigger: String,
+        masked: Boolean = false,
+        width: Int? = null,
+        height: Int? = null,
+    ): Pair<Material, Boolean> = stageBytesTracked(
+        sessionId = sessionId,
+        sourceApp = sourceApp,
+        sourceKind = KIND_IMAGE,
+        extension = "png",
+        bytes = bytes,
+        trigger = trigger,
+        masked = masked,
+        width = width,
+        height = height,
+    )
+
     /** C 采集来的节点树（A11Y_TREE）由 [ingest] 走文件；这里只给测试和迁移脚本用。 */
     fun stageBytes(
         sessionId: String,
@@ -249,7 +287,32 @@ class MaterialStore(
         width: Int? = null,
         height: Int? = null,
         capturedAt: Long = System.currentTimeMillis(),
-    ): Material {
+    ): Material = stageBytesTracked(
+        sessionId = sessionId,
+        sourceApp = sourceApp,
+        sourceKind = sourceKind,
+        extension = extension,
+        bytes = bytes,
+        trigger = trigger,
+        masked = masked,
+        width = width,
+        height = height,
+        capturedAt = capturedAt,
+    ).first
+
+    /** 同 [stageBytes]，但把「这次是新入库还是字节已存在」一起带回去（C02）。 */
+    fun stageBytesTracked(
+        sessionId: String,
+        sourceApp: String,
+        sourceKind: String,
+        extension: String,
+        bytes: ByteArray,
+        trigger: String,
+        masked: Boolean = false,
+        width: Int? = null,
+        height: Int? = null,
+        capturedAt: Long = System.currentTimeMillis(),
+    ): Pair<Material, Boolean> {
         if (sourceKind !in BundleMeta.SOURCE_KINDS) {
             throw EngineFailure(ErrorCode.INVALID_ACTION, "source_kind 不合法：$sourceKind")
         }
@@ -269,7 +332,7 @@ class MaterialStore(
             width = width,
             height = height,
         )
-        return register(meta, extension) { ByteArrayInputStream(bytes) }
+        return registerTracked(meta, extension) { ByteArrayInputStream(bytes) }
     }
 
     @Synchronized
@@ -490,7 +553,16 @@ class MaterialStore(
      * 失败时临时文件必须清掉，不留下半份材料。
      */
     @Synchronized
-    private fun register(meta: BundleMeta, extension: String, open: () -> InputStream): Material {
+    private fun register(meta: BundleMeta, extension: String, open: () -> InputStream): Material =
+        registerTracked(meta, extension, open).first
+
+    /**
+     * 入库，并告诉调用方这次是**新入库**还是**字节已存在**（C02）。
+     *
+     * 用 `Pair` 而不是给 [Material] 加字段：材料是契约对象，不能因为「本批次」的临时属性变形；
+     * 调用方也只需要这一个 bit，不够单开类型。
+     */
+    private fun registerTracked(meta: BundleMeta, extension: String, open: () -> InputStream): Pair<Material, Boolean> {
         val sessionId = meta.sessionId.ifBlank {
             throw EngineFailure(ErrorCode.SESSION_MISSING, "sessionId 为空")
         }
@@ -540,7 +612,7 @@ class MaterialStore(
         }
         if (duplicate != null) {
             incoming.delete() // 去重：字节不再落第二份
-            return duplicate
+            return duplicate to true
         }
 
         val rows = readIndex()
@@ -580,7 +652,7 @@ class MaterialStore(
             File(dir, "$materialId.bundle.json"),
         )
         writeIndex(rows + stored)
-        return stored
+        return stored to false
     }
 
     /** 8 KB 一块，边拷边算；超过 20 MB 立刻停，不留半截文件。 */
