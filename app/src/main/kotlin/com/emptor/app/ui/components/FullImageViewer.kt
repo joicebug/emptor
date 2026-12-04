@@ -8,6 +8,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -41,6 +46,9 @@ internal fun regionSample(width:Int,targetWidth:Int):Int {
     return sample
 }
 
+internal fun boundedImageZoom(current: Float, factor: Float): Float =
+    if (!factor.isFinite() || factor <= 0f) current.coerceIn(1f,4f) else (current * factor).coerceIn(1f,4f)
+
 /** Fullscreen original source. Decode visible strips, not a full long screenshot; zoom and pan share one canvas width. */
 @Composable
 internal fun FullImageViewer(image:AnchorImage,onClose:()->Unit) {
@@ -61,8 +69,8 @@ internal fun FullImageViewer(image:AnchorImage,onClose:()->Unit) {
                 Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
                     TextButton(onClick=onClose){Text("关闭")}
                     Text("原图",Modifier.weight(1f))
-                    TextButton(onClick={zoom=(zoom/1.5f).coerceAtLeast(1f)},enabled=zoom>1f){Text("缩小")}
-                    TextButton(onClick={zoom=(zoom*1.5f).coerceAtMost(4f)},enabled=zoom<4f){Text("放大")}
+                    TextButton(onClick={zoom=boundedImageZoom(zoom,1f/1.5f)},enabled=zoom>1f){Text("缩小")}
+                    TextButton(onClick={zoom=boundedImageZoom(zoom,1.5f)},enabled=zoom<4f){Text("放大")}
                 }
                 val dimensions=size
                 if(dimensions==null) {
@@ -74,23 +82,35 @@ internal fun FullImageViewer(image:AnchorImage,onClose:()->Unit) {
                     val initial=anchor?.let{((it.top*height).toInt()/1024).coerceIn(0,slices.lastIndex)}?:0
                     val list=rememberLazyListState(initialFirstVisibleItemIndex=initial)
                     val horizontal=rememberScrollState()
-                    CalmMeta("${(zoom*100).toInt()}% · ${width} × ${height} · 可横向和纵向滑动")
-                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    CalmMeta("${(zoom*100).toInt()}% · ${width} × ${height} · 双指缩放 / 滑动")
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().pointerInput(image.imagePath) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            do {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (event.changes.count { it.pressed } >= 2) {
+                                    zoom = boundedImageZoom(zoom,event.calculateZoom())
+                                    event.changes.forEach { it.consume() }
+                                }
+                            } while (event.changes.any { it.pressed })
+                        }
+                    }) {
                         val canvasWidth=maxWidth*zoom
                         val targetWidth=with(LocalDensity.current){canvasWidth.roundToPx().coerceAtMost(4096)}
                         Box(Modifier.fillMaxSize().horizontalScroll(horizontal)) {
                             LazyColumn(Modifier.width(canvasWidth).fillMaxHeight(),state=list) {
                                 items(slices.size,key={slices[it].top}) { index ->
                                     val slice=slices[index]
-                                    var bitmap by remember(image.imagePath,slice,targetWidth){mutableStateOf<Bitmap?>(null)}
-                                    var complete by remember(image.imagePath,slice,targetWidth){mutableStateOf(false)}
-                                    LaunchedEffect(image.imagePath,slice,targetWidth) {
+                                    val sample=regionSample(width,targetWidth)
+                                    var bitmap by remember(image.imagePath,slice,sample){mutableStateOf<Bitmap?>(null)}
+                                    var complete by remember(image.imagePath,slice,sample){mutableStateOf(false)}
+                                    LaunchedEffect(image.imagePath,slice,sample) {
                                         bitmap=withContext(Dispatchers.IO){
                                             runCatching {
                                                 @Suppress("DEPRECATION")
                                                 val decoder=BitmapRegionDecoder.newInstance(image.imagePath,false) ?: error("unreadable")
                                                 try { decoder.decodeRegion(Rect(0,slice.top,width,slice.bottom),
-                                                    BitmapFactory.Options().apply{inSampleSize=regionSample(width,targetWidth)}) }
+                                                    BitmapFactory.Options().apply{inSampleSize=sample}) }
                                                 finally { decoder.recycle() }
                                             }.getOrNull()
                                         }

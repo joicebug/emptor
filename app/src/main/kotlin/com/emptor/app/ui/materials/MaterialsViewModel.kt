@@ -97,6 +97,7 @@ class MaterialsViewModel(
     private val intakeMutex = Mutex()
     private var intake: PendingMaterials? = null
     private var draftOwner: String? = null
+    private fun ownsActiveState() = draftOwner == activeSession.id.value
 
     private fun publishIntake(clearError: Boolean = false) {
         val state = intake ?: return
@@ -185,6 +186,7 @@ class MaterialsViewModel(
 
     fun refreshMaterials() {
         val sessionId = activeSession.id.value ?: return
+        if (!ownsActiveState()) return // collector will initialise and refresh the new session
         materialsJob?.cancel()
         mutableUi.value = mutableUi.value.copy(materials = DataState(UiStatus.LOADING, mutableUi.value.materials.value))
         materialsJob = viewModelScope.launch {
@@ -211,7 +213,7 @@ class MaterialsViewModel(
 
     /** Read a visible conversation text excerpt through the public API only. */
     suspend fun readDialogueText(sessionId: String, materialId: String): DataState<String> {
-        if (activeSession.id.value != sessionId || mutableUi.value.materials.value.orEmpty().none {
+        if (!ownsActiveState() || activeSession.id.value != sessionId || mutableUi.value.materials.value.orEmpty().none {
             it.materialId == materialId && it.kind == "TEXT" && it.state != "DELETED"
         }) return DataState(UiStatus.EMPTY)
         val result = withContext(Dispatchers.IO) { engine.getMaterialText(materialId) }
@@ -563,11 +565,16 @@ class MaterialsViewModel(
             return
         }
         if (items.isEmpty() && !captured) return
+        if (!ownsActiveState()) {
+            showInputError("交易正在切换，请确认当前交易后再操作。")
+            return
+        }
         if (mutableUi.value.analysis.value?.ended == true) {
             showInputError("历史交易只读，不能新增或重新核对材料。")
             return
         }
         if (!mutableUi.value.taskRecoveryVerified || mutableUi.value.analysis.status != UiStatus.READY ||
+            mutableUi.value.analysis.value?.phase == com.emptor.engine.api.AnalysisPhase.PROCESSING ||
             mutableUi.value.job?.status == UiStatus.ERROR) {
             showInputError("请先刷新处理进度，确认当前交易和任务状态，再提交或重新核对。")
             refreshVisible()

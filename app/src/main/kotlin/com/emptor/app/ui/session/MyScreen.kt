@@ -1,6 +1,15 @@
 package com.emptor.app.ui.session
 
 import android.widget.Toast
+import android.content.Intent
+import android.app.Activity
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import java.io.File
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,6 +32,13 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import androidx.compose.runtime.saveable.rememberSaveable
+
+private sealed interface ArchiveExportSource {
+    val name:String
+    val mime:String
+    data class TextOriginal(val raw:String, override val name:String, override val mime:String="text/plain"):ArchiveExportSource
+    data class ImageOriginal(val path:String, override val name:String, override val mime:String):ArchiveExportSource
+}
 
 private val archiveTime = DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.ROOT)
 private fun archiveDate(millis: Long): String = archiveTime.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
@@ -91,7 +107,47 @@ internal fun ArchiveScreen(model: SessionViewModel, onBack: () -> Unit, onRefres
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val material = selected
-    val closePreview = { model.clearArchivePreview(); selected = null }
+    val scope=rememberCoroutineScope()
+    var exportSource by remember { mutableStateOf<ArchiveExportSource?>(null) }
+    var exporting by remember { mutableStateOf(false) }
+    var exportNotice by remember { mutableStateOf<String?>(null) }
+    val exporter=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val source=exportSource
+        exportSource=null
+        val destination=result.data?.data
+        if(result.resultCode!=Activity.RESULT_OK || destination==null || source==null) {
+            exporting=false
+        } else scope.launch {
+            val success=withContext(Dispatchers.IO) {
+                runCatching {
+                    requireNotNull(context.contentResolver.openOutputStream(destination,"w")).use { output ->
+                        when(source) {
+                            is ArchiveExportSource.TextOriginal -> output.write(source.raw.toByteArray(Charsets.UTF_8))
+                            is ArchiveExportSource.ImageOriginal -> File(source.path).inputStream().use { it.copyTo(output) }
+                        }
+                    }
+                }.isSuccess
+            }
+            exporting=false
+            exportNotice=if(success) "原始材料已导出到所选位置。" else "导出失败，请检查目标位置与存储权限。"
+        }
+    }
+    fun requestExport(source:ArchiveExportSource) {
+        if(exporting) return
+        exporting=true
+        exportSource=source
+        exportNotice=null
+        try {
+            exporter.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type=source.mime
+                putExtra(Intent.EXTRA_TITLE,source.name)
+            })
+        } catch(_:RuntimeException) {
+            exportSource=null;exporting=false;exportNotice="无法打开系统文件选择器。"
+        }
+    }
+    val closePreview = { model.clearArchivePreview(); selected = null; exportNotice=null }
     DisposableEffect(model) { onDispose { model.clearArchivePreview() } }
     BackHandler(enabled = material != null, onBack = closePreview)
     LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -116,6 +172,47 @@ internal fun ArchiveScreen(model: SessionViewModel, onBack: () -> Unit, onRefres
                 }, modifier = Modifier.heightIn(min = 48.dp)) { Text("复制原文") }
             }
             if (material.material.kind == "A11Y_TREE" && image.status == UiStatus.READY) item { OriginalImageState(image) }
+            item {
+                CalmSection("导出原始材料")
+                CalmMeta("仅在你选择的位置保存原始副本；不包含模型密钥或其他交易。")
+                if(material.material.kind!="IMAGE" && text.status==UiStatus.READY && text.value!=null) {
+                    TextButton(enabled=!exporting,onClick={
+                        val tree=material.material.kind=="A11Y_TREE"
+                        requestExport(ArchiveExportSource.TextOriginal(text.value.orEmpty(),
+                            "emptor-material-${material.material.seq}." + if(tree) "json" else "txt",
+                            if(tree) "application/json" else "text/plain"))
+                    }) { Text(if(material.material.kind=="A11Y_TREE") "导出原始页面记录" else "导出原文") }
+                }
+                val sourceImage=image.value
+                if(image.status==UiStatus.READY && sourceImage!=null) {
+                    TextButton(enabled=!exporting,onClick={
+                        exporting=true
+                        scope.launch {
+                            val info=withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val opts=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                                    BitmapFactory.decodeFile(sourceImage.imagePath,opts)
+                                    opts.outMimeType
+                                }.getOrNull()
+                            }
+                            exporting=false
+                            val extension=when(info) {
+                                "image/png" -> "png"
+                                "image/jpeg" -> "jpg"
+                                "image/webp" -> "webp"
+                                "image/gif" -> "gif"
+                                "image/heif","image/heic" -> "heic"
+                                else -> null
+                            }
+                            if(extension==null || info==null) exportNotice="无法确认原图格式，未导出。"
+                            else requestExport(ArchiveExportSource.ImageOriginal(sourceImage.imagePath,
+                                "emptor-material-${material.material.seq}.$extension",info))
+                        }
+                    }) { Text("导出原图") }
+                }
+                if(exporting) CalmMeta("正在导出或等待选择位置…")
+                exportNotice?.let { CalmMeta(it) }
+            }
         } else {
             item { BackRow("我的", onBack) }
             item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { EditHeadline("我的材料", Modifier.weight(1f)); RefreshIcon(onRefresh) } }

@@ -317,11 +317,12 @@ fun MaterialInputSection(
                             Modifier.fillMaxWidth(),
                         )
                     }
-                    val otherJobs = recentJobs.filterNot { it.jobId == job?.value?.jobId }
+                    val currentJobId=(job?.value ?: analysis.value?.latestJob)?.jobId
+                    val otherJobs = recentJobs.filterNot { it.jobId == currentJobId }
                     if (otherJobs.isNotEmpty()) {
                         TextButton(onClick={showRecentJobs=!showRecentJobs}) { Text(if(showRecentJobs) "收起近期任务" else "展开近期任务 · ${otherJobs.size} 项") }
                         if(showRecentJobs) otherJobs.take(8).forEach { row ->
-                            TaskRecoverySection(DataState(UiStatus.READY, row), null, sessionId, null, {}, {}, materials=materials.value.orEmpty(),onOpenMaterial=onOpenMaterial)
+                            TaskRecoverySection(DataState(UiStatus.READY, row), null, sessionId, null, {}, {}, materials=materials.value.orEmpty(),onOpenMaterial=onOpenMaterial,historical=true)
                         }
                         if(showRecentJobs && otherJobs.size>8) CalmMeta("显示最近 8 项，共 ${otherJobs.size} 项")
                     }

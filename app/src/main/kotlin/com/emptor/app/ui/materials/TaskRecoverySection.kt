@@ -40,12 +40,14 @@ fun TaskRecoverySection(
     materials: List<MaterialInfo> = emptyList(),
     onOpenMaterial: ((MaterialInfo)->Unit)? = null,
     receiptText: String? = null,
+    historical: Boolean = false,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         job?.let { result ->
             val state = result.value?.state
-            val headline = analysisHeadline(analysis,result)
+            val headline = if(historical) historicalJobHeadline(state) else analysisHeadline(analysis,result)
             val description = when {
+                historical -> "历史任务记录 · 不代表当前交易的核对状态。"
                 analysis.value?.phase == com.emptor.engine.api.AnalysisPhase.MODEL_REQUIRED -> "原始材料已保存，配置模型后才能核对。"
                 result.status == UiStatus.ERROR -> "请重新查询任务状态。"
                 state == JobState.FAILED -> result.message ?: "本次核对未完成；查看已保存材料，检查模型设置后重新核对。"
@@ -61,7 +63,7 @@ fun TaskRecoverySection(
                         trackColor = EditPalette.Outline)
                 }
             }
-            if(analysis.status==UiStatus.READY) AnalysisProgress(analysis,result.value)
+            if(!historical && analysis.status==UiStatus.READY) AnalysisProgress(analysis,result.value)
             val receipt=result.value
             val savedReceipt=receiptText ?: com.emptor.app.domain.submissionReceiptText(receipt,null)
             savedReceipt?.let { CalmNote("材料保存回执",it + "。核对状态以实际任务结果为准。") }
@@ -97,6 +99,14 @@ fun TaskRecoverySection(
         }
         recoveryNotice?.let { CalmMeta(it) }
     }
+}
+
+internal fun historicalJobHeadline(state: JobState?):String = when(state) {
+    JobState.DONE -> "历史任务已结束"
+    JobState.FAILED -> "历史任务失败"
+    JobState.QUEUED -> "历史记录 · 等待处理"
+    JobState.RUNNING -> "历史记录 · 处理中"
+    null -> "历史任务状态未知"
 }
 
 /** Preserve per-material reasons from D; legacy OCR fallback is not a diagnosis of the device. */
