@@ -71,7 +71,7 @@
 - **第 1 层 · 首页 = 会话目录**：一行一个会话（会话名 + 「2 个商品 · 3 件待确认」/「核对中…」/「已结束」+ 时间），没有会话时整页只有新建引导。**首页不出现商品名、价格、确认点。** 数据用 `listSessions()` 的 `groupCount` / `pendingCount`。
 - **第 2 层 · 会话详情 = 商品目录**：第一行固定「横向对照」（少于 2 个商品时灰掉）；中间每个商品一行「18 份材料 · 2 件待确认」；最后一行「未归类 · 3 份 · 不参与核对」。数据用 `listGroups()` 的 `materialCount` / `pendingCount`。
 - **第 3 层 · 商品详情**：`‹ 返回` + 商品名 + 「18 份材料 · 2 件待确认」；页内三小节「待确认 / 材料 / 原文依据」，**去掉左侧分区栏**；材料行「修改归属」调 `setMaterialGroup`，保存后本页与目录数字刷新。
-- **横向对照页**：复用 `ProductComparison`，六维 × 商品，缺项「—（没写）」且点得进该商品的确认点；**不排序、不标红、不给推荐**。
+- **横向对照页**：复用 `ProductComparison`，六维 × 商品；缺项按 `CellStatus` 分两种渲染——`ABSENT` 显示「—（没写）」且点得进该商品的确认点，`UNANALYZED` 显示「未分析」且**不可点**（不能把没跑过分析显示成没写）；**不排序、不标红、不给推荐**。
 - **Tab 与删除项**：底部两个 Tab——**核对**（= 分层审阅台，即下面三层）与**我的**（我的材料归档 / 数据与隐私 / 采集设置 / 模型设置 / 关于）；删原「决策 / 材料 / 会话」三 Tab；删 `MultiProductNotice`（系统已经分好，再劝用户手动分会话是自相矛盾）。
 - **我的区硬边界**：只做设置与归档，**不放任何业务动作**（不处理确认点、不改归属、不新建交易）；「我的材料」只读，改归属回商品详情。
 - **投料与采集的入口矩阵**（别做错，容易串组）：
@@ -93,7 +93,7 @@
 
 1. **第 1 层会话行**（`ui/session/SessionDirectoryScreen.kt:81`）：三态——核对中「核对中…」、有结果「N 个商品 · M 件待确认」、结束「已结束 · MM-dd HH:mm」。数据直接取 `SessionInfo.groupCount/pendingCount`，不要自己数。
 2. **第 2 层会话详情**（`SessionDirectoryDetail`）：删「商品分组暂不可用 · 当前按交易核对」；顶部「N 个商品 · N 份材料 · M 件待确认」；第一行「横向对照 · N 个商品 · 六维并列 ›」（不足 2 个灰掉并注「至少需要两个商品」）；中间每个商品一行「组名 · N 份材料 · M 件待确认 ›」；最后「未归类 · N 份材料 · 不参与核对 ›」。数据一次 `listGroups(sessionId)` 拿全。
-3. **第 3 层商品详情 + 横向对照**：把已有的 `ProductDirectory`/`ProductDetail`/`ProductComparison` 接上——`AppNavigator` 加 `ProductDetail(sessionId, groupKey)`、`Comparison(sessionId)`；商品详情页内三小节「待确认 / 材料 / 原文依据」，不要左侧栏；「修改归属」调 `setMaterialGroup`，成功后刷新 `listGroups`；对照页用 `getGroupTable`，缺项「—（没写）」，点格子能回到对应确认点。
+3. **第 3 层商品详情 + 横向对照**：把已有的 `ProductDirectory`/`ProductDetail`/`ProductComparison` 接上——`AppNavigator` 加 `ProductDetail(sessionId, groupKey)`、`Comparison(sessionId)`；商品详情页内三小节「待确认 / 材料 / 原文依据」，不要左侧栏；「修改归属」调 `setMaterialGroup`，成功后刷新 `listGroups`；对照页用 `getGroupTable`，缺项按 `CellStatus` 显示「—（没写）」或「未分析」，前者点格子能回到对应确认点、后者不可点。
 4. **投料与采集**：会话级「新建交易」保留；商品级在商品详情放「补充材料」与「抓一张当前页面」；「开始监听」上移到会话详情顶部、排在材料行之前。
 5. **我的**（`ui/session/MyScreen.kt`）：材料补「删除 / 导出」；采集设置补「截图自动读取」，且默认关闭时也能开启（现在 `enabled = autoCapture.enabled`，等于永远开不了）。
 6. **收口**：删 `ui/components/FeatureSidebar.kt`（316 行，已无调用）；`DecisionApp.kt` 四处 `when(page)` 收成一张页表；`PullToRevealLogo.kt:127` 去掉 `catch (_: Exception)`；`openPoint` 不要先清栈，返回键要回来源页；分享入口指向会话详情，别再跳旧材料页；收敛 `LegacyReview`「旧版会话核对」页；自写的 `app/docs/UI_V16_*.md` 删掉或改为引用功能流程 md。

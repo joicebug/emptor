@@ -24,7 +24,7 @@
 | A → D | 同 ①，走 `submitMaterials`（D 自己写盘，不调 C 的 writer） | D | A |
 | D → B | View | D | D 先看 View 缺不缺字段 |
 | B → D | 三份提示词 + point JSON 输出 | schema 归 D | B 先看 quote 命中率 |
-| D → A | ConfirmPoint + EngineApi（v1.1 起含商品组 `listGroups` / `setMaterialGroup` / `getGroupTable`） | D | D 先看返回结构，A 再看渲染 |
+| D → A | ConfirmPoint + EngineApi（v1.1 起含商品组 `listGroups` / `setMaterialGroup` / `getGroupTable`；对照表每格带 `CellStatus`：`PRESENT` / `ABSENT` 没写 / `UNANALYZED` 未分析） | D | D 先看返回结构，A 再看渲染 |
 
 ## 三条共同规矩
 
