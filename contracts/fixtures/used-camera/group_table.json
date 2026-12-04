@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.1",
+  "session_id": "ses_20261111_a1",
+  "group_keys": ["pg_1"],
+  "titles": ["索尼 A7M3 机身"],
+  "rows": [
+    {
+      "dim": "PRICE",
+      "cells": [
+        { "status": "PRESENT", "value": "4500", "material_id": "mt_0002", "quote": "¥4500" }
+      ]
+    },
+    {
+      "dim": "SHIPPING",
+      "cells": [
+        { "status": "PRESENT", "value": "4500", "material_id": "mt_0001", "quote": "4500包邮的" }
+      ]
+    },
+    {
+      "dim": "WARRANTY",
+      "cells": [
+        { "status": "PRESENT", "value": "保修剩三个月", "material_id": "mt_0003", "quote": "保修剩三个月" }
+      ]
+    },
+    {
+      "dim": "RETURNS",
+      "cells": [
+        { "status": "ABSENT", "value": null, "material_id": null, "quote": null }
+      ]
+    },
+    {
+      "dim": "DISPATCH",
+      "cells": [
+        { "status": "ABSENT", "value": null, "material_id": null, "quote": null }
+      ]
+    },
+    {
+      "dim": "INVOICE",
+      "cells": [
+        { "status": "PRESENT", "value": "无发票", "material_id": "mt_0002", "quote": "无发票" }
+      ]
+    }
+  ]
+}

@@ -44,7 +44,7 @@
 | `getJobStatus(jobId)` | job ID | `JobStatus{state, error?, skipped[], truncated[]}` | 送料进度 |
 | `listSessions()` / `endSession(sessionId)` | 无 / 会话 ID | 历史会话及结束时间 / Unit | 交易历史与只读归档；`SessionInfo` 带 `groupCount` / `pendingCount` 供首页目录直接显示 |
 | `listGroups(sessionId)` / `setMaterialGroup(sessionId, materialIds, groupKey?)` | 会话 ID（＋材料列表与目标组；`groupKey` 空 = 未归类） | `List<ProductGroup>`（含 `materialCount` / `pendingCount`，未归类以 `UNGROUPED` 行返回）/ 更新后的 `List<ProductGroup>` | 商品目录、改归属 |
-| `getGroupTable(sessionId)` | 会话 ID | `GroupTable`：`groupKeys` / `titles` / `rows`（六行，`cells` 与 `groupKeys` 同序，缺项 `value=null`、`materialId=null`） | 横向对照页 |
+| `getGroupTable(sessionId)` | 会话 ID | `GroupTable`：`groupKeys` / `titles` / `rows`（六行，`cells` 与 `groupKeys` 同序；每格带 `status`，空值分 `ABSENT`「没写」与 `UNANALYZED`「未分析」两种） | 横向对照页 |
 | `getAnalysisStatus(sessionId)` | 会话 ID | AnalysisStatus（材料数、待分析数、状态、最近任务、是否结束） | 区分未添加、未配置、处理中、不完整、已完成 |
 | `listJobs(sessionId)` | 会话 ID | List<JobStatus> | 从 D 恢复任务和近期记录 |
 | `analyzeCapturedMaterials(sessionId)` / `retryAnalysis(sessionId)` | 会话 ID | jobId | 已入库采集包分析 / 用户主动重新核对 |
@@ -180,9 +180,17 @@
   )
   ```
 
-- `getGroupTable` 返回 `GroupTable`，六行固定顺序 `PRICE/SHIPPING/WARRANTY/RETURNS/DISPATCH/INVOICE`，每行 `cells` 与 `groupKeys` 同序；缺项 `value = null` 且 `materialId = null`，A 显示「—（没写）」：
+- `getGroupTable` 返回 `GroupTable`，六行固定顺序 `PRICE/SHIPPING/WARRANTY/RETURNS/DISPATCH/INVOICE`，每行 `cells` 与 `groupKeys` 同序。**空格子必须说清为什么空**：`value = null` 有两种完全不同的含义，混在一起就是事实错误（审查条目 E03）：
+
+  | `status` | 含义 | A 的渲染 |
+  |---|---|---|
+  | `PRESENT` | 命中原文，`value` / `materialId` / `quote` 均非空 | 显示值，可点回原文 |
+  | `ABSENT` | 这组材料**跑过分析**，但这一维确实没写 | 「—（没写）」 |
+  | `UNANALYZED` | 这组材料**一份可用的 points 都没有**（模型还没跑） | 「未分析」，不可点 |
 
   ```kotlin
+  enum class CellStatus { PRESENT, ABSENT, UNANALYZED }
+
   data class GroupTable(
       val groupKeys: List<String>,
       val titles: List<String>,
@@ -190,11 +198,14 @@
   )
   data class GroupTableRow(val dim: String, val cells: List<GroupTableCell>)
   data class GroupTableCell(
-      val value: String?,        // 该组写的原文值；null = 没写
+      val value: String?,        // PRESENT 时是该组写的原文值，其余为 null
       val materialId: String?,   // 出处材料，点格子回原文用
       val quote: String?,
+      val status: CellStatus = CellStatus.UNANALYZED,  // 默认保守：漏传时说「未分析」，不误报「没写」
   )
   ```
+
+  落盘/样例形式见 `schemas/group_table.schema.json` 与 `fixtures/used-camera/group_table.json`（snake_case），由 `tools/check_contracts.py` 交叉校验两件事：`PRESENT` 的 `quote` 必须真在该材料的 points 里；`ABSENT` / `UNANALYZED` 必须三项全空。
 
 - `SessionInfo` 增两个带默认值的字段，首页会话目录据此显示「2 个商品 · 3 件待确认」，避免 A 对每个会话再调一次 `getAnalysisStatus`：
 
