@@ -32,7 +32,9 @@ class MlKitOcrEngine : OcrEngine, Closeable {
 
     override suspend fun recognize(image: File): OcrResult {
         val bitmap: Bitmap = BitmapFactory.decodeFile(image.absolutePath)
-            ?: throw EngineFailure(ErrorCode.NO_IMAGE, "解不开图片：${image.name}")
+            // 解不开 = 字节层面就不是有效图片：损坏、截断、空文件都落在这里。
+            // 别报成「没配 OCR」——那是环境问题，这份文件换掉就好（审查 E05）。
+            ?: throw EngineFailure(ErrorCode.IMAGE_BROKEN, "文件损坏或不是有效图片：${image.name}")
         val input = InputImage.fromBitmap(bitmap, 0)
         return suspendCancellableCoroutine { continuation ->
             recognizer.process(input)
@@ -48,7 +50,7 @@ class MlKitOcrEngine : OcrEngine, Closeable {
                 .addOnFailureListener { error ->
                     bitmap.recycle()
                     continuation.resumeWithException(
-                        EngineFailure(ErrorCode.SCHEMA_INVALID, "OCR 失败：${error.message}"),
+                        EngineFailure(ErrorCode.OCR_UNAVAILABLE, "识别服务暂时不可用：${error.message}"),
                     )
                 }
         }

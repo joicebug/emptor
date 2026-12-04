@@ -1,4 +1,4 @@
-﻿package com.emptor.engine.store
+package com.emptor.engine.store
 
 /**
  * 落盘层唯一的失败出口。
@@ -27,6 +27,18 @@ object ErrorCode {
     const val NOT_FOUND = "E_NOT_FOUND"
     const val NO_IMAGE = "E_NO_IMAGE"
     const val NO_TEXT = "E_NO_TEXT"
+
+    /**
+     * 图片解不开（字节损坏 / 根本不是图片 / 空了）。
+     *
+     * 与 [NO_IMAGE] 的区别：`E_NO_IMAGE` 是「这台机器没有 OCR 引擎 / 图被删了」，
+     * 让人去配环境；`E_IMAGE_BROKEN` 是**这份文件本身坏了**，换一份就完事。
+     * 审查 E05：两者混成一个提示，用户被引去修一个不存在的配置问题。
+     */
+    const val IMAGE_BROKEN = "E_IMAGE_BROKEN"
+
+    /** 图片能解开，但识别服务这一步失败（ML Kit 初始化 / 推理报错）。与文件损坏无关。 */
+    const val OCR_UNAVAILABLE = "E_OCR_UNAVAILABLE"
     const val INVALID_ACTION = "E_INVALID_ACTION"
     const val JOB_BUSY = "E_JOB_BUSY"
     const val SESSION_ENDED = "E_SESSION_ENDED"

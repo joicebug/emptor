@@ -33,6 +33,29 @@ data class Anchor(
     val quote: String,
 )
 
+/**
+ * 材料识别结果里的一行（审查 A05）。
+ *
+ * `box` 是原图上的百分比坐标 `[x1, y1, x2, y2]`，A 用它在图上画高亮；
+ * TEXT 材料的行没有坐标（`box = null`），只能按顺序对照。
+ */
+data class MaterialLine(
+    val text: String,
+    val box: List<Double>?,
+    val align: String,
+    val depth: Int,
+)
+
+/** 一份材料的逐行识别结果；`lines` 的顺序就是原文顺序。 */
+data class MaterialLines(
+    val materialId: String,
+    val kind: String,
+    val width: Int,
+    val height: Int,
+    val extractorVersion: String,
+    val lines: List<MaterialLine>,
+)
+
 data class ConfirmPoint(
     val pointId: String,
     val sessionId: String,
@@ -142,6 +165,22 @@ data class JobStatus(
     val error: String? = null, // FAILED 时给 code，A 只做兜底展示
     val skipped: List<JobSkip> = emptyList(),   // 没分析到的材料（图片没 OCR、还没出点等）
     val truncated: List<String> = emptyList(),  // 读屏树被截断的材料 id：结论可能漏看
+    /**
+     * 本批次里字节已在索引里、没有新增的材料 id（C02）。
+     *
+     * `skipped` 是「没分析」，这里是「没重复入库」——两件事。A 用
+     * `skipped` 之外再读这个字段，才能说清「本次新增 0 份，已存在 1 份」，
+     * 也不会让用户把「图没丢，只是没新增」误读成「图没进来」。
+     */
+    val duplicates: List<String> = emptyList(),
+    /**
+     * 有问题的**材料份数**（`skipped` 里材料号去重 + `truncated`），供 A 抬头显示
+     * 「7 份材料，8 条原因」（审查 E06）。同一份材料可能有好几条原因，
+     * A 不该把它显示成「7 份料都出事了」之外的第三种口径。
+     */
+    val problemMaterials: Int = 0,
+    /** 问题**原因条数**：`skipped` 里能认出材料号的行 + `truncated`。全局信息行不计。 */
+    val problemReasons: Int = 0,
 )
 
 data class SessionInfo(
@@ -223,6 +262,15 @@ interface EngineApi {
 
     /** box 为 null 时返回整张图（TEXT 材料直接报 E_NO_IMAGE）。 */
     fun getAnchorImage(materialId: String, box: List<Double>?): EngineResult<AnchorImage>
+
+    /**
+     * 逐行识别结果 + 位置（审查 A05）。
+     *
+     * 与 [getMaterialText] 的分工：那里给「全文」，图片一律 `E_NO_TEXT`；这里给「一行字 + 它在图上哪」，
+     * A 才能做「点这段字、高亮那块区域」。没分析过的材料回 `E_NOT_FOUND`（提示「先核对一次」），
+     * **不现场重跑 OCR**——同一张图两次识别会漂，标出来的框和用户看到的字就对不上。
+     */
+    fun getMaterialLines(materialId: String): EngineResult<MaterialLines>
 
     // ---- 写 ----
 

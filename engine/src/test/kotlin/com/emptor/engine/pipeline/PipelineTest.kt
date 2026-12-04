@@ -7,6 +7,8 @@ import com.emptor.engine.analyze.FakeModelClient
 import com.emptor.engine.analyze.ModelClient
 import com.emptor.engine.analyze.PromptRepository
 import com.emptor.engine.analyze.SchemaRepository
+import com.emptor.engine.store.EngineFailure
+import com.emptor.engine.store.ErrorCode
 import com.emptor.engine.store.MaterialStore
 import com.emptor.engine.verify.Finding
 import com.emptor.engine.verify.FindingsStore
@@ -14,6 +16,8 @@ import com.emptor.engine.verify.MaterialRef
 import com.emptor.engine.verify.Verifier
 import com.emptor.engine.verify.VerifyService
 import com.emptor.engine.view.Fixtures
+import com.emptor.engine.view.OcrEngine
+import com.emptor.engine.view.OcrResult
 import com.emptor.engine.view.ViewBuilder
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -76,8 +80,9 @@ class PipelineTest {
         verify: VerifyService? = null,
         materialsOf: (String) -> List<com.emptor.engine.store.Material> = { sid -> store.bySession(sid) },
         grouper: com.emptor.engine.group.ProductGrouper? = null,
+        builder: ViewBuilder = viewBuilder,
     ) = Pipeline(
-        viewBuilder = viewBuilder,
+        viewBuilder = builder,
         materialsOf = materialsOf,
         reportDir = root,
         analysis = analysis,
@@ -194,6 +199,27 @@ class PipelineTest {
         val reason = report.skipped.single()
         assertTrue(reason, reason.contains("图片暂时读不了"))
         assertFalse(reason, reason.contains("E_"))
+        assertTrue(report.ok)
+    }
+
+    @Test
+    fun `图片损坏与没配 OCR 分开报，不把文件问题说成配置问题`() = runBlocking {
+        store.stageImage("ses_test", "com.emptor.app", byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47), "USER_CAPTURE")
+        val broken = ViewBuilder(
+            root,
+            ocr = object : OcrEngine {
+                override suspend fun recognize(image: File): OcrResult =
+                    throw EngineFailure(ErrorCode.IMAGE_BROKEN, "文件损坏或不是有效图片")
+            },
+        )
+
+        val report = pipeline(builder = broken).run("ses_test", "job_broken")
+
+        assertEquals(0, report.viewed)
+        val reason = report.skipped.single()
+        assertTrue(reason, reason.contains("损坏或不是有效图片"))
+        // E05：损坏是文件问题，换个文件就好，不能把人引去配 OCR
+        assertFalse(reason, reason.contains("没配 OCR"))
         assertTrue(report.ok)
     }
 
