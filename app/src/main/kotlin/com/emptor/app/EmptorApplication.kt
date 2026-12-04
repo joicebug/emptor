@@ -11,6 +11,7 @@ import com.emptor.collect.service.CaptureService
 import com.emptor.collect.service.CaptureServiceHost
 import com.emptor.collect.service.DesiredRead
 import com.emptor.app.capture.ManualCapture
+import com.emptor.app.capture.ProductCapture
 import com.emptor.app.entry.AutoReadPrefs
 import com.emptor.app.entry.createProductionEngine
 import com.emptor.engine.api.EngineApi
@@ -21,6 +22,7 @@ import com.emptor.engine.api.EngineApi
  */
 class EmptorApplication : Application(), CaptureServiceHost {
     val manualCapture by lazy { ManualCapture(this) }
+    internal val productCapture by lazy { ProductCapture(this) }
     override var captureService: CaptureService? by mutableStateOf(null)
     override var autoCapture: AutoCaptureOptions by mutableStateOf(AutoCaptureOptions())
         private set

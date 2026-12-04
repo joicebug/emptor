@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.emptor.app.EmptorApplication
+import com.emptor.app.entry.AutoReadPrefs
 import com.emptor.collect.service.CaptureService
 import com.emptor.app.ui.components.BackRow
 import com.emptor.app.ui.components.CalmMeta
@@ -62,8 +63,7 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
     val capture = app.manualCapture
     val target = capture.selectedTarget
     var customTarget by rememberSaveable { mutableStateOf(false) }
-    val targets = listOf("Chrome" to "com.android.chrome", "京东" to "com.jingdong.app.mall",
-        "淘宝" to "com.taobao.taobao", "闲鱼" to "com.taobao.idlefish", "微信" to "com.tencent.mm")
+    val targets = AutoReadPrefs.targets.map { (pkg, label) -> label to pkg }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (allowed && sessionId != null) capture.start(sessionId, target.trim())
     }
