@@ -27,6 +27,15 @@ data class PendingMaterials(
     }
     fun visible(sessionId: String?) = (drafts + retryable(sessionId).flatMap { it.items }).distinct()
     fun allItems() = drafts + batches.flatMap { it.items }
+
+    /** Only editable local items, never an active accepted batch or another transaction's record. */
+    fun withoutVisibleItem(sessionId: String?, item: SubmitItem): PendingMaterials {
+        val editable = retryable(sessionId).toSet()
+        return copy(drafts=drafts.filterNot { it==item }, batches=batches.mapNotNull { batch ->
+            if(batch !in editable) batch
+            else batch.copy(items=batch.items.filterNot { it==item }).takeIf { it.items.isNotEmpty() }
+        })
+    }
 }
 
 interface PendingMaterialStore {

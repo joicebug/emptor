@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 import com.emptor.app.ui.DataState
+import com.emptor.app.ui.analysisHeadline
+import com.emptor.app.ui.savedMaterialLabel
 import com.emptor.app.ui.UiStatus
 import com.emptor.app.ui.components.*
 import com.emptor.engine.api.AnalysisStatus
@@ -77,22 +79,11 @@ internal fun canSubmitDialogue(ended: Boolean, sessionId: String?, state: Dialog
 
 /** The display status is a projection of the actual backend state, never a chat reply. */
 internal fun dialogueStatus(intake: DialogueIntake, review: DialogueReview): String? {
-    val phase = intake.analysis.value?.phase ?: review.analysis.value?.phase
-    val job = intake.job?.value ?: intake.analysis.value?.latestJob ?: review.analysis.value?.latestJob
-    return when {
-        intake.submission?.status == UiStatus.ERROR -> "提交未成功"
-        intake.job?.status == UiStatus.ERROR -> "任务状态暂不可用"
-        intake.submission?.status == UiStatus.LOADING -> "正在提交材料"
-        intake.job?.status == UiStatus.LOADING || phase == AnalysisPhase.PROCESSING ||
-            job?.state in listOf(JobState.QUEUED,JobState.RUNNING) -> "正在核对"
-        job?.state == JobState.FAILED -> "核对任务失败"
-        intake.analysis.status == UiStatus.ERROR || review.analysis.status == UiStatus.ERROR -> "核对状态读取失败"
-        phase == AnalysisPhase.MODEL_REQUIRED -> "材料已保存，等待模型配置"
-        phase == AnalysisPhase.INCOMPLETE || job?.skipped.orEmpty().isNotEmpty() ||
-            job?.truncated.orEmpty().isNotEmpty() -> "本轮核对不完整"
-        phase == AnalysisPhase.COMPLETE -> "本轮核对结束"
-        else -> null
-    }
+    if (intake.submission?.status == UiStatus.ERROR) return "提交未成功"
+    if (intake.submission?.status == UiStatus.LOADING) return "正在提交材料"
+    val analysis = if (intake.analysis.status == UiStatus.EMPTY) review.analysis else intake.analysis
+    return analysisHeadline(analysis,intake.job)
+
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -166,7 +157,7 @@ internal fun TradeDialogueScreen(
         }
         Row(Modifier.fillMaxWidth().padding(start=20.dp,end=20.dp,bottom=10.dp),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                EditHeadline("核对对话")
+                EditHeadline("材料与核对")
                 CalmMeta(title)
             }
             if (rows.isNotEmpty()) EvidenceArt(EvidenceMotif.DIALOG,Modifier.size(56.dp))
@@ -175,55 +166,18 @@ internal fun TradeDialogueScreen(
         LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=listState,
             contentPadding=PaddingValues(horizontal=20.dp,vertical=14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             item {
-                CalmMeta("原文核对 · 非自由问答")
+                CalmMeta("添加材料 → 核对 → 查看原文依据")
             }
             when (intake.materials.status) {
                 UiStatus.LOADING -> if (rows.isEmpty()) item { CircularProgressIndicator(Modifier.size(24.dp)) }
                 UiStatus.ERROR -> item { CalmNote("材料读取失败",intake.materials.message ?: "请刷新后重试") }
                 else -> if (rows.isEmpty()) item {
-                    DirectoryEmpty("从一份材料开始","粘贴聊天记录、报价或商品信息。", EvidenceMotif.DIALOG)
+                    DirectoryEmpty("从一份材料开始","选择图片、粘贴交易文字或读取页面。材料保存与模型核对是两个步骤。", EvidenceMotif.DIALOG)
                 }
             }
             items(rows,key={ "material-" + it.materialId }) { material ->
-                var original by remember(sessionId, material.materialId, material.state) {
-                    mutableStateOf<DataState<String>>(DataState())
-                }
-                LaunchedEffect(sessionId, material.materialId, material.state) {
-                    original = if (sessionId != null && material.kind == "TEXT") readText(sessionId,material.materialId)
-                        else DataState(UiStatus.EMPTY)
-                }
-                var preview by remember(sessionId, material.materialId, material.state) { mutableStateOf<DataState<AnchorImage>>(DataState(UiStatus.EMPTY)) }
-                LaunchedEffect(sessionId,material.materialId,material.state) {
-                    if(sessionId != null && material.kind == "IMAGE") preview = readImage(sessionId,material.materialId)
-                }
-                val label = when {
-                    material.pageKind == "CHAT" -> "对话材料"
-                    material.kind == "IMAGE" -> "截图材料"
-                    material.kind == "A11Y_TREE" -> "读屏材料"
-                    else -> "文字材料"
-                }
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {
-                    Column(Modifier.fillMaxWidth(.88f).clip(RoundedCornerShape(16.dp,16.dp,4.dp,16.dp))
-                        .background(EditPalette.Mint.copy(alpha=.55f)).clickable(role=Role.Button) { onOpenMaterial(material) }.padding(14.dp),
-                        verticalArrangement=Arrangement.spacedBy(7.dp)) {
-                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            StudioGlyph(if(material.kind=="IMAGE") "▧" else "▤")
-                            Text(label,fontWeight=FontWeight.SemiBold,color=EditPalette.Ink)
-                        }
-                        if(material.kind=="TEXT") {
-                            when(original.status) {
-                                UiStatus.LOADING -> CalmMeta("正在读取原文…")
-                                UiStatus.READY -> Text(original.value.orEmpty(),color=EditPalette.Ink,maxLines=8,overflow=TextOverflow.Ellipsis)
-                                UiStatus.ERROR -> CalmMeta("原文暂不可用")
-                                else -> Unit
-                            }
-                        }
-                        if (material.kind == "IMAGE" && preview.status == UiStatus.READY) {
-                            Box(Modifier.widthIn(max=180.dp).heightIn(max=180.dp)) { OriginalImageState(preview) }
-                        }
-                        CalmMeta("第 ${material.seq} 份 · ${if(material.state=="PROMOTED") "已保存" else "待入库"} · 查看原文")
-                    }
-                }
+                MaterialCard(material,sessionId,{ onOpenMaterial(material) },readText,readImage)
+
             }
             item {
                 AnimatedVisibility(status != null) {
@@ -237,6 +191,7 @@ internal fun TradeDialogueScreen(
                         if(job?.skipped.orEmpty().isNotEmpty() || job?.truncated.orEmpty().isNotEmpty())
                             CalmMeta("有材料未完整分析，查看任务详情。")
                         if(phase == AnalysisPhase.MODEL_REQUIRED) TextButton(onClick=onModelSettings) { Text("模型设置") }
+                        AnalysisProgress(intake.analysis,job)
                         TextButton(onClick=onProgress) { Text("查看任务进度") }
                         if (intake.recoverableJob && intake.job?.status == UiStatus.ERROR) TextButton(onClick=onResumeTask) { Text("恢复任务查询") }
                         if (!ended && intake.taskRecoveryVerified && !intake.recoverableJob &&

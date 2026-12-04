@@ -21,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.emptor.app.ui.DataState
+import com.emptor.app.ui.analysisHeadline
 import com.emptor.app.ui.UiStatus
 import com.emptor.app.ui.components.CalmMeta
 import com.emptor.app.ui.components.CalmNote
@@ -91,15 +92,15 @@ fun HomeScreen(
             item {
                 when (phase) {
                     AnalysisPhase.MODEL_REQUIRED -> {
-                        CalmNote("尚未配置模型", "材料保存在本机，尚不能完成核对。")
+                        CalmNote(analysisHeadline(analysisState), "材料保存在本机，尚不能完成核对。")
                         EditAction("配置模型", onModelSettings, Modifier.fillMaxWidth())
                     }
-                    AnalysisPhase.PROCESSING -> CalmNote("正在核对", "现有结果可能不是最新结果，请查看材料进度。")
+                    AnalysisPhase.PROCESSING -> CalmNote(analysisHeadline(analysisState), "现有结果可能不是最新结果，请查看材料进度。")
                     AnalysisPhase.INCOMPLETE -> {
-                        CalmNote("核对尚不完整", "存在未分析、失败或可能截断的材料，请查看材料与处理进度。")
+                        CalmNote(analysisHeadline(analysisState), "存在未分析、失败或可能截断的材料，请查看材料与处理进度。")
                         EditAction("查看材料", onAddMaterial, Modifier.fillMaxWidth(), secondary = true)
                     }
-                    else -> CalmNote("核对状态不可用", analysisState.message ?: "请刷新后重试。")
+                    else -> CalmNote(analysisHeadline(analysisState), analysisState.message ?: "请刷新后重试。")
                 }
             }
         }

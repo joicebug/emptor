@@ -85,6 +85,8 @@ fun MaterialsRoute(
                 preparingImages = state.preparingImages > 0,
                 onSubmitPendingShare = model::submitPendingShare,
                 onDiscardPendingShare = model::discardPendingShare,
+                onRemovePending = model::discardPendingItem,
+                readText=model::readDialogueText, readImage=model::readDialogueImage,
                 onChooseImages = { picker.launch(arrayOf("image/*")) },
                 onPaste = paste,
                 onSubmitText = { text ->

@@ -1,6 +1,8 @@
 package com.emptor.app.entry
 
 import android.content.Context
+import android.graphics.BitmapFactory
+import com.emptor.app.domain.ImageIntakeException
 import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
@@ -37,9 +39,14 @@ internal class TemporaryImageMaterial(context: Context) {
                             require(remaining >= 0) { "临时图片空间不足，请先处理或放弃待提交图片" }
                             output.write(buffer, 0, n)
                         }
-                        require(size > 0) { "图片没有内容" }
+                        if (size == 0L) throw ImageIntakeException("图片没有内容，请重新选择。")
                     }
-                } ?: error("图片不可读取")
+                } ?: throw ImageIntakeException("无法打开所选图片，请重新选择或检查授权。")
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    throw ImageIntakeException("图片无法识别：文件可能损坏或格式不受支持，请重新选择可正常打开的图片。")
+                }
                 FileProvider.getUriForFile(app, authority, file).toString()
             }
         } catch (e: Exception) {

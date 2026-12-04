@@ -1,0 +1,52 @@
+package com.emptor.app
+
+import com.emptor.app.ui.*
+import com.emptor.app.ui.dialogue.DialogueIntake
+import com.emptor.app.ui.dialogue.DialogueReview
+import com.emptor.app.ui.dialogue.dialogueStatus
+import com.emptor.app.ui.products.*
+import com.emptor.engine.api.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class AnalysisPresentationTest {
+    @Test fun modelRequiredWinsOverDoneWithSkips() {
+        val job = JobStatus("j", JobState.DONE, skipped=listOf(JobSkip("m","未配置模型")))
+        val analysis = DataState(UiStatus.READY, AnalysisStatus(AnalysisPhase.MODEL_REQUIRED,1,1,job))
+        assertEquals("材料已保存，等待模型配置", analysisHeadline(analysis,DataState(UiStatus.READY,job)))
+        assertEquals(analysisHeadline(analysis), dialogueStatus(DialogueIntake(analysis=analysis),DialogueReview(analysis,DataState(UiStatus.EMPTY))))
+    }
+
+    @Test fun fiveSurfacesShareHeadlineForAllPhasesAndJobs() {
+        for (phase in AnalysisPhase.entries) for (state in JobState.entries) {
+            val job=JobStatus("j",state)
+            val analysis=DataState(UiStatus.READY,AnalysisStatus(phase,2,1,job))
+            val jobData=DataState(UiStatus.READY,job)
+            val expected=analysisHeadline(phase,job)
+            // TaskRecovery and material list pass the live job; overview and product use the analysis snapshot.
+            assertEquals("task",expected,analysisHeadline(analysis,jobData))
+            assertEquals("material",expected,analysisHeadline(analysis,jobData))
+            assertEquals("overview",expected,analysisHeadline(analysis))
+            assertEquals("product",expected,analysisHeadline(analysis.value?.phase,analysis.value?.latestJob))
+            assertEquals("dialogue",expected,dialogueStatus(DialogueIntake(analysis=analysis,job=jobData),DialogueReview(analysis,DataState(UiStatus.EMPTY))))
+        }
+    }
+
+    @Test fun jobDoneWithoutAnalysisDoesNotClaimCompletion() {
+        assertEquals("任务已结束，核对状态待确认",analysisHeadline(null,JobStatus("j",JobState.DONE)))
+        assertEquals("本轮核对不完整",analysisHeadline(AnalysisPhase.INCOMPLETE,JobStatus("j",JobState.DONE)))
+        assertEquals("核对状态读取失败",analysisHeadline(DataState(UiStatus.ERROR),DataState(UiStatus.READY,JobStatus("j",JobState.DONE))))
+        assertEquals("已保存",savedMaterialLabel("STAGING"))
+        assertEquals("已保存",savedMaterialLabel("PROMOTED"))
+    }
+
+    @Test fun tableNeverConfusesUnknownWithAbsent() {
+        val pending=ComparisonCell(null, materialId="stale", status=CellStatus.UNANALYZED)
+        assertEquals("未分析",comparisonText(pending))
+        assertFalse(comparisonClickable(pending))
+        assertEquals("—（没写）",comparisonText(ComparisonCell(null,status=CellStatus.ABSENT)))
+        assertTrue(comparisonClickable(ComparisonCell(null,status=CellStatus.ABSENT)))
+        assertTrue(comparisonClickable(ComparisonCell("原文",materialId="m",status=CellStatus.PRESENT)))
+        assertFalse(comparisonClickable(ComparisonCell(null,status=CellStatus.PRESENT)))
+    }
+}

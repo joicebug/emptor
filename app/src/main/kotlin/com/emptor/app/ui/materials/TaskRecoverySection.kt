@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.emptor.app.domain.PendingJobRef
 import com.emptor.app.ui.DataState
+import com.emptor.app.ui.analysisHeadline
+import com.emptor.engine.api.AnalysisStatus
 import com.emptor.app.ui.UiStatus
 import com.emptor.app.ui.components.CalmMeta
 import com.emptor.app.ui.components.CalmNote
@@ -18,6 +20,9 @@ import com.emptor.app.ui.components.EditAction
 import com.emptor.app.ui.components.EditPalette
 import com.emptor.engine.api.JobState
 import com.emptor.engine.api.JobStatus
+import com.emptor.engine.api.MaterialInfo
+import com.emptor.app.ui.components.materialCardTitle
+import com.emptor.app.ui.components.AnalysisProgress
 
 /**
  * Materials-owned, reusable task UI. Reads only D-confirmed results.
@@ -31,32 +36,23 @@ fun TaskRecoverySection(
     recoveryNotice: String?,
     onResume: () -> Unit,
     onDismiss: () -> Unit,
+    analysis: DataState<AnalysisStatus> = DataState(UiStatus.EMPTY),
+    materials: List<MaterialInfo> = emptyList(),
+    onOpenMaterial: ((MaterialInfo)->Unit)? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         job?.let { result ->
             val state = result.value?.state
-            val description = when (result.value?.state) {
-                JobState.QUEUED -> "已进入等待队列"
-                JobState.RUNNING -> "正在处理材料"
-                JobState.DONE -> if (result.value?.skipped.orEmpty().isNotEmpty() || result.value?.truncated.orEmpty().isNotEmpty())
-                    "任务已结束，但部分材料未分析或内容不完整。"
-                    else "本次任务已结束，可前往决策页查看结果。"
-                JobState.FAILED -> "处理失败：" + (result.value?.error?.takeIf { it.isNotBlank() }
-                    ?: result.message ?: "请检查材料")
-                null -> result.message ?: "正在向服务查询任务进度"
+            val headline = analysisHeadline(analysis,result)
+            val description = when {
+                analysis.value?.phase == com.emptor.engine.api.AnalysisPhase.MODEL_REQUIRED -> "原始材料已保存，配置模型后才能核对。"
+                result.status == UiStatus.ERROR -> "请重新查询任务状态。"
+                state == JobState.FAILED -> "本次任务未完成，请检查材料与设置。"
+                state == JobState.DONE -> "任务已结束；分析是否完整以当前核对状态为准。"
+                else -> "正在等待引擎返回结果。"
             }
             CalmNote(
-                when (result.status) {
-                    UiStatus.LOADING -> "正在查询任务"
-                    UiStatus.ERROR -> "任务查询未完成"
-                    else -> when (state) {
-                        JobState.QUEUED -> "等待处理"
-                        JobState.RUNNING -> "正在核对"
-                        JobState.DONE -> if (result.value?.skipped.orEmpty().isNotEmpty() || result.value?.truncated.orEmpty().isNotEmpty()) "部分完成" else "处理完成"
-                        JobState.FAILED -> "处理未完成"
-                        null -> "任务进度"
-                    }
-                },
+                headline,
                 description,
             ) {
                 if (result.status == UiStatus.LOADING || state in listOf(JobState.QUEUED, JobState.RUNNING)) {
@@ -64,20 +60,17 @@ fun TaskRecoverySection(
                         trackColor = EditPalette.Outline)
                 }
             }
-            val skipped = result.value?.skipped.orEmpty()
-            if (skipped.isNotEmpty()) {
-                CalmSection("未完整处理", "${skipped.size} 项")
-                // 先说清这不是按钮，否则用户会以为点进去能看详情
-                CalmNote(
-                    "这一段是说明，不是入口",
-                    "下面是本轮没有进入核对的内容，或没被采纳的判断，以及原因。看完不用点它；想重新跑一遍，用下面的「重新核对材料」。",
-                )
-                skipped.forEach { CalmMeta(listOf(it.materialId, it.reason).filter(String::isNotBlank).joinToString(" · ")) }
-            }
-            val truncated = result.value?.truncated.orEmpty()
-            if (truncated.isNotEmpty()) {
-                CalmSection("内容可能截断", "${truncated.size} 份")
-                truncated.forEach { CalmMeta("$it · 请核对原文，必要时补充材料") }
+            if(analysis.status==UiStatus.READY) AnalysisProgress(analysis,result.value)
+            val failures=materialFailures(result.value)
+            if(failures.isNotEmpty()) {
+                CalmSection("未完整处理", "${failures.size} 项")
+                failures.forEach { (id,reasons) ->
+                    val material=materials.firstOrNull{it.materialId==id && it.state!="DELETED"}
+                    val title=material?.let { materialCardTitle(it)+" · 第 ${it.seq} 份" } ?: "未定位到具体材料"
+                    val message=reasons.joinToString("\n")
+                    if(material!=null && onOpenMaterial!=null) CalmRow(title,message,{onOpenMaterial(material)},leading="▧")
+                    else CalmNote(title,message)
+                }
             }
         }
         if (recoverableJob != null && recoverableJob.sessionId == sessionId) {
@@ -100,4 +93,17 @@ fun TaskRecoverySection(
         }
         recoveryNotice?.let { CalmMeta(it) }
     }
+}
+
+/** Preserve per-material reasons from D; legacy OCR fallback is not a diagnosis of the device. */
+internal fun materialFailures(job: JobStatus?): Map<String,List<String>> {
+    val rows=linkedMapOf<String,MutableList<String>>()
+    job?.skipped.orEmpty().forEach { skip ->
+        val reason=if(skip.reason.contains("没配 OCR")) "图片未完成文字识别，具体原因尚未分类。可查看原图或重新选择。" else skip.reason
+        rows.getOrPut(skip.materialId){mutableListOf()}.add(reason)
+    }
+    job?.truncated.orEmpty().forEach { id ->
+        rows.getOrPut(id){mutableListOf()}.add("页面内容可能截断，请核对原文，必要时补充材料。")
+    }
+    return rows.mapValues{(_,reasons)->reasons.distinct()}
 }

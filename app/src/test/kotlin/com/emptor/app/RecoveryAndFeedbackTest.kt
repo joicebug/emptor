@@ -23,7 +23,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.newSingleThreadContext
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
@@ -33,7 +35,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, DelicateCoroutinesApi::class, ExperimentalStdlibApi::class)
 class RecoveryAndFeedbackTest {
     private class FakeEngine : EngineApi {
         var statusResult: EngineResult<JobStatus> = EngineResult.Err(
@@ -80,7 +82,8 @@ class RecoveryAndFeedbackTest {
 
     @Test
     fun persistedIdentifiersAreDGeneratedAndNotConfusedWithJobCompletion() = runBlocking {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val main = newSingleThreadContext("recovery-test-main")
+        Dispatchers.setMain(main)
         val models = TestViewModels()
         try {
             val journal = MemoryRecoveryJournal()
@@ -88,18 +91,19 @@ class RecoveryAndFeedbackTest {
             journal.savePendingJob(PendingJobRef("ses-1", "job-1"))
             val engine = FakeEngine()
             val active = ActiveSession()
-            val session = models.track(SessionViewModel(engine, active, journal))
+            val session = withContext(main) { models.track(SessionViewModel(engine, active, journal)) }
             assertNull(active.id.value)
             assertEquals("ses-1", session.ui.value.recoverableSessionId)
 
-            session.restoreSavedSession()
+            withContext(main) { session.restoreSavedSession() }
             assertEquals("ses-1", active.id.value)
             assertNull(session.ui.value.sessionNotice)
 
-            val materials = models.track(MaterialsViewModel(engine, active, FeatureEvents(), journal))
+            val materials = withContext(main) { models.track(MaterialsViewModel(engine, active, FeatureEvents(), journal)) }
+            withTimeout(4000L) { materials.ui.first { it.taskRecoveryVerified } }
             assertEquals("job-1", materials.ui.value.recoverableJob?.jobId)
             assertNull(materials.ui.value.job) // nothing is assumed from the stored job ID
-            materials.retryPendingJob()
+            withContext(main) { materials.retryPendingJob() }
             withTimeout(4000L) {
                 materials.ui.first { it.job?.status == UiStatus.ERROR }
             }
@@ -107,33 +111,35 @@ class RecoveryAndFeedbackTest {
             assertEquals(1, engine.jobCalls)
 
             engine.statusResult = EngineResult.Ok(JobStatus("job-1", JobState.DONE))
-            materials.retryPendingJob()
+            withContext(main) { materials.retryPendingJob() }
             withTimeout(4000L) {
-                materials.ui.first { it.job?.value?.state == JobState.DONE }
+                materials.ui.first { it.job?.value?.state == JobState.DONE && it.recoverableJob == null }
             }
             assertNull(journal.pendingJob())
             assertNull(materials.ui.value.recoverableJob)
         } finally {
             models.close()
             Dispatchers.resetMain()
+            main.close()
         }
     }
 
     @Test
     fun feedbackOnlyChangesAfterConfirmedEngineResultIncludingSupplemented() = runBlocking {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val main = newSingleThreadContext("recovery-test-main")
+        Dispatchers.setMain(main)
         val models = TestViewModels()
         try {
             val engine = FakeEngine()
-            val model = models.track(DecisionViewModel(engine, ActiveSession("ses-1"), FeatureEvents()))
+            val model = withContext(main) { models.track(DecisionViewModel(engine, ActiveSession("ses-1"), FeatureEvents())) }
             withTimeout(4000L) {
                 model.ui.first { it.summary.value?.sessionId == "ses-1" }
             }
-            model.loadPoint("cp-1")
+            withContext(main) { model.loadPoint("cp-1") }
             withTimeout(4000L) {
                 model.ui.first { it.detail.status == UiStatus.READY }
             }
-            model.recordAction("cp-1", PointAction.SUPPLEMENTED)
+            withContext(main) { model.recordAction("cp-1", PointAction.SUPPLEMENTED) }
             withTimeout(4000L) {
                 model.ui.first { it.actionError }
             }
@@ -142,7 +148,7 @@ class RecoveryAndFeedbackTest {
             assertEquals(1, engine.actionCalls)
 
             engine.actionResult = EngineResult.Ok(engine.pendingPoint.copy(status = "SUPPLEMENTED"))
-            model.recordAction("cp-1", PointAction.SUPPLEMENTED)
+            withContext(main) { model.recordAction("cp-1", PointAction.SUPPLEMENTED) }
             withTimeout(4000L) {
                 model.ui.first { it.detail.value?.status == "SUPPLEMENTED" }
             }
@@ -152,6 +158,7 @@ class RecoveryAndFeedbackTest {
         } finally {
             models.close()
             Dispatchers.resetMain()
+            main.close()
         }
     }
 

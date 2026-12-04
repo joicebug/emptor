@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.emptor.app.ui.DataState
+import com.emptor.app.ui.savedMaterialLabel
 import com.emptor.app.ui.UiStatus
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
@@ -37,12 +38,12 @@ fun MaterialPreviewScreen(
             .padding(start = 20.dp, end = 20.dp, top = 13.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(17.dp),
     ) {
-        EditEyebrow("MATERIAL / " + material.materialId, EditPalette.Forest)
+        EditEyebrow("原始材料", EditPalette.Forest)
         EditHeadline("材料原文")
         CalmSection("材料信息")
         CalmNote(
             "来源：" + sourceLabel(material.kind),
-            "编号 " + material.seq + " · 页型 " + (material.pageKind ?: "OTHER") + " · 状态 " + material.state,
+            "第 " + material.seq + " 份 · " + pageKindLabel(material.pageKind) + " · " + savedMaterialLabel(material.state),
         )
         if (material.kind != "IMAGE") {
             CalmSection(if (material.kind == "TEXT") "完整正文" else "页面记录")
@@ -66,8 +67,15 @@ fun MaterialPreviewScreen(
 
 /** 材料来源一句话：告诉用户这份内容是怎么来的，决定「原文能不能定位」。 */
 internal fun sourceLabel(kind: String): String = when (kind) {
-    "A11Y_TREE" -> "读屏抓取 · 带页面结构，可定位到原文那一句"
-    "IMAGE" -> "截图 / 图片 · OCR 文字，按确认点里的框看原图"
+    "A11Y_TREE" -> "页面读取 · 保留页面结构记录"
+    "IMAGE" -> "截图 / 图片 · 查看原始材料"
     "TEXT" -> "文字 · 自己粘贴或输入"
-    else -> kind
+    else -> "其他材料"
+}
+
+internal fun pageKindLabel(kind:String?):String = when(kind) {
+    "PRODUCT" -> "商品页面"
+    "CHAT" -> "聊天页面"
+    "PAYMENT" -> "支付页面"
+    else -> "其他页面"
 }

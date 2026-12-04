@@ -12,7 +12,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.newSingleThreadContext
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
@@ -20,7 +23,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, DelicateCoroutinesApi::class, ExperimentalStdlibApi::class)
 class SharedMaterialIntakeTest {
     private class FakeEngine : EngineApi {
         var submitted: List<SubmitItem> = emptyList()
@@ -49,9 +52,10 @@ class SharedMaterialIntakeTest {
     }
 
     @Test fun incomingShareWaitsForExplicitSessionAndSubmission() = runBlocking {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val main = newSingleThreadContext("intake-test-main")
+        Dispatchers.setMain(main)
         val models = TestViewModels()
-        try {
+        try { withContext(main) {
             val active = ActiveSession()
             val engine = FakeEngine()
             val model = models.track(MaterialsViewModel(engine, active, FeatureEvents()))
@@ -63,22 +67,26 @@ class SharedMaterialIntakeTest {
             assertTrue(engine.submitted.isEmpty())
 
             active.activate("ses_1")
+            yield()
             withTimeout(3000L) { model.ui.first { it.pendingShare == share } }
             assertTrue(engine.submitted.isEmpty())
+            withTimeout(3000L) { model.ui.first { it.intakeReady && it.taskRecoveryVerified } }
             model.submitPendingShare()
             assertEquals(MaterialsSection.TASKS, model.ui.value.selectedSection)
             withTimeout(3000L) { model.ui.first { it.pendingShare.isEmpty() && it.submission?.value == "job_1" } }
             assertEquals(share, engine.submitted)
-        } finally {
+        } } finally {
             models.close()
             Dispatchers.resetMain()
+            main.close()
         }
     }
 
     @Test fun incomingShareNeverAutomaticallySubmitsToExistingTransaction() = runBlocking {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val main = newSingleThreadContext("intake-test-main")
+        Dispatchers.setMain(main)
         val models = TestViewModels()
-        try {
+        try { withContext(main) {
             val active = ActiveSession("ses_1")
             val engine = FakeEngine()
             val model = models.track(MaterialsViewModel(engine, active, FeatureEvents()))
@@ -88,21 +96,25 @@ class SharedMaterialIntakeTest {
             assertEquals(share, model.ui.value.pendingShare)
             assertTrue(engine.submitted.isEmpty())
             active.activate("ses_2")
+            yield()
             withTimeout(3000L) { model.ui.first { it.pendingShare == share } }
             assertTrue(engine.submitted.isEmpty())
+            withTimeout(3000L) { model.ui.first { it.intakeReady && it.taskRecoveryVerified } }
             model.submitPendingShare()
             withTimeout(3000L) { model.ui.first { it.submission?.value == "job_1" } }
             assertEquals(share, engine.submitted)
-        } finally {
+        } } finally {
             models.close()
             Dispatchers.resetMain()
+            main.close()
         }
     }
 
     @Test fun stagedImagesKeepTheirTriggerAndAreReleasedOnlyOnCompletedJob() = runBlocking {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val main = newSingleThreadContext("intake-test-main")
+        Dispatchers.setMain(main)
         val models = TestViewModels()
-        try {
+        try { withContext(main) {
             val engine = FakeEngine()
             val released = kotlinx.coroutines.CompletableDeferred<List<String>>()
             val model = models.track(MaterialsViewModel(engine, ActiveSession("ses_1"), FeatureEvents(),
@@ -112,37 +124,43 @@ class SharedMaterialIntakeTest {
             withTimeout(3000L) { model.ui.first { it.preparingImages == 0 && it.pendingShare.isNotEmpty() } }
             assertTrue(engine.submitted.isEmpty())
             assertTrue(!released.isCompleted)
+            withTimeout(3000L) { model.ui.first { it.intakeReady && it.taskRecoveryVerified } }
             model.submitPendingShare()
             assertEquals(listOf("content://private/staged"), withTimeout(3000L) { released.await() })
             assertEquals(listOf(SubmitItem("IMAGE", uri = "content://private/staged", trigger = "USER_CAPTURE")), engine.submitted)
-        } finally {
+        } } finally {
             models.close()
             Dispatchers.resetMain()
+            main.close()
         }
     }
 
     @Test fun failedJobReturnsStagedInputsForExplicitRetry() = runBlocking {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val main = newSingleThreadContext("intake-test-main")
+        Dispatchers.setMain(main)
         val models = TestViewModels()
-        try {
+        try { withContext(main) {
             val engine = FakeEngine().apply { terminalState = JobState.FAILED }
             val model = models.track(MaterialsViewModel(engine, ActiveSession("ses_1"), FeatureEvents()))
             val items = listOf(SubmitItem("IMAGE", uri = "content://private/staged", trigger = "USER_SHARE"))
             model.receiveSharedItems(items)
             withTimeout(3000L) { model.ui.first { it.pendingShare == items && it.preparingImages == 0 } }
+            withTimeout(3000L) { model.ui.first { it.intakeReady && it.taskRecoveryVerified } }
             model.submitPendingShare()
             withTimeout(3000L) { model.ui.first { it.job?.value?.state == JobState.FAILED && it.pendingShare == items } }
             assertEquals(items, model.ui.value.pendingShare)
-        } finally {
+        } } finally {
             models.close()
             Dispatchers.resetMain()
+            main.close()
         }
     }
 
     @Test fun processRecreationRestoresUnassignedAndSessionBoundInputsWithoutSending() = runBlocking {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val main = newSingleThreadContext("intake-test-main")
+        Dispatchers.setMain(main)
         val models = TestViewModels()
-        try {
+        try { withContext(main) {
             val store = MemoryPendingMaterialStore()
             val image = SubmitItem("IMAGE", uri = "content://private/staged")
             val text = SubmitItem("TEXT", text = "test-only")
@@ -154,12 +172,14 @@ class SharedMaterialIntakeTest {
             assertEquals(listOf(image), model.ui.value.pendingShare)
             assertTrue(engine.submitted.isEmpty())
             active.activate("ses_1")
+            yield()
             withTimeout(3000L) { model.ui.first { it.uncertainSubmission && it.pendingShare.contains(text) } }
             assertEquals(listOf(image, text), model.ui.value.pendingShare)
             assertTrue(engine.submitted.isEmpty())
-        } finally {
+        } } finally {
             models.close()
             Dispatchers.resetMain()
+            main.close()
         }
     }
 }

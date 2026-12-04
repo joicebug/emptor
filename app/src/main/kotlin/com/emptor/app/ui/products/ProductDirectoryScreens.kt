@@ -13,10 +13,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.emptor.app.ui.DataState
+import com.emptor.app.ui.analysisHeadline
+import com.emptor.engine.api.JobStatus
 import com.emptor.app.ui.UiStatus
 import com.emptor.app.ui.components.*
 import com.emptor.app.ui.theme.severityLabel
 import com.emptor.engine.api.Anchor
+import com.emptor.engine.api.AnchorImage
 import com.emptor.engine.api.ConfirmPoint
 import com.emptor.engine.api.MaterialInfo
 import com.emptor.engine.api.ProductGroup
@@ -63,13 +66,13 @@ internal fun ProductDirectory(
     onComparison: () -> Unit,
     onGroup: (String) -> Unit,
     onRetry: () -> Unit,
-    onMaterials: () -> Unit,
     onDialogue: () -> Unit,
     onEnd: () -> Unit,
     processing: Boolean = false,
     changing: Boolean = false,
     notice: String? = null,
     pendingShareCount: Int = 0,
+    headline: String? = null,
 ) {
     var confirmEnd by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (confirmEnd) androidx.compose.material3.AlertDialog(onDismissRequest={confirmEnd=false}, title={Text("结束本次交易？")}, text={Text("结束后保留材料与记录，不再接收新材料。")}, confirmButton={TextButton(onClick={confirmEnd=false; onEnd()}){Text("结束交易")}}, dismissButton={TextButton(onClick={confirmEnd=false}){Text("取消")}})
@@ -83,6 +86,7 @@ internal fun ProductDirectory(
                 }
             }
             if (historical) CalmMeta("历史交易 · 只读")
+            headline?.let { CalmMeta(it) }
         }
         val rows = orderedGroupRows(groups.value.orEmpty())
         val real = rows.filter { !it.ungrouped && it.materialCount > 0 }
@@ -107,8 +111,7 @@ internal fun ProductDirectory(
         }
         if (groups.status == UiStatus.READY && rows.isEmpty()) item { CalmMeta("暂无商品，添加材料后由系统分组。") }
         notice?.let { item { CalmMeta(it) } }
-        item { CalmRow(if(historical) "查看材料" else "添加或查看材料",if(!historical && pendingShareCount>0) "${pendingShareCount} 份待提交材料 · 确认后提交" else "会话级材料 · 由系统分组",onMaterials,leading="▧") }
-        item { CalmRow("核对对话","会话级材料与核对进度",onDialogue,leading="▤") }
+        item { CalmRow(if(historical) "查看材料与核对记录" else "材料与核对",if(!historical && pendingShareCount>0) "${pendingShareCount} 份待提交 · 请确认后提交" else "添加材料、查看原文与真实核对进度",onDialogue,leading="▤") }
         if (!historical) item { TextButton(onClick={confirmEnd=true},enabled=!changing && !processing){Text("结束交易")} }
     }
 }
@@ -121,8 +124,6 @@ internal fun ProductDetail(
     materials: List<MaterialInfo>,
     historical: Boolean,
     onBack: () -> Unit,
-    onAdd: () -> Unit,
-    onCaptureOne: () -> Unit,
     onPoint: (String) -> Unit,
     onMaterial: (MaterialInfo) -> Unit,
     onChangeGroup: (MaterialInfo) -> Unit,
@@ -134,7 +135,11 @@ internal fun ProductDetail(
     onRecheck: (() -> Unit)? = null,
     notice: String? = null,
     analysisPhase: AnalysisPhase? = null,
+    analysisJob: JobStatus? = null,
     onRename: ((String) -> Unit)? = null,
+    sessionId: String? = null,
+    readText: suspend (String,String) -> DataState<String> = { _,_ -> DataState(UiStatus.EMPTY) },
+    readImage: suspend (String,String) -> DataState<AnchorImage> = { _,_ -> DataState(UiStatus.EMPTY) },
 ) {
     val pending = points.filter { it.status == "PENDING" }
     var renaming by androidx.compose.runtime.remember(group.key) { androidx.compose.runtime.mutableStateOf(false) }
@@ -169,7 +174,7 @@ internal fun ProductDetail(
                 else "${group.materialCount} 份材料 · ${group.pendingCount} 件待确认")
             if (historical) CalmMeta("历史交易 · 只读")
             else if (!group.ungrouped) CalmMeta("新增材料请在交易目录导入，导入后可在这里调整归属。")
-            if (processing) CalmMeta("核对中… · 已有结果仅供查看")
+            if (!group.ungrouped) CalmMeta(analysisHeadline(analysisPhase,analysisJob))
             notice?.let { CalmMeta(it) }
             if(!historical && !processing && onRecheck!=null) TextButton(onClick=onRecheck) { Text("重新核对交易材料") }
         }
@@ -180,7 +185,7 @@ internal fun ProductDetail(
             else if (pending.isEmpty()) item {
                 CalmMeta(when {
                     group.pendingCount > 0 -> "确认点尚未同步，请刷新或重新核对。"
-                    analysisPhase == AnalysisPhase.MODEL_REQUIRED -> "材料已保存，尚未配置核对模型。"
+                    analysisPhase == AnalysisPhase.MODEL_REQUIRED -> analysisHeadline(analysisPhase,analysisJob)
                     analysisPhase != AnalysisPhase.COMPLETE -> "暂无已生成的确认点 · 核对尚未完成。"
                     else -> "这件商品目前没有待确认的事项"
                 })
@@ -193,9 +198,10 @@ internal fun ProductDetail(
         if (materialsStatus == UiStatus.ERROR) item { CalmNote("材料读取失败","请重新读取"); TextButton(onClick=onRetry){Text("重试")} }
         else if (materialsStatus == UiStatus.LOADING) item { CalmMeta("正在读取材料…") }
         items(materials.filter { it.state != "DELETED" }, key = { "material-" + it.materialId }) { material ->
-            val label = when (material.kind) { "IMAGE" -> "截图 / 图片"; "TEXT" -> "文字材料"; else -> "读屏抓取" }
-            CalmRow(material.title?.takeIf { it.isNotBlank() } ?: label, "$label · 第 ${material.seq} 份", { onMaterial(material) }, leading = "▧")
-            if (!historical) TextButton(onClick = { onChangeGroup(material) }, enabled = !processing && materialsStatus == UiStatus.READY, modifier = Modifier.heightIn(min = 48.dp)) { Text("修改归属") }
+            MaterialCard(material,sessionId,{ onMaterial(material) },readText,readImage,
+                onChangeGroup=if(historical) null else ({ onChangeGroup(material) }),
+                canChangeGroup=!processing && materialsStatus==UiStatus.READY)
+
         }
         if (!group.ungrouped) {
             item { CalmSection("原文依据") }

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.emptor.app.domain.ActiveSession
+import com.emptor.app.domain.ImageIntakeException
 import com.emptor.app.domain.TransactionDraftStore
 import com.emptor.app.domain.MemoryTransactionDraftStore
 import com.emptor.app.domain.RecoveryJournal
@@ -388,9 +389,13 @@ class MaterialsViewModel(
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 mutableUi.value = mutableUi.value.copy(selectedSection = MaterialsSection.ADD)
-                showInputError("图片无法暂存：请检查访问权限、文件大小（每张不超过 20 MB）或剩余空间，再重新选择。")
+                showInputError(when (e) {
+                    is ImageIntakeException -> e.userMessage
+                    is SecurityException -> "没有读取所选图片的权限，请重新授权或选择。"
+                    else -> "图片无法暂存：请检查文件大小（每张不超过 20 MB）或剩余空间，再重新选择。"
+                })
             } finally {
                 mutableUi.value = mutableUi.value.copy(preparingImages = (mutableUi.value.preparingImages - 1).coerceAtLeast(0))
             }
@@ -462,6 +467,26 @@ class MaterialsViewModel(
         if (items.isEmpty()) return
         mutableUi.value = mutableUi.value.copy(selectedSection = MaterialsSection.TASKS)
         submitItems(items)
+    }
+
+    fun discardPendingItem(item: SubmitItem) {
+        if (submitting() || mutableUi.value.preparingImages > 0 || !mutableUi.value.intakeReady ||
+            mutableUi.value.intakeError != null || (mutableUi.value.uncertainSubmission && !mutableUi.value.taskRecoveryVerified)) return
+        val sessionId = activeSession.id.value
+        viewModelScope.launch {
+            try {
+                intakeMutex.withLock {
+                    if (activeSession.id.value != sessionId || submitting()) return@withLock
+                    val state = loadIntake()
+                    if (item !in state.visible(sessionId)) return@withLock
+                    val next = state.withoutVisibleItem(sessionId,item)
+                    saveIntake(next)
+                    val retained = next.allItems().mapNotNull { it.uri }.toSet()
+                    withContext(Dispatchers.IO) { releaseImages(listOfNotNull(item.uri).filterNot { it in retained }) }
+                }
+            } catch(e: CancellationException) { throw e }
+            catch(_: Exception) { intakeError() }
+        }
     }
 
     fun discardPendingShare() {

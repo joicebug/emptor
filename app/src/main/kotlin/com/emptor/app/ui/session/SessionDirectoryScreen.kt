@@ -23,6 +23,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val directoryTimeFormat = DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.ROOT)
+private val preciseTimeFormat = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT)
 private fun localTime(millis: Long) = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
 internal fun directoryTime(millis: Long) = directoryTimeFormat.format(localTime(millis))
 private fun dayTitle(day: LocalDate, today: LocalDate): String = when (day) {
@@ -35,6 +36,17 @@ internal fun sessionDirectoryStatus(session: SessionInfo, processing: Boolean): 
     session.endedAt != null -> "已结束 · " + directoryTime(requireNotNull(session.endedAt))
     processing -> "核对中…"
     else -> "${session.groupCount} 个商品 · ${session.pendingCount} 件待确认"
+}
+
+/** Disambiguate identical displayed titles in the same minute without modifying D's persisted names. */
+internal fun sessionDisplayTitles(rows: List<SessionInfo>): Map<String,String> {
+    fun base(row:SessionInfo)=row.title.ifBlank{"未命名交易 · "+directoryTime(row.createdAt)}
+    return rows.groupBy { base(it) to directoryTime(it.createdAt) }.values.flatMap { matches ->
+        val ordered=matches.sortedWith(compareBy<SessionInfo>{it.createdAt}.thenBy{it.sessionId})
+        ordered.mapIndexed { index,row ->
+            row.sessionId to if(ordered.size==1) base(row) else base(row)+" · "+preciseTimeFormat.format(localTime(row.createdAt))+" #"+(index+1)
+        }
+    }.toMap()
 }
 
 /** First layer: only real sessions returned by D; no invented product counts. */
@@ -81,6 +93,7 @@ internal fun SessionDirectoryScreen(
             }
             else -> {
                 val sessions = state.history.value.orEmpty()
+                val displayTitles=sessionDisplayTitles(sessions)
                 if (sessions.isEmpty()) item { DirectoryEmpty("还没有开始的交易", "新建交易后，即可添加材料并核对。") }
                 val today = LocalDate.now()
                 sessions.sortedByDescending { it.createdAt }.groupBy { localTime(it.createdAt).toLocalDate() }
@@ -88,7 +101,7 @@ internal fun SessionDirectoryScreen(
                         item(key = "day-" + day) { CalmSection(dayTitle(day, today), "${rows.size} 笔") }
                         items(rows, key = { it.sessionId }) { session ->
                             val date = directoryTime(session.createdAt)
-                            CalmRow(session.title.ifBlank { "未命名交易 · " + date },
+                            CalmRow(displayTitles.getValue(session.sessionId),
                                 sessionDirectoryStatus(session, session.sessionId == processingSessionId) + (if (session.endedAt == null) " · " + date else ""),
                                 onClick = { if (!state.changing) onOpen(session.sessionId) }, leading = "▤")
                         }

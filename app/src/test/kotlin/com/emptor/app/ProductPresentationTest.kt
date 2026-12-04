@@ -7,6 +7,7 @@ import com.emptor.app.ui.products.ComparisonCell
 import com.emptor.app.ui.products.ComparisonDimension
 import com.emptor.app.ui.products.ProductMaterialSection
 import com.emptor.app.ui.products.comparisonText
+import com.emptor.engine.api.CellStatus
 import com.emptor.app.ui.products.productDirectoryOrder
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -35,9 +36,10 @@ class ProductPresentationTest {
 
     @Test
     fun missingComparisonValuesAreExplicitWithoutInventingData() {
-        assertEquals("—（没写）", comparisonText(null))
-        assertEquals("—（没写）", comparisonText(ComparisonCell(" ")))
-        assertEquals("卖家原文", comparisonText(ComparisonCell("卖家原文")))
+        assertEquals("未分析", comparisonText(null))
+        assertEquals("未分析", comparisonText(ComparisonCell(" ")))
+        assertEquals("—（没写）", comparisonText(ComparisonCell(null, status = CellStatus.ABSENT)))
+        assertEquals("卖家原文", comparisonText(ComparisonCell("卖家原文", status = CellStatus.PRESENT)))
     }
 
     @Test

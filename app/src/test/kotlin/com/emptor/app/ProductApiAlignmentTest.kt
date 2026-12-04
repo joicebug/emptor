@@ -55,7 +55,7 @@ class ProductApiAlignmentTest {
 
     @Test fun tableUsesDimensionOrderAndDMaterialIdsWithoutInventingPointIds() {
         val table=GroupTable(listOf("b","a"),listOf("商品 B","商品 A"),ComparisonDimension.entries.map {
-            GroupTableRow(it.name,listOf(GroupTableCell("原文值","m-b","原文"),GroupTableCell(null,null,null)))
+            GroupTableRow(it.name,listOf(GroupTableCell("原文值","m-b","原文",CellStatus.PRESENT),GroupTableCell(null,null,null,CellStatus.ABSENT)))
         })
         val columns=requireNotNull(comparisonColumns(table))
         assertEquals(listOf("b","a"),columns.map{it.groupKey})

@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.emptor.engine.analyze.ModelConfig
+import java.net.URI
 import com.emptor.engine.config.ModelConfigStore
 import com.emptor.app.entry.ModelProbe
 import com.emptor.app.ui.components.CalmMeta
@@ -22,6 +23,24 @@ import com.emptor.app.ui.components.CalmRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+
+internal data class ModelFieldErrors(val url:String?=null,val model:String?=null,val key:String?=null) {
+    val valid get()=url==null && model==null && key==null
+}
+internal fun modelFieldErrors(url:String,model:String,key:String,existingUrl:String?,hasExistingKey:Boolean):ModelFieldErrors {
+    val trimmed=url.trim()
+    val uri=runCatching{URI(trimmed)}.getOrNull()
+    val urlError=if(uri==null || !uri.scheme.equals("https",true) || uri.host.isNullOrBlank() ||
+        uri.userInfo!=null || uri.query!=null || uri.fragment!=null || trimmed.any(Char::isISOControl))
+        "请输入有效 HTTPS 地址，不含账号、查询参数或片段" else null
+    val modelError=if(model.trim().isBlank() || model.any(Char::isISOControl)) "请输入有效模型名称" else null
+    val keyError=when {
+        key.any(Char::isISOControl) -> "密钥不能包含控制字符"
+        key.isBlank() && (!hasExistingKey || existingUrl!=trimmed) -> "请填写此地址对应的 API 密钥"
+        else -> null
+    }
+    return ModelFieldErrors(urlError,modelError,keyError)
+}
 
 @Composable
 fun ModelSettings(context: Context, onChanged: () -> Unit) {
@@ -34,6 +53,10 @@ fun ModelSettings(context: Context, onChanged: () -> Unit) {
     var model by remember { mutableStateOf("") }
     var key by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
+    var existingUrl by remember { mutableStateOf<String?>(null) }
+    var hasExistingKey by remember { mutableStateOf(false) }
+    var showErrors by remember { mutableStateOf(false) }
+    val errors=modelFieldErrors(url,model,key,existingUrl,hasExistingKey)
     // 演示构建会把模型参数编进包里（P31 修订）：那也算「已配置」，
     // 只是显示成内置，避免用户看到「未配置」以为不能用。
     val embedded = remember { ModelConfig.fromBuildConfig()?.takeIf { it.runtimeValid() } }
@@ -48,6 +71,9 @@ fun ModelSettings(context: Context, onChanged: () -> Unit) {
         onClick = {
             scope.launch {
                 val old = withContext(Dispatchers.IO) { store.load() } ?: embedded
+                existingUrl=old?.baseUrl
+                hasExistingKey=!old?.apiKey.isNullOrBlank()
+                showErrors=false
                 url = old?.baseUrl.orEmpty()
                 model = old?.model.orEmpty()
                 key = ""
@@ -63,13 +89,15 @@ fun ModelSettings(context: Context, onChanged: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 CalmMeta("仅向你指定的 HTTPS 模型服务发送经隐私检查的材料。密钥使用系统 Keystore 加密保存，下一次核对任务生效。")
                 OutlinedTextField(url, { url = it }, label = { Text("HTTPS API 地址") },
-                    placeholder = { Text("https://…/v1") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(model, { model = it }, label = { Text("模型名称") },
+                    placeholder = { Text("https://…/v1") }, isError=showErrors && errors.url!=null, supportingText={ if(showErrors) errors.url?.let { Text(it) } }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(model, { model = it }, label = { Text("模型名称") }, isError=showErrors && errors.model!=null, supportingText={ if(showErrors) errors.model?.let { Text(it) } },
                     singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(key, { key = it }, label = { Text(if (configured || embedded != null) "新密钥（留空保留原密钥）" else "API 密钥") },
-                    visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                    visualTransformation = PasswordVisualTransformation(), isError=showErrors && errors.key!=null, supportingText={ if(showErrors) errors.key?.let { Text(it) } }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
                 notice?.let { CalmMeta(it) }
                 TextButton(enabled = !busy, onClick = {
+                    showErrors=true
+                    if(!errors.valid) return@TextButton
                     busy = true
                     scope.launch {
                         val message = withContext(Dispatchers.IO) {
@@ -81,8 +109,9 @@ fun ModelSettings(context: Context, onChanged: () -> Unit) {
                                     model.trim(),
                                 )
                                 require(config.runtimeValid())
+                                require(key.isNotBlank() || old?.baseUrl == config.baseUrl)
                                 ModelProbe.probe(config)
-                            }.getOrElse { "配置还不完整：${it.message ?: "检查地址、模型名与密钥"}" }
+                            }.getOrElse { "连接测试未完成，请检查地址、模型名与密钥。" }
                         }
                         busy = false
                         notice = message
@@ -101,6 +130,8 @@ fun ModelSettings(context: Context, onChanged: () -> Unit) {
         },
         confirmButton = {
             TextButton(enabled = !busy, onClick = {
+                showErrors=true
+                if(!errors.valid) return@TextButton
                 busy = true
                 scope.launch {
                     val result = withContext(Dispatchers.IO) {

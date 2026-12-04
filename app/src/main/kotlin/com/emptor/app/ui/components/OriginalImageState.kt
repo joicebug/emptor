@@ -9,6 +9,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,7 +45,14 @@ fun OriginalImageState(state: DataState<AnchorImage>) {
         UiStatus.LOADING -> CalmNote("正在读取原图", "正在打开这份材料，请稍候。")
         UiStatus.EMPTY -> CalmNote("没有可用原图", state.message ?: "这里没有图片材料。")
         UiStatus.ERROR -> CalmNote("原图暂不可用", state.message ?: "请稍后重试。")
-        UiStatus.READY -> state.value?.let { OriginalImage(it) }
+        UiStatus.READY -> state.value?.let { image ->
+            var expanded by remember(image.imagePath) { mutableStateOf(false) }
+            Column {
+                OriginalImage(image)
+                TextButton(onClick={expanded=true}) { Text("放大查看原图") }
+            }
+            if(expanded) FullImageViewer(image) { expanded=false }
+        }
     }
 }
 
@@ -61,6 +72,10 @@ private fun OriginalImage(image: AnchorImage) {
         return
     }
     val bitmap = loaded.bitmap
+    if (loaded.originalHeight.toFloat() / loaded.originalWidth > 3f) {
+        MaterialThumbnail(DataState(UiStatus.READY,image),Modifier.fillMaxWidth().height(240.dp))
+        return
+    }
     Box(
         Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat() / bitmap.height)
             .clip(EditRound).background(EditPalette.Cream),
@@ -102,9 +117,9 @@ private val bitmapCache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
 
 private data class LoadedImage(val bitmap: Bitmap, val originalWidth: Int, val originalHeight: Int)
 
-private fun decodeImage(path: String): LoadedImage? {
+private fun decodeImage(path: String, maxSide: Int = 2048): LoadedImage? {
     val file = File(path)
-    val key = path + ":" + file.lastModified() + ":" + file.length()
+    val key = path + ":" + file.lastModified() + ":" + file.length() + ":" + maxSide
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(path, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -112,8 +127,31 @@ private fun decodeImage(path: String): LoadedImage? {
         return LoadedImage(it, bounds.outWidth, bounds.outHeight)
     }
     var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxSide) sample *= 2
     val preview = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
     preview?.takeIf { it.byteCount <= bitmapCache.maxSize() }?.let { bitmapCache.put(key, it) }
     return preview?.let { LoadedImage(it, bounds.outWidth, bounds.outHeight) }
+}
+
+/** A bounded, aspect-preserving preview; long screenshots never force a tall list item. */
+@Composable
+fun MaterialThumbnail(state: DataState<AnchorImage>, modifier: Modifier = Modifier) {
+    val path = state.value?.imagePath
+    var preview by remember(path) { mutableStateOf<LoadedImage?>(null) }
+    var failed by remember(path) { mutableStateOf(false) }
+    LaunchedEffect(path) {
+        if (path != null) {
+            preview = withContext(Dispatchers.IO) { decodeImage(path, 512) }
+            failed = preview == null
+        }
+    }
+    Box(modifier.clip(EditRound).background(EditPalette.Cream), contentAlignment = androidx.compose.ui.Alignment.Center) {
+        val image = preview
+        if (image != null) Image(image.bitmap.asImageBitmap(), "材料缩略图", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        else Text(when {
+            failed || state.status == UiStatus.ERROR -> "图片无法预览"
+            state.status == UiStatus.LOADING || path != null -> "读取图片…"
+            else -> "暂无图片"
+        }, color = EditPalette.Subtext)
+    }
 }

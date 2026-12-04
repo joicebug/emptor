@@ -15,6 +15,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import com.emptor.engine.api.SubmitItem
 import com.emptor.app.domain.PendingJobRef
 import com.emptor.app.ui.DataState
+import com.emptor.app.ui.analysisHeadline
+import com.emptor.app.ui.savedMaterialLabel
 import com.emptor.app.ui.UiStatus
 import com.emptor.app.ui.components.CalmMeta
 import com.emptor.app.ui.components.CalmNote
@@ -44,6 +55,10 @@ import com.emptor.engine.api.JobState
 import com.emptor.engine.api.AnalysisPhase
 import com.emptor.engine.api.AnalysisStatus
 import com.emptor.engine.api.MaterialInfo
+import com.emptor.engine.api.AnchorImage
+import com.emptor.app.ui.components.MaterialCard
+import com.emptor.app.ui.components.MaterialCardFrame
+import com.emptor.app.ui.components.AnalysisProgress
 
 /**
  * Each left-rail destination is a distinct task. Never stack upload, lists
@@ -86,8 +101,12 @@ fun MaterialInputSection(
     onReloadIntake: () -> Unit = {},
     draft: String = "",
     onDraftChange: (String) -> Unit = {},
+    readText: suspend (String,String) -> DataState<String> = { _,_ -> DataState(UiStatus.EMPTY) },
+    readImage: suspend (String,String) -> DataState<AnchorImage> = { _,_ -> DataState(UiStatus.EMPTY) },
+    onRemovePending: (SubmitItem) -> Unit = {},
 ) {
     var visibleMaterials by remember(sessionId) { mutableIntStateOf(20) }
+    var showRecentJobs by remember(sessionId) { mutableStateOf(false) }
     val scrollState = rememberScrollState()
     LaunchedEffect(section) { scrollState.scrollTo(0) }
     val hasSession = !sessionId.isNullOrBlank()
@@ -131,7 +150,7 @@ fun MaterialInputSection(
                 if (hasSession) "请确认归属：${sessionTitle?.takeIf { it.isNotBlank() } ?: sessionId}。确认后才会提交并核对。"
                 else "材料暂存在应用私有空间，重新打开应用仍可恢复。请先创建会话。",
             )
-            PendingThumbnails(pendingShares)
+            PendingCards(pendingShares, !busy && !preparingImages && intakeReady && intakeError == null && (!uncertainSubmission || taskRecoveryVerified),onRemovePending)
             if (uncertainSubmission) {
                 CalmNote("上次提交结果未确认", "请先检查当前交易的材料清单与处理进度。确认需要重试后再提交，不会自动发送。")
                 EditAction("核查处理进度", { onRefresh(); onSelectSection(MaterialsSection.TASKS) },
@@ -199,6 +218,7 @@ fun MaterialInputSection(
                 )
             }
             MaterialsSection.LIST -> {
+                CalmMeta(analysisHeadline(analysis,job))
                 when (materials.status) {
                     UiStatus.LOADING -> CalmNote("正在读取材料", "请稍候。")
                     UiStatus.EMPTY -> {
@@ -215,21 +235,10 @@ fun MaterialInputSection(
                     }
                     UiStatus.READY -> {
                         CalmSection("已收材料", "${materials.value.orEmpty().size} 份")
-                        materials.value.orEmpty().take(visibleMaterials).forEach { material ->
-                            CalmRow(
-                            title = when (material.kind) {
-                                "IMAGE" -> "截图 / 图片 · OCR 文字"
-                                "TEXT" -> "文字 · 粘贴或输入"
-                                else -> "读屏抓取 · 页面结构"
-                            },
-                            supporting = "第 ${material.seq} 份 · " + when (material.state) {
-                                "PROMOTED" -> "已入库"
-                                "STAGING" -> "待处理"
-                                else -> "状态待核对"
-                            },
-                            onClick = { onOpenMaterial(material) },
-                            leading = if (material.kind == "IMAGE") "▧" else "≡",
-                            )
+                        materials.value.orEmpty().filter { it.state != "DELETED" }.take(visibleMaterials).forEach { material ->
+                            androidx.compose.runtime.key(material.materialId) {
+                                MaterialCard(material,sessionId,{ onOpenMaterial(material) },readText,readImage)
+                            }
                         }
                         if (materials.value.orEmpty().size > visibleMaterials) {
                             EditAction("显示更多材料", { visibleMaterials += 20 }, Modifier.fillMaxWidth(), secondary = true)
@@ -238,7 +247,7 @@ fun MaterialInputSection(
                 }
                 if (materials.status == UiStatus.READY) {
                     if (analysis.value?.phase == AnalysisPhase.MODEL_REQUIRED) {
-                        CalmNote("模型尚未配置", "原始材料已保存，可在会话设置中接入模型。")
+                        CalmNote(analysisHeadline(analysis,job), "原始材料已保存，可在会话设置中接入模型。")
                         EditAction("前往配置", onModelSettings, Modifier.fillMaxWidth())
                     } else if (!readOnly && ((analysis.value?.pendingCount ?: 0) > 0 || analysis.value?.phase == AnalysisPhase.INCOMPLETE || materials.value.orEmpty().any { it.state == "STAGING" })) {
                         EditAction("重新核对材料", onAnalyzePending, Modifier.fillMaxWidth(), enabled = !busy)
@@ -249,8 +258,10 @@ fun MaterialInputSection(
             MaterialsSection.TASKS -> {
                 if (recoveryNotice != null && job == null && recoverableJob == null) CalmMeta(recoveryNotice)
                 if (analysis.status == UiStatus.ERROR) CalmNote("核对状态暂不可用", analysis.message ?: "请刷新后重试")
-                if (submission == null && job == null && recoverableJob == null) {
-                    CalmNote("暂无处理任务", "提交材料后，进度会显示在这里。")
+                if (submission == null && job == null && recoverableJob == null && analysis.value?.latestJob == null) {
+                    CalmNote(analysisHeadline(analysis,job), "提交材料后，进度会显示在这里。")
+                    AnalysisProgress(analysis,job?.value)
+                    if (analysis.value?.phase == AnalysisPhase.MODEL_REQUIRED) EditAction("配置模型",onModelSettings,Modifier.fillMaxWidth())
                     EditAction(
                         "去添加材料",
                         { onSelectSection(MaterialsSection.ADD) },
@@ -273,7 +284,9 @@ fun MaterialInputSection(
                         )
                     }
                     TaskRecoverySection(
-                        job = job,
+                        job = job ?: analysis.value?.latestJob?.let { DataState(UiStatus.READY,it) },
+                        analysis = analysis,
+                        materials=materials.value.orEmpty(), onOpenMaterial=onOpenMaterial,
                         recoverableJob = recoverableJob,
                         sessionId = sessionId,
                         recoveryNotice = recoveryNotice,
@@ -294,10 +307,11 @@ fun MaterialInputSection(
                     }
                     val otherJobs = recentJobs.filterNot { it.jobId == job?.value?.jobId }
                     if (otherJobs.isNotEmpty()) {
-                        CalmSection("近期任务", "${otherJobs.size} 项")
-                        otherJobs.take(8).forEach { row ->
-                            TaskRecoverySection(DataState(UiStatus.READY, row), null, sessionId, null, {}, {})
+                        TextButton(onClick={showRecentJobs=!showRecentJobs}) { Text(if(showRecentJobs) "收起近期任务" else "展开近期任务 · ${otherJobs.size} 项") }
+                        if(showRecentJobs) otherJobs.take(8).forEach { row ->
+                            TaskRecoverySection(DataState(UiStatus.READY, row), null, sessionId, null, {}, {}, materials=materials.value.orEmpty(),onOpenMaterial=onOpenMaterial)
                         }
+                        if(showRecentJobs && otherJobs.size>8) CalmMeta("显示最近 8 项，共 ${otherJobs.size} 项")
                     }
                 }
                 EditAction("刷新处理进度", onRefresh, Modifier.fillMaxWidth(), secondary = true)
@@ -312,34 +326,46 @@ fun MaterialInputSection(
  * 只解码到 240 px 左右，避免鸿蒙上整页长截图把内存吃满。
  */
 @Composable
-private fun PendingThumbnails(items: List<SubmitItem>) {
-    val context = LocalContext.current
-    val uris = items.filter { it.kind == "IMAGE" }
-        .mapNotNull { it.uri?.takeIf(String::isNotBlank) }
-        .map { Uri.parse(it) }
-        .distinct()
-    if (uris.isEmpty()) return
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        uris.take(4).forEach { uri ->
-            val bitmap = remember(uri) { decodeThumbnail(context, uri, 240) }
-            if (bitmap != null) {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "待提交的截图",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)),
-                )
-            } else {
-                Text("图片", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
-            }
+private fun PendingCards(items: List<SubmitItem>, canRemove: Boolean, onRemove: (SubmitItem)->Unit) {
+    var confirm by remember { mutableStateOf<SubmitItem?>(null) }
+    var opened by remember { mutableStateOf<SubmitItem?>(null) }
+    confirm?.let { item ->
+        AlertDialog(onDismissRequest={confirm=null}, title={Text("移除这份待提交材料？")},
+            text={Text("仅删除本机待提交副本，不影响已保存的原文。")},
+            confirmButton={TextButton(enabled=canRemove,onClick={confirm=null;onRemove(item)}){Text("移除")}},
+            dismissButton={TextButton(onClick={confirm=null}){Text("取消")}})
+    }
+    opened?.let { item ->
+        AlertDialog(onDismissRequest={opened=null},title={Text("待提交原文")},
+            text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState())) {
+                if(item.kind=="IMAGE") PendingImage(item.uri,Modifier.fillMaxWidth().heightIn(min=200.dp,max=420.dp),1600)
+                else SelectionContainer { Text(item.text.orEmpty()) }
+            }},confirmButton={TextButton(onClick={opened=null}){Text("关闭")}})
+    }
+    items.forEachIndexed { index,item ->
+        androidx.compose.runtime.key(item) {
+            MaterialCardFrame(title="待提交 · ${if(item.kind=="IMAGE") "图片" else "文字"} ${index+1}",
+                supporting="仅本机暂存 · 尚未确认提交",onOpen={opened=item},
+                excerpt=item.text?.take(200),
+                thumbnail=if(item.kind=="IMAGE") ({ PendingImage(item.uri,Modifier.size(72.dp),320) }) else null,
+                action={TextButton(enabled=canRemove,onClick={confirm=item}){Text("移除这份")}})
         }
-        if (uris.size > 4) {
-            Text("+${uris.size - 4}", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
-        }
-        val textCount = items.count { it.kind != "IMAGE" }
-        if (textCount > 0) {
-            Text("另 $textCount 段文字", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
-        }
+    }
+}
+
+@Composable
+private fun PendingImage(raw: String?, modifier: Modifier, maxPx: Int) {
+    val context=LocalContext.current
+    var image by remember(raw,maxPx){mutableStateOf<Bitmap?>(null)}
+    var complete by remember(raw,maxPx){mutableStateOf(false)}
+    LaunchedEffect(raw,maxPx) {
+        image=withContext(Dispatchers.IO){raw?.let{decodeThumbnail(context,Uri.parse(it),maxPx)}}
+        complete=true
+    }
+    Box(modifier.clip(RoundedCornerShape(10.dp)),contentAlignment=Alignment.Center) {
+        val bitmap=image
+        if(bitmap!=null) Image(bitmap.asImageBitmap(),"待提交图片",modifier=Modifier.fillMaxWidth(),contentScale=ContentScale.Fit)
+        else Text(if(complete) "图片无法预览" else "读取图片…")
     }
 }
 
@@ -347,7 +373,7 @@ private fun decodeThumbnail(context: Context, uri: Uri, maxPx: Int): Bitmap? = r
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
     var sample = 1
-    while (bounds.outWidth / (sample * 2) >= maxPx && bounds.outHeight / (sample * 2) >= maxPx) {
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxPx) {
         sample *= 2
     }
     val options = BitmapFactory.Options().apply { inSampleSize = sample }

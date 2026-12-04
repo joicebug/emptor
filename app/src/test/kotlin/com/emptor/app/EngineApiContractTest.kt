@@ -24,7 +24,7 @@ class EngineApiContractTest {
                 "getPointDetail", "listPoints", "getMaterialText", "getAnchorImage",
                 "submitMaterials", "analyzeCapturedMaterials", "recordAction", "getJobStatus",
                 "listSessions", "endSession", "getAnalysisStatus", "listJobs", "retryAnalysis",
-                "listGroups", "setMaterialGroup", "getGroupTable"),
+                "listGroups", "setMaterialGroup", "getGroupTable", "renameGroup"),
             EngineApi::class.java.declaredMethods.map { it.name }.toSet(),
         )
         assertEquals(2, EngineApi::class.java.declaredMethods.count { it.name == "getPointDetail" })
@@ -34,6 +34,8 @@ class EngineApiContractTest {
     @Test
     fun groupMethodsMatchV11Contract() {
         val methods = EngineApi::class.java
+        val rename = methods.getDeclaredMethod("renameGroup",String::class.java,String::class.java,String::class.java)
+        assertEquals("com.emptor.engine.api.EngineResult<java.util.List<com.emptor.engine.api.ProductGroup>>", rename.genericReturnType.typeName)
         val move = methods.getDeclaredMethod("setMaterialGroup", String::class.java, List::class.java, String::class.java)
         assertEquals("com.emptor.engine.api.EngineResult<java.util.List<com.emptor.engine.api.ProductGroup>>", move.genericReturnType.typeName)
         assertEquals("com.emptor.engine.api.EngineResult<com.emptor.engine.api.GroupTable>",

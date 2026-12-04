@@ -223,10 +223,10 @@ fun DecisionApp(
                                     groups=rows, historical=ended, onBack={navigator.back()},
                                     onCapture=navigator::openSessionPermissions, onComparison={navigator.openComparison(page.id)},
                                     onGroup={key -> navigator.openProduct(page.id,key)}, onRetry=pullLogoState::requestRefresh,
-                                    onMaterials={ if(ended) { materials.selectSection(MaterialsSection.LIST); navigator.openMaterials() } else openMaterials() },
                                     onDialogue=navigator::openDialogue, onEnd={app?.manualCapture?.stop();sessions.endCurrentSession()},
                                     processing=processing, changing=sessionUi.changing || groupSaving, notice=sessionUi.sessionNotice ?: materialUi.recoveryNotice ?: materialUi.intakeError,
                                     pendingShareCount=materialUi.pendingShare.size,
+                                    headline=analysisHeadline(materialUi.analysis,materialUi.job),
                                 )
                             }
                             is AppPage.ProductDetail -> {
@@ -239,7 +239,7 @@ fun DecisionApp(
                                     val scopedMaterials=groupMaterials(page.groupKey,materialUi.materials.value.orEmpty())
                                     val scopedPoints=groupPoints(page.groupKey,decisionUi.points.value.orEmpty().filter{it.sessionId==page.sessionId},scopedMaterials)
                                     ProductDetail(group,scopedPoints,scopedMaterials,ended,
-                                        onBack={navigator.back()}, onAdd={},onCaptureOne={},
+                                        onBack={navigator.back()},
                                         onPoint={id -> decisions.loadPoint(id); navigator.openPoint(id)},
                                         onMaterial={m -> materials.loadMaterialImage(m); navigator.openMaterial(m.materialId)},
                                         onChangeGroup={m -> sessions.clearGroupError(); groupEdit=GroupEditTarget(m.materialId,m.groupKey)},
@@ -249,6 +249,8 @@ fun DecisionApp(
                                         onRetry=reloadProducts, onRecheck=materials::analyzePending,
                                         notice=materialUi.submission?.message ?: materialUi.recoveryNotice,
                                         analysisPhase=decisionUi.analysis.value?.phase,
+                                        analysisJob=decisionUi.analysis.value?.latestJob,
+                                        sessionId=page.sessionId, readText=materials::readDialogueText, readImage=materials::readDialogueImage,
                                         onRename={name -> sessions.renameGroup(page.sessionId,page.groupKey,name){ reloadProducts() }},
                                     )
                                 }
@@ -336,12 +338,11 @@ fun DecisionApp(
                                 },
                                 model = sessions,
                                 onMaterials = {
-                                    sessionUi.sessionId?.let { navigator.openSession(it) }
-                                    openMaterials()
+                                    sessionUi.sessionId?.let { navigator.openSession(it); navigator.openDialogue() }
                                 },
                                 onDecisions = { sessionUi.sessionId?.let(navigator::openSession) }, onPermissions = navigator::openSessionPermissions,
                                 onBack = { navigator.back() },
-                                onCaptured = { id -> materials.analyzeCaptured(id); navigator.openMaterials(); materials.selectSection(MaterialsSection.TASKS) },
+                                onCaptured = { id -> materials.analyzeCaptured(id); navigator.openDialogue() },
                                 onModelChanged = { decisions.refreshSummary(); materials.refreshMaterials() },
                                 modelBackLabel = if (tab == MainTab.DECISIONS) "核对" else "我的",
                                 onModelSettings = navigator::openSessionModel,
