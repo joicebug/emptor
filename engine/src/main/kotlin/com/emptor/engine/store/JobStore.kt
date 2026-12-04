@@ -19,6 +19,13 @@ data class Job(
     val skipped: List<String> = emptyList(),
     /** 读屏树被截断的材料 id：结论可能漏看，A 要提示用户。 */
     val truncated: List<String> = emptyList(),
+    /**
+     * 本批次里**字节已在索引里**、没有新增的材料 id（C02）。
+     *
+     * 与 [skipped] 的区别：这些材料不是没分析，是这次根本没重复入库，
+     * A 用它提示「本次新增 0 份，已存在 1 份」，别让用户以为图丢了。
+     */
+    val duplicates: List<String> = emptyList(),
 )
 
 /**
@@ -67,6 +74,7 @@ class JobStore(private val dir: File) {
         jobId: String,
         skipped: List<String> = emptyList(),
         truncated: List<String> = emptyList(),
+        duplicates: List<String> = emptyList(),
         now: Long = System.currentTimeMillis(),
     ): Job = update(jobId) {
         it.copy(
@@ -75,6 +83,7 @@ class JobStore(private val dir: File) {
             updatedAt = now,
             skipped = skipped,
             truncated = truncated,
+            duplicates = duplicates,
         )
     }
 
@@ -134,6 +143,7 @@ class JobStore(private val dir: File) {
                         updatedAt = row.optLong("updated_at"),
                         skipped = row.optJSONArray("skipped").toStringList(),
                         truncated = row.optJSONArray("truncated").toStringList(),
+                        duplicates = row.optJSONArray("duplicates").toStringList(),
                     ),
                 )
             }
@@ -162,7 +172,8 @@ class JobStore(private val dir: File) {
                     .put("created_at", row.createdAt)
                     .put("updated_at", row.updatedAt)
                     .put("skipped", JSONArray(row.skipped))
-                    .put("truncated", JSONArray(row.truncated)),
+                    .put("truncated", JSONArray(row.truncated))
+                    .put("duplicates", JSONArray(row.duplicates)),
             )
         }
         dir.mkdirs()

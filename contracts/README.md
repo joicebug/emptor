@@ -39,9 +39,10 @@
 | `listPoints(sessionId)` | 会话 ID | `List<ConfirmPoint>`：**全部**，不折叠、不分页 | 「查看全部 N 条」 |
 | `getMaterialText(materialId)` | 材料 ID | `String` 原文；`TEXT`/`A11Y_TREE` 可用，`IMAGE` 回 `E_NO_TEXT` | 「看全文」 |
 | `getAnchorImage(materialId, box?)` | 材料 ID ＋ 框（可空） | `AnchorImage(imagePath, rect?)` | 点开原文；`box` 是 0–100 的百分比，`rect` 由 D 按图片真实宽高换成**像素** `[left, top, right, bottom]`，框缺失或不合法时 `rect = null`（整图） |
+| `getMaterialLines(materialId)` | 材料 ID | `MaterialLines{kind, width, height, extractorVersion, lines[]}`，每行 `text` ＋ `box`（百分比，TEXT 为 null）＋ `align` ＋ `depth` | 图片逐行对照：点识别文字高亮对应区域。没分析过的材料回 `E_NOT_FOUND`，不现场重跑 OCR |
 | `submitMaterials(sessionId, items)` | 会话 ID ＋ `List<SubmitItem>` | `jobId`（立刻返回，解析异步） | 用户送料 |
 | `recordAction(pointId, action)` | 确认点 ID ＋ 动作 | 更新后的 `ConfirmPoint` | 确认 / 跳过 / 误报 / 补充 |
-| `getJobStatus(jobId)` | job ID | `JobStatus{state, error?, skipped[], truncated[]}` | 送料进度 |
+| `getJobStatus(jobId)` | job ID | `JobStatus{state, error?, skipped[], truncated[], duplicates[], problemMaterials, problemReasons}`；`duplicates` 是「字节已存在、没重复入库」（≠ skipped）；`problemMaterials` / `problemReasons` 是抬头口径（N 份材料、M 条原因） | 送料进度 |
 | `listSessions()` / `endSession(sessionId)` | 无 / 会话 ID | 历史会话及结束时间 / Unit | 交易历史与只读归档；`SessionInfo` 带 `groupCount` / `pendingCount` 供首页目录直接显示 |
 | `listGroups(sessionId)` / `setMaterialGroup(sessionId, materialIds, groupKey?)` | 会话 ID（＋材料列表与目标组；`groupKey` 空 = 未归类） | `List<ProductGroup>`（含 `materialCount` / `pendingCount`，未归类以 `UNGROUPED` 行返回）/ 更新后的 `List<ProductGroup>` | 商品目录、改归属 |
 | `getGroupTable(sessionId)` | 会话 ID | `GroupTable`：`groupKeys` / `titles` / `rows`（六行，`cells` 与 `groupKeys` 同序；每格带 `status`，空值分 `ABSENT`「没写」与 `UNANALYZED`「未分析」两种） | 横向对照页 |
@@ -100,6 +101,8 @@
 | `E_NOT_FOUND` | 会话 / 确认点 / 材料不存在 | 查询时，回给 A 显示 ERROR 态 |
 | `E_NO_IMAGE` | 对 TEXT 材料要图，或图片已删 | `getAnchorImage` |
 | `E_NO_TEXT` | 对图片（OCR）材料要原文：它没有可读全文，让用户自己看截图 | `getMaterialText` |
+| `E_IMAGE_BROKEN` | 图片字节损坏 / 截断 / 空文件 / 根本不是有效图片：换一份即可，与环境无关 | ② 建 View 时（`MlKitOcrEngine`） |
+| `E_OCR_UNAVAILABLE` | 图片能解开，但识别服务这一步失败（ML Kit 初始化 / 推理报错） | ② 建 View 时（`MlKitOcrEngine`） |
 | `E_INVALID_ACTION` | 动作不在枚举内，或该点已关闭（已 `SKIPPED`/`CONFIRMED` 的点不能直接改别的状态，要改先撤销） | `recordAction` |
 | `E_JOB_BUSY` | 当前已有核对任务，不能重复提交或结束正在核对的会话 | 提交、重跑、反馈、结束会话 |
 | `E_SESSION_ENDED` | 会话已结束，历史仅可读 | 提交、读屏、反馈 |

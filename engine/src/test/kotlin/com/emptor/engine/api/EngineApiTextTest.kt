@@ -119,6 +119,67 @@ class EngineApiTextTest {
         assertEquals(listOf("mt_0001"), status.truncated)
     }
 
+    @Test
+    fun `同一份材料的多条原因聚合为一份材料、多条原因`() {
+        val jobs = JobStore(root)
+        val job = jobs.create("ses_20261118_a2")
+        jobs.done(
+            job.jobId,
+            skipped = listOf(
+                "mt_0002: E_IMAGE_BROKEN 这张图损坏或不是有效图片",
+                "mt_0002: 尚未配置模型，原始材料已保存",
+                "mt_0003: E_NO_IMAGE 图片暂时读不了（这台机器没配 OCR）",
+            ),
+            truncated = listOf("mt_0001"),
+        )
+
+        val status = ok(api.getJobStatus(job.jobId))
+
+        // E06：抬头口径是「3 份材料，4 条原因」，不是把 3 条原因说成 3 份料
+        assertEquals(3, status.problemMaterials)
+        assertEquals(4, status.problemReasons)
+        // 明细不合并：A 要能逐条展开，折叠是 A 的事
+        assertEquals(3, status.skipped.size)
+    }
+
+    @Test
+    fun `分析过的材料能取逐行识别结果`() = runBlocking {
+        val store = MaterialStore(root)
+        val pipeline = Pipeline(ViewBuilder(root), store::bySession, root)
+        val engine = EngineApiImpl(root, uriReader = { null }, pipeline = pipeline)
+        val sid = ok(engine.createSession("逐行"))
+        val jobId = ok(
+            engine.submitMaterials(
+                sid,
+                listOf(SubmitItem(kind = "TEXT", text = "4500包邮的\n保修三个月", trigger = "USER_PASTE")),
+            ),
+        )
+        withTimeout(5_000) {
+            while (ok(engine.getJobStatus(jobId)).state in listOf(JobState.QUEUED, JobState.RUNNING)) delay(20)
+        }
+
+        val material = ok(engine.getMaterials(sid)).single()
+        val lines = ok(engine.getMaterialLines(material.materialId))
+
+        assertEquals("TEXT", lines.kind)
+        assertEquals("text-1.0", lines.extractorVersion)
+        assertTrue(lines.lines.any { it.text.contains("4500") })
+        // TEXT 没有图片坐标：A 只能按顺序对照，不能画框
+        assertTrue(lines.lines.all { it.box == null })
+    }
+
+    @Test
+    fun `没分析过的材料取逐行结果报未生成`() {
+        val sid = ok(api.createSession("未分析"))
+        val material = MaterialStore(root).stageText(sid, "com.test", "还没核对", "USER_PASTE")
+
+        val result = api.getMaterialLines(material.materialId)
+
+        assertTrue(result is EngineResult.Err)
+        // 不现场重跑 OCR：这次的框和之后分析出来的对不上
+        assertEquals("E_NOT_FOUND", (result as EngineResult.Err).code)
+    }
+
     private fun <T> ok(result: EngineResult<T>): T = when (result) {
         is EngineResult.Ok -> result.data
         is EngineResult.Err -> throw AssertionError("期望成功，实际 ${result.code}：${result.message}")

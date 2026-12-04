@@ -350,6 +350,44 @@ class EngineApiImpl(
         }
     }
 
+    override fun getMaterialLines(materialId: String): EngineResult<MaterialLines> = guard {
+        val material = materials.material(materialId)
+            ?: throw EngineFailure(ErrorCode.NOT_FOUND, "材料不存在：$materialId")
+        val file = File(rootDir, "views/${material.sessionId}/$materialId.view.json")
+        if (!file.isFile) {
+            // 不现场重跑 OCR：同一张图两次识别的行框会漂，A 标出来的位置和用户看到的字对不上
+            throw EngineFailure(ErrorCode.NOT_FOUND, "这份材料还没有识别结果，先核对一次再看逐行对照")
+        }
+        val view = runCatching { org.json.JSONObject(file.readText(Charsets.UTF_8)) }
+            .getOrElse { throw EngineFailure(ErrorCode.SCHEMA_INVALID, "识别结果损坏：$materialId") }
+        val items = view.optJSONArray("items") ?: org.json.JSONArray()
+        val lines = ArrayList<MaterialLine>(items.length())
+        for (i in 0 until items.length()) {
+            val row = items.optJSONObject(i) ?: continue
+            val box = if (row.isNull("box")) {
+                null
+            } else {
+                row.optJSONArray("box")?.let { arr ->
+                    (0 until arr.length()).map { arr.optDouble(it) }
+                }
+            }
+            lines += MaterialLine(
+                text = row.optString("text"),
+                box = box?.takeIf { it.size >= 4 },
+                align = row.optString("align", "LEFT"),
+                depth = row.optInt("depth"),
+            )
+        }
+        MaterialLines(
+            materialId = materialId,
+            kind = view.optString("kind", material.sourceKind),
+            width = view.optInt("width"),
+            height = view.optInt("height"),
+            extractorVersion = view.optString("extractor_version"),
+            lines = lines,
+        )
+    }
+
     override fun getAnchorImage(materialId: String, box: List<Double>?): EngineResult<AnchorImage> = guard {
         val material = materials.material(materialId)
             ?: throw EngineFailure(ErrorCode.NOT_FOUND, "材料不存在：$materialId")
@@ -470,14 +508,26 @@ class EngineApiImpl(
         job.toStatus()
     }
 
-    private fun Job.toStatus(): JobStatus =
-        JobStatus(
+    private fun Job.toStatus(): JobStatus {
+        val skips = skipped.map { splitSkip(it) }
+        // E06：同一份材料可能同时有「没配 OCR」和「还没出点」两条原因。
+        // 明细照旧逐条给（A 可以展开），但抬头要有聚合口径：
+        // 「7 份材料，8 条原因」——不是「8 份材料」，也不是「7 条原因」。
+        val materialIssues = skips.count { it.materialId.isNotEmpty() }
+        val materials = (skips.map { it.materialId } + truncated)
+            .filter { it.isNotEmpty() }
+            .distinct()
+        return JobStatus(
             jobId = jobId,
             state = JobState.valueOf(state),
             error = error,
-            skipped = skipped.map { splitSkip(it) },
+            skipped = skips,
             truncated = truncated,
+            duplicates = duplicates,
+            problemMaterials = materials.size,
+            problemReasons = materialIssues + truncated.size,
         )
+    }
 
     /** `mt_0002: 原因` → (mt_0002, "原因")；前缀不是材料号的整行都当信息行，`materialId` 留空。 */
     private fun splitSkip(line: String): JobSkip {
@@ -500,33 +550,60 @@ class EngineApiImpl(
 
     private suspend fun runIngestLocked(job: Job, sessionId: String, items: List<SubmitItem>, force: Boolean) {
         jobs.running(job.jobId)
+        // C02：本批次里「字节已存在」的材料。它**不算 skipped**（没被跳过分析），
+        // 是这次没有重复入库；而且它们不进 `ingested`，所以不会为同一张图再跑一遍模型
+        // —— 这是「重复提交会不会重复计费」的直接修复（报告 C02 / 风险 R06）。
+        val duplicates = mutableListOf<String>()
         try {
             val ingested = if (items.isEmpty()) {
                 val scan = materials.ingestPending(sessionId)
                 if (scan.failed.isNotEmpty()) throw EngineFailure(ErrorCode.SCHEMA_INVALID, "采集包入库失败")
                 materials.bySession(sessionId).filter { force || needsAnalysis(it) }.map { it.materialId }
             } else {
-                val added = items.map { ingestItem(sessionId, it).materialId }
+                val added = items.mapNotNull { item ->
+                    val (material, isDuplicate) = ingestItem(sessionId, item)
+                    if (isDuplicate) {
+                        duplicates += material.materialId
+                        null
+                    } else {
+                        material.materialId
+                    }
+                }
                 if (runtimePipeline != null) (added + materials.bySession(sessionId).filter(::needsAnalysis).map { it.materialId }).distinct()
                 else added
             }
             if (ingested.isEmpty()) {
                 if (force) throw EngineFailure(ErrorCode.NOT_FOUND, "没有可核对的材料")
                 val previous = jobs.forSession(sessionId).filterNot { it.jobId == job.jobId }.lastOrNull()
-                if (previous?.state == "FAILED") jobs.failed(job.jobId, previous.error ?: ErrorCode.INVALID_ACTION)
-                else jobs.done(job.jobId, skipped = previous?.skipped.orEmpty(), truncated = previous?.truncated.orEmpty())
+                if (previous?.state == "FAILED") {
+                    jobs.failed(job.jobId, previous.error ?: ErrorCode.INVALID_ACTION)
+                } else {
+                    jobs.done(
+                        job.jobId,
+                        skipped = previous?.skipped.orEmpty(),
+                        truncated = previous?.truncated.orEmpty(),
+                        duplicates = duplicates,
+                    )
+                }
                 return
             }
             val chain = if (runtimePipeline != null) runtimePipeline.invoke() else pipeline
             if (runtimePipeline != null && chain == null) {
                 val report = pipeline?.run(sessionId, job.jobId, ingested)
-                if (report != null && !report.ok) jobs.failed(job.jobId, codeOf(report.failures.first()))
-                else jobs.done(job.jobId, skipped = report?.skipped.orEmpty() +
-                    ingested.map { "$it: 尚未配置模型，原始材料已保存" }, truncated = report?.truncated.orEmpty())
+                if (report != null && !report.ok) {
+                    jobs.failed(job.jobId, codeOf(report.failures.first()))
+                } else {
+                    jobs.done(
+                        job.jobId,
+                        skipped = report?.skipped.orEmpty() + ingested.map { "$it: 尚未配置模型，原始材料已保存" },
+                        truncated = report?.truncated.orEmpty(),
+                        duplicates = duplicates,
+                    )
+                }
                 return
             }
             if (chain == null) {
-                jobs.done(job.jobId)
+                jobs.done(job.jobId, duplicates = duplicates)
                 return
             }
             val report = chain.run(sessionId, job.jobId, ingested)
@@ -535,7 +612,12 @@ class EngineApiImpl(
                 val missed = report.skipped.map { splitSkip(it).materialId }.toSet()
                 ingested.filterNot { it in missed }.forEach { id -> materials.promote(id) }
                 // DONE 也要把这些带回去：跑完 ≠ 每份都分析到了
-                jobs.done(job.jobId, skipped = report.skipped, truncated = report.truncated)
+                jobs.done(
+                    job.jobId,
+                    skipped = report.skipped,
+                    truncated = report.truncated,
+                    duplicates = duplicates,
+                )
             } else {
                 // 失败码从第一条例外里捞：report 里存的是给人看的「材料号: 码 消息」
                 jobs.failed(job.jobId, codeOf(report.failures.first()))
@@ -552,19 +634,19 @@ class EngineApiImpl(
     private fun codeOf(failure: String): String =
         Regex("(E_[A-Z_]+)").find(failure)?.groupValues?.get(1) ?: ErrorCode.INVALID_ACTION
 
-    private fun ingestItem(sessionId: String, item: SubmitItem): Material {
+    private fun ingestItem(sessionId: String, item: SubmitItem): Pair<Material, Boolean> {
         return when (item.kind.uppercase(Locale.ROOT)) {
             "TEXT" -> {
                 val text = item.text?.takeIf { it.isNotBlank() }
                     ?: throw EngineFailure(ErrorCode.INVALID_ACTION, "TEXT 材料必须有 text")
-                materials.stageText(sessionId, SOURCE_APP_SELF, text, item.trigger)
+                materials.stageTextTracked(sessionId, SOURCE_APP_SELF, text, item.trigger)
             }
 
             "IMAGE" -> {
                 val uri = item.uri ?: throw EngineFailure(ErrorCode.INVALID_ACTION, "IMAGE 材料必须有 uri")
                 val bytes = uriReader.read(uri)
                     ?: throw EngineFailure(ErrorCode.NOT_FOUND, "读不到图片：$uri")
-                materials.stageImage(sessionId, SOURCE_APP_SELF, bytes, item.trigger)
+                materials.stageImageTracked(sessionId, SOURCE_APP_SELF, bytes, item.trigger)
             }
 
             else -> throw EngineFailure(

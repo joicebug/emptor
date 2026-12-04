@@ -4,9 +4,11 @@ import com.emptor.engine.analyze.AnalysisService
 import com.emptor.engine.compare.CompareService
 import com.emptor.engine.group.MaterialGrouper
 import com.emptor.engine.store.EngineFailure
+import com.emptor.engine.store.ErrorCode
 import com.emptor.engine.store.Material
 import com.emptor.engine.verify.VerifyService
 import com.emptor.engine.view.ViewBuilder
+import com.emptor.engine.view.ViewDoc
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -98,16 +100,25 @@ class Pipeline(
             // ② 建 View
             try {
                 val view = viewBuilder.build(material)
+                persistView(material.sessionId, view)
                 if (view.truncated) truncated += material.materialId
                 viewed++
             } catch (e: EngineFailure) {
-                // 没配 OCR 的图片：这不算错，但 A 看到的会是「这份料没分析」
-                if (e.code == com.emptor.engine.store.ErrorCode.NO_IMAGE) {
-                    // 这句会原样出现在 A 的 JobStatus 里，写人话不写错误码（P38）
-                    skip(material.materialId, "图片暂时读不了（这台机器没配 OCR），可以补一份文字说明")
-                    continue
+                // 一份材料没读成不算整条失败，但**原因必须分开**（审查 E05）：
+                // 「这台机器没配 OCR」「图片文件坏了」「识别服务失败」是三件事，
+                // 混成一句就把用户引去修一个不存在的配置问题。
+                // 下面三句会原样出现在 A 的 JobStatus 里，写人话不写错误码（P38）。
+                val reason = when (e.code) {
+                    ErrorCode.NO_IMAGE -> "图片暂时读不了（这台机器没配 OCR），可以补一份文字说明"
+                    ErrorCode.IMAGE_BROKEN -> "这张图损坏或不是有效图片，换一张或补一份文字说明"
+                    ErrorCode.OCR_UNAVAILABLE -> "文字识别服务暂时不可用，可以补一份文字说明"
+                    else -> null
                 }
-                failures += "${material.materialId}: ${e.code} ${e.message}"
+                if (reason != null) {
+                    skip(material.materialId, reason)
+                } else {
+                    failures += "${material.materialId}: ${e.code} ${e.message}"
+                }
                 continue
             }
 
@@ -239,6 +250,20 @@ class Pipeline(
         if (!tmp.renameTo(target)) {
             tmp.copyTo(target, overwrite = true)
             tmp.delete()
+        }
+    }
+
+    /**
+     * View 落盘（审查 A05）：A 要看「逐行 + 坐标」时直接读这份，不再跑一次 OCR。
+     *
+     * 写失败不影响本轮核对——A05 那边会回「还没有识别结果」，但核对结论本身仍然有效。
+     * 不在这里抛：为了一张预览图把整条 job 打成 FAILED 不划算。
+     */
+    private fun persistView(sessionId: String, view: ViewDoc) {
+        runCatching {
+            val dir = File(reportDir, "views/$sessionId").apply { mkdirs() }
+            File(dir, "${view.materialId}.view.json")
+                .writeText(view.toJsonString(), Charsets.UTF_8)
         }
     }
 }
