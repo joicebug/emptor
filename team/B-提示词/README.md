@@ -190,3 +190,17 @@ B 已推 `c54d57b`（`advice.md` v2.1 + README/`confirm_points.md`/`six-class.md
 - **B04 · 我的说明 vs 卖家原话**：不能只在前端换标签。用户说明会进模型，**数据层必须先留来源身份**，否则模型分不清「谁作出了承诺」。
 - **B01 · 商品整体归纳**：只给经校验的线索，不出结论。已知报价 / 保修 / 发货必须能点回材料，且「未分析 / 未提及 / 解析失败」三者分开写。
 - A05 的 OCR 识别修订：作为用户补充保留，**不覆盖原始出处**。
+
+**2026-12-04 晚 · B 侧三条已落**（B 能独立做完的部分到此为止）：
+
+| 交付 | 文件 | 版本 | 说明 |
+|---|---|---|---|
+| B01 归纳口径 | `prompts/rules/product-summary.md` | v1.0 | 只给线索不出结论；**未提及 / 未分析 / 解析失败**三态分开写（主语分别是材料、系统、处理）；每条必须带 `material_id` |
+| B04 来源身份 | `prompts/rules/source-authorship.md` | v1.0 | 含给 D 的 `provenance` 字段规格（`USER_NOTE` / `OBSERVED` / `SHARED`）与提示词分支 |
+| A05 修订口径 | 同上 §3 | — | 修订是用户补充、**不覆盖原文 `quote`**；修订后的字不能直接当 `quote`（严格子串必 `QUOTE_MISS`） |
+
+两份都是**规则文档、不加载运行时**，性质同 `rules/six-class.md`，不需要 D 改代码就能看。`prompts/README.md` 目录表已登记。
+
+**B04 的卡点已提 Issue #17**（给 D）：`view.schema.json` 现有 7 个字段里没有一个表达"这句话是谁给的"，`trigger` 又没被 View 继承，所以模型分不清用户说明和卖家原话。字段定下后 `extract.md` 才需要跟着加分支（`USER_NOTE` 只出 `UNVERIFIABLE`、不给 `VALUE`）——在那之前改提示词是空转，故本轮**没有先改 `extract.md`**。
+
+剩下三件仍卡在别人手上：抓取正文裁剪（D）、`advice.md` 接入（D）、B01 的页面（A，且卡 R01 真实读屏）。

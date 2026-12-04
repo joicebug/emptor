@@ -13,6 +13,8 @@ B 只交文件，不写代码，不参与运行时。D 在调模型前加载这�
 | `rules/six-class.md` | 六维 33 条确认点判定条件（清单 #6） | v1.3 |
 | `rules/banned_words.txt` | 违禁词表（拦），38 词 + 灰名单 + 放行词 | v1.0 |
 | `rules/trade-signals.md` | 自动采集增强方案参考（清单 #8）；当前版本没有运行时消费者，现行采集及入库规则见该文件 §7 | v1.2 |
+| `rules/product-summary.md` | 商品整体归纳口径（B01）：只给线索不出结论，未提及/未分析/解析失败三态分开；规则文档，不加载运行时 | v1.0 |
+| `rules/source-authorship.md` | 来源身份（B04）：用户说明 vs 卖家原话；含给 D 的 `provenance` 字段规格与 A05 的 OCR 修订口径；规则文档，不加载运行时 | v1.0 |
 | `phrasing/sendable.md` | 可发送话术：六维 × 两场景 30 组 + 服务换算 + 多商品对照 | v1.2 |
 | `tests/cases.md` | 19 组边界用例与期望输出（含服务预付、推荐位/跨商品、归组回归） | v1.3 |
 | `advice.md` | 建议层：只给关注点（`CHECK_FIRST` / `WATCH`），不做购买推荐（P67） | v2.3 · 未接入 |
