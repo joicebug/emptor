@@ -487,6 +487,33 @@ class EngineApiImpl(
 
     override suspend fun analyzeCapturedMaterials(sessionId: String): EngineResult<String> = submitCaptured(sessionId, false)
 
+    override suspend fun saveProductCapture(
+        sessionId: String,
+        groupKey: String,
+        bundleName: String,
+    ): EngineResult<String> {
+        val lock = sessionLocks.computeIfAbsent(sessionId) { Mutex() }
+        if (!lock.tryLock()) return EngineResult.Err(ErrorCode.JOB_BUSY, "请等待本轮核对完成")
+        return try {
+            synchronized(this) {
+                guard {
+                    requireWritableSession(sessionId)
+                    if (jobs.hasActive(sessionId)) throw EngineFailure(ErrorCode.JOB_BUSY, "请等待本轮核对完成")
+                    if (groups.load(sessionId).none { it.groupKey == groupKey }) {
+                        throw EngineFailure(ErrorCode.NOT_FOUND, "原商品组已不存在，请返回目录后重试")
+                    }
+                    if (!productCaptureName.matches(bundleName)) {
+                        throw EngineFailure(ErrorCode.INVALID_ACTION, "无效的抓屏采集包名")
+                    }
+                    val bundle = File(rootDir, "$PRODUCT_CAPTURE_HANDOFF/materials/$sessionId/$bundleName")
+                    materials.ingestProductCapture(bundle, sessionId, groupKey).materialId
+                }
+            }
+        } finally {
+            lock.unlock()
+        }
+    }
+
     override suspend fun retryAnalysis(sessionId: String): EngineResult<String> = submitCaptured(sessionId, true)
 
     private fun submitCaptured(sessionId: String, force: Boolean): EngineResult<String> {
@@ -661,6 +688,8 @@ class EngineApiImpl(
             throw EngineFailure(ErrorCode.SESSION_MISSING, "会话不存在：$sessionId；会话只能由 createSession 建立")
         }
     }
+
+    private val productCaptureName = Regex("""cap_[0-9a-f-]{36}\.bundle\.json""")
 
     private fun requireWritableSession(sessionId: String) {
         requireSession(sessionId)

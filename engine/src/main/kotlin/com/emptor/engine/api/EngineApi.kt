@@ -1,5 +1,8 @@
 package com.emptor.engine.api
 
+/** C 与 D 共用的商品抓屏暂存目录，位于引擎私有根下。 */
+const val PRODUCT_CAPTURE_HANDOFF = "product-capture"
+
 /**
  * 接口④：D → A 的全部可见面。改这里的任何签名 = 改接口④，当天通知 A。
  * 字段与 contracts/schemas/{confirm_point,session_summary}.schema.json 一一对应。
@@ -270,7 +273,8 @@ interface EngineApi {
      * A 才能做「点这段字、高亮那块区域」。没分析过的材料回 `E_NOT_FOUND`（提示「先核对一次」），
      * **不现场重跑 OCR**——同一张图两次识别会漂，标出来的框和用户看到的字就对不上。
      */
-    fun getMaterialLines(materialId: String): EngineResult<MaterialLines>
+    fun getMaterialLines(materialId: String): EngineResult<MaterialLines> =
+        EngineResult.Err("E_NOT_FOUND", "请先核对材料")
 
     // ---- 写 ----
 
@@ -279,6 +283,10 @@ interface EngineApi {
      * 立刻返回 jobId，解析进度用 [getJobStatus] 轮询；D 内部仍生成 CaptureBundle（接口①）。
      */
     suspend fun submitMaterials(sessionId: String, items: List<SubmitItem>): EngineResult<String>
+
+    /** 从 [PRODUCT_CAPTURE_HANDOFF] 收一份 C 的 CaptureBundle，返回已归组的材料号。 */
+    suspend fun saveProductCapture(sessionId: String, groupKey: String, bundleName: String): EngineResult<String> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持商品页抓屏")
 
     /** Analyze already-imported CaptureBundles, preserving original source and coordinates. */
     suspend fun analyzeCapturedMaterials(sessionId: String): EngineResult<String> =
