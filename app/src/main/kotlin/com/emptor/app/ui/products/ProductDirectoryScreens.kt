@@ -121,8 +121,11 @@ internal fun ProductDetail(
     materials: List<MaterialInfo>,
     historical: Boolean,
     onBack: () -> Unit,
-    onAdd: () -> Unit,
     onCaptureOne: () -> Unit,
+    captureInProgress: Boolean,
+    onCancelCapture: (() -> Unit)?,
+    captureNotice: String?,
+    onCaptureSettings: () -> Unit,
     onPoint: (String) -> Unit,
     onMaterial: (MaterialInfo) -> Unit,
     onChangeGroup: (MaterialInfo) -> Unit,
@@ -168,7 +171,18 @@ internal fun ProductDetail(
             CalmMeta(if (group.ungrouped) "${group.materialCount} 份材料 · 不参与核对"
                 else "${group.materialCount} 份材料 · ${group.pendingCount} 件待确认")
             if (historical) CalmMeta("历史交易 · 只读")
-            else if (!group.ungrouped) CalmMeta("新增材料请在交易目录导入，导入后可在这里调整归属。")
+            else if (!group.ungrouped) {
+                Row {
+                    TextButton(onClick = onCaptureOne, enabled = !processing && !captureInProgress,
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text("抓一张当前页面") }
+                    val action = onCancelCapture ?: onCaptureSettings
+                    TextButton(onClick = action, enabled = onCancelCapture != null || !captureInProgress,
+                        modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(if (onCancelCapture != null) "取消抓屏" else "读取设置")
+                    }
+                }
+                captureNotice?.let { CalmMeta(it) }
+            }
             if (processing) CalmMeta("核对中… · 已有结果仅供查看")
             notice?.let { CalmMeta(it) }
             if(!historical && !processing && onRecheck!=null) TextButton(onClick=onRecheck) { Text("重新核对交易材料") }

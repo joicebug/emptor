@@ -1,6 +1,11 @@
 package com.emptor.app.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -30,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.*
 import com.emptor.engine.api.JobState
 import com.emptor.app.EmptorApplication
+import com.emptor.app.capture.ProductCapture
 import com.emptor.app.domain.ActiveSession
 import com.emptor.app.ui.decision.*
 import com.emptor.app.ui.materials.*
@@ -79,6 +85,11 @@ fun DecisionApp(
         val ended = session?.endedAt != null || decisionUi.analysis.value?.ended == true
         var groupEdit by remember(page,sessionUi.sessionId) { mutableStateOf<GroupEditTarget?>(null) }
         val reloadProducts: () -> Unit = { sessions.refreshGroups(); materials.refreshMaterials(); decisions.refreshSummary(); sessions.refreshHistory() }
+        val productCapture = app?.productCapture
+        val captureNotice = productCapture?.notice
+        LaunchedEffect(captureNotice) {
+            if (captureNotice?.saved == true && captureNotice.destination.sessionId == sessionUi.sessionId) reloadProducts()
+        }
         val refreshEnabled = page in listOf(AppPage.Root, AppPage.SessionMaterials, AppPage.TradeDialogue, AppPage.LegacyReview, AppPage.Archive, AppPage.Evidence) ||
             page is AppPage.SessionDetail || page is AppPage.ProductDetail || page is AppPage.Comparison || page is AppPage.Point || page is AppPage.Material
         val pullLogoState = rememberPullLogoState {
@@ -238,8 +249,28 @@ fun DecisionApp(
                                 } else {
                                     val scopedMaterials=groupMaterials(page.groupKey,materialUi.materials.value.orEmpty())
                                     val scopedPoints=groupPoints(page.groupKey,decisionUi.points.value.orEmpty().filter{it.sessionId==page.sessionId},scopedMaterials)
+                                    val destination = ProductCapture.Destination(page.sessionId, page.groupKey, group.title)
+                                    val hasCaptureRequest = productCapture?.pending?.let {
+                                        it.sessionId == page.sessionId && it.groupKey == page.groupKey
+                                    } == true
+                                    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+                                        productCapture?.prepare(destination)
+                                    }
                                     ProductDetail(group,scopedPoints,scopedMaterials,ended,
-                                        onBack={navigator.back()}, onAdd={},onCaptureOne={},
+                                        onBack={navigator.back()},
+                                        onCaptureOne={
+                                            if (app != null && Build.VERSION.SDK_INT >= 33 &&
+                                                app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                            ) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                            else productCapture?.prepare(destination)
+                                        },
+                                        captureInProgress=productCapture?.pending != null,
+                                        onCancelCapture=if (hasCaptureRequest && productCapture?.saving == false)
+                                            ({ productCapture.cancel(destination) }) else null,
+                                        captureNotice=captureNotice?.takeIf {
+                                            it.destination.sessionId == page.sessionId && it.destination.groupKey == page.groupKey
+                                        }?.text,
+                                        onCaptureSettings=navigator::openSessionPermissions,
                                         onPoint={id -> decisions.loadPoint(id); navigator.openPoint(id)},
                                         onMaterial={m -> materials.loadMaterialImage(m); navigator.openMaterial(m.materialId)},
                                         onChangeGroup={m -> sessions.clearGroupError(); groupEdit=GroupEditTarget(m.materialId,m.groupKey)},

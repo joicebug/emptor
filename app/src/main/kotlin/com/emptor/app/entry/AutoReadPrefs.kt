@@ -14,14 +14,14 @@ object AutoReadPrefs {
     private const val KEY = "enabled"
     private const val KEY_TARGET = "target"
 
-    /** 自动读取覆盖的购物类应用；跟「读取页面」里给的默认目标一致。 */
-    val apps = setOf(
-        "com.android.chrome",
-        "com.jingdong.app.mall",
-        "com.taobao.taobao",
-        "com.taobao.idlefish",
-        "com.tencent.mm",
+    internal val targets = linkedMapOf(
+        "com.android.chrome" to "Chrome",
+        "com.jingdong.app.mall" to "京东",
+        "com.taobao.taobao" to "淘宝",
+        "com.taobao.idlefish" to "闲鱼",
+        "com.tencent.mm" to "微信",
     )
+    val apps: Set<String> = targets.keys
 
     fun enabled(context: Context): Boolean =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY, false)

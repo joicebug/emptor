@@ -66,7 +66,7 @@ internal class SingleScreenCapture(private val service: CaptureService, private 
             continuation.invokeOnCancellation { service.mainExecutor.execute(::clear) }
             try {
                 showNotification(request)
-                service.takeScreenshot(Display.DEFAULT_DISPLAY, service.mainExecutor, object : AccessibilityService.TakeScreenshotCallback {
+                val callback = object : AccessibilityService.TakeScreenshotCallback {
                     override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
                         try {
                             executor.execute {
@@ -87,7 +87,12 @@ internal class SingleScreenCapture(private val service: CaptureService, private 
                             complete(Result.failure(failure("系统未能抓屏（$errorCode），请使用系统截图后导入")))
                         }
                     }
-                })
+                }
+                if (Build.VERSION.SDK_INT >= 34) {
+                    service.takeScreenshotOfWindow(window, service.mainExecutor, callback)
+                } else {
+                    service.takeScreenshot(Display.DEFAULT_DISPLAY, service.mainExecutor, callback)
+                }
             } catch (failure: Exception) {
                 complete(Result.failure(failure))
             }
