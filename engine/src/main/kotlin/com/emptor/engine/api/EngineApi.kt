@@ -89,8 +89,34 @@ data class ProductGroup(
     val pendingCount: Int,
 )
 
-/** 横向对照的一格；[value] 为 null 表示「—（没写）」。 */
-data class GroupTableCell(val value: String?, val materialId: String?, val quote: String?)
+/** 横向对照一格的三态。`value == null` 本身说明不了任何事，必须靠这个字段区分。 */
+enum class CellStatus {
+    /** 命中原文，[GroupTableCell.value] 非空。 */
+    PRESENT,
+
+    /** 这组材料分析过，但这一维确实没写。 */
+    ABSENT,
+
+    /**
+     * 这组材料一份可用的 points 都没有（还没跑模型），不能显示成「没写」。
+     *
+     * 这是 E03 的根因：改造前 `null` 同时表示「没写」和「未分析」，
+     * 对照表把没跑过分析的商品显示成「—（没写）」，等于替对方断言「没写」。
+     */
+    UNANALYZED,
+}
+
+/**
+ * 横向对照的一格。[status] 决定 A 怎么渲染：
+ * PRESENT 显示值并可点回原文；ABSENT 显示「—（没写）」；UNANALYZED 显示「未分析」且不可点。
+ */
+data class GroupTableCell(
+    val value: String?,
+    val materialId: String?,
+    val quote: String?,
+    /** 默认 UNANALYZED 是保守方向：漏传时宁可说「未分析」，也不误报「没写」。 */
+    val status: CellStatus = CellStatus.UNANALYZED,
+)
 
 data class GroupTableRow(val dim: String, val cells: List<GroupTableCell>)
 

@@ -66,12 +66,21 @@
 
 一个会话里放多个商品时，现在的做法是全部材料两两比，跨商品比价直接产噪音（实测 31 份材料、180 个要点、模型在 verify 阶段沉默）。改法：
 
-- **契约 v1.1 已落**：`material/index.json` 的 `product_key`、`Finding.scope`（INTRA/CROSS）、`ConfirmPoint.group_key`，全部可选、旧数据照跑；`check_contracts.py` 501 项 OK。`CaptureBundle.page_title` **缓议**（C 读不到可靠窗口标题）。
+- **契约 v1.1 已落**：`material/index.json` 的 `product_key`、`Finding.scope`（INTRA/CROSS）、`ConfirmPoint.group_key`，全部可选、旧数据照跑；`GroupTable` 也补了 schema 与 fixture，`check_contracts.py` 521 项 OK。`CaptureBundle.page_title` **缓议**（C 读不到可靠窗口标题）。
 - **`ProductGrouper`** 只用不变量当证据：采集连续性（同 app + `seq` 相邻 + 时间相邻）+ 页面框架锚点（店名 / SKU 区 / 底栏）；标题为弱证据，价格只做量级校验，**文本相似度不用**。三档结论：归组 / 新组 / 未归类；**默认宁可拆，不合并**。
-- **组内核对**：`verifySession` / `MoneyScan` 只在本组材料间跑（`scope=INTRA`）；跨组 `CrossGroupTable` 按维度拼表，不调模型（`CROSS`），只给「各家怎么写 / 谁没写」。
+- **组内核对**：`verifySession` / `MoneyScan` 只在本组材料间跑（`scope=INTRA`）；跨组 `CrossGroupTable` 按维度拼表，不调模型（`CROSS`），只给「各家怎么写 / 谁没写 / 谁还没分析」。对照表格子必须带 `CellStatus`：有 points 但没命中是 `ABSENT`（没写），一份 points 都没有是 `UNANALYZED`（未分析）——两者混成 `null` 就是替卖家断言「没写」（审查条目 E03）。
 - **抽点净化**：推荐位 / 广告位不进本商品点（`mt_0006` 已实证），提示词侧见 `extract.md` v1.6。
 - 接口 `listGroups` / `setMaterialGroup` / `getGroupTable`；`MaterialInfo` 加 `title` / `groupKey`。
 - 必写单测：同会话放「A 页 + A 聊天 + B 页 + B 聊天」，断言不出现「A 的价格对 B 的价格」；同商品滚 5 页不分裂；无 `seq` 进未归类。
 - 估时 4 天。
 
 流程见 [`docs/plan/多商品分组与横向对照_功能流程_20261130.md`](../../docs/plan/多商品分组与横向对照_功能流程_20261130.md)；台账见 [`docs/plan/待决问题.md`](../../docs/plan/待决问题.md) **P66 / P68**。
+
+## 2026-12-04 · 审查 23 项整改：你是支撑方，三条独立活
+
+来源 `模拟器使用问题与改进清单.html`（提交 `c9e989c`），分工表见 [`docs/plan/审查整改分工_20261204.md`](../../docs/plan/审查整改分工_20261204.md)。
+
+- **已完成**：E03 的 `CellStatus` 三态（P73，`e455b85`）。
+- **独立做**：B03 多格式解析（**另立版本，不排本轮**）、E05 错误分类（损坏 / 不支持 / 空 / 权限 / 服务不可用分开）、A05 OCR 坐标契约。
+- **支撑 A**：C02 的「本次新增 0 份」写进返回体；E06 的失败结构要能按材料聚合；D01 直接用现成的 `AnalysisPhase`；B01 的归纳数据必须带出处。
+- 红线不变：B01 归纳、A05 修订都不能变成无出处摘要，每条要能点回材料。E03 那条混成 `null` 的教训就是——**说「没写」之前，得先确认自己真的看过。**

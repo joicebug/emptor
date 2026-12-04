@@ -145,6 +145,38 @@ def main() -> int:
                 need(in_view(views[mid], anchor["quote"]), f"{cp['point_id']}/anchors[{j}]: quote 核不上 {anchor['quote']!r}")
             need(box_ok(anchor["box"]), f"{cp['point_id']}/anchors[{j}]: box 非法 {anchor['box']}")
 
+    # ---- ⑤ GroupTable ----
+    gt = load(FIX / "group_table.json")
+    dims = ["PRICE", "SHIPPING", "WARRANTY", "RETURNS", "DISPATCH", "INVOICE"]
+    validate(gt, "group_table.schema.json", gt["session_id"])
+    need(gt["session_id"] == sid, "group_table: session_id 与会话不一致")
+    need(
+        len(gt["titles"]) == len(gt["group_keys"]),
+        f"group_table: titles {len(gt['titles'])} 个、group_keys {len(gt['group_keys'])} 个，长度不一致",
+    )
+    need([r["dim"] for r in gt["rows"]] == dims, f"group_table: 行顺序应为 {dims}")
+    for row in gt["rows"]:
+        need(
+            len(row["cells"]) == len(gt["group_keys"]),
+            f"group_table/{row['dim']}: cells {len(row['cells'])} 个，列 {len(gt['group_keys'])} 个",
+        )
+        for i, cell in enumerate(row["cells"]):
+            if cell["status"] == "PRESENT":
+                mid = cell["material_id"]
+                need(mid in points, f"group_table/{row['dim']}[{i}]: 出处材料 {mid} 没有 points")
+                if mid in points:
+                    quotes = [p["quote"] for p in points[mid]["points"] if p.get("quote")]
+                    need(
+                        cell["quote"] in quotes,
+                        f"group_table/{row['dim']}[{i}]: quote {cell['quote']!r} 不在 {mid} 的 points 里",
+                    )
+            else:
+                need(
+                    cell["value"] is None and cell["material_id"] is None and cell["quote"] is None,
+                    f"group_table/{row['dim']}[{i}]: {cell['status']} 必须三项全空，"
+                    f"否则「未分析」会被 A 显示成「没写」",
+                )
+
     # ---- finding（D 内部） ----
     for fd in findings:
         validate(fd, "finding.schema.json", fd["finding_id"])

@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emptor.dev/schemas/group_table.schema.json",
+  "title": "GroupTable",
+  "description": "getGroupTable(sessionId) 的返回形态（落盘与样例用 snake_case，Kotlin DTO 用 camelCase）。每一格必须说清它为什么是空的：PRESENT=有原文值；ABSENT=分析过但没写；UNANALYZED=这组材料根本没跑过分析。三者不可合并成 null。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "session_id", "group_keys", "titles", "rows"],
+  "properties": {
+    "schema_version": { "enum": ["1.1"] },
+    "session_id": { "type": "string", "pattern": "^ses_[0-9]{8}_[a-z0-9]+$" },
+    "group_keys": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "列顺序；未归类不参与对照，恒不在其中"
+    },
+    "titles": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "与 group_keys 同序，长度必须相等（由 check_contracts 交叉校验）"
+    },
+    "rows": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "description": "固定六行，顺序 PRICE/SHIPPING/WARRANTY/RETURNS/DISPATCH/INVOICE（由 check_contracts 交叉校验）",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["dim", "cells"],
+        "properties": {
+          "dim": { "enum": ["PRICE", "SHIPPING", "WARRANTY", "RETURNS", "DISPATCH", "INVOICE"] },
+          "cells": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["status", "value", "material_id", "quote"],
+              "properties": {
+                "status": {
+                  "enum": ["PRESENT", "ABSENT", "UNANALYZED"],
+                  "description": "PRESENT=命中原文；ABSENT=该组有 points 但没命中；UNANALYZED=该组没有任何可用的 points"
+                },
+                "value": { "type": ["string", "null"] },
+                "material_id": { "type": ["string", "null"] },
+                "quote": { "type": ["string", "null"] }
+              },
+              "allOf": [
+                {
+                  "if": { "properties": { "status": { "const": "PRESENT" } }, "required": ["status"] },
+                  "then": {
+                    "properties": {
+                      "value": { "type": "string", "minLength": 1 },
+                      "material_id": { "type": "string", "minLength": 1 },
+                      "quote": { "type": "string", "minLength": 1 }
+                    }
+                  }
+                },
+                {
+                  "if": { "properties": { "status": { "enum": ["ABSENT", "UNANALYZED"] } }, "required": ["status"] },
+                  "then": {
+                    "properties": {
+                      "value": { "type": "null" },
+                      "material_id": { "type": "null" },
+                      "quote": { "type": "null" }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

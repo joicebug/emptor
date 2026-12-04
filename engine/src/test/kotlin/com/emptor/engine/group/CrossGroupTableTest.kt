@@ -2,6 +2,7 @@ package com.emptor.engine.group
 
 import com.emptor.engine.analyze.Point
 import com.emptor.engine.analyze.PointsDoc
+import com.emptor.engine.api.CellStatus
 import com.emptor.engine.store.MaterialStore
 import com.emptor.engine.store.SOURCE_MANUAL
 import org.junit.Assert.assertEquals
@@ -89,6 +90,58 @@ class CrossGroupTableTest {
         val invoice = table.rows.first { it.dim == "INVOICE" }
         assertNull(invoice.cells[0].value)
         assertNull(invoice.cells[0].materialId)
+        // 两列都分析过，缺项必须是 ABSENT（没写），而不是 UNANALYZED（未分析）。
+        assertEquals(CellStatus.ABSENT, invoice.cells[0].status)
+        assertEquals(CellStatus.ABSENT, invoice.cells[1].status)
+        assertEquals(CellStatus.PRESENT, price.cells[0].status)
+    }
+
+    @Test
+    fun `没跑过分析的一组不能被当成没写`() {
+        val store = MaterialStore(tmp.root) { true }
+        val groups = GroupStore(tmp.root)
+        val session = "ses_unanalyzed"
+        val analyzed = store.stageText(session, "com.test", "价格 1000", "USER_PASTE")
+        val pending = store.stageText(session, "com.test", "还在排队分析的截图", "USER_PASTE")
+        store.setProductGroups(
+            session,
+            mapOf(analyzed.materialId to "g_0001", pending.materialId to "g_0002"),
+            SOURCE_MANUAL,
+        )
+        groups.save(
+            session,
+            listOf(
+                GroupRecord("g_0001", "已分析", 0L, "MANUAL"),
+                GroupRecord("g_0002", "未分析", 0L, "MANUAL"),
+            ),
+        )
+
+        val table = CrossGroupTable(store, groups) { material ->
+            // g_0002 的 loadPoints 返回 null：模拟模型还没跑过这一组
+            if (material.materialId == analyzed.materialId) {
+                PointsDoc(
+                    material.materialId,
+                    "PRODUCT",
+                    listOf(Point("MONEY", "VALUE", "1000", "价格 1000", null)),
+                    emptyList(),
+                )
+            } else {
+                null
+            }
+        }.build(session)
+
+        val price = table.rows.first { it.dim == "PRICE" }
+        val warranty = table.rows.first { it.dim == "WARRANTY" }
+
+        assertEquals(CellStatus.PRESENT, price.cells[0].status)
+        assertEquals("1000", price.cells[0].value)
+        // 已分析但没写 → ABSENT
+        assertEquals(CellStatus.ABSENT, warranty.cells[0].status)
+        // 一份 points 都没有 → UNANALYZED，绝不能是 ABSENT
+        assertEquals(CellStatus.UNANALYZED, price.cells[1].status)
+        assertEquals(CellStatus.UNANALYZED, warranty.cells[1].status)
+        assertNull(price.cells[1].value)
+        assertNull(price.cells[1].materialId)
     }
 
     @Test
