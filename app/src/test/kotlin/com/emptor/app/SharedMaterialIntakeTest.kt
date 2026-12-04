@@ -40,6 +40,7 @@ class SharedMaterialIntakeTest {
             EngineResult.Ok(emptyList())
         override fun getMaterialText(materialId: String): EngineResult<String> =
             EngineResult.Err("E_NOT_FOUND", "")
+        override fun getMaterialLines(materialId: String): com.emptor.engine.api.EngineResult<com.emptor.engine.api.MaterialLines> = com.emptor.engine.api.EngineResult.Err("E_NOT_FOUND", "")
         override fun getAnchorImage(materialId: String, box: List<Double>?): EngineResult<AnchorImage> =
             EngineResult.Err("E_NO_IMAGE", "")
         override suspend fun submitMaterials(sessionId: String, items: List<SubmitItem>): EngineResult<String> {
@@ -70,7 +71,7 @@ class SharedMaterialIntakeTest {
             yield()
             withTimeout(3000L) { model.ui.first { it.pendingShare == share } }
             assertTrue(engine.submitted.isEmpty())
-            withTimeout(3000L) { model.ui.first { it.intakeReady && it.taskRecoveryVerified } }
+            withTimeout(3000L) { model.ui.first { it.intakeReady && it.taskRecoveryVerified && it.analysis.status == com.emptor.app.ui.UiStatus.READY } }
             model.submitPendingShare()
             assertEquals(MaterialsSection.TASKS, model.ui.value.selectedSection)
             withTimeout(3000L) { model.ui.first { it.pendingShare.isEmpty() && it.submission?.value == "job_1" } }
@@ -99,7 +100,7 @@ class SharedMaterialIntakeTest {
             yield()
             withTimeout(3000L) { model.ui.first { it.pendingShare == share } }
             assertTrue(engine.submitted.isEmpty())
-            withTimeout(3000L) { model.ui.first { it.intakeReady && it.taskRecoveryVerified } }
+            withTimeout(3000L) { model.ui.first { it.intakeReady && it.taskRecoveryVerified && it.analysis.status == com.emptor.app.ui.UiStatus.READY } }
             model.submitPendingShare()
             withTimeout(3000L) { model.ui.first { it.submission?.value == "job_1" } }
             assertEquals(share, engine.submitted)
@@ -124,7 +125,7 @@ class SharedMaterialIntakeTest {
             withTimeout(3000L) { model.ui.first { it.preparingImages == 0 && it.pendingShare.isNotEmpty() } }
             assertTrue(engine.submitted.isEmpty())
             assertTrue(!released.isCompleted)
-            withTimeout(3000L) { model.ui.first { it.intakeReady && it.taskRecoveryVerified } }
+            withTimeout(3000L) { model.ui.first { it.intakeReady && it.taskRecoveryVerified && it.analysis.status == com.emptor.app.ui.UiStatus.READY } }
             model.submitPendingShare()
             assertEquals(listOf("content://private/staged"), withTimeout(3000L) { released.await() })
             assertEquals(listOf(SubmitItem("IMAGE", uri = "content://private/staged", trigger = "USER_CAPTURE")), engine.submitted)
@@ -145,7 +146,7 @@ class SharedMaterialIntakeTest {
             val items = listOf(SubmitItem("IMAGE", uri = "content://private/staged", trigger = "USER_SHARE"))
             model.receiveSharedItems(items)
             withTimeout(3000L) { model.ui.first { it.pendingShare == items && it.preparingImages == 0 } }
-            withTimeout(3000L) { model.ui.first { it.intakeReady && it.taskRecoveryVerified } }
+            withTimeout(3000L) { model.ui.first { it.intakeReady && it.taskRecoveryVerified && it.analysis.status == com.emptor.app.ui.UiStatus.READY } }
             model.submitPendingShare()
             withTimeout(3000L) { model.ui.first { it.job?.value?.state == JobState.FAILED && it.pendingShare == items } }
             assertEquals(items, model.ui.value.pendingShare)

@@ -21,6 +21,8 @@ import com.emptor.app.ui.components.CalmMeta
 import com.emptor.app.ui.components.CalmNote
 import com.emptor.app.ui.components.EditAction
 import com.emptor.app.ui.components.EditHeadline
+import com.emptor.app.ui.components.VisualBanner
+import com.emptor.app.ui.components.EvidenceMotif
 
 /** Create an independent real session; never move or delete existing material. */
 @Composable
@@ -48,6 +50,7 @@ internal fun NewProductSessionScreen(
     ) {
         BackRow("交易目录", onBack)
         EditHeadline("新建交易")
+        VisualBanner("整理一笔新的交易","先创建交易，再添加聊天、报价和商品页面。",EvidenceMotif.PACKAGE)
         OutlinedTextField(
             value = title,
             onValueChange = { title = it },

@@ -55,6 +55,34 @@ internal class TemporaryImageMaterial(context: Context) {
         }
     }
 
+    /** Compare the local staged copy with the original returned by getAnchorImage.
+     * No D index access, no new material identity or deduplication decision.
+     */
+    fun matchesOriginal(raw: String, originalPath: String): Boolean = synchronized(lock) {
+        runCatching {
+            val uri = Uri.parse(raw)
+            val name = uri.lastPathSegment
+            if (uri.authority != authority || name == null || !name.matches(Regex("image-[0-9a-f-]{36}\\.img"))) return@synchronized false
+            val local = File(directory,name)
+            val original = File(originalPath)
+            if(!local.isFile || !original.isFile || local.length()!=original.length() || local.length() !in 1L..20L*1024*1024) return@synchronized false
+            local.inputStream().buffered().use { a ->
+                original.inputStream().buffered().use { b ->
+                    val x=ByteArray(8192); val y=ByteArray(8192)
+                    val first=java.io.DataInputStream(a); val second=java.io.DataInputStream(b)
+                    var remaining=local.length()
+                    while(remaining>0) {
+                        val n=minOf(remaining,x.size.toLong()).toInt()
+                        first.readFully(x,0,n); second.readFully(y,0,n)
+                        if((0 until n).any { x[it]!=y[it] }) return@synchronized false
+                        remaining-=n
+                    }
+                    first.read()==-1 && second.read()==-1
+                }
+            }
+        }.getOrDefault(false)
+    }
+
     fun release(uris: List<String>) = synchronized(lock) {
         uris.forEach { raw ->
             val uri = Uri.parse(raw)

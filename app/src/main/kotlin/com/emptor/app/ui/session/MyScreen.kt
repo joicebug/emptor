@@ -44,7 +44,7 @@ internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: (
             }
         } }
         item { CalmSection("记录") }
-        item { CalmRow("我的材料", "浏览已保存的材料", onArchive, leading = "▧") }
+        item { ArtActionCard("我的材料", "浏览已保存的材料", EvidenceMotif.ARCHIVE, onArchive) }
         item { CalmSection("设置") }
         item { CalmRow("数据与隐私", "材料保存与模型服务", onPrivacy, leading = "◇") }
         item { CalmRow("采集设置", "自动读取偏好", onCapture, leading = "◎") }
@@ -58,7 +58,7 @@ internal fun MyInformationScreen(title: String, body: String, onBack: () -> Unit
     LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { BackRow("我的", onBack) }
         item { EditHeadline(title) }
-        item { CalmMeta(body) }
+        item { VisualBanner(if(title=="数据与隐私") "本机材料与隐私" else "交易有据",body,if(title=="数据与隐私") EvidenceMotif.PRIVACY else EvidenceMotif.TRACE) }
     }
 }
 
@@ -67,6 +67,7 @@ internal fun CaptureSettingsScreen(app: EmptorApplication?, onBack: () -> Unit) 
     LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { BackRow("我的", onBack) }
         item { EditHeadline("采集设置") }
+        item { VisualBanner("页面读取偏好","在具体交易中开始监听，由系统权限控制采集范围。",EvidenceMotif.SCAN) }
         item {
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -138,7 +139,7 @@ internal fun ArchiveScreen(model: SessionViewModel, onBack: () -> Unit, onRefres
                         items(section, key = { it.session.sessionId + ":" + it.material.materialId }) { row ->
                             val name = when (row.material.kind) { "IMAGE" -> "截图 / 图片"; "A11Y_TREE" -> "读屏记录"; else -> "文字" }
                             val title = row.session.title.ifBlank { "未命名交易" }
-                            CalmRow(name, (if (bySession) "" else "$title · ") + archiveDate(row.material.capturedAt),
+                            CalmRow(materialCardTitle(row.material), (if (bySession) "" else "$title · ") + archiveDate(row.material.capturedAt),
                                 { model.loadArchiveMaterial(row); selected = row }, leading = "▧")
                         }
                     }

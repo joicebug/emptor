@@ -1,6 +1,12 @@
 package com.emptor.app
 
 import android.app.Application
+import android.accessibilityservice.AccessibilityButtonController
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -21,7 +27,45 @@ import com.emptor.engine.api.EngineApi
  */
 class EmptorApplication : Application(), CaptureServiceHost {
     val manualCapture by lazy { ManualCapture(this) }
-    override var captureService: CaptureService? by mutableStateOf(null)
+    private var connectedCaptureService: CaptureService? by mutableStateOf(null)
+    private var shortcutController: AccessibilityButtonController? = null
+    private val shortcutCallback = object : AccessibilityButtonController.AccessibilityButtonCallback() {
+        override fun onClicked(controller: AccessibilityButtonController) {
+            val service = connectedCaptureService ?: return
+            if (controller !== shortcutController) return
+            try {
+                service.startActivity(Intent(service, MainActivity::class.java).apply {
+                    action = ACTION_CAPTURE_SHORTCUT
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                })
+            } catch (e: RuntimeException) {
+                Log.w("EmptorShortcut", "Cannot open capture entry", e)
+                Toast.makeText(this@EmptorApplication, "无法打开采集入口，请返回交易有据。", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    // The A host owns UI navigation; C's service continues to own reading and capture.
+    override var captureService: CaptureService?
+        get() = connectedCaptureService
+        set(value) {
+            if (connectedCaptureService === value && (value == null || shortcutController != null)) return
+            shortcutController?.unregisterAccessibilityButtonCallback(shortcutCallback)
+            shortcutController = null
+            connectedCaptureService = value
+            if (value != null) {
+                try {
+                    val controller = value.accessibilityButtonController
+                    controller.registerAccessibilityButtonCallback(shortcutCallback, Handler(Looper.getMainLooper()))
+                    shortcutController = controller
+                } catch (e: RuntimeException) {
+                    Log.w("EmptorShortcut", "Cannot register accessibility shortcut", e)
+                }
+            }
+        }
+
+    companion object {
+        const val ACTION_CAPTURE_SHORTCUT = "com.emptor.app.action.CAPTURE_SHORTCUT"
+    }
     override var autoCapture: AutoCaptureOptions by mutableStateOf(AutoCaptureOptions())
         private set
 

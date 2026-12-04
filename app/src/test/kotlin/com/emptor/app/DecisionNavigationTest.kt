@@ -132,6 +132,25 @@ class DecisionNavigationTest {
     }
 
     @Test
+    fun captureReturnKeepsSameSessionAndDoesNotDuplicatePreview() {
+        val nav = AppNavigator()
+        nav.openSession("ses_capture")
+        nav.openDialogue()
+        nav.openSessionPermissions()
+        nav.returnToCapture("ses_capture")
+        assertEquals(AppPage.SessionPermissions, nav.page)
+        nav.back()
+        assertEquals(AppPage.TradeDialogue, nav.page)
+        nav.selectTab(MainTab.SESSION)
+        nav.openArchive()
+        nav.returnToCapture("ses_capture")
+        assertEquals(MainTab.DECISIONS, nav.tab)
+        assertEquals(AppPage.SessionPermissions, nav.page)
+        nav.back()
+        assertEquals(AppPage.SessionDetail("ses_capture"), nav.page)
+    }
+
+    @Test
     fun reselectingCurrentTabReturnsToDirectory() {
         val nav = AppNavigator()
         nav.openSession("ses_real")

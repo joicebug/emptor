@@ -47,6 +47,17 @@ class OfflineDialogueIntegrationTest {
             assertEquals(original, materials.readDialogueText(id,row.materialId).value)
             assertEquals("", result.textDraft)
             assertEquals(AnalysisPhase.MODEL_REQUIRED,result.analysis.value!!.phase)
+            assertEquals("本次新增 1 份 · 已存在 0 份",result.receiptText)
+            val previousJob=result.job?.value?.jobId
+            withContext(main) { materials.submitText(original) }
+            val duplicate=withTimeout(12000) { materials.ui.first {
+                it.job?.value?.jobId != previousJob && it.job?.value?.state==JobState.DONE &&
+                    it.recoverableJob==null && it.materials.status==UiStatus.READY &&
+                    it.receiptText=="本次新增 0 份 · 已存在 1 份"
+            } }
+            assertEquals(listOf(row.materialId),duplicate.job?.value?.duplicates)
+            assertEquals(1,duplicate.materials.value!!.size)
+            assertTrue(duplicate.pendingShare.isEmpty())
             assertTrue(engine.endSession(id) is EngineResult.Ok)
             assertTrue(engine.submitMaterials(id,listOf(SubmitItem("TEXT",text="不得写入历史交易"))) is EngineResult.Err)
             assertEquals(1,(engine.getMaterials(id) as EngineResult.Ok).data.size)

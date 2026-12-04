@@ -64,6 +64,13 @@ class AppNavigator {
     fun openEvidence() = reviewPage(AppPage.Evidence)
     fun openMaterial(id: String) { require(id.isNotBlank()); push(AppPage.Material(id)) }
     fun openSessionPermissions() = reviewPage(AppPage.SessionPermissions)
+    /** Notification/launcher return during a manual capture must keep the same transaction. */
+    fun returnToCapture(sessionId: String) {
+        require(sessionId.isNotBlank())
+        if(tab == MainTab.DECISIONS && trail.firstOrNull()==AppPage.SessionDetail(sessionId) && page==AppPage.SessionPermissions) return
+        openSession(sessionId)
+        openSessionPermissions()
+    }
     fun openNewProductSession() = reviewPage(AppPage.SessionNewProduct)
     fun openSessionModel() = myPage(AppPage.SessionModel)
     fun openReviewModel() = reviewPage(AppPage.SessionModel)

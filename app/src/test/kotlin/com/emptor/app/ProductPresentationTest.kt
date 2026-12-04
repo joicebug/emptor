@@ -39,7 +39,7 @@ class ProductPresentationTest {
         assertEquals("未分析", comparisonText(null))
         assertEquals("未分析", comparisonText(ComparisonCell(" ")))
         assertEquals("—（没写）", comparisonText(ComparisonCell(null, status = CellStatus.ABSENT)))
-        assertEquals("卖家原文", comparisonText(ComparisonCell("卖家原文", status = CellStatus.PRESENT)))
+        assertEquals("卖家原文", comparisonText(ComparisonCell("卖家原文", materialId="m", quote="卖家原文", status = CellStatus.PRESENT)))
     }
 
     @Test

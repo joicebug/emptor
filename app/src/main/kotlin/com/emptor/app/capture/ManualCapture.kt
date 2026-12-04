@@ -37,6 +37,7 @@ class ManualCapture(private val app: EmptorApplication) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val gate = ScreenCaptureService(CaptureBundleWriter(File(app.filesDir, "engine")))
     private var sessionId: String? = null
+    private var previewSessionId: String? = null
     private var window: ScreenCaptureService.ReadWindow? = null
     private var target: String? = null
     private var watch: Job? = null
@@ -87,9 +88,14 @@ class ManualCapture(private val app: EmptorApplication) {
     var shots by mutableStateOf<List<SystemScreenshot>>(emptyList())
         private set
 
+    /** A return to the app is only routed to preview for the same active manual capture. */
+    fun hasReturnableCapture(id: String?): Boolean = id != null && id == sessionId &&
+        id == previewSessionId && (reading || busy || pages.isNotEmpty() || shots.isNotEmpty())
+
     fun bind(id: String?) {
         if (sessionId == id) return
         stop()
+        previewSessionId = null
         sessionId = id
         gate.onSessionChanged(id)
         notice = null
@@ -145,6 +151,7 @@ class ManualCapture(private val app: EmptorApplication) {
                     return@launch
                 }
                 window = gate.start(id)
+                previewSessionId = id
                 this@ManualCapture.target = pkg
                 frame = null
                 pages = emptyList()

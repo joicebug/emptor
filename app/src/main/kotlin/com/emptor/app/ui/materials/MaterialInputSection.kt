@@ -59,6 +59,8 @@ import com.emptor.engine.api.AnchorImage
 import com.emptor.app.ui.components.MaterialCard
 import com.emptor.app.ui.components.MaterialCardFrame
 import com.emptor.app.ui.components.AnalysisProgress
+import com.emptor.app.ui.components.VisualBanner
+import com.emptor.app.ui.components.EvidenceMotif
 
 /**
  * Each left-rail destination is a distinct task. Never stack upload, lists
@@ -75,6 +77,8 @@ fun MaterialInputSection(
     recoveryNotice: String?,
     pendingShareCount: Int = 0,
     pendingShares: List<SubmitItem> = emptyList(),
+    uncertainItems: Set<SubmitItem> = emptySet(),
+    receiptText: String? = null,
     preparingImages: Boolean = false,
     onSubmitPendingShare: () -> Unit = {},
     onDiscardPendingShare: () -> Unit = {},
@@ -115,7 +119,7 @@ fun MaterialInputSection(
         analysis.value?.phase == AnalysisPhase.PROCESSING
     val readOnly = analysis.value?.ended == true
     val canSubmit = intakeReady && intakeError == null && !preparingImages && !busy && !readOnly &&
-        (!uncertainSubmission || taskRecoveryVerified)
+        taskRecoveryVerified && analysis.status==UiStatus.READY && job?.status!=UiStatus.ERROR && recoverableJob==null
     Column(
         Modifier.verticalScroll(scrollState)
             .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp),
@@ -150,7 +154,7 @@ fun MaterialInputSection(
                 if (hasSession) "请确认归属：${sessionTitle?.takeIf { it.isNotBlank() } ?: sessionId}。确认后才会提交并核对。"
                 else "材料暂存在应用私有空间，重新打开应用仍可恢复。请先创建会话。",
             )
-            PendingCards(pendingShares, !busy && !preparingImages && intakeReady && intakeError == null && (!uncertainSubmission || taskRecoveryVerified),onRemovePending)
+            PendingCards(pendingShares, uncertainItems, !busy && !preparingImages && intakeReady && intakeError == null && (!uncertainSubmission || taskRecoveryVerified),onRemovePending)
             if (uncertainSubmission) {
                 CalmNote("上次提交结果未确认", "请先检查当前交易的材料清单与处理进度。确认需要重试后再提交，不会自动发送。")
                 EditAction("核查处理进度", { onRefresh(); onSelectSection(MaterialsSection.TASKS) },
@@ -170,12 +174,19 @@ fun MaterialInputSection(
             EditAction("管理交易", onOpenSession, Modifier.fillMaxWidth(), secondary = true)
             return@Column
         }
+        if (!readOnly && !busy && (!taskRecoveryVerified || analysis.status!=UiStatus.READY || job?.status==UiStatus.ERROR)) {
+            CalmNote("核对状态尚未确认","先重新读取当前交易和任务状态。")
+            EditAction("刷新状态",onRefresh,Modifier.fillMaxWidth(),secondary=true)
+        }
         if (busy && section != MaterialsSection.TASKS) {
             CalmNote("已有任务正在处理", "请等待任务结束后再添加，避免重复提交。")
             EditAction("查看处理进度", { onSelectSection(MaterialsSection.TASKS) }, Modifier.fillMaxWidth(), secondary = true)
         }
         when (section) {
             MaterialsSection.ADD -> {
+                if (intakeReady && intakeError == null && !preparingImages && pendingShareCount == 0 && !uncertainSubmission) {
+                    VisualBanner("暂无待提交材料", "选择图片或添加文字，准备好后再确认提交。", EvidenceMotif.ARCHIVE)
+                }
                 EditCard(Modifier.fillMaxWidth()) {
                     CalmSection("添加截图或图片")
                     CalmMeta("商品页、报价单、聊天截图均可")
@@ -286,6 +297,7 @@ fun MaterialInputSection(
                     TaskRecoverySection(
                         job = job ?: analysis.value?.latestJob?.let { DataState(UiStatus.READY,it) },
                         analysis = analysis,
+                        receiptText=receiptText,
                         materials=materials.value.orEmpty(), onOpenMaterial=onOpenMaterial,
                         recoverableJob = recoverableJob,
                         sessionId = sessionId,
@@ -326,7 +338,7 @@ fun MaterialInputSection(
  * 只解码到 240 px 左右，避免鸿蒙上整页长截图把内存吃满。
  */
 @Composable
-private fun PendingCards(items: List<SubmitItem>, canRemove: Boolean, onRemove: (SubmitItem)->Unit) {
+private fun PendingCards(items: List<SubmitItem>, uncertainItems: Set<SubmitItem>, canRemove: Boolean, onRemove: (SubmitItem)->Unit) {
     var confirm by remember { mutableStateOf<SubmitItem?>(null) }
     var opened by remember { mutableStateOf<SubmitItem?>(null) }
     confirm?.let { item ->
@@ -345,7 +357,7 @@ private fun PendingCards(items: List<SubmitItem>, canRemove: Boolean, onRemove: 
     items.forEachIndexed { index,item ->
         androidx.compose.runtime.key(item) {
             MaterialCardFrame(title="待提交 · ${if(item.kind=="IMAGE") "图片" else "文字"} ${index+1}",
-                supporting="仅本机暂存 · 尚未确认提交",onOpen={opened=item},
+                supporting=if(item in uncertainItems) "受理结果待确认 · 请先检查已保存材料" else "仅本机暂存 · 尚未提交",onOpen={opened=item},
                 excerpt=item.text?.take(200),
                 thumbnail=if(item.kind=="IMAGE") ({ PendingImage(item.uri,Modifier.size(72.dp),320) }) else null,
                 action={TextButton(enabled=canRemove,onClick={confirm=item}){Text("移除这份")}})

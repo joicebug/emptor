@@ -1,6 +1,13 @@
 package com.emptor.app.ui.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -9,13 +16,36 @@ import com.emptor.app.ui.DataState
 import com.emptor.app.ui.UiStatus
 import com.emptor.engine.api.*
 
+internal fun analysisStage(phase: AnalysisPhase?): Int? = when(phase) {
+    AnalysisPhase.NO_MATERIALS -> 0
+    AnalysisPhase.MODEL_REQUIRED, AnalysisPhase.PROCESSING, AnalysisPhase.INCOMPLETE -> 1
+    AnalysisPhase.COMPLETE -> 2
+    null -> null
+}
+
 /** Only real counts and coarse phases. No elapsed-time or estimated percentages. */
 @Composable
 internal fun AnalysisProgress(analysis: DataState<AnalysisStatus>, job: JobStatus?) {
     val status=analysis.value?.takeIf { analysis.status==UiStatus.READY }
     Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
         if(status!=null) {
-            CalmMeta("已保存 ${status.materialCount} 份 · 待分析 ${status.pendingCount} 份")
+            MetricStrip(listOf("已保存" to status.materialCount.toString(),"待分析" to status.pendingCount.toString()))
+            val stage=analysisStage(status.phase) ?: 0
+            Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.Top) {
+                listOf("添加","核对","查看").forEachIndexed { index,label ->
+                    Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally,
+                        verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                        Box(Modifier.size(36.dp).background(if(index==stage) EditPalette.Forest else if(index<stage) EditPalette.Mint else EditPalette.Cream,CircleShape),
+                            contentAlignment=Alignment.Center) {
+                            StudioGlyph(if(index<stage) "✓" else listOf("+","◎","▤")[index],Modifier.size(19.dp),if(index==stage) Color.White else EditPalette.Forest)
+                        }
+                        Text(label,color=if(index==stage) EditPalette.Forest else EditPalette.Subtext,
+                            fontWeight=if(index==stage) FontWeight.SemiBold else FontWeight.Normal)
+                    }
+                    if(index<2) Box(Modifier.padding(top=17.dp).width(16.dp).height(2.dp)
+                        .background(EditPalette.Outline,RoundedCornerShape(2.dp)))
+                }
+            }
             CalmMeta(when(status.phase) {
                 AnalysisPhase.NO_MATERIALS -> "第一步 · 添加原始材料"
                 AnalysisPhase.MODEL_REQUIRED -> "第二步 · 配置模型后核对"

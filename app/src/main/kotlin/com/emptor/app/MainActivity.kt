@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
         MaterialsViewModel.factory(engine, appScope.activeSession, appScope.events, recoveryJournal,
             stageImages = temporaryImages::stage, releaseImages = temporaryImages::release,
             pendingStore = PrivatePendingMaterialStore(applicationContext), pruneImages = temporaryImages::prune,
-            draftStore = PrivateTransactionDraftStore(applicationContext))
+            draftStore = PrivateTransactionDraftStore(applicationContext), sameImage=temporaryImages::matchesOriginal)
     }
     private val sessionViewModel: SessionViewModel by viewModels {
         SessionViewModel.factory(engine, appScope.activeSession, recoveryJournal)
@@ -65,12 +65,35 @@ class MainActivity : ComponentActivity() {
             // 冷启自动接回上一次交易，避免一进来就停在「还没有开始的交易」。
             sessionViewModel.restoreSavedSession()
         }
+        if (savedInstanceState == null && intent?.action == EmptorApplication.ACTION_CAPTURE_SHORTCUT) openCaptureShortcut()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIncoming(intent)
+        when (intent.action) {
+            EmptorApplication.ACTION_CAPTURE_SHORTCUT -> openCaptureShortcut()
+            Intent.ACTION_MAIN -> openCaptureReturnIfNeeded()
+        }
+    }
+
+    /** A shortcut only opens the UI. It never silently starts reading, saves or submits materials. */
+    private fun openCaptureShortcut() {
+        val id = appScope.activeSession.id.value
+        if (id.isNullOrBlank()) {
+            appScope.navigator.openDirectory()
+            android.widget.Toast.makeText(this, "请先选择或新建交易，再开始监听。", android.widget.Toast.LENGTH_SHORT).show()
+        } else {
+            appScope.navigator.returnToCapture(id)
+            android.widget.Toast.makeText(this, "已打开页面采集", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openCaptureReturnIfNeeded() {
+        val app=application as EmptorApplication
+        val id=appScope.activeSession.id.value ?: return
+        if (app.manualCapture.hasReturnableCapture(id)) appScope.navigator.returnToCapture(id)
     }
 
     override fun onResume() {

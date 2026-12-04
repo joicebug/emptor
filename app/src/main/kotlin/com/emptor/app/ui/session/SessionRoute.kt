@@ -15,6 +15,8 @@ import com.emptor.app.ui.components.BackRow
 import com.emptor.app.ui.components.EditHeadline
 import com.emptor.app.ui.components.CalmMeta
 import com.emptor.app.ui.components.CalmRow
+import com.emptor.app.ui.components.VisualBanner
+import com.emptor.app.ui.components.EvidenceMotif
 import com.emptor.app.EmptorApplication
 
 /** Session screens are independent; cross-feature navigation is a callback only. */
@@ -85,7 +87,7 @@ fun SessionRoute(
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             BackRow(modelBackLabel, onBack)
             EditHeadline("模型设置")
-            CalmMeta("使用你自己的模型服务进行核对。未配置时，材料只保存在本机。")
+            VisualBanner("连接模型服务","使用自己的模型服务进行核对。未配置时，材料只保存在本机。",EvidenceMotif.MODEL)
             if (app != null) ModelSettings(app, onModelChanged)
         }
     }

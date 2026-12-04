@@ -39,6 +39,7 @@ fun TaskRecoverySection(
     analysis: DataState<AnalysisStatus> = DataState(UiStatus.EMPTY),
     materials: List<MaterialInfo> = emptyList(),
     onOpenMaterial: ((MaterialInfo)->Unit)? = null,
+    receiptText: String? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         job?.let { result ->
@@ -47,7 +48,7 @@ fun TaskRecoverySection(
             val description = when {
                 analysis.value?.phase == com.emptor.engine.api.AnalysisPhase.MODEL_REQUIRED -> "原始材料已保存，配置模型后才能核对。"
                 result.status == UiStatus.ERROR -> "请重新查询任务状态。"
-                state == JobState.FAILED -> "本次任务未完成，请检查材料与设置。"
+                state == JobState.FAILED -> result.message ?: "本次核对未完成；查看已保存材料，检查模型设置后重新核对。"
                 state == JobState.DONE -> "任务已结束；分析是否完整以当前核对状态为准。"
                 else -> "正在等待引擎返回结果。"
             }
@@ -61,9 +62,12 @@ fun TaskRecoverySection(
                 }
             }
             if(analysis.status==UiStatus.READY) AnalysisProgress(analysis,result.value)
-            val failures=materialFailures(result.value)
+            val receipt=result.value
+            val savedReceipt=receiptText ?: com.emptor.app.domain.submissionReceiptText(receipt,null)
+            savedReceipt?.let { CalmNote("材料保存回执",it + "。核对状态以实际任务结果为准。") }
+            val failures=materialFailures(receipt)
             if(failures.isNotEmpty()) {
-                CalmSection("未完整处理", "${failures.size} 项")
+                CalmSection("未完整处理", "${receipt?.problemMaterials ?: 0} 份材料 · ${receipt?.problemReasons ?: 0} 条原因")
                 failures.forEach { (id,reasons) ->
                     val material=materials.firstOrNull{it.materialId==id && it.state!="DELETED"}
                     val title=material?.let { materialCardTitle(it)+" · 第 ${it.seq} 份" } ?: "未定位到具体材料"

@@ -29,7 +29,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 
 /** Original, decorative evidence motifs. Static geometry; no bitmap or perpetual animation. */
-internal enum class EvidenceMotif { TRACE, ARCHIVE, DIALOG, SCAN }
+internal enum class EvidenceMotif { TRACE, ARCHIVE, DIALOG, SCAN, COMPARE, PRIVACY, MODEL, PACKAGE, CHECK }
 
 @Composable
 internal fun EvidenceArt(motif: EvidenceMotif, modifier: Modifier = Modifier.size(76.dp)) {
@@ -69,6 +69,40 @@ internal fun EvidenceArt(motif: EvidenceMotif, modifier: Modifier = Modifier.siz
                 card(32f,47f,60f,37f,Color.White);card(32f,47f,60f,37f,ink,true)
                 repeat(3) { i -> drawCircle(ink,2.4f*u,at(24f+12*i,35f));drawCircle(ink.copy(alpha=.55f),2.4f*u,at(48f+12*i,65f)) }
                 line(17f,53f,13f,62f);line(84f,83f,89f,91f)
+            }
+            EvidenceMotif.COMPARE -> {
+                card(9f,13f,37f,74f,pale);card(9f,13f,37f,74f,ink,true)
+                card(54f,13f,37f,74f,Color.White);card(54f,13f,37f,74f,ink,true)
+                repeat(3){i-> val y=34f+16*i; line(16f,y,39f,y);line(61f,y,84f,y)}
+                drawCircle(ink,3*u,at(27f,24f));drawCircle(ink.copy(alpha=.55f),3*u,at(73f,24f))
+            }
+            EvidenceMotif.PRIVACY -> {
+                drawCircle(pale,39*u,at(50f,50f))
+                val shield=Path().apply {
+                    moveTo(at(50f,12f).x,at(50f,12f).y);lineTo(at(80f,25f).x,at(80f,25f).y)
+                    lineTo(at(77f,55f).x,at(77f,55f).y)
+                    quadraticTo(at(73f,76f).x,at(73f,76f).y,at(50f,88f).x,at(50f,88f).y)
+                    quadraticTo(at(27f,76f).x,at(27f,76f).y,at(23f,55f).x,at(23f,55f).y)
+                    lineTo(at(20f,25f).x,at(20f,25f).y);close()
+                }
+                drawPath(shield,Color.White);drawPath(shield,ink,style=stroke)
+                line(38f,49f,47f,58f);line(47f,58f,64f,40f)
+            }
+            EvidenceMotif.MODEL -> {
+                card(26f,26f,48f,48f,pale);card(26f,26f,48f,48f,ink,true)
+                card(37f,37f,26f,26f,Color.White);card(37f,37f,26f,26f,ink,true)
+                repeat(3){i->val p=35f+15*i;line(p,13f,p,26f);line(p,74f,p,87f);line(13f,p,26f,p);line(74f,p,87f,p)}
+                drawCircle(ink,4*u,at(50f,50f))
+            }
+            EvidenceMotif.PACKAGE -> {
+                drawCircle(pale.copy(alpha=.75f),40*u,at(50f,50f))
+                val shape=Path().apply{moveTo(at(50f,12f).x,at(50f,12f).y);lineTo(at(84f,30f).x,at(84f,30f).y);lineTo(at(84f,69f).x,at(84f,69f).y);lineTo(at(50f,88f).x,at(50f,88f).y);lineTo(at(16f,69f).x,at(16f,69f).y);lineTo(at(16f,30f).x,at(16f,30f).y);close()}
+                drawPath(shape,Color.White);drawPath(shape,ink,style=stroke)
+                line(16f,30f,50f,49f);line(84f,30f,50f,49f);line(50f,49f,50f,88f);line(33f,21f,67f,40f)
+            }
+            EvidenceMotif.CHECK -> {
+                card(22f,12f,56f,76f,pale);card(22f,12f,56f,76f,ink,true)
+                repeat(3){i->val y=31f+18*i;drawCircle(Color.White,5*u,at(37f,y));line(34f,y,36f,y+2);line(36f,y+2,40f,y-3);line(49f,y,66f,y)}
             }
             EvidenceMotif.SCAN -> {
                 drawCircle(pale,33*u,at(50f,50f))

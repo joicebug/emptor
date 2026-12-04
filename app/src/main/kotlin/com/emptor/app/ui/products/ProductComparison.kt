@@ -1,6 +1,14 @@
 package com.emptor.app.ui.products
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.text.font.FontWeight
+import com.emptor.app.ui.components.VisualBanner
+import com.emptor.app.ui.components.EvidenceMotif
 import com.emptor.engine.api.GroupTable
 import com.emptor.engine.api.CellStatus
 import com.emptor.engine.api.Anchor
@@ -29,13 +37,13 @@ internal data class ComparisonColumn(val title: String, val cells: Map<Compariso
 
 internal fun comparisonText(cell: ComparisonCell?): String =
     when (cell?.status) {
-        CellStatus.PRESENT -> cell.text?.takeIf { it.isNotBlank() } ?: "未分析"
+        CellStatus.PRESENT -> if (!cell.materialId.isNullOrBlank() && !cell.quote.isNullOrBlank()) cell.text?.takeIf { it.isNotBlank() } ?: "未分析" else "原文依据尚未核实"
         CellStatus.ABSENT -> "—（没写）"
         else -> "未分析"
     }
 
 internal fun comparisonClickable(cell: ComparisonCell?): Boolean = when(cell?.status) {
-    CellStatus.PRESENT -> !cell.text.isNullOrBlank() && !cell.materialId.isNullOrBlank()
+    CellStatus.PRESENT -> !cell.text.isNullOrBlank() && !cell.materialId.isNullOrBlank() && !cell.quote.isNullOrBlank()
     CellStatus.ABSENT -> true
     else -> false
 }
@@ -61,8 +69,7 @@ internal fun ProductComparison(
     onOpenAnchor: (Anchor) -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        CalmSection("横向对照")
-        CalmMeta("仅展示各商品已有的说明与缺失项，不作排序或购买推荐。")
+        VisualBanner("六维并列","仅展示各商品已有说明与缺失项，不作排序或购买推荐。",EvidenceMotif.COMPARE)
         if (columns.size < 2) {
             CalmMeta("至少需要两个已归组商品才能对照。")
             return@Column
@@ -70,15 +77,15 @@ internal fun ProductComparison(
         Column(Modifier.horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("对照维度", Modifier.width(80.dp), color = EditPalette.Subtext)
-                columns.forEach { Text(it.title, Modifier.width(144.dp), color = EditPalette.Ink) }
+                columns.forEach { Text(it.title, Modifier.width(152.dp).background(EditPalette.Mint.copy(alpha=.55f),RoundedCornerShape(10.dp)).padding(10.dp), color = EditPalette.Ink,fontWeight=FontWeight.SemiBold) }
             }
             ComparisonDimension.entries.forEach { dimension ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(dimension.title, Modifier.width(80.dp), color = EditPalette.Subtext)
                     columns.forEach { column ->
                         val cell = column.cells[dimension]
-                        Column(Modifier.width(144.dp)) {
-                            Text(comparisonText(cell), color = EditPalette.Ink)
+                        Column(Modifier.width(152.dp).heightIn(min=64.dp).background(EditPalette.Cream,RoundedCornerShape(10.dp)).padding(10.dp)) {
+                            Text(comparisonText(cell), color = if(cell?.status==CellStatus.PRESENT) EditPalette.Ink else EditPalette.Subtext)
                             if (comparisonClickable(cell) && cell?.status == CellStatus.PRESENT && cell.materialId != null) TextButton(onClick={onOpenAnchor(Anchor(cell.materialId,null,cell.quote.orEmpty()))}){Text("查看原文")}
                             else if (cell?.status == CellStatus.ABSENT && column.groupKey.isNotBlank()) TextButton(onClick={onOpenGroup(column.groupKey)}){Text("查看商品")}
                             cell?.pointId?.takeIf { comparisonClickable(cell) && it.isNotBlank() }?.let { id ->

@@ -31,6 +31,7 @@ class AwaitingEngineApi : EngineApi {
     override fun getMaterialText(materialId: String): EngineResult<String> =
         missing("D", "材料全文")
 
+    override fun getMaterialLines(materialId: String): com.emptor.engine.api.EngineResult<com.emptor.engine.api.MaterialLines> = com.emptor.engine.api.EngineResult.Err("E_NOT_FOUND", "")
     override fun getAnchorImage(materialId: String, box: List<Double>?): EngineResult<AnchorImage> =
         missing("C / D", "原图及定位")
 

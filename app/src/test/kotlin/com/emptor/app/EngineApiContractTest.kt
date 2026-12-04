@@ -24,7 +24,7 @@ class EngineApiContractTest {
                 "getPointDetail", "listPoints", "getMaterialText", "getAnchorImage",
                 "submitMaterials", "analyzeCapturedMaterials", "recordAction", "getJobStatus",
                 "listSessions", "endSession", "getAnalysisStatus", "listJobs", "retryAnalysis",
-                "listGroups", "setMaterialGroup", "getGroupTable", "renameGroup"),
+                "listGroups", "setMaterialGroup", "getGroupTable", "renameGroup", "getMaterialLines"),
             EngineApi::class.java.declaredMethods.map { it.name }.toSet(),
         )
         assertEquals(2, EngineApi::class.java.declaredMethods.count { it.name == "getPointDetail" })

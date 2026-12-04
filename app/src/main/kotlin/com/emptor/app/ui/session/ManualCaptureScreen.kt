@@ -2,6 +2,8 @@ package com.emptor.app.ui.session
 
 import android.Manifest
 import android.content.Intent
+import android.content.ActivityNotFoundException
+import android.widget.Toast
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -48,6 +50,9 @@ import com.emptor.app.ui.components.EditHeadline
 import com.emptor.app.ui.components.EditPalette
 import com.emptor.app.ui.components.EvidenceArt
 import com.emptor.app.ui.components.EvidenceMotif
+import com.emptor.app.ui.components.VisualBanner
+import com.emptor.app.ui.components.MetricStrip
+import com.emptor.app.ui.components.ArtActionCard
 import com.emptor.collect.capture.SystemScreenshotObserver
 
 /**
@@ -66,9 +71,11 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
         "淘宝" to "com.taobao.taobao", "闲鱼" to "com.taobao.idlefish", "微信" to "com.tencent.mm")
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (allowed && sessionId != null) capture.start(sessionId, target.trim())
+        else if(!allowed) Toast.makeText(context,"需要允许采集通知才能开始监听。",Toast.LENGTH_LONG).show()
     }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        capture.watchScreenshot()
+        if(SystemScreenshotObserver.hasFullImageAccess(context)) capture.watchScreenshot()
+        else Toast.makeText(context,"需要完整照片权限，也可以直接导入截图。",Toast.LENGTH_LONG).show()
     }
     Column(
         Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 12.dp),
@@ -79,13 +86,14 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
             EditHeadline("读取页面",Modifier.weight(1f))
             EvidenceArt(EvidenceMotif.SCAN,Modifier.size(74.dp))
         }
-        CalmNote(
+        VisualBanner(
             when {
                 capture.reading -> "监听中"
                 capture.pages.isNotEmpty() -> "已暂停 · 已读 ${capture.pages.size} 页"
                 else -> "开始前"
             },
             "选择应用 → 浏览页面 → 返回保存。读不到页面结构时可收集截图。",
+            EvidenceMotif.SCAN,
         )
 
         val hasService = app.captureService != null || CaptureService.live != null
@@ -155,6 +163,15 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
             }, Modifier.fillMaxWidth(), enabled = sessionId != null && !capture.busy && target.isNotBlank())
             CalmMeta("监听只在本次会话内有效；灭屏、切换交易或 10 分钟无操作即停止。")
         } else {
+            MetricStrip(listOf("已读页面" to capture.pages.size.toString(),"收到截图" to capture.shots.size.toString()))
+            ArtActionCard("打开目标应用","浏览后点击系统采集通知或返回本应用",EvidenceMotif.SCAN) {
+                try {
+                    val launch=context.packageManager.getLaunchIntentForPackage(target.trim())
+                    if(launch!=null) context.startActivity(launch)
+                    else Toast.makeText(context,"无法直接打开目标应用，请从桌面打开。",Toast.LENGTH_LONG).show()
+                } catch(_:ActivityNotFoundException) { Toast.makeText(context,"目标应用不可用，请从桌面打开。",Toast.LENGTH_LONG).show() }
+                catch(_:SecurityException) { Toast.makeText(context,"系统限制了启动目标应用，请从桌面打开。",Toast.LENGTH_LONG).show() }
+            }
             if (capture.frame != null) FramePreview("来源：读屏抓取 · 页面结构", capture.frame?.summary)
             else CalmNote("还没读到内容", "切到目标应用，打开要核对的那一页，再回到这里。")
             if (capture.pages.size > 1) {

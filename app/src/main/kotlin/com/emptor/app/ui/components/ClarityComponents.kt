@@ -71,7 +71,8 @@ fun CalmRow(
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp),
+                .size(40.dp)
+                .background(EditPalette.Mint.copy(alpha=.55f),RoundedCornerShape(13.dp)),
             contentAlignment = Alignment.Center,
         ) {
             if (leading in studioIconKeys) StudioGlyph(leading)
@@ -90,7 +91,7 @@ fun CalmRow(
 
 @Composable
 fun CalmDivider() {
-    Box(Modifier.fillMaxWidth().padding(start = 48.dp).background(EditPalette.Outline).heightIn(min = 0.5.dp))
+    Box(Modifier.fillMaxWidth().padding(start = 54.dp).background(EditPalette.Outline).heightIn(min = 0.5.dp))
 }
 
 @Composable

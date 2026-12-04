@@ -12,6 +12,10 @@ import com.emptor.app.domain.MemoryRecoveryJournal
 import com.emptor.app.domain.PendingJobRef
 import com.emptor.app.domain.PendingMaterials
 import com.emptor.app.domain.IntakeBatch
+import com.emptor.app.domain.confirmedSavedInputs
+import com.emptor.app.domain.receiptAddedCount
+import com.emptor.app.domain.submissionReceiptText
+import com.emptor.engine.api.MaterialLines
 import com.emptor.app.domain.PendingMaterialStore
 import com.emptor.app.domain.MemoryPendingMaterialStore
 import com.emptor.app.domain.FeatureEvent
@@ -48,6 +52,7 @@ data class MaterialsUiState(
     val previewMaterial: MaterialInfo? = null,
     val image: DataState<AnchorImage> = DataState(UiStatus.EMPTY),
     val originalText: DataState<String> = DataState(UiStatus.EMPTY),
+    val lines: DataState<MaterialLines> = DataState(UiStatus.EMPTY),
     val submission: DataState<String>? = null,
     val job: DataState<JobStatus>? = null,
     val recoverableJob: PendingJobRef? = null,
@@ -63,6 +68,9 @@ data class MaterialsUiState(
     val preparingImages: Int = 0,
     val analysis: DataState<AnalysisStatus> = DataState(UiStatus.EMPTY),
     val recentJobs: List<JobStatus> = emptyList(),
+    val receiptJobId: String? = null,
+    val receiptText: String? = null,
+    val uncertainItems: Set<SubmitItem> = emptySet(),
 )
 
 class MaterialsViewModel(
@@ -75,12 +83,14 @@ class MaterialsViewModel(
     private val pendingStore: PendingMaterialStore = MemoryPendingMaterialStore(),
     private val pruneImages: (List<String>) -> Unit = {},
     private val draftStore: TransactionDraftStore = MemoryTransactionDraftStore(),
+    private val sameImage: (String,String)->Boolean = { _,_ -> false },
 ) : ViewModel() {
     private val mutableUi = MutableStateFlow(MaterialsUiState())
     val ui = mutableUi.asStateFlow()
 
     private var materialsJob: Job? = null
     private var imageJob: Job? = null
+    private var lineSelectionJob: Job? = null
     private var submitJob: Job? = null
     private var pollingJob: Job? = null
     private var restoreJob: Job? = null
@@ -96,7 +106,8 @@ class MaterialsViewModel(
             intakeError = if (clearError) null else mutableUi.value.intakeError,
             pendingShare = state.visible(sessionId),
             pendingOtherSessions = state.batches.filter { it.sessionId != sessionId }.sumOf { it.items.size },
-            uncertainSubmission = state.retryable(sessionId).any { it.jobId == null && !it.failed },
+            uncertainSubmission = state.retryable(sessionId).any { it.jobId != null || !it.failed },
+            uncertainItems = state.retryable(sessionId).filter { it.jobId != null || !it.failed }.flatMap { it.items }.toSet(),
         )
     }
 
@@ -142,6 +153,7 @@ class MaterialsViewModel(
             activeSession.id.collectLatest { sessionId ->
                 materialsJob?.cancel()
                 imageJob?.cancel()
+                lineSelectionJob?.cancel()
                 // An already sent request belongs to its original session. Do not cancel its acknowledgement.
                 pollingJob?.cancel()
                 restoreJob?.cancel()
@@ -295,9 +307,8 @@ class MaterialsViewModel(
 
     private fun jobErrorMessage(code: String): String = when (code) {
         "E_SCHEMA_INVALID" ->
-            "模型这一轮没给出可用的结果。常见三种原因：整页截图文字太多、请求在超时前没跑完；" +
-                "模型地址或密钥填错；手机当前网络访问不到该地址。" +
-                "可先去「会话 → 设置 → 模型接入」核对配置，再点重新核对；已入库原文仍可查看。"
+            "本轮未生成可核验的结果。可能与服务地址、网络、鉴权、超时或模型响应格式有关。" +
+                "请检查模型设置并测试连接，再重新核对已保存材料；无需重新提交已保存原文。"
         "E_INVALID_ACTION" ->
             "这次没有可送的材料。先在「材料 → 添加」补一份原文或截图，再重新核对。"
         "E_NO_TEXT" ->
@@ -316,12 +327,23 @@ class MaterialsViewModel(
                 if (status.state == JobState.DONE) {
                     val next = state.copy(batches = state.batches - matches.toSet())
                     saveIntake(next)
+                    if(activeSession.id.value==sessionId) mutableUi.value=mutableUi.value.copy(receiptJobId=status.jobId,
+                        receiptText=submissionReceiptText(status,receiptAddedCount(status,matches.sumOf { it.items.size })))
                     val retained = next.allItems().mapNotNull { it.uri }.toSet()
                     withContext(Dispatchers.IO) { releaseImages(matches.flatMap { it.items }.mapNotNull { it.uri }.filterNot { it in retained }) }
                 } else if (status.state == JobState.FAILED) {
-                    saveIntake(state.copy(batches = state.batches.map {
-                        if (it in matches) it.copy(failed = true) else it
-                    }))
+                    // Ingest and analysis are separate. A failed analysis can have saved all or only some inputs.
+                    val confirmed = withContext(Dispatchers.IO) {
+                        confirmedSavedInputs(engine,sessionId,matches.flatMap { it.items },sameImage)
+                    }
+                    val next = state.copy(batches = state.batches.mapNotNull {
+                        if (it !in matches) it
+                        else it.copy(items=it.items.filterNot { item -> item in confirmed },failed=true)
+                            .takeIf { batch -> batch.items.isNotEmpty() }
+                    })
+                    if(next!=state) saveIntake(next)
+                    val retained=next.allItems().mapNotNull { it.uri }.toSet()
+                    withContext(Dispatchers.IO) { releaseImages(confirmed.mapNotNull { it.uri }.filterNot { it in retained }) }
                 }
             }
         } catch (e: CancellationException) { throw e }
@@ -330,10 +352,19 @@ class MaterialsViewModel(
 
     fun loadMaterialImage(material: MaterialInfo) {
         imageJob?.cancel()
+        lineSelectionJob?.cancel()
         mutableUi.value = mutableUi.value.copy(
-            previewMaterial = material, image = DataState(), originalText = DataState(),
+            previewMaterial = material, image = DataState(), originalText = DataState(), lines=DataState(),
         )
         imageJob = viewModelScope.launch {
+            if (material.kind != "TEXT") {
+                val result=withContext(Dispatchers.IO) { engine.getMaterialLines(material.materialId) }
+                if(mutableUi.value.previewMaterial?.materialId!=material.materialId) return@launch
+                mutableUi.value=mutableUi.value.copy(lines=when(result) {
+                    is EngineResult.Ok -> if(result.data.materialId==material.materialId) DataState(UiStatus.READY,result.data) else DataState(UiStatus.ERROR,message="识别结果与材料不一致")
+                    is EngineResult.Err -> DataState(UiStatus.ERROR,message=if(result.code=="E_NOT_FOUND") "尚无已保存的识别结果，请先核对材料。" else result.userFacingMessage())
+                })
+            } else mutableUi.value=mutableUi.value.copy(lines=DataState(UiStatus.EMPTY))
             if (material.kind != "IMAGE") {
                 val result = withContext(Dispatchers.IO) { engine.getMaterialText(material.materialId) }
                 if (mutableUi.value.previewMaterial?.materialId != material.materialId) return@launch
@@ -360,6 +391,22 @@ class MaterialsViewModel(
                     )
                 }
             }
+        }
+    }
+
+    fun selectMaterialLine(box: List<Double>?) {
+        val material=mutableUi.value.previewMaterial ?: return
+        if(material.kind=="TEXT" || box==null || box.size!=4 || box.any{!it.isFinite() || it !in 0.0..100.0} || box[2]<=box[0] || box[3]<=box[1]) return
+        if (mutableUi.value.lines.value?.lines.orEmpty().none { it.box==box }) return
+        lineSelectionJob?.cancel()
+        mutableUi.value=mutableUi.value.copy(image=DataState(UiStatus.LOADING))
+        lineSelectionJob=viewModelScope.launch {
+            val result=withContext(Dispatchers.IO){engine.getAnchorImage(material.materialId,box)}
+            if(mutableUi.value.previewMaterial?.materialId!=material.materialId) return@launch
+            mutableUi.value=mutableUi.value.copy(image=when(result){
+                is EngineResult.Ok -> DataState(UiStatus.READY,result.data)
+                is EngineResult.Err -> DataState(UiStatus.ERROR,message=result.userFacingMessage())
+            })
         }
     }
 
@@ -458,7 +505,7 @@ class MaterialsViewModel(
         if (mutableUi.value.preparingImages > 0 || !mutableUi.value.intakeReady || mutableUi.value.intakeError != null) return
         val sessionId = activeSession.id.value ?: return
         val state = intake ?: return
-        if (state.retryable(sessionId).any { it.jobId == null && !it.failed } &&
+        if (state.retryable(sessionId).any { it.jobId != null || !it.failed } &&
             !mutableUi.value.taskRecoveryVerified) {
             mutableUi.value = mutableUi.value.copy(recoveryNotice = "请先刷新任务状态，再重试上次未确认的提交。")
             return
@@ -520,6 +567,12 @@ class MaterialsViewModel(
             showInputError("历史交易只读，不能新增或重新核对材料。")
             return
         }
+        if (!mutableUi.value.taskRecoveryVerified || mutableUi.value.analysis.status != UiStatus.READY ||
+            mutableUi.value.job?.status == UiStatus.ERROR) {
+            showInputError("请先刷新处理进度，确认当前交易和任务状态，再提交或重新核对。")
+            refreshVisible()
+            return
+        }
         if (!captured && (!mutableUi.value.intakeReady || mutableUi.value.intakeError != null ||
                     mutableUi.value.preparingImages > 0)) {
             showInputError("本机待提交记录尚未准备好，请重新读取后再提交。")
@@ -530,7 +583,7 @@ class MaterialsViewModel(
             if (captured) refreshMaterials()
             return
         }
-        mutableUi.value = mutableUi.value.copy(submission = DataState(), job = null)
+        mutableUi.value = mutableUi.value.copy(submission = DataState(), job = null, receiptJobId=null, receiptText=null)
         submitJob = viewModelScope.launch {
             val batchId = UUID.randomUUID().toString()
             if (!captured) {
@@ -716,11 +769,12 @@ class MaterialsViewModel(
             pendingStore: PendingMaterialStore = MemoryPendingMaterialStore(),
             pruneImages: (List<String>) -> Unit = {},
             draftStore: TransactionDraftStore = MemoryTransactionDraftStore(),
+            sameImage: (String,String)->Boolean = { _,_ -> false },
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass.isAssignableFrom(MaterialsViewModel::class.java))
-                return MaterialsViewModel(engine, activeSession, events, journal, stageImages, releaseImages, pendingStore, pruneImages, draftStore) as T
+                return MaterialsViewModel(engine, activeSession, events, journal, stageImages, releaseImages, pendingStore, pruneImages, draftStore, sameImage) as T
             }
         }
     }

@@ -64,6 +64,7 @@ class FeatureIsolationTest {
         override fun getPointDetail(pointId: String) = EngineResult.Ok(point)
         override fun listPoints(sessionId: String) = EngineResult.Ok(listOf(point))
         override fun getMaterialText(materialId: String) = EngineResult.Ok("4500包邮")
+        override fun getMaterialLines(materialId: String): com.emptor.engine.api.EngineResult<com.emptor.engine.api.MaterialLines> = com.emptor.engine.api.EngineResult.Err("E_NOT_FOUND", "")
         override fun getAnchorImage(materialId: String, box: List<Double>?) =
             EngineResult.Ok(AnchorImage("/tmp/fake.png", box))
         override suspend fun submitMaterials(sessionId: String, items: List<SubmitItem>) =
@@ -145,7 +146,7 @@ class FeatureIsolationTest {
             withContext(main) { active.activate("ses_A") }
             withTimeout(4_000L) {
                 decisions.ui.first { it.summary.status == UiStatus.READY }
-                materials.ui.first { it.materials.status == UiStatus.READY && it.intakeReady && it.taskRecoveryVerified }
+                materials.ui.first { it.materials.status == UiStatus.READY && it.intakeReady && it.taskRecoveryVerified && it.analysis.status == com.emptor.app.ui.UiStatus.READY }
             }
             val before = engine.summaryReads.get()
             withContext(main) { materials.submitText("真实文字") }

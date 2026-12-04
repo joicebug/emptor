@@ -117,9 +117,9 @@ fun DecisionApp(
                 }
                 is AppPage.SessionDetail, is AppPage.ProductDetail, is AppPage.Comparison -> {
                     sessions.refreshForPull()
-                    sessions.refreshGroupData(destination is AppPage.Comparison)
+                    sessions.refreshGroupData(destination is AppPage.Comparison || destination is AppPage.ProductDetail)
                     materials.refreshForPull(); decisions.refreshForPull()
-                    outcome(sessions.groups.value.status, materials.ui.value.materials.status, decisions.ui.value.analysis.status, if(destination is AppPage.Comparison) sessions.groupTable.value.status else UiStatus.READY)
+                    outcome(sessions.groups.value.status, materials.ui.value.materials.status, decisions.ui.value.analysis.status, if(destination is AppPage.Comparison || destination is AppPage.ProductDetail) sessions.groupTable.value.status else UiStatus.READY)
                 }
                 AppPage.Archive -> outcome(sessions.refreshArchiveForPull())
                 AppPage.Root -> { sessions.refreshForPull(); outcome(sessions.ui.value.history.status) }
@@ -138,7 +138,8 @@ fun DecisionApp(
         LaunchedEffect(page, session?.endedAt) {
             when (page) {
                 AppPage.Root -> sessions.refreshHistory()
-                is AppPage.SessionDetail, is AppPage.ProductDetail -> reloadProducts()
+                is AppPage.SessionDetail -> reloadProducts()
+                is AppPage.ProductDetail -> { reloadProducts(); sessions.refreshGroupTable() }
                 is AppPage.Comparison -> { reloadProducts(); sessions.refreshGroupTable() }
                 AppPage.LegacyReview -> decisions.refreshSummary()
                 AppPage.SessionMaterials -> materials.refreshVisible()
@@ -154,7 +155,7 @@ fun DecisionApp(
                 decisions.refreshSummary()
                 sessions.refreshHistory()
                 sessions.refreshGroups()
-                if(page is AppPage.Comparison) sessions.refreshGroupTable()
+                if(page is AppPage.Comparison || page is AppPage.ProductDetail) sessions.refreshGroupTable()
             }
         }
         LaunchedEffect(decisionUi.detail.value?.status) {
@@ -250,6 +251,8 @@ fun DecisionApp(
                                         notice=materialUi.submission?.message ?: materialUi.recoveryNotice,
                                         analysisPhase=decisionUi.analysis.value?.phase,
                                         analysisJob=decisionUi.analysis.value?.latestJob,
+                                        groupSummary=if (tableData.status==UiStatus.READY) DataState(UiStatus.READY,tableData.value?.let(::comparisonColumns)?.firstOrNull{it.groupKey==page.groupKey}) else DataState(tableData.status,message=tableData.message),
+                                        onRetrySummary=sessions::refreshGroupTable,
                                         sessionId=page.sessionId, readText=materials::readDialogueText, readImage=materials::readDialogueImage,
                                         onRename={name -> sessions.renameGroup(page.sessionId,page.groupKey,name){ reloadProducts() }},
                                     )
@@ -284,6 +287,7 @@ fun DecisionApp(
                                         recoveryNotice = materialUi.recoveryNotice,
                                         taskRecoveryVerified = materialUi.taskRecoveryVerified,
                                         recoverableJob = materialUi.recoverableJob != null,
+                                        receiptText=materialUi.receiptText.takeIf { materialUi.receiptJobId==(materialUi.job?.value ?: materialUi.analysis.value?.latestJob)?.jobId },
                                     ),
                                     review = DialogueReview(decisionUi.analysis, decisionUi.points),
                                     onBack = { navigator.back() }, onRefresh = pullLogoState::requestRefresh,

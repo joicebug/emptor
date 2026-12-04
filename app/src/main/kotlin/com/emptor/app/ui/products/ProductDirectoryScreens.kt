@@ -91,12 +91,11 @@ internal fun ProductDirectory(
         val rows = orderedGroupRows(groups.value.orEmpty())
         val real = rows.filter { !it.ungrouped && it.materialCount > 0 }
         if (groups.value != null) {
-            item { CalmMeta("${real.size} 个商品 · ${rows.sumOf { it.materialCount }} 份材料 · ${real.sumOf { it.pendingCount }} 件待确认") }
+            item { MetricStrip(listOf("商品" to real.size.toString(),"材料" to rows.sumOf { it.materialCount }.toString(),"待确认" to real.sumOf { it.pendingCount }.toString())) }
             item {
-                if (canCompareGroups(rows)) CalmRow("横向对照", "${real.size} 个商品 · 六维并列", onComparison, leading = "▥")
+                if (canCompareGroups(rows)) ArtActionCard("横向对照", "${real.size} 个商品 · 六维并列", EvidenceMotif.COMPARE, onComparison)
                 else {
-                    Text("横向对照", style = MaterialTheme.typography.titleMedium, color = EditPalette.Subtext)
-                    CalmMeta("至少需要两个商品")
+                    VisualBanner("横向对照","至少需要两个商品",EvidenceMotif.COMPARE)
                 }
             }
         }
@@ -109,9 +108,9 @@ internal fun ProductDirectory(
             if (row.ungrouped) CalmRow("未归类", "${row.materialCount} 份材料 · 不参与核对", { onGroup(row.key) }, leading = "▧")
             else CalmRow(row.title, "${row.materialCount} 份材料 · ${row.pendingCount} 件待确认", { onGroup(row.key) }, leading = "▤")
         }
-        if (groups.status == UiStatus.READY && rows.isEmpty()) item { CalmMeta("暂无商品，添加材料后由系统分组。") }
         notice?.let { item { CalmMeta(it) } }
-        item { CalmRow(if(historical) "查看材料与核对记录" else "材料与核对",if(!historical && pendingShareCount>0) "${pendingShareCount} 份待提交 · 请确认后提交" else "添加材料、查看原文与真实核对进度",onDialogue,leading="▤") }
+        item { ArtActionCard(if(historical) "查看材料与核对记录" else "材料与核对",if(!historical && pendingShareCount>0) "${pendingShareCount} 份待提交 · 请确认后提交" else "添加材料、查看原文与真实核对进度",EvidenceMotif.DIALOG,onDialogue) }
+        if (groups.status in listOf(UiStatus.EMPTY,UiStatus.READY) && rows.isEmpty()) item { DirectoryEmpty("暂无商品","添加材料后由系统分组。",EvidenceMotif.PACKAGE) }
         if (!historical) item { TextButton(onClick={confirmEnd=true},enabled=!changing && !processing){Text("结束交易")} }
     }
 }
@@ -136,6 +135,8 @@ internal fun ProductDetail(
     notice: String? = null,
     analysisPhase: AnalysisPhase? = null,
     analysisJob: JobStatus? = null,
+    groupSummary: DataState<ComparisonColumn> = DataState(UiStatus.EMPTY),
+    onRetrySummary: () -> Unit = {},
     onRename: ((String) -> Unit)? = null,
     sessionId: String? = null,
     readText: suspend (String,String) -> DataState<String> = { _,_ -> DataState(UiStatus.EMPTY) },
@@ -170,8 +171,8 @@ internal fun ProductDetail(
                     TextButton(onClick = { draft = group.title; renaming = true }, enabled = !historical && !processing) { Text("改名") }
                 }
             }
-            CalmMeta(if (group.ungrouped) "${group.materialCount} 份材料 · 不参与核对"
-                else "${group.materialCount} 份材料 · ${group.pendingCount} 件待确认")
+            MetricStrip(if(group.ungrouped) listOf("未归类材料" to group.materialCount.toString()) else listOf("材料" to group.materialCount.toString(),"待确认" to group.pendingCount.toString()))
+            if(group.ungrouped) CalmMeta("未归类材料不参与核对")
             if (historical) CalmMeta("历史交易 · 只读")
             else if (!group.ungrouped) CalmMeta("新增材料请在交易目录导入，导入后可在这里调整归属。")
             if (!group.ungrouped) CalmMeta(analysisHeadline(analysisPhase,analysisJob))
@@ -179,6 +180,28 @@ internal fun ProductDetail(
             if(!historical && !processing && onRecheck!=null) TextButton(onClick=onRecheck) { Text("重新核对交易材料") }
         }
         if (!group.ungrouped) {
+            item {
+                CalmSection("商品信息归纳")
+                VisualBanner("依据材料逐项核对","仅显示引擎返回的已知信息及未知项，不生成无来源结论。",EvidenceMotif.PACKAGE)
+            }
+            when(groupSummary.status) {
+                UiStatus.LOADING -> item { CalmMeta("正在读取商品归纳…") }
+                UiStatus.ERROR -> item { CalmNote("归纳暂不可用",groupSummary.message ?: "请重新读取"); TextButton(onClick=onRetrySummary){Text("重试")} }
+                UiStatus.EMPTY -> item { CalmMeta("尚无商品归纳") }
+                UiStatus.READY -> {
+                    val summary=groupSummary.value
+                    items(ComparisonDimension.entries,key={"summary-"+it.name}){dim->
+                        val cell=summary?.cells?.get(dim)
+                        val source=cell?.materialId?.let { id -> materials.firstOrNull { it.materialId==id } }
+                        val anchor=if(cell?.status==com.emptor.engine.api.CellStatus.PRESENT && source!=null && !cell.quote.isNullOrBlank()) Anchor(source.materialId,null,cell.quote) else null
+                        if(anchor!=null) CalmRow(dim.title,comparisonText(cell)+" · 查看原文",{onAnchor(anchor)},leading="▧")
+                        else Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                            CalmMeta(dim.title)
+                            Text(if(cell?.status==com.emptor.engine.api.CellStatus.PRESENT) "原文依据尚未核实" else comparisonText(cell),color=EditPalette.Subtext)
+                        }
+                    }
+                }
+            }
             item { CalmSection("待确认", group.pendingCount.toString()) }
             if (pointsStatus == UiStatus.ERROR) item { CalmNote("确认点读取失败","请重新读取"); TextButton(onClick=onRetry){Text("重试")} }
             else if (pointsStatus == UiStatus.LOADING || processing) item { CalmMeta("正在读取核对结果…") }

@@ -65,6 +65,7 @@ class RecoveryAndFeedbackTest {
             EngineResult.Ok(listOf(pendingPoint))
         override fun getMaterialText(materialId: String): EngineResult<String> =
             EngineResult.Ok("4500包邮")
+        override fun getMaterialLines(materialId: String): com.emptor.engine.api.EngineResult<com.emptor.engine.api.MaterialLines> = com.emptor.engine.api.EngineResult.Err("E_NOT_FOUND", "")
         override fun getAnchorImage(materialId: String, box: List<Double>?): EngineResult<AnchorImage> =
             EngineResult.Err("E_NO_IMAGE", "missing")
         override suspend fun submitMaterials(

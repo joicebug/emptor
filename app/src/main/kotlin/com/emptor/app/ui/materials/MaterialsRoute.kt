@@ -74,6 +74,8 @@ fun MaterialsRoute(
                 recentJobs = state.recentJobs,
                 pendingShareCount = state.pendingShare.size,
                 pendingShares = state.pendingShare,
+                uncertainItems = state.uncertainItems,
+                receiptText=state.receiptText.takeIf { state.receiptJobId==(state.job?.value ?: state.analysis.value?.latestJob)?.jobId },
                 intakeReady = state.intakeReady,
                 intakeError = state.intakeError,
                 pendingOtherSessions = state.pendingOtherSessions,
@@ -118,6 +120,7 @@ fun MaterialsRoute(
                             material = material,
                             image = state.image,
                             originalText = state.originalText,
+                            lines=state.lines, onSelectLine=model::selectMaterialLine, onRetry={model.loadMaterialImage(material)},
                             onBack = onBack,
                             onDecisions = onDecisions,
                         )

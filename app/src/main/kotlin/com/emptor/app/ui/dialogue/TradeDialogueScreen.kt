@@ -4,6 +4,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
+import android.content.ActivityNotFoundException
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -58,6 +61,7 @@ internal data class DialogueIntake(
     val recoveryNotice: String? = null,
     val taskRecoveryVerified: Boolean = false,
     val recoverableJob: Boolean = false,
+    val receiptText: String? = null,
 )
 internal data class DialogueReview(
     val analysis: DataState<AnalysisStatus>,
@@ -122,7 +126,18 @@ internal fun TradeDialogueScreen(
     val scrollScope = rememberCoroutineScope()
     var previousCount by rememberSaveable(sessionId) { mutableIntStateOf(-1) }
     var followingLatest by rememberSaveable(sessionId) { mutableStateOf(true) }
-    var attachmentOpen by remember { mutableStateOf(false) }
+    var attachmentOpen by remember(sessionId) { mutableStateOf(false) }
+    val attachmentSheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var attachmentDispatching by remember(sessionId) { mutableStateOf(false) }
+    val context=LocalContext.current
+    fun dispatchAttachment(action:()->Unit) {
+        if(attachmentDispatching || !attachmentOpen) return
+        attachmentDispatching=true
+        scrollScope.launch {
+            try { attachmentSheet.hide() } finally { attachmentOpen=false; attachmentDispatching=false }
+            action()
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) onPrepareImages(uris.map { it.toString() })
     }
@@ -142,12 +157,20 @@ internal fun TradeDialogueScreen(
         }
         previousCount = count
     }
-    if (attachmentOpen && !ended) ModalBottomSheet(onDismissRequest = { attachmentOpen = false }) {
+    if (attachmentOpen && !ended) ModalBottomSheet(sheetState=attachmentSheet,onDismissRequest = { if(!attachmentDispatching) attachmentOpen = false }) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal=20.dp, vertical=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            CalmSection("添加材料")
-            CalmRow("从相册选择", "选择截图或图片，先暂存后确认提交", { attachmentOpen=false; picker.launch(arrayOf("image/*")) }, leading="▧")
-            CalmRow("读取应用页面", "进入页面采集", { attachmentOpen=false; onCapture() }, leading="◎")
-            CalmRow("待提交记录", "查看待提交、失败或需要确认受理的材料", { attachmentOpen=false; onAttach() }, leading="▤")
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)){CalmSection("添加材料")}
+                TextButton(onClick={if(!attachmentDispatching) attachmentOpen=false}){Text("关闭")}
+            }
+            ArtActionCard("从相册选择", "选择截图或图片，先暂存后确认提交", EvidenceMotif.ARCHIVE) {
+                dispatchAttachment { try { picker.launch(arrayOf("image/*")) } catch(_:ActivityNotFoundException) {
+                    Toast.makeText(context,"没有可用的图片选择器，请从其他应用分享图片。",Toast.LENGTH_LONG).show()
+                } catch(_:SecurityException) { Toast.makeText(context,"图片选择器权限受限，请尝试从其他应用分享。",Toast.LENGTH_LONG).show() } }
+            }
+            CalmRow("读取应用页面", "进入页面采集", { dispatchAttachment(onCapture) }, leading="◎")
+            CalmRow("待提交记录", "逐项查看、移除或确认提交", { dispatchAttachment(onAttach) }, leading="▤")
+            if(attachmentDispatching) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
     }
     Column(Modifier.fillMaxSize()) {
@@ -166,7 +189,7 @@ internal fun TradeDialogueScreen(
         LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=listState,
             contentPadding=PaddingValues(horizontal=20.dp,vertical=14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             item {
-                CalmMeta("添加材料 → 核对 → 查看原文依据")
+                if(rows.isNotEmpty()) CalmMeta("添加材料 → 核对 → 查看原文依据")
             }
             when (intake.materials.status) {
                 UiStatus.LOADING -> if (rows.isEmpty()) item { CircularProgressIndicator(Modifier.size(24.dp)) }
@@ -190,12 +213,13 @@ internal fun TradeDialogueScreen(
                         if (status == "正在核对" || status == "正在提交材料") LinearProgressIndicator(Modifier.fillMaxWidth())
                         if(job?.skipped.orEmpty().isNotEmpty() || job?.truncated.orEmpty().isNotEmpty())
                             CalmMeta("有材料未完整分析，查看任务详情。")
-                        if(phase == AnalysisPhase.MODEL_REQUIRED) TextButton(onClick=onModelSettings) { Text("模型设置") }
+                        if(phase == AnalysisPhase.MODEL_REQUIRED || job?.state==JobState.FAILED) TextButton(onClick=onModelSettings) { Text("检查模型设置") }
+                        (intake.receiptText ?: com.emptor.app.domain.submissionReceiptText(job,null))?.let { CalmMeta(it) }
                         AnalysisProgress(intake.analysis,job)
                         TextButton(onClick=onProgress) { Text("查看任务进度") }
                         if (intake.recoverableJob && intake.job?.status == UiStatus.ERROR) TextButton(onClick=onResumeTask) { Text("恢复任务查询") }
                         if (!ended && intake.taskRecoveryVerified && !intake.recoverableJob &&
-                            intake.job?.status != UiStatus.LOADING && phase == AnalysisPhase.INCOMPLETE &&
+                            intake.job?.status !in listOf(UiStatus.LOADING, UiStatus.ERROR) && intake.analysis.status==UiStatus.READY && (phase == AnalysisPhase.INCOMPLETE || phase==AnalysisPhase.MODEL_REQUIRED) &&
                             rows.isNotEmpty()) TextButton(onClick=onRetryAnalysis) { Text("重新核对已保存材料") }
                     }
                 }
@@ -245,7 +269,7 @@ internal fun TradeDialogueScreen(
                     }
                 }
                 Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                    IconButton(onClick={focus.clearFocus(); attachmentOpen=true},modifier=Modifier.size(48.dp).semantics { contentDescription="添加材料" }) { StudioGlyph("+") }
+                    IconButton(onClick={focus.clearFocus(); attachmentOpen=true},modifier=Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(EditPalette.Mint).semantics { contentDescription="添加材料" }) { StudioGlyph("+") }
                     OutlinedTextField(value=intake.textDraft,onValueChange=onDraft,modifier=Modifier.weight(1f),
                         placeholder={Text("粘贴交易原文")},minLines=1,maxLines=4,shape=RoundedCornerShape(18.dp))
                     Button(onClick={focus.clearFocus(); onSubmit(intake.textDraft)},enabled=canSubmitDialogue(ended,sessionId,intake),

@@ -42,6 +42,8 @@ fun EngineResult.Err.userFacingError(): UiErrorPresentation = when (code) {
     "E_NO_IMAGE" -> UiErrorPresentation(
         "没有原始图片", "纯文本材料不会生成图片高亮。", "请查看相应文字出处。",
     )
+    "E_IMAGE_BROKEN" -> UiErrorPresentation("图片文件无法识别","图片可能损坏、为空或格式不受支持。","请重新选择可正常打开的原图。")
+    "E_OCR_UNAVAILABLE" -> UiErrorPresentation("文字识别暂不可用","图片可读取，但识别服务未完成。","保留原图，稍后重新核对或补充文字。")
     "E_NO_TEXT" -> UiErrorPresentation(
         "没有独立文字原文", "这份材料是图片。", "请打开原始截图核对内容。",
     )
