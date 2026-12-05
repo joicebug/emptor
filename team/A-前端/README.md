@@ -123,3 +123,9 @@
 3. **第三批 · 差异化**：A02、A05、B01、B04 都有前置卡点（真实读屏 R01 / OCR 坐标 / 来源身份字段），**卡点没解不要开工**，否则只能做外壳。
 
 验收：每批跑 `.\gradlew :app:testDebugUnitTest`；第一批额外补「五个页面对同一 `(phase, job)` 输出一致」的断言。
+
+## 2026-12-05 · 送料时能标来源了
+
+`SubmitItem` 加了 `provenance`，缺省 `USER_NOTE`（用户手输的说明，不会产生 VALUE 点）。分享 / 粘贴对方原文的入口请显式传 `OBSERVED` / `SHARED`，否则卖家原话会被降级成「用户理解」。
+
+`MaterialInfo` 也带 `provenance` 了，材料卡片可以据此显示「我的说明 / 卖家原话」。

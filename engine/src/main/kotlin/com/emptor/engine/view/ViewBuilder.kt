@@ -31,6 +31,7 @@ class ViewBuilder(
             throw EngineFailure(ErrorCode.NOT_FOUND, "材料的原文件不存在：${material.rawPath}")
         }
         val pageKind = material.pageKind
+        // B04：来源身份由材料决定，三个 builder 都不需要知道它
         val doc = when (material.sourceKind) {
             Kind.TEXT -> TextViewBuilder.build(
                 materialId = material.materialId,
@@ -66,7 +67,7 @@ class ViewBuilder(
                 ErrorCode.SCHEMA_INVALID,
                 "未知的 source_kind：${material.sourceKind}（只认 IMAGE / TEXT / A11Y_TREE）",
             )
-        }
+        }.copy(provenance = material.provenance)
         // 页型：材料带了就用；没带就由 D 判（C 已经不写 page_kind，见 P23）
         if (doc.pageKind != null) return doc
         // 读屏树的左右两列是网页布局，不是对话双方：结构判据对它必须关掉（P50）。

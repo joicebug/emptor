@@ -44,6 +44,7 @@ internal object BundleJson {
         meta.fileCreatedAt?.let { obj.put("file_created_at", it) }
         obj.put("source_kind", meta.sourceKind)
         obj.put("trigger", meta.trigger)
+        obj.put("provenance", meta.provenance)
         obj.put("raw_path", meta.rawPath)
         meta.screenshotPath?.let { obj.put("screenshot_path", it) }
         obj.put("masked", meta.masked)
@@ -67,11 +68,26 @@ internal object BundleJson {
                 throw EngineFailure(ErrorCode.SCHEMA_INVALID, "CaptureBundle 缺必填字段 `$field`：$name")
             }
         }
-        if (obj.optString("schema_version") != BundleMeta.SCHEMA_VERSION) {
+        if (obj.optString("schema_version") !in BundleMeta.ACCEPTED_VERSIONS) {
             throw EngineFailure(
                 ErrorCode.SCHEMA_INVALID,
-                "CaptureBundle 的 schema_version 必须是 ${BundleMeta.SCHEMA_VERSION}：$name",
+                "CaptureBundle 的 schema_version 必须是 ${BundleMeta.ACCEPTED_VERSIONS} 之一：$name",
             )
+        }
+        // 1.2 起 provenance 必填；1.0 / 1.1 的旧材料没有它，读入时按 OBSERVED 补
+        val version = obj.optString("schema_version")
+        for (field in BundleMeta.REQUIRED_SINCE[version].orEmpty()) {
+            if (!obj.has(field) || obj.isNull(field)) {
+                throw EngineFailure(
+                    ErrorCode.SCHEMA_INVALID,
+                    "CaptureBundle（$version）缺必填字段 `$field`：$name",
+                )
+            }
+        }
+        obj.optString("provenance").takeIf { it.isNotEmpty() }?.let {
+            if (it !in BundleMeta.PROVENANCES) {
+                throw EngineFailure(ErrorCode.SCHEMA_INVALID, "provenance 不在枚举内：$it（$name）")
+            }
         }
         val kind = obj.optString("source_kind")
         if (kind !in BundleMeta.SOURCE_KINDS) {
@@ -109,6 +125,8 @@ internal object BundleJson {
         fileCreatedAt = obj.optLongOrNull("file_created_at"),
         sourceKind = obj.optString("source_kind"),
         trigger = obj.optString("trigger"),
+        provenance = obj.optString("provenance").takeIf { it.isNotEmpty() }
+            ?: BundleMeta.PROVENANCE_OBSERVED,
         rawPath = obj.optString("raw_path"),
         screenshotPath = obj.optString("screenshot_path").takeIf { it.isNotEmpty() },
         masked = obj.optInt("masked", 0),

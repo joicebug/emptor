@@ -14,6 +14,15 @@ data class BundleMeta(
     val fileCreatedAt: Long? = null,
     val sourceKind: String = "",
     val trigger: String = "",
+    /**
+     * B04：这份内容**是谁给的**（材料级，不是 item 级）。
+     *
+     * `USER_NOTE` = 用户自己写的说明；`OBSERVED` = 读屏/截图采到的原文；
+     * `SHARED` = 从别处分享或转发进来的原文。与 [trigger] 不重叠——trigger 答
+     * 「怎么进来的」，本字段答「内容是谁说的」。旧材料（1.0 / 1.1）没有这个字段，
+     * 读入时按 [PROVENANCE_OBSERVED] 补，见 `prompts/rules/source-authorship.md`。
+     */
+    val provenance: String = PROVENANCE_OBSERVED,
     val rawPath: String = "",
     val screenshotPath: String? = null,
     val masked: Int = 0,
@@ -36,14 +45,23 @@ data class BundleMeta(
     val state: String? = null,
 ) {
     companion object {
-        const val SCHEMA_VERSION = "1.0"
+        /** B04 之后升到 1.2：1.2 起 `provenance` 必填。 */
+        const val SCHEMA_VERSION = "1.2"
+
+        /** D 认这三个版本；1.0 / 1.1 的旧材料没有 provenance，按 OBSERVED 处理。 */
+        val ACCEPTED_VERSIONS = setOf("1.0", "1.1", "1.2")
+
+        const val PROVENANCE_USER_NOTE = "USER_NOTE"
+        const val PROVENANCE_OBSERVED = "OBSERVED"
+        const val PROVENANCE_SHARED = "SHARED"
 
         val SOURCE_KINDS = setOf("IMAGE", "TEXT", "A11Y_TREE")
         val TRIGGERS = setOf("USER_SHARE", "USER_CAPTURE", "USER_PASTE", "AUTO_OBSERVE", "AUTO_CAPTURE")
         val PAGE_KINDS = setOf("PRODUCT", "CHAT", "PAYMENT", "OTHER")
         val EVIDENCE_RINGS = setOf("R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8")
+        val PROVENANCES = setOf(PROVENANCE_USER_NOTE, PROVENANCE_OBSERVED, PROVENANCE_SHARED)
 
-        /** C 必须自己带的 8 个字段；缺一个就是 E_SCHEMA_INVALID。 */
+        /** C 必须自己带的字段；缺一个就是 E_SCHEMA_INVALID。provenance 见 [REQUIRED_SINCE]。 */
         val REQUIRED_FIELDS = listOf(
             "schema_version",
             "session_id",
@@ -54,5 +72,8 @@ data class BundleMeta(
             "raw_path",
             "masked",
         )
+
+        /** 按 schema_version 追加的必填字段：旧版本不追溯。 */
+        val REQUIRED_SINCE = mapOf("1.2" to listOf("provenance"))
     }
 }

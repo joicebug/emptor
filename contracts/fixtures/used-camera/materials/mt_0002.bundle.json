@@ -1,11 +1,12 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.2",
   "material_id": "mt_0002",
   "session_id": "ses_20261111_a1",
   "source_app": "com.taobao.idlefish",
   "captured_at": 1762821000000,
   "source_kind": "IMAGE",
   "trigger": "USER_CAPTURE",
+  "provenance": "OBSERVED",
   "raw_path": "images/mt_0002.png",
   "masked": 0,
   "page_kind": "PRODUCT",

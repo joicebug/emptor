@@ -1,11 +1,12 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.2",
   "material_id": "mt_0001",
   "session_id": "ses_20261111_a1",
   "source_app": "com.taobao.idlefish",
   "captured_at": 1762820400000,
   "source_kind": "A11Y_TREE",
   "trigger": "USER_SHARE",
+  "provenance": "OBSERVED",
   "raw_path": "materials/ses_20261111_a1/mt_0001.json",
   "screenshot_path": "images/mt_0001.png",
   "masked": 0,

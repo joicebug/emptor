@@ -108,6 +108,12 @@ def main() -> int:
                 b.get("page_kind") == v["page_kind"],
                 f"{mid}: View.page_kind={v['page_kind']} 与材料 {b.get('page_kind')} 不一致",
             )
+        # B04：来源身份同材料同值，View 缺省 OBSERVED，缺省时也必须与材料一致
+        need(
+            v.get("provenance", "OBSERVED") == b.get("provenance"),
+            f"{mid}: View.provenance={v.get('provenance', 'OBSERVED')} "
+            f"与材料 {b.get('provenance')} 不一致",
+        )
         if v["kind"] == "TEXT":
             need(all(item["box"] is None for item in v["items"]), f"{mid}: TEXT 的 item 不应有坐标")
         else:

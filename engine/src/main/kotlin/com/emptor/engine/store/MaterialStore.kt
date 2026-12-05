@@ -38,6 +38,12 @@ data class Material(
     val productKey: String? = null,
     /** 这个归属是谁定的：AUTO（分组器）/ MANUAL（用户改的，重算不覆盖）。 */
     val productKeySource: String = SOURCE_AUTO,
+    /**
+     * B04：这份材料的内容是谁给的（USER_NOTE / OBSERVED / SHARED），由 CaptureBundle 带过来。
+     * 建 View 时原样带进 [com.emptor.engine.view.ViewDoc.provenance]，A 靠它区分
+     * 「我的说明」与「卖家原话」，B 靠它决定要不要产生 VALUE 点。
+     */
+    val provenance: String = BundleMeta.PROVENANCE_OBSERVED,
 )
 
 /** 一次 [MaterialStore.ingestPending] 的结果：扫到几条新的、几条早已入库、哪几条坏了。 */
@@ -257,6 +263,8 @@ class MaterialStore(
         text: String,
         trigger: String,
         masked: Boolean = false,
+        /** B04：用户手输的说明按 USER_NOTE，不会产生 VALUE 点。 */
+        provenance: String = BundleMeta.PROVENANCE_USER_NOTE,
     ): Pair<Material, Boolean> = stageBytesTracked(
         sessionId = sessionId,
         sourceApp = sourceApp,
@@ -265,6 +273,7 @@ class MaterialStore(
         bytes = text.toByteArray(Charsets.UTF_8),
         trigger = trigger,
         masked = masked,
+        provenance = provenance,
     )
 
     /** 同 [stageImage]，把「新入库 / 字节已存在」一起带回去（C02）。 */
@@ -276,6 +285,8 @@ class MaterialStore(
         masked: Boolean = false,
         width: Int? = null,
         height: Int? = null,
+        /** B04：用户选的截图默认按采集到的原文，用户手写说明时显式传 USER_NOTE。 */
+        provenance: String = BundleMeta.PROVENANCE_OBSERVED,
     ): Pair<Material, Boolean> = stageBytesTracked(
         sessionId = sessionId,
         sourceApp = sourceApp,
@@ -286,6 +297,7 @@ class MaterialStore(
         masked = masked,
         width = width,
         height = height,
+        provenance = provenance,
     )
 
     /** C 采集来的节点树（A11Y_TREE）由 [ingest] 走文件；这里只给测试和迁移脚本用。 */
@@ -325,12 +337,17 @@ class MaterialStore(
         width: Int? = null,
         height: Int? = null,
         capturedAt: Long = System.currentTimeMillis(),
+        /** B04：这份内容是谁给的；不传按 OBSERVED（采集/分享进来的原文）。 */
+        provenance: String = BundleMeta.PROVENANCE_OBSERVED,
     ): Pair<Material, Boolean> {
         if (sourceKind !in BundleMeta.SOURCE_KINDS) {
             throw EngineFailure(ErrorCode.INVALID_ACTION, "source_kind 不合法：$sourceKind")
         }
         if (trigger !in BundleMeta.TRIGGERS) {
             throw EngineFailure(ErrorCode.INVALID_ACTION, "trigger 不合法：$trigger")
+        }
+        if (provenance !in BundleMeta.PROVENANCES) {
+            throw EngineFailure(ErrorCode.INVALID_ACTION, "provenance 不合法：$provenance")
         }
         if (sessionId.isBlank()) {
             throw EngineFailure(ErrorCode.SESSION_MISSING, "sessionId 为空；会话必须由 createSession 创建")
@@ -341,6 +358,7 @@ class MaterialStore(
             capturedAt = capturedAt,
             sourceKind = sourceKind,
             trigger = trigger,
+            provenance = provenance,
             masked = if (masked) 1 else 0,
             width = width,
             height = height,
@@ -661,6 +679,7 @@ class MaterialStore(
             sha256 = digest,
             capturedAt = meta.capturedAt,
             pageKind = meta.pageKind,
+            provenance = meta.provenance,
             width = meta.width,
             height = meta.height,
             masked = meta.masked,
@@ -766,6 +785,8 @@ class MaterialStore(
                         sha256 = row.optString("sha256"),
                         capturedAt = row.optLong("captured_at"),
                         pageKind = row.optString("page_kind").takeIf { it.isNotEmpty() },
+            provenance = row.optString("provenance").takeIf { it.isNotEmpty() }
+                ?: BundleMeta.PROVENANCE_OBSERVED,
                         width = row.optInt("width", 0).takeIf { it > 0 },
                         height = row.optInt("height", 0).takeIf { it > 0 },
                         masked = row.optInt("masked", 0),
@@ -792,6 +813,7 @@ class MaterialStore(
                     .put("sha256", row.sha256)
                     .put("captured_at", row.capturedAt)
                     .put("page_kind", row.pageKind ?: "")
+                            .put("provenance", row.provenance)
                     .put("width", row.width ?: 0)
                     .put("height", row.height ?: 0)
                     .put("masked", row.masked)

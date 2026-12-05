@@ -204,3 +204,7 @@ B 已推 `c54d57b`（`advice.md` v2.1 + README/`confirm_points.md`/`six-class.md
 **B04 的卡点已提 Issue #17**（给 D）：`view.schema.json` 现有 7 个字段里没有一个表达"这句话是谁给的"，`trigger` 又没被 View 继承，所以模型分不清用户说明和卖家原话。字段定下后 `extract.md` 才需要跟着加分支（`USER_NOTE` 只出 `UNVERIFIABLE`、不给 `VALUE`）——在那之前改提示词是空转，故本轮**没有先改 `extract.md`**。
 
 剩下三件仍卡在别人手上：抓取正文裁剪（D）、`advice.md` 接入（D）、B01 的页面（A，且卡 R01 真实读屏）。
+
+## 2026-12-05 · B04 字段到位
+
+`provenance` 已在材料级交付（`View.provenance`，与 `items` 同级），`USER_NOTE` 的 View 会原样带过来。`prompts/rules/source-authorship.md` §1 里「字段需 D 加」可以划掉，`extract.md` 的分支规则可以按它落地了。

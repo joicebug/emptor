@@ -1,11 +1,12 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.2",
   "material_id": "mt_0003",
   "session_id": "ses_20261111_a1",
   "source_app": "com.tencent.mm",
   "captured_at": 1762821600000,
   "source_kind": "TEXT",
   "trigger": "USER_PASTE",
+  "provenance": "OBSERVED",
   "raw_path": "texts/mt_0003.txt",
   "masked": 0,
   "page_kind": "CHAT",

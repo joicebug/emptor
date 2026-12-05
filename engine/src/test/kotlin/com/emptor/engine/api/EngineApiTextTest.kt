@@ -68,6 +68,34 @@ class EngineApiTextTest {
     }
 
     @Test
+    fun `用户手输的说明在材料清单里标成 USER_NOTE`() = runBlocking {
+        val sessionId = ok(api.createSession("来源身份"))
+        val jobId = ok(api.submitMaterials(sessionId, listOf(SubmitItem(kind = "TEXT", text = "卖家说包邮", trigger = "USER_PASTE"))))
+        await(jobId)
+
+        val materials = ok(api.getMaterials(sessionId))
+
+        assertEquals(1, materials.size)
+        assertEquals("USER_NOTE", materials.single().provenance)
+    }
+
+    @Test
+    fun `显式标成 OBSERVED 的内容不被当成用户说明`() = runBlocking {
+        val sessionId = ok(api.createSession("来源身份"))
+        val jobId = ok(
+            api.submitMaterials(
+                sessionId,
+                listOf(SubmitItem(kind = "TEXT", text = "4500包邮的", trigger = "USER_SHARE", provenance = "OBSERVED")),
+            ),
+        )
+        await(jobId)
+
+        val materials = ok(api.getMaterials(sessionId))
+
+        assertEquals("OBSERVED", materials.single().provenance)
+    }
+
+    @Test
     fun `listPoints 校验会话存在`() {
         val result = api.listPoints("ses_20260101_zz")
         assertEquals("E_SESSION_MISSING", (result as EngineResult.Err).code)
@@ -178,6 +206,17 @@ class EngineApiTextTest {
         assertTrue(result is EngineResult.Err)
         // 不现场重跑 OCR：这次的框和之后分析出来的对不上
         assertEquals("E_NOT_FOUND", (result as EngineResult.Err).code)
+    }
+
+    private suspend fun await(jobId: String): JobStatus {
+        var status: JobStatus? = null
+        withTimeout(5_000) {
+            do {
+                status = ok(api.getJobStatus(jobId))
+                if (status!!.state in listOf(JobState.QUEUED, JobState.RUNNING)) delay(20)
+            } while (status!!.state in listOf(JobState.QUEUED, JobState.RUNNING))
+        }
+        return status!!
     }
 
     private fun <T> ok(result: EngineResult<T>): T = when (result) {

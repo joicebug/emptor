@@ -28,6 +28,12 @@ data class SubmitItem(
     val uri: String? = null,   // 选图 / 系统分享进来的 content:// 或 file://
     val text: String? = null,  // 粘贴的纯文本
     val trigger: String = "USER_SHARE", // USER_SHARE / USER_PASTE / USER_CAPTURE
+    /**
+     * B04：这份内容**是谁给的**。缺省 [USER_NOTE] 是保守选择——用户手输的都是自己的说明，
+     * 宁可把卖家原话降级成「用户理解」，也不能把用户转述当成对方承诺（那正是 B04 的原问题）。
+     * 分享 / 粘贴对方原文时，由 A 显式传 `"SHARED"` 或 `"OBSERVED"`。
+     */
+    val provenance: String = "USER_NOTE",
 )
 
 data class Anchor(
@@ -105,6 +111,8 @@ data class MaterialInfo(
     val title: String? = null,
     /** 所属商品组；null = 未归类。 */
     val groupKey: String? = null,
+    /** B04：这份材料的内容是谁给的（USER_NOTE / OBSERVED / SHARED）。 */
+    val provenance: String = "OBSERVED",
 )
 
 /** 一个商品组：商品目录的一行、横表的一列。 */

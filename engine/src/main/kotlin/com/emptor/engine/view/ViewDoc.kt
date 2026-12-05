@@ -35,6 +35,13 @@ data class ViewDoc(
     val pageKind: String?,
     val items: List<ViewItem>,
     /**
+     * B04：这份 View 的内容**是谁给的**，D 从 `CaptureBundle` 同名字段带过来，缺省 [Provenance.OBSERVED]。
+     *
+     * `USER_NOTE` 的 View 只能出 `UNVERIFIABLE`，不许产生 `VALUE`——用户说明是
+     * 「用户的理解」，不是材料事实。见 `prompts/rules/source-authorship.md`。
+     */
+    val provenance: String = Provenance.OBSERVED,
+    /**
      * 读屏树被采集侧截断过（超过 5000 节点 / 60 层）。不写进 JSON——View 契约没有这个字段，
      * 只在引擎内部往下传：⑤ 据此在摘要里注明「可能漏看」，失败与否不受影响。
      */
@@ -49,6 +56,7 @@ data class ViewDoc(
             .put("height", height)
             .put("extractor_version", extractorVersion)
         if (pageKind != null) root.put("page_kind", pageKind)
+        root.put("provenance", provenance)
         val array = JSONArray()
         for (item in items) {
             val json = JSONObject().put("text", item.text)
@@ -82,6 +90,21 @@ object ExtractorVersion {
     const val TEXT = "text-1.0"
     const val A11Y = "a11y-1.0"
     const val OCR = "ocr-1.0"
+}
+
+/**
+ * B04 的来源身份。与 `BundleMeta.PROVENANCE_*` 同值——`store` 不该反向依赖 `view`，
+ * 所以两处各写一份常量，改值时必须同时改（由 `check_contracts.py` 的一致性断言兜住）。
+ */
+object Provenance {
+    /** 用户自己写的说明／补充，不是从对方那里采到的。 */
+    const val USER_NOTE = "USER_NOTE"
+
+    /** 从页面／聊天读屏采集到的原文。 */
+    const val OBSERVED = "OBSERVED"
+
+    /** 从别处分享或转发进来的原文。 */
+    const val SHARED = "SHARED"
 }
 
 /**

@@ -197,6 +197,8 @@ object VerifyPayload {
                 // 同一 product_key 才算同一个商品；空串表示没归组（过渡期仍按老逻辑互相可比）
                 put("product_key", material.productKey ?: "")
                 put("page_kind", points?.pageKind ?: JSONObject.NULL)
+                // B04：④ 判矛盾时要看「这话是谁说的」——USER_NOTE 不能当对方承诺
+                put("provenance", material.provenance)
                 put("points", points?.toJson()?.optJSONArray("points") ?: JSONArray())
             }
         }))

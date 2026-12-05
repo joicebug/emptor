@@ -16,7 +16,10 @@
     "masked"
   ],
   "properties": {
-    "schema_version": { "enum": ["1.0", "1.1"] },
+    "schema_version": {
+      "enum": ["1.0", "1.1", "1.2"],
+      "description": "1.2 起 provenance 必填（见 allOf 末条）；1.0 / 1.1 的旧材料 D 按 OBSERVED 处理"
+    },
     "material_id": {
       "type": "string",
       "pattern": "^mt_[0-9]{4}$",
@@ -41,6 +44,10 @@
     "source_kind": { "enum": ["IMAGE", "TEXT", "A11Y_TREE"] },
     "trigger": {
       "enum": ["USER_SHARE", "USER_CAPTURE", "USER_PASTE", "AUTO_OBSERVE", "AUTO_CAPTURE"]
+    },
+    "provenance": {
+      "enum": ["USER_NOTE", "OBSERVED", "SHARED"],
+      "description": "这份内容是谁给的（材料级，非 item 级）：USER_NOTE = 用户自己写的说明，不是从对方处采到的；OBSERVED = 读屏/截图采集到的原文；SHARED = 从别处分享或转发进来的原文。与 trigger 不重叠——trigger 答「怎么进来的」，本字段答「内容是谁说的」。见 prompts/rules/source-authorship.md"
     },
     "raw_path": {
       "type": "string",
@@ -77,5 +84,14 @@
       "type": "boolean",
       "description": "节点树超过 5000 节点 / 60 层时写 true（E_TRUNCATED）"
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "schema_version": { "const": "1.2" } },
+        "required": ["schema_version"]
+      },
+      "then": { "required": ["provenance"] }
+    }
+  ]
 }

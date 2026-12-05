@@ -24,6 +24,10 @@
       "enum": ["PRODUCT", "CHAT", "PAYMENT", "OTHER"],
       "description": "可选：D 从 CaptureBundle 带过来，供 B 判 page_kind；D 应当总是填。缺省时按 OTHER 处理，不许模型根据内容猜（见 prompts/extract.md §1 第 2 条）"
     },
+    "provenance": {
+      "enum": ["USER_NOTE", "OBSERVED", "SHARED"],
+      "description": "可选，缺省 OBSERVED。这份 View 的内容是谁给的，D 从 CaptureBundle 同名字段带过来；USER_NOTE 的 View 不产生 VALUE 点（见 prompts/rules/source-authorship.md）"
+    },
     "items": {
       "type": "array",
       "minItems": 0,

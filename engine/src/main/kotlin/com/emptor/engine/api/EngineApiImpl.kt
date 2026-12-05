@@ -181,6 +181,7 @@ class EngineApiImpl(
                 state = it.state,
                 title = materials.titleOf(it),
                 groupKey = it.productKey,
+                provenance = it.provenance,
             )
         }
     }
@@ -666,14 +667,18 @@ class EngineApiImpl(
             "TEXT" -> {
                 val text = item.text?.takeIf { it.isNotBlank() }
                     ?: throw EngineFailure(ErrorCode.INVALID_ACTION, "TEXT 材料必须有 text")
-                materials.stageTextTracked(sessionId, SOURCE_APP_SELF, text, item.trigger)
+                materials.stageTextTracked(
+                    sessionId, SOURCE_APP_SELF, text, item.trigger, provenance = item.provenance,
+                )
             }
 
             "IMAGE" -> {
                 val uri = item.uri ?: throw EngineFailure(ErrorCode.INVALID_ACTION, "IMAGE 材料必须有 uri")
                 val bytes = uriReader.read(uri)
                     ?: throw EngineFailure(ErrorCode.NOT_FOUND, "读不到图片：$uri")
-                materials.stageImageTracked(sessionId, SOURCE_APP_SELF, bytes, item.trigger)
+                materials.stageImageTracked(
+                    sessionId, SOURCE_APP_SELF, bytes, item.trigger, provenance = item.provenance,
+                )
             }
 
             else -> throw EngineFailure(

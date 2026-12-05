@@ -20,8 +20,8 @@
 
 | 文件 | 对应 | 说明 |
 |---|---|---|
-| `schemas/capture_bundle.schema.json` | ① | C 给 8 个必填字段；`sha256 / raw_bytes / width / height / seq / state` 由 D 补；可选 `file_created_at`、`screenshot_path`（节点树材料的截图，见 P10） |
-| `schemas/view.schema.json` | ② | `kind=TEXT` 时 `box` 恒为 null（P1）；可选 `page_kind`，由 D 从 ① 带过来，省得模型自己猜 |
+| `schemas/capture_bundle.schema.json` | ① | C 给 8 个必填字段；`sha256 / raw_bytes / width / height / seq / state` 由 D 补；可选 `file_created_at`、`screenshot_path`（节点树材料的截图，见 P10）。**`schema_version=1.2` 起 `provenance` 必填**（B04），1.0 / 1.1 的旧材料 D 按 `OBSERVED` 处理 |
+| `schemas/view.schema.json` | ② | `kind=TEXT` 时 `box` 恒为 null（P1）；可选 `page_kind`，由 D 从 ① 带过来，省得模型自己猜；可选 `provenance`，缺省 `OBSERVED`，由 D 从 ① 同名字段带过来（B04） |
 | `schemas/points.schema.json` | ③ | 点 `state=MISSING` 时 `quote`、`box` 必须为 null；其余 `value_raw` 不许为空；`unreadable[].box` 允许 null（TEXT） |
 | `schemas/confirm_point.schema.json` | ④ | `anchors` 1–3 条，`quote` 必须逐字可核；`status` 必填 |
 | `schemas/session_summary.schema.json` | ④ | `getSessionSummary` 的返回；`has_more` 表示首屏是否被折叠 |
@@ -52,7 +52,7 @@
 | `getPointDetail(sessionId, pointId)` / `recordAction(sessionId, pointId, action)` | 会话 ID + 确认点 ID | ConfirmPoint | A 必须使用会话限定版本；旧单 ID 版本仅兼容唯一匹配 |
 
 - 全部返回 `EngineResult<T>`：`Ok(data)` 或 `Err(code, message)`；A 不接异常、不做 try/catch 兜底。
-- `SubmitItem{kind, uri?, text?, trigger}`：粘贴走 `text`，选图/分享走 `uri`，两者必居其一；**落盘、sha256、去重全在 D**（D 自己实现，不调 C 的类），A 不写文件。
+- `SubmitItem{kind, uri?, text?, trigger, provenance?}`：粘贴走 `text`，选图/分享走 `uri`，两者必居其一；**落盘、sha256、去重全在 D**（D 自己实现，不调 C 的类），A 不写文件。`provenance` 缺省 `USER_NOTE`（用户手输的说明），分享/粘贴对方原文时由 A 显式传 `OBSERVED` / `SHARED`。
 - `box=null` 表示要整张图；TEXT 材料没有图，D 回 `E_NO_IMAGE`。
 - 状态枚举只有四个：`LOADING / EMPTY / ERROR / READY`，A 不许自编第五个。
 - `has_more=true`：首屏被折叠（>10 条只给前 3 条），A 显示「查看全部 N 条」，点进去调 `listPoints`。
@@ -74,6 +74,7 @@
 |---|---|
 | `source_kind` / `View.kind` | `IMAGE` / `TEXT` / `A11Y_TREE` |
 | `trigger` | `USER_SHARE` / `USER_CAPTURE` / `USER_PASTE` / `AUTO_OBSERVE` / `AUTO_CAPTURE` |
+| `provenance` | `USER_NOTE` / `OBSERVED` / `SHARED` —— 内容是谁给的，与 `trigger` 不重叠（B04） |
 | `page_kind` | `PRODUCT` / `CHAT` / `PAYMENT` / `OTHER` |
 | `material.state` | `STAGING` / `PROMOTED` / `DELETED` |
 | `dim` | `WHO` / `WHAT` / `COND` / `UNTIL` / `MONEY` / `BASIS` |
@@ -150,6 +151,7 @@
 - `View.material_id`、`points.material_id`、`confirm_point.anchors[].material_id`、`finding.refs[].material_id` 都能在 `materials/` 里找到；
 - `quote` 是该材料 View 某个 `item.text` 的严格子串（归一化后）；
 - `View.page_kind` 若填了，必须与材料的 `page_kind` 一致；
+- `View.provenance` 缺省按 `OBSERVED`，填了必须与材料的 `provenance` 一致（B04）；
 - 每个 `box` 在 0–100、面积 > 0；`kind=TEXT` 的 box 必须为 null；
 - `summary.unconfirmed_count` 等于对应会话 `status=PENDING` 的条数；`has_more=true` 时必须大于 `items` 长度，否则必须相等；
 - 摘要里的 `point_id` 都能在 `confirm_points.json` 找到，且状态为 `PENDING`；

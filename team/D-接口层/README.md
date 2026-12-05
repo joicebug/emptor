@@ -98,3 +98,9 @@
 - `duplicates` 不是 `skipped`：前者是「这份早就在了」，后者是「这份没做成」。提示语别混着说。
 
 红线不变：B01 归纳、A05 修订都不能变成无出处摘要，每条要能点回材料。E03 那条混成 `null` 的教训就是——**说「没写」之前，得先确认自己真的看过。**
+
+## 2026-12-05 · B04 来源身份字段已交付
+
+`provenance`（`USER_NOTE` / `OBSERVED` / `SHARED`）已经贯通：`SubmitItem` → `BundleMeta` → `Material` → `ViewDoc`，`verify_input` 里也带上了。`schema_version` 升到 1.2，1.0 / 1.1 的旧材料读入按 `OBSERVED`。
+
+还剩一件不在 D：`collect/` 的 `CaptureBundleWriter` 写 bundle 时要带 `provenance`（现在不传也能跑，但 1.2 契约是必填）。

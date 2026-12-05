@@ -5,38 +5,64 @@
   "height": 2400,
   "extractor_version": "a11y-1.0",
   "page_kind": "CHAT",
+  "provenance": "OBSERVED",
   "items": [
     {
       "text": "索尼 A7M3 机身 99新",
-      "box": [6.0, 8.0, 70.0, 11.0],
+      "box": [
+        6.0,
+        8.0,
+        70.0,
+        11.0
+      ],
       "align": "CENTER",
       "depth": 1,
       "vid": "title_tv"
     },
     {
       "text": "4500包邮的，七天可退",
-      "box": [50.0, 63.5, 96.0, 67.2],
+      "box": [
+        50.0,
+        63.5,
+        96.0,
+        67.2
+      ],
       "align": "RIGHT",
       "depth": 2,
       "vid": "content_tv"
     },
     {
       "text": "电池是原装的吗",
-      "box": [4.0, 70.0, 45.0, 73.5],
+      "box": [
+        4.0,
+        70.0,
+        45.0,
+        73.5
+      ],
       "align": "LEFT",
       "depth": 2,
       "vid": "content_tv"
     },
     {
       "text": "原装，带两电一充",
-      "box": [50.0, 75.0, 96.0, 78.5],
+      "box": [
+        50.0,
+        75.0,
+        96.0,
+        78.5
+      ],
       "align": "RIGHT",
       "depth": 2,
       "vid": "content_tv"
     },
     {
       "text": "快门数大概 1.2 万",
-      "box": [50.0, 80.0, 96.0, 83.5],
+      "box": [
+        50.0,
+        80.0,
+        96.0,
+        83.5
+      ],
       "align": "RIGHT",
       "depth": 2,
       "vid": "content_tv"
