@@ -1,6 +1,6 @@
 # 查证提示词
 
-> 版本 v1.7 · 2026-11-30 · §1 新增第 4 条「只在商品组内比对」：groups 只含同一个 product_key 的材料，跨商品的价格/承诺不进同一次比对；跨组对照由 D 的 CrossGroupTable 按维度拼表，不调本提示词（P66）。同 v1.6：§4.1 金额矛盾由 MoneyScan 兜底、CONTRADICTION 三步自检；同 v1.5：§5.1 开放域兜底；同 v1.4：全品类口径。负责人 B，对应《技术框架》S9、S10。变更明细见 §9。
+> 版本 v1.8 · 2026-12-06 · §1 新增第 5 条「用户说明不能当矛盾的一方」：`groups[].provenance=USER_NOTE` 的材料不参与 `CONTRADICTION`/`DEVIATION`/`MISMATCH` 的比对（用户转述 vs 卖家原话不是矛盾），配合 `extract.md` v1.9 与 P76。同 v1.7：§1 新增第 4 条「只在商品组内比对」：groups 只含同一个 product_key 的材料，跨商品的价格/承诺不进同一次比对；跨组对照由 D 的 CrossGroupTable 按维度拼表，不调本提示词（P66）。同 v1.6：§4.1 金额矛盾由 MoneyScan 兜底、CONTRADICTION 三步自检；同 v1.5：§5.1 开放域兜底；同 v1.4：全品类口径。负责人 B，对应《技术框架》S9、S10。变更明细见 §9。
 
 ## 0　一句话
 
@@ -14,6 +14,7 @@
 2. **只查能被第三方事实核对的宣称。** 主观评价、未来承诺、卖家情绪、身份猜测，一律不查。
 3. **查不到不等于有问题。** 一条宣称找不到外部依据，只说明「没查到」，不产生任何发现。
 4. **只在一个商品组内比对。** `groups` 里的材料同属一个 `product_key`；A 商品的价格、承诺不能和 B 商品的放在同一次比对里（那样会凭空造出「1000 对 7991」式的噪音）。跨组对照由 D 的 `CrossGroupTable` 按维度拼表，**不调你**。若输入里明显混了两个商品，照常出候选，D 会按 `Finding.scope` 拦。
+5. **用户说明不能当矛盾的一方。** `groups[].provenance` 为 `USER_NOTE` 的材料是**用户自己写的转述**，不是对方说过的话（`extract.md` §1.2）。它不能参与 `CONTRADICTION` / `DEVIATION` / `MISMATCH` 的比对——「用户说卖家答应包邮」和「商品页写运费到付」不构成"卖家两处说法不一"，那是**用户的理解与材料有出入**，不是对方的矛盾。这类材料只用于：给其它材料做背景、或单独出 `ABSENCE`（用户提到了某项、材料里却没有）。
 
 ## 2　输入
 
@@ -21,8 +22,8 @@
 {
   "session_id": "ses_20261111_a1",
   "groups": [
-    {"material_id": "mt_0001", "page_kind": "CHAT", "points": [ … 接口③ 的 points … ]},
-    {"material_id": "mt_0002", "page_kind": "PRODUCT", "points": [ … ]}
+    {"material_id": "mt_0001", "page_kind": "CHAT", "provenance": "OBSERVED", "points": [ … 接口③ 的 points … ]},
+    {"material_id": "mt_0002", "page_kind": "PRODUCT", "provenance": "USER_NOTE", "points": [ … ]}
   ],
   "sources": [
     {"url": "https://www.sony.com.cn/…", "fetched_at": 1762821000000,
@@ -33,6 +34,7 @@
 ```
 
 - `groups` 是**同一商品组内**已抽好的材料，按 `material_id` 分组；跨材料比对就靠它。不包含其他商品组的材料。
+- `provenance` 是这份内容**谁给的**：`OBSERVED`（读屏/截图采集的原文，缺省）、`SHARED`（分享转发的原文）、`USER_NOTE`（用户自己写的说明）。`USER_NOTE` **不能当矛盾的一方**，见 §1 第 5 条。
 - `sources` 只包含白名单域名，不在白名单的链接根本不会出现在这里。`status` 三选一：`OK`（抓到且有正文）／`EMPTY`（抓到但没正文）／`FAILED`（抓不到、超时、403）。
 - `snapshot_sha256` 是网页快照的哈希，由 D 在抓取时算。**它缺失或不是 64 位十六进制的 source，不能当强出处用。**
 
@@ -222,6 +224,7 @@
 6. `statement` ≤60 字、不含「建议」、没有违禁词、不做定性。
 7. 观点型宣称没有被硬塞进 `refs`。
 8. 输出的顶层只有 `candidates`。
+9. 没有把 `USER_NOTE` 材料（用户自己的说明）卷进 `CONTRADICTION` / `DEVIATION` / `MISMATCH`（§1 第 5 条）。
 
 ## 9　版本与待办
 
@@ -231,6 +234,7 @@
 - **v1.3**（2026-11-25）：全品类口径——§3.1 边界表补 3 组服务类（保过／包就业不查、课时数对合同可核、名师不核）；P13 已裁决（2026-11-23，查证输入不进契约），§9 的表述跟着改。
 - **v1.4**（2026-11-27）：§5.1 开放域兜底（弱出处降级使用）。
 - **v1.7**（2026-11-30）：§1 新增第 4 条「只在商品组内比对」（groups 同属一个 product_key，跨组由 D 的 CrossGroupTable 拼表，不调本提示词）。
+- **v1.8**（2026-12-06）：§1 新增第 5 条「用户说明不能当矛盾的一方」——`provenance=USER_NOTE` 的材料不参与 `CONTRADICTION`/`DEVIATION`/`MISMATCH`；§2 输入示例补 `provenance`；§8 自检加第 9 条。配合 `extract.md` v1.9 与 P76。
 - **v1.6**（2026-11-29）：§4.1 注明金额矛盾由 MoneyScan 兜底，模型优先判金额之外的矛盾。
 - **v1.5**（2026-11-28）：§4.1 补「`CONTRADICTION` 三步自检」（取值相同=互相印证，不算矛盾）。
 - **P13 已关闭**（2026-11-23，队长裁决）：查证输入**不进契约**，`verify_input` / `candidates` 保持 D 内部结构（`VerifyModels.kt`）；B 只维护提示词与期望输出。本文的行文不再等「升契约」。

@@ -208,3 +208,24 @@ B 已推 `c54d57b`（`advice.md` v2.1 + README/`confirm_points.md`/`six-class.md
 ## 2026-12-05 · B04 字段到位
 
 `provenance` 已在材料级交付（`View.provenance`，与 `items` 同级），`USER_NOTE` 的 View 会原样带过来。`prompts/rules/source-authorship.md` §1 里「字段需 D 加」可以划掉，`extract.md` 的分支规则可以按它落地了。
+
+## 2026-12-06 · B04 行为层闭环（extract v1.9 / verify v1.8 / cases C20）
+
+字段到位后补提示词侧，把 B04 从「数据层有字段」推到「模型真会用」：
+
+| 文件 | 版本 | 改了什么 |
+|---|---|---|
+| `extract.md` | v1.8 → **v1.9** | 新增 §1.2「这份材料是谁给的（`provenance`）」；§9 自检加第 10 条 |
+| `verify.md` | v1.7 → **v1.8** | §1 加第 5 条「用户说明不能当矛盾的一方」；§2 输入示例补 `provenance`；§8 自检加第 9 条 |
+| `tests/cases.md` | v1.3 → **v1.4** | 新增 C20（两组输入 / 5 条断言） |
+| `prompts/README.md` | — | 版本表同步 |
+
+三条硬规则：
+
+1. **`USER_NOTE` 不产生 `VALUE`**——用户说明是「用户的理解」，最多 `UNVERIFIABLE`；
+2. **转述不是承诺**——「卖家说包邮」不许记成对方的 `COND` 承诺点；
+3. **不能当矛盾的一方**——用户转述 vs 材料原文不构成卖家自相矛盾，④ 按 `verify_input.groups[].provenance` 过滤。
+
+为什么非补不可：`provenance` 12-05 就贯通了，但提示词里搜不到它——模型收到字段不知道怎么用，等于空转。对账表把 B04 记「已闭合」指的是**数据层**，行为层在 v1.9 之前一直是开着的。
+
+Issue #17 到此可关：字段与提示词两侧都齐。（C 侧 `CaptureBundleWriter` 还没写这个字段，是 P76 记的未做项，不影响模型侧。）
