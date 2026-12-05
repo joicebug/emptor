@@ -537,23 +537,29 @@ class EngineApiImpl(
     }
 
     private fun Job.toStatus(): JobStatus {
-        val skips = skipped.map { splitSkip(it) }
+        val parsed = skipped.map { splitSkip(it) }
         // E06：同一份材料可能同时有「没配 OCR」和「还没出点」两条原因。
         // 明细照旧逐条给（A 可以展开），但抬头要有聚合口径：
         // 「7 份材料，8 条原因」——不是「8 份材料」，也不是「7 条原因」。
-        val materialIssues = skips.count { it.materialId.isNotEmpty() }
-        val materials = (skips.map { it.materialId } + truncated)
+        //
+        // P77（真机验收）：`skipped` 里原来还混着「查证丢弃 1 条候选（2 处出处）」
+        // 这类全局提示，它没有材料号。混在一起时 UI 会显示「有材料未完整分析」，
+        // 而实际每份材料都分析完了。全局提示单列到 `notices`，`skipped` 只留材料级。
+        val materialSkips = parsed.filter { it.materialId.isNotEmpty() }
+        val notices = parsed.filter { it.materialId.isEmpty() }.map { it.reason }
+        val materials = (materialSkips.map { it.materialId } + truncated)
             .filter { it.isNotEmpty() }
             .distinct()
         return JobStatus(
             jobId = jobId,
             state = JobState.valueOf(state),
             error = error,
-            skipped = skips,
+            skipped = materialSkips,
+            notices = notices,
             truncated = truncated,
             duplicates = duplicates,
             problemMaterials = materials.size,
-            problemReasons = materialIssues + truncated.size,
+            problemReasons = materialSkips.size + truncated.size,
         )
     }
 

@@ -184,4 +184,50 @@ class CrossGroupTableTest {
 
         assertNull(table.rows.first { it.dim == "PRICE" }.cells.single().value)
     }
+
+    @Test
+    fun `英文材料里的金额不会因为没写价格二字而被当成没写`() {
+        val store = MaterialStore(tmp.root) { true }
+        val groups = GroupStore(tmp.root)
+        val session = "ses_en"
+        val id = store.stageText(session, "com.test", "Seller: iphone 17 256G, 5771", "USER_PASTE")
+        store.setProductGroups(session, mapOf(id.materialId to "g_0001"), SOURCE_MANUAL)
+        groups.save(session, listOf(GroupRecord("g_0001", "iPhone 17", 0L, "MANUAL")))
+
+        val table = CrossGroupTable(store, groups) { material ->
+            PointsDoc(
+                material.materialId,
+                "PRODUCT",
+                // 规则层已经把它抽成 MONEY，原文里却没有「价格 / ¥」字样
+                listOf(Point("MONEY", "VALUE", "5771", "5771", null)),
+                emptyList(),
+            )
+        }.build(session)
+
+        val price = table.rows.first { it.dim == "PRICE" }.cells.single()
+        assertEquals(CellStatus.PRESENT, price.status)
+        assertEquals("5771", price.value)
+    }
+
+    @Test
+    fun `运费也是 MONEY，但不能被当成商品价格`() {
+        val store = MaterialStore(tmp.root) { true }
+        val groups = GroupStore(tmp.root)
+        val session = "ses_freight"
+        val id = store.stageText(session, "com.test", "包邮 到付", "USER_PASTE")
+        store.setProductGroups(session, mapOf(id.materialId to "g_0001"), SOURCE_MANUAL)
+        groups.save(session, listOf(GroupRecord("g_0001", "商品", 0L, "MANUAL")))
+
+        val table = CrossGroupTable(store, groups) { material ->
+            PointsDoc(
+                material.materialId,
+                "PRODUCT",
+                listOf(Point("MONEY", "VALUE", "包邮", "包邮", null)),
+                emptyList(),
+            )
+        }.build(session)
+
+        assertNull(table.rows.first { it.dim == "PRICE" }.cells.single().value)
+        assertEquals("包邮", table.rows.first { it.dim == "SHIPPING" }.cells.single().value)
+    }
 }

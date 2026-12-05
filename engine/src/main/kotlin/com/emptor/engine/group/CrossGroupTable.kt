@@ -66,9 +66,14 @@ class CrossGroupTable(
                 val haystack = listOfNotNull(value, quote).joinToString(" ")
                 if (haystack.isBlank()) continue
                 // 营销话术常带「价」字（赠价值 4500 元礼包），价格列必须有数字、且不能是赠品/权益。
-                if (column.excluded.any { it in haystack }) continue
+                if (column.excluded.any { haystack.contains(it, ignoreCase = true) }) continue
                 if (column.requireDigit && haystack.none { it.isDigit() }) continue
-                if (column.keywords.any { it in haystack }) {
+                // 关键词命中，或点本身的语义维度就是这一列（MONEY → 价格）。
+                // 英文材料（"Seller: iphone 17 256G, 5771"）没有「价格 / ¥」字样，
+                // 但规则层已经把它抽成 MONEY；只看关键词会把有值的格子说成「没写」（真机验收发现，P78）。
+                val hit = column.keywords.any { haystack.contains(it, ignoreCase = true) } ||
+                    (column.dimHint != null && point.dim == column.dimHint)
+                if (hit) {
                     return GroupTableCell(
                         value = (value ?: quote)?.trim()?.take(40),
                         materialId = material.materialId,
@@ -97,21 +102,28 @@ class CrossGroupTable(
         val keywords: List<String>,
         val excluded: List<String> = emptyList(),
         val requireDigit: Boolean = false,
+        /** points 的语义维度；关键词一个都没命中时，用它兜底（目前只有 MONEY → 价格）。 */
+        val dimHint: String? = null,
     )
 
     private companion object {
         val COLUMNS = listOf(
             Column(
                 "PRICE",
-                listOf("价格", "售价", "¥", "￥"),
-                excluded = listOf("赠", "价值", "权益", "礼包", "优惠", "券", "免息"),
+                listOf("价格", "售价", "¥", "￥", "price", "cost", "USD", "\$"),
+                excluded = listOf(
+                    "赠", "价值", "权益", "礼包", "优惠", "券", "免息",
+                    // 运费也是 MONEY，不能因为 dim 命中就当成商品价
+                    "运费", "包邮", "邮费", "快递费", "shipping", "freight", "postage",
+                ),
                 requireDigit = true,
+                dimHint = "MONEY",
             ),
-            Column("SHIPPING", listOf("运费", "包邮", "邮费", "快递费")),
-            Column("WARRANTY", listOf("保修", "质保")),
-            Column("RETURNS", listOf("退换", "退货", "包退")),
-            Column("DISPATCH", listOf("发货", "当天", "次日")),
-            Column("INVOICE", listOf("发票")),
+            Column("SHIPPING", listOf("运费", "包邮", "邮费", "快递费", "shipping", "freight", "postage")),
+            Column("WARRANTY", listOf("保修", "质保", "warranty", "guarantee")),
+            Column("RETURNS", listOf("退换", "退货", "包退", "return", "refund")),
+            Column("DISPATCH", listOf("发货", "当天", "次日", "dispatch", "delivery", "ships")),
+            Column("INVOICE", listOf("发票", "invoice", "receipt")),
         )
     }
 }

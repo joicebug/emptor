@@ -42,7 +42,7 @@
 | `getMaterialLines(materialId)` | 材料 ID | `MaterialLines{kind, width, height, extractorVersion, lines[]}`，每行 `text` ＋ `box`（百分比，TEXT 为 null）＋ `align` ＋ `depth` | 图片逐行对照：点识别文字高亮对应区域。没分析过的材料回 `E_NOT_FOUND`，不现场重跑 OCR |
 | `submitMaterials(sessionId, items)` | 会话 ID ＋ `List<SubmitItem>` | `jobId`（立刻返回，解析异步） | 用户送料 |
 | `recordAction(pointId, action)` | 确认点 ID ＋ 动作 | 更新后的 `ConfirmPoint` | 确认 / 跳过 / 误报 / 补充 |
-| `getJobStatus(jobId)` | job ID | `JobStatus{state, error?, skipped[], truncated[], duplicates[], problemMaterials, problemReasons}`；`duplicates` 是「字节已存在、没重复入库」（≠ skipped）；`problemMaterials` / `problemReasons` 是抬头口径（N 份材料、M 条原因） | 送料进度 |
+| `getJobStatus(jobId)` | job ID | `JobStatus{state, error?, skipped[], notices[], truncated[], duplicates[], problemMaterials, problemReasons}`；`duplicates` 是「字节已存在、没重复入库」（≠ skipped）；`notices[]` 是全局提示（如「查证丢弃 1 条候选」），**不属于任何材料**，不能算成「材料未分析」；`problemMaterials` / `problemReasons` 是抬头口径（N 份材料、M 条原因） | 送料进度 |
 | `listSessions()` / `endSession(sessionId)` | 无 / 会话 ID | 历史会话及结束时间 / Unit | 交易历史与只读归档；`SessionInfo` 带 `groupCount` / `pendingCount` 供首页目录直接显示 |
 | `listGroups(sessionId)` / `setMaterialGroup(sessionId, materialIds, groupKey?)` | 会话 ID（＋材料列表与目标组；`groupKey` 空 = 未归类） | `List<ProductGroup>`（含 `materialCount` / `pendingCount`，未归类以 `UNGROUPED` 行返回）/ 更新后的 `List<ProductGroup>` | 商品目录、改归属 |
 | `getGroupTable(sessionId)` | 会话 ID | `GroupTable`：`groupKeys` / `titles` / `rows`（六行，`cells` 与 `groupKeys` 同序；每格带 `status`，空值分 `ABSENT`「没写」与 `UNANALYZED`「未分析」两种） | 横向对照页 |

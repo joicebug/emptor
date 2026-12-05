@@ -174,7 +174,7 @@ data class JobStatus(
     val jobId: String,
     val state: JobState,
     val error: String? = null, // FAILED 时给 code，A 只做兜底展示
-    val skipped: List<JobSkip> = emptyList(),   // 没分析到的材料（图片没 OCR、还没出点等）
+    val skipped: List<JobSkip> = emptyList(),   // 没分析到的材料（图片没 OCR、还没出点等）；只放能认到材料号的行
     val truncated: List<String> = emptyList(),  // 读屏树被截断的材料 id：结论可能漏看
     /**
      * 本批次里字节已在索引里、没有新增的材料 id（C02）。
@@ -184,6 +184,15 @@ data class JobStatus(
      * 也不会让用户把「图没丢，只是没新增」误读成「图没进来」。
      */
     val duplicates: List<String> = emptyList(),
+    /**
+     * 本次核对产生的**全局提示**，不属于任何一份材料。
+     *
+     * 例：「查证丢弃 1 条候选（2 处出处）」——校验器丢了一条找不到出处的结论。
+     * 它说明本轮少了一点东西，但**不说明哪份材料没分析到**，所以不能和
+     * `skipped` 混在一起：混在一起，页面就会把「1 条候选被丢弃」说成
+     * 「有材料未完整分析」，而实际每份材料都分析完了（真机验收发现，P77）。
+     */
+    val notices: List<String> = emptyList(),
     /**
      * 有问题的**材料份数**（`skipped` 里材料号去重 + `truncated`），供 A 抬头显示
      * 「7 份材料，8 条原因」（审查 E06）。同一份材料可能有好几条原因，

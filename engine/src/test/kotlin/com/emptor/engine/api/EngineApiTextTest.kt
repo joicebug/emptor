@@ -171,6 +171,29 @@ class EngineApiTextTest {
     }
 
     @Test
+    fun `全局提示不冒充材料问题：进 notices，不进 skipped`() {
+        val jobs = JobStore(root)
+        val job = jobs.create("ses_20261118_a3")
+        jobs.done(
+            job.jobId,
+            skipped = listOf(
+                "mt_0002: E_NO_IMAGE 图片没有 OCR 引擎",
+                // 校验器丢了一条找不到出处的结论：是全局提示，不是哪份材料没分析到
+                "查证丢弃 1 条候选（2 处出处）",
+            ),
+        )
+
+        val status = ok(api.getJobStatus(job.jobId))
+
+        assertEquals(1, status.skipped.size)
+        assertEquals("mt_0002", status.skipped.single().materialId)
+        assertEquals(listOf("查证丢弃 1 条候选（2 处出处）"), status.notices)
+        // 抬头只数真实材料问题：1 份材料、1 条原因，不是 2 份
+        assertEquals(1, status.problemMaterials)
+        assertEquals(1, status.problemReasons)
+    }
+
+    @Test
     fun `分析过的材料能取逐行识别结果`() = runBlocking {
         val store = MaterialStore(root)
         val pipeline = Pipeline(ViewBuilder(root), store::bySession, root)
