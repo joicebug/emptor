@@ -8,8 +8,19 @@ package com.emptor.engine.analyze
  */
 interface ModelClient {
 
-    /** 接口③：View JSON → point JSON（contracts/schemas/points.schema.json）。 */
+    /**
+     * 接口③：View JSON → point JSON（contracts/schemas/points.schema.json）。
+     */
     suspend fun extractPoints(viewJson: String, prompt: String): String
+
+    /**
+     * 同 [extractPoints]，但可以随请求带一张图（多模态）。
+     *
+     * 图片材料的 View 是 OCR 文本，断行与错字会让模型把「7天无理由」的 7 当成金额，
+     * 原图能补上版面信息。默认实现直接忽略图、退回纯文本——老客户端与假客户端不用改。
+     */
+    suspend fun extractPointsWithImage(viewJson: String, prompt: String, image: ByteArray?): String =
+        extractPoints(viewJson, prompt)
 
     /** 查证：points + 白名单正文 → findings 候选。 */
     suspend fun verify(pointsJson: String, sourcesJson: String, prompt: String): String

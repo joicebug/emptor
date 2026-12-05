@@ -230,4 +230,33 @@ class CrossGroupTableTest {
         assertNull(table.rows.first { it.dim == "PRICE" }.cells.single().value)
         assertEquals("包邮", table.rows.first { it.dim == "SHIPPING" }.cells.single().value)
     }
+
+    /**
+     * 「店铺优惠后 ¥7480 起」是**到手价**，不能因为含「优惠」就当营销词排掉。
+     *
+     * 上一版 `excluded` 里有整词「优惠」，真机「手机」会话里 mt_0018 的 7480 起
+     * 就是这么被吞掉的，最后轮到一张售后页的孤零零的 `7` 当了价格。
+     */
+    @Test
+    fun `优惠后的到手价不能被排除词吞掉`() {
+        val store = MaterialStore(tmp.root) { true }
+        val groups = GroupStore(tmp.root)
+        val session = "ses_discount"
+        val id = store.stageText(session, "com.test", "店铺优惠后¥7480起", "USER_PASTE")
+        store.setProductGroups(session, mapOf(id.materialId to "g_0001"), SOURCE_MANUAL)
+        groups.save(session, listOf(GroupRecord("g_0001", "商品", 0L, "MANUAL")))
+
+        val table = CrossGroupTable(store, groups) { material ->
+            PointsDoc(
+                material.materialId,
+                "PRODUCT",
+                listOf(Point("MONEY", "VALUE", "7480起", "店铺优惠后¥7480起", null)),
+                emptyList(),
+            )
+        }.build(session)
+
+        val price = table.rows.first { it.dim == "PRICE" }.cells.single()
+        assertEquals(CellStatus.PRESENT, price.status)
+        assertEquals("7480起", price.value)
+    }
 }

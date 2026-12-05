@@ -5,7 +5,8 @@ class FakeModelClient(
     private val respond: (viewJson: String, prompt: String) -> String,
 ) : ModelClient {
 
-    override suspend fun extractPoints(viewJson: String, prompt: String): String = respond(viewJson, prompt)
+    override suspend fun extractPoints(viewJson: String, prompt: String): String =
+        respond(viewJson, prompt)
 
     override suspend fun verify(pointsJson: String, sourcesJson: String, prompt: String): String =
         """{"candidates":[]}"""

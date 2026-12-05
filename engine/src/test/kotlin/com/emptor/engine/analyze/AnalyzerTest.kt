@@ -9,7 +9,10 @@ import com.emptor.engine.view.Kind
 import com.emptor.engine.view.ViewDoc
 import com.emptor.engine.view.ViewItem
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -132,5 +135,27 @@ class AnalyzerTest {
 
         val doc = runBlocking { analyzer(FakeModelClient { _, _ -> duplicated }).extract(textView()) }
         assertEquals(2, doc.points.size)
+    }
+
+    @Test
+    fun `带图时 payload 多一段 quote 约束，图也送到了`() {
+        val client = FakeVisionModelClient { _, _ -> golden }
+
+        runBlocking { analyzer(client).extract(textView(), byteArrayOf(1, 2, 3)) }
+
+        assertArrayEquals(byteArrayOf(1, 2, 3), client.lastImage)
+        // 约束必须在：模型看图后容易按图上字形改写 quote，那样 ④ 的严格子串会整条丢掉。
+        assertTrue(client.lastPayload.contains("quote 必须逐字取自上面的 items"))
+        assertTrue(client.lastPayload.contains("\"material_id\""))
+    }
+
+    @Test
+    fun `不带图时 payload 就是 View 的 JSON`() {
+        val client = FakeVisionModelClient { _, _ -> golden }
+
+        runBlocking { analyzer(client).extract(textView()) }
+
+        assertNull(client.lastImage)
+        assertFalse(client.lastPayload.contains("随附的是这张原图"))
     }
 }

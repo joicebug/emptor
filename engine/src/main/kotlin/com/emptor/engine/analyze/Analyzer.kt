@@ -29,15 +29,23 @@ class Analyzer(
      */
     var outboundCheck: ((String) -> Unit)? = null
 
-    suspend fun extract(view: ViewDoc): PointsDoc {
+    /**
+     * @param image 图片材料的原图（已压缩成 JPEG）；纯文本材料传 null。
+     *   重试两次都带同一张图——换图重试会让两次结果无从比较。
+     */
+    suspend fun extract(view: ViewDoc, image: ByteArray? = null): PointsDoc {
         val prompt = prompts.extract()
         val schema = schemas.points()
         var lastErrors: List<String> = emptyList()
 
         for (attempt in 1..attempts) {
-            val payload = view.toJsonString()
+            // 带图时把「quote 只能取自 OCR 文本」写进 payload：
+            // 模型看图能判对语义，但 quote 若改写 OCR 的字形，④ 按严格子串会整条丢掉。
+            val payload = if (image == null) view.toJsonString() else {
+                view.toJsonString() + "\n\n" + VISION_QUOTE_NOTE
+            }
             outboundCheck?.invoke(payload)
-            val raw = client.extractPoints(payload, prompt)
+            val raw = client.extractPointsWithImage(payload, prompt, image)
             val json = ModelOutput.extractJsonObject(raw)
             if (json == null) {
                 lastErrors = listOf("第 $attempt 次：输出里找不到 JSON 对象")
@@ -81,5 +89,14 @@ class Analyzer(
             if (withBox > 0) errors += "TEXT 材料的点不许带 box，实际有 $withBox 条带坐标"
         }
         return errors
+    }
+
+    private companion object {
+        val VISION_QUOTE_NOTE = """
+            补充：随附的是这张原图，用来判断版面与上下文。
+            上面的 items 是本机 OCR 出来的文本，可能有错字或断行。
+            **quote 必须逐字取自上面的 items**，不要按图上看到的字形改写；
+            图上能看到但 items 里没有的内容，不要为它编造 quote。
+        """.trimIndent()
     }
 }

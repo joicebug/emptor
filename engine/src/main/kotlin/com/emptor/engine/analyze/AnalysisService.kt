@@ -22,6 +22,11 @@ class AnalysisService(
     private val viewBuilder: ViewBuilder,
     private val analyzer: Analyzer,
     private val masker: OutboundMasker? = null,
+    /**
+     * 图片材料是否随请求带原图（多模态）。
+     * 关掉后行为与 2026-12-06 之前完全一致：只发 OCR 文本。
+     */
+    private val visionEnabled: Boolean = true,
 ) {
 
     init {
@@ -39,7 +44,14 @@ class AnalysisService(
         val built = viewBuilder.build(material)
         // 出站前先遮：模型能看到的一切都来自这份 View
         val view = masker?.prepare(built, material) ?: built
-        val doc = analyzer.extract(view)
+        // 图片另带原图：OCR 会把「7天无理由」切成孤立的 7，模型只看文字会抽成金额。
+        // 接了 masker 时只发「已遮盖」的图——否则文本遮了、图没遮，等于把遮盖整个绕过。
+        val image = if (visionEnabled && (masker == null || material.masked == 1)) {
+            ImagePrep.sourceOf(materialsDir, material)?.let { ImagePrep.encode(it) }
+        } else {
+            null
+        }
+        val doc = analyzer.extract(view, image)
         val file = pointsFile(material)
         file.parentFile?.mkdirs()
         file.writeText(doc.toJsonString(), Charsets.UTF_8)
