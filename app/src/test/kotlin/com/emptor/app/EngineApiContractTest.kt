@@ -15,16 +15,17 @@ import org.junit.Test
  * 2026-11-18：A 在 `app/docs/A_TO_D_DECISIONS_20261118.md` 同意加 `getMaterialText` / `listPoints`，
  * 冻结集从 9 个变 11 个；`JobStatus` 同时多了 `skipped` / `truncated` 两个带默认值的字段（不改调用）。
  * 2026-11-30：按 contracts/README.md §10 和 main 5add158，增加商品组三接口。
+ * 2026-12-04：登记已上线的改组名与逐行读取，以及 B02 的定向抓屏入库。
  */
 class EngineApiContractTest {
     @Test
     fun frozenEngineMethods() {
         assertEquals(
             setOf("createSession", "setScreenRead", "getMaterials", "getSessionSummary",
-                "getPointDetail", "listPoints", "getMaterialText", "getAnchorImage",
-                "submitMaterials", "analyzeCapturedMaterials", "recordAction", "getJobStatus",
+                "getPointDetail", "listPoints", "getMaterialText", "getAnchorImage", "getMaterialLines",
+                "submitMaterials", "saveProductCapture", "analyzeCapturedMaterials", "recordAction", "getJobStatus",
                 "listSessions", "endSession", "getAnalysisStatus", "listJobs", "retryAnalysis",
-                "listGroups", "setMaterialGroup", "getGroupTable", "renameGroup", "getMaterialLines"),
+                "listGroups", "setMaterialGroup", "getGroupTable", "renameGroup"),
             EngineApi::class.java.declaredMethods.map { it.name }.toSet(),
         )
         assertEquals(2, EngineApi::class.java.declaredMethods.count { it.name == "getPointDetail" })

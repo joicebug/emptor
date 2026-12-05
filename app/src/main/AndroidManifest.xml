@@ -38,6 +38,8 @@
         <service android:name="com.emptor.collect.service.CaptureService"
             android:label="@string/production_capture_service" tools:replace="android:label" />
 
+        <receiver android:name=".capture.ProductCaptureReceiver" android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

@@ -58,7 +58,7 @@ P66 不要求 C 新增分组字段。分组用现有字段：D 入库分配的 `
 
 ### 单次抓屏交接给 A（2026-12-01）
 
-`CaptureService.captureOnce(sourceApp, stillActive)` 在 Android 11 / API 30 及以上调用系统抓屏，一次返回 `CapturedScreen(sourceApp, capturedAt, pngBytes)`。它不打开持续监听，不要求先开启读屏。目标外部应用必须已经在前台；A 负责用户触发、切换目标应用以及入口位置，不能在本应用页面直接抓到一张自己的界面。
+`CaptureService.captureOnce(sourceApp, stillActive)` 在 Android 11 / API 30 及以上调用系统抓屏，一次返回 `CapturedScreen(sourceApp, capturedAt, pngBytes)`。API 34 起截取目标窗口，较早系统截取默认屏幕。单次请求独立于持续监听。目标外部应用必须在前台。商品页先取定交易与商品组，用户切到目标应用后从通知确认抓取。
 
 抓屏期间显示独立通知，可取消；成功或失败后通知撤销。锁屏、通知权限不足、目标窗口变化、请求过期、服务断开或 15 秒超时均不交付图片。Android 10 / API 29 和系统拒绝抓屏的页面提示使用系统截图后导入，不生成 `AUTO_CAPTURE`。
 
@@ -77,6 +77,8 @@ try {
 ```
 
 停止、切换会话、取消或被新请求替代后，旧请求不能写盘；同一请求最多发布一份。单次请求不会替换持续读屏的 `ReadWindow`。生成的材料为 `IMAGE / USER_CAPTURE`，PNG 字节直接写盘、`masked: 0`，仍采用兼容契约 v1.1 的 CaptureBundle v1.0 形状，没有新增 `page_title` 或商品字段。所有 `writeTree` 默认是 `USER_CAPTURE`；自动读屏必须显式传 `AUTO_OBSERVE`。
+
+商品定向入库使用引擎私有根下的 `product-capture` 暂存目录。A 把同一个会话、商品组和 C 交付的包名传给 D 的 `saveProductCapture`。D 一次写入材料和手动归属。同组重复返回已有材料，已在其他组或未归类的重复材料保留原归属。
 
 业务入口仍由 A 接入：持续监听只放会话详情，商品级只调用单次抓屏；商品归属由 A/D 现有接口处理，C 不猜商品、不写组名。C 调试壳不会因切换平台自行新建会话，也不会在重启后恢复上次自动开关。
 
