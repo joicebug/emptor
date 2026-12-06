@@ -36,7 +36,7 @@ fun EvidenceScreen(anchor: Anchor, state: DataState<AnchorImage>, text: DataStat
         CalmSection("引用原文")
         CalmNote("材料 " + anchor.materialId, "“" + anchor.quote + "”")
         if (state.status == UiStatus.READY || state.status == UiStatus.LOADING) {
-            CalmSection(if (anchor.box == null) "原始截图（无精确坐标）" else "原始截图")
+            CalmSection(if (anchor.box == null) "原始截图 · 请对照上方引用文字" else "原始截图（已标出引用位置）")
             OriginalImageState(state)
         }
         if (text.status == UiStatus.READY) {
@@ -47,7 +47,13 @@ fun EvidenceScreen(anchor: Anchor, state: DataState<AnchorImage>, text: DataStat
         } else if (state.status != UiStatus.READY) {
             CalmNote("文字出处", "目前仅能显示已核实的引用片段。")
         }
-        Text("标记用于帮助定位引用内容，请以原始材料为准。",
-            color = EditPalette.Subtext, fontSize = 11.sp)
+        if (anchor.box == null) {
+            // 没有坐标就没有「标记」，再说「标记用于定位」就是假话。
+            Text("这张图没有标出引用位置，请对照上方文字在原图里查找。",
+                color = EditPalette.Subtext, fontSize = 11.sp)
+        } else {
+            Text("标记用于帮助定位引用内容，请以原始材料为准。",
+                color = EditPalette.Subtext, fontSize = 11.sp)
+        }
     }
 }

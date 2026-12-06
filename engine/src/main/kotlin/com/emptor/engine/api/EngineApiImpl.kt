@@ -144,19 +144,23 @@ class EngineApiImpl(
         requireSession(sessionId)
         val scan = materials.ingestPending(sessionId)
         val rows = materials.bySession(sessionId)
-        val pending = rows.count { needsAnalysis(it) }
+        // 「待分析材料数」和「待确认点数」是两件事：前者决定 phase（还要不要跑一轮），
+        // 后者是界面上的「N 件待确认」。以前把前者塞进 AnalysisStatus.pendingCount，
+        // 导致会话页显示「0 待确认」而商品页却有 1 条，用户以为没结果（P80 实测）。
+        val needingAnalysis = rows.count { needsAnalysis(it) }
+        val pendingPoints = compare?.points(sessionId)?.count { it.status == "PENDING" } ?: 0
         val latest = jobs.forSession(sessionId).lastOrNull()?.toStatus()
         val phase = when {
             jobs.hasActive(sessionId) -> AnalysisPhase.PROCESSING
             scan.failed.isNotEmpty() || latest?.state == JobState.FAILED -> AnalysisPhase.INCOMPLETE
             rows.isEmpty() -> AnalysisPhase.NO_MATERIALS
             modelConfigured?.invoke() == false -> AnalysisPhase.MODEL_REQUIRED
-            pending > 0 ||
+            needingAnalysis > 0 ||
                 latest?.skipped?.isNotEmpty() == true || latest?.truncated?.isNotEmpty() == true ||
                 latest == null -> AnalysisPhase.INCOMPLETE
             else -> AnalysisPhase.COMPLETE
         }
-        AnalysisStatus(phase, rows.size, pending, latest, sessions.get(sessionId)?.endedAt != null)
+        AnalysisStatus(phase, rows.size, pendingPoints, latest, sessions.get(sessionId)?.endedAt != null, needingAnalysis)
     }
 
     private fun needsAnalysis(material: Material): Boolean =

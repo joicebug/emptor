@@ -101,7 +101,7 @@ internal fun ProductDirectory(
         val rows = orderedGroupRows(groups.value.orEmpty())
         val real = rows.filter { !it.ungrouped && it.materialCount > 0 }
         if (groups.value != null) {
-            item { MetricStrip(listOf("商品" to real.size.toString(),"材料" to rows.sumOf { it.materialCount }.toString(),"待确认" to real.sumOf { it.pendingCount }.toString())) }
+            item { MetricStrip(listOf("商品" to real.size.toString(),"材料" to rows.sumOf { it.materialCount }.toString(),"待确认" to rows.sumOf { it.pendingCount }.toString())) }
             item {
                 if (canCompareGroups(rows)) ArtActionCard("横向对照", "${real.size} 个商品 · 六维并列", EvidenceMotif.COMPARE, onComparison)
                 else {
@@ -115,7 +115,7 @@ internal fun ProductDirectory(
             EditAction("重试", onRetry, Modifier.fillMaxWidth())
         }
         items(rows, key = { it.key }) { row ->
-            if (row.ungrouped) CalmRow("未归类", "${row.materialCount} 份材料 · 不参与核对", { onGroup(row.key) }, leading = "▧")
+            if (row.ungrouped) CalmRow("未归类", "${row.materialCount} 份材料 · ${row.pendingCount} 件待确认 · 不参与同组核对", { onGroup(row.key) }, leading = "▧")
             else CalmRow(row.title, "${row.materialCount} 份材料 · ${row.pendingCount} 件待确认", { onGroup(row.key) }, leading = "▤")
         }
         notice?.let { item { CalmMeta(it) } }
@@ -186,8 +186,8 @@ internal fun ProductDetail(
                     TextButton(onClick = { draft = group.title; renaming = true }, enabled = !historical && !processing) { Text("改名") }
                 }
             }
-            MetricStrip(if(group.ungrouped) listOf("未归类材料" to group.materialCount.toString()) else listOf("材料" to group.materialCount.toString(),"待确认" to group.pendingCount.toString()))
-            if(group.ungrouped) CalmMeta("未归类材料不参与核对")
+            MetricStrip(if(group.ungrouped) listOf("未归类材料" to group.materialCount.toString(), "待确认" to group.pendingCount.toString()) else listOf("材料" to group.materialCount.toString(),"待确认" to group.pendingCount.toString()))
+            if(group.ungrouped) CalmMeta("未归类材料不参与同组核对；这里的待确认点跨商品，需人工复核")
             if (historical) CalmMeta("历史交易 · 只读")
             else if (!group.ungrouped) {
                 Row {

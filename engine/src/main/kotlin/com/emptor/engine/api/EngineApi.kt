@@ -222,8 +222,17 @@ data class SessionInfo(
     val pendingCount: Int = 0,
 )
 enum class AnalysisPhase { NO_MATERIALS, MODEL_REQUIRED, PROCESSING, INCOMPLETE, COMPLETE }
+/**
+ * 一轮核对的整体状态。
+ *
+ * 两个数不能混：
+ * - [pendingCount] 是**待确认的确认点数**（界面上「N 件待确认」显示的那个数）；
+ * - [needsAnalysisCount] 是**还没分析的材料数**，只用来决定 [phase] 要不要再跑一轮。
+ * 以前只有一个字段，界面显示「0 待确认」而商品页有 1 条，用户以为没结果（P80 实测）。
+ */
 data class AnalysisStatus(val phase: AnalysisPhase, val materialCount: Int, val pendingCount: Int,
-    val latestJob: JobStatus? = null, val ended: Boolean = false)
+    val latestJob: JobStatus? = null, val ended: Boolean = false,
+    val needsAnalysisCount: Int = 0)
 
 interface EngineApi {
 

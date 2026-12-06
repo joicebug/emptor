@@ -19,6 +19,17 @@ import com.emptor.app.ui.components.LocalTaskTabs
 import com.emptor.app.ui.components.CalmMeta
 import com.emptor.engine.api.Anchor
 
+/**
+ * 判断确认点当前的归属是否仍是用户点进来时看到的那个组。
+ *
+ * 「未归类」在数据里是空 groupKey、在页面上是 `GroupStore.UNGROUPED`，
+ * 直接 `==` 会让每个未归类的确认点一打开就报「归属已变化」——而用户什么都没改。
+ */
+private fun sameGroup(expected: String?, actual: String?): Boolean {
+    fun norm(value: String?) = value?.takeIf { it.isNotBlank() && it != "UNGROUPED" }
+    return norm(expected) == norm(actual)
+}
+
 /** Only Decision pages and their local navigation callbacks are known here. */
 sealed interface DecisionScreen {
     data object Summary : DecisionScreen
@@ -84,7 +95,7 @@ fun DecisionRoute(
             if (legacyReadOnly) CalmMeta("当前结果 · 仅供查看")
             Box(Modifier.weight(1f)) {
                 val point = ui.detail.value
-                if (point != null && expectedGroupKey != null && point.groupKey != expectedGroupKey) {
+                if (point != null && expectedGroupKey != null && !sameGroup(expectedGroupKey, point.groupKey)) {
                     com.emptor.app.ui.components.CalmNote("确认点归属已变化", "请返回商品详情刷新后再查看。")
                 } else PointDetailScreen(
                     detail = ui.detail,
@@ -104,7 +115,8 @@ fun DecisionRoute(
             }
         }
             DecisionScreen.Evidence -> Column(Modifier.fillMaxSize()) {
-            BackRow("返回", onBack = onBack)
+            // BackRow 自己会在前面加「返回」，这里只写目标页名，否则会出现「返回返回」。
+            BackRow("确认点", onBack = onBack)
             Box(Modifier.weight(1f)) {
                 val anchor = ui.anchor
                 if (anchor != null) {
