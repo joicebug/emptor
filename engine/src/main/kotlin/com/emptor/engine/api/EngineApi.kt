@@ -112,6 +112,11 @@ data class ConfirmPoint(
      * 混在一起比较。A 必须把 `UNGROUPED` 显式标出来，不能混进普通待办。
      */
     val scope: String = "IN_GROUP",
+    /**
+     * 这条点从哪来（P82）。`MODEL` = 模型候选过校验；`RULE_ABSENT` = 规则发现整组四维全
+     * ABSENT 补的缺席项：没有可引原文，`anchors` 为空，A 要显示「整组都没写」而不是「无依据」。
+     */
+    val source: String = "MODEL",
 )
 
 data class SummaryItem(

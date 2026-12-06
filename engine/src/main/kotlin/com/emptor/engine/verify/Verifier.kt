@@ -40,6 +40,7 @@ class Verifier(
         val rejections = ArrayList<Rejection>()
         val leads = ArrayList<UnverifiedLead>()
         var rejectedRefs = 0
+        var unverifiedRefs = 0
         var seq = startSeq
         var leadSeq = 1
         val seen = HashSet<String>()
@@ -49,22 +50,18 @@ class Verifier(
         for (c in candidates) {
             val outcome = check(c, views, sourceByUrl)
             when (outcome) {
-                is Rejection -> {
-                    rejections += outcome
+                is CheckOutcome.Reject -> {
+                    rejections += Rejection(outcome.reason, outcome.stmt, outcome.detail)
                     rejectedRefs += c.refs.size
                     continue
                 }
-                is UnverifiedLead -> {
-                    leads += outcome.copy(
-                        leadId = UnverifiedLead.id(leadSeq++),
-                        sessionId = sessionId,
-                        verifyRunId = runId,
-                        createdAt = now,
-                    )
-                    rejectedRefs += c.refs.size
+                is CheckOutcome.ToLead -> {
+                    leads += leadOf(outcome, c, sessionId, runId, now, leadSeq++)
+                    // 软失败单独计数：候选没丢、只是没核实，算进「丢弃」就是在骗用户
+                    unverifiedRefs += c.refs.size
                     continue
                 }
-                null -> {}
+                CheckOutcome.Pass -> {}
             }
             val dedupKey = c.type + "\u0000" + validator.normalize(c.statement)
             if (!seen.add(dedupKey)) {
@@ -82,57 +79,47 @@ class Verifier(
                 refs = stamp(c.refs, sourceByUrl),
             )
         }
-        return VerifyResult(findings, rejections, rejectedRefs, leads = leads)
+        return VerifyResult(findings, rejections, rejectedRefs, leads = leads, unverifiedRefs = unverifiedRefs)
     }
 
     /**
-     * 返回 null 表示通过；[Rejection] 是硬失败；[UnverifiedLead] 是软失败（要留线索）。
+     * 查证结论。用 sealed 而不是 `Any?`：以后多一种分支时编译期就会报错，
+     * 不会像 `null` 那样静默当成「通过」。
+     *
+     * 顺序是硬性的（P82 评审）：**先结构、后证据**。`CONTRADICTION` 只给一处引用时，
+     * 哪怕引文也查不到，也必须按「矛盾要两处来源」判硬失败——不能让软失败先逃逸。
      */
+    private sealed interface CheckOutcome {
+        data object Pass : CheckOutcome
+        data class Reject(val reason: String, val stmt: String, val detail: String) : CheckOutcome
+        data class ToLead(val kind: String, val reason: String, val detail: String) : CheckOutcome
+    }
+
     private fun check(
         c: Candidate,
         views: Map<String, ViewDoc>,
         sourceByUrl: Map<String, WebSource>,
-    ): Any? {
+    ): CheckOutcome {
         val stmt = c.statement.trim()
-        if (stmt.isEmpty()) return reject("EMPTY_STATEMENT", stmt, "statement 为空")
+        if (stmt.isEmpty()) return CheckOutcome.Reject("EMPTY_STATEMENT", stmt, "statement 为空")
         val cp = stmt.codePointCount(0, stmt.length)
         if (cp > maxStatementChars) {
-            return reject("STATEMENT_TOO_LONG", stmt, "$cp 字，超过 $maxStatementChars")
+            return CheckOutcome.Reject("STATEMENT_TOO_LONG", stmt, "$cp 字，超过 $maxStatementChars")
         }
         validator.firstBannedWord(stmt, bannedWords)?.let {
-            return reject("BANNED_WORD", stmt, "命中违禁词「$it」")
+            return CheckOutcome.Reject("BANNED_WORD", stmt, "命中违禁词「$it」")
         }
-        if (stmt.contains("建议")) return reject("ADVICE", stmt, "结论里不许给建议")
+        if (stmt.contains("建议")) return CheckOutcome.Reject("ADVICE", stmt, "结论里不许给建议")
 
-        if (c.type !in TYPES) return reject("BAD_TYPE", stmt, "type=${c.type}")
-        if (c.impact !in IMPACTS) return reject("BAD_IMPACT", stmt, "impact=${c.impact}")
-        if (c.refs.isEmpty()) return reject("NO_REF", stmt, "没有出处")
+        if (c.type !in TYPES) return CheckOutcome.Reject("BAD_TYPE", stmt, "type=${c.type}")
+        if (c.impact !in IMPACTS) return CheckOutcome.Reject("BAD_IMPACT", stmt, "impact=${c.impact}")
+        if (c.refs.isEmpty()) return CheckOutcome.Reject("NO_REF", stmt, "没有出处")
 
-        for (ref in c.refs) {
-            val err = when (ref) {
-                is MaterialRef -> checkMaterialRef(ref, views)
-                is WebRef -> checkWebRef(ref, sourceByUrl)
-            }
-            if (err != null) {
-                // 引文对不上原文：材料是本地字节，对不上就是可疑；网页会变，只能算软。
-                return if (err.first == "QUOTE_MISS" || err.first == "WEB_QUOTE_MISS") {
-                    lead(
-                        kind = if (err.first == "WEB_QUOTE_MISS") UnverifiedLead.KIND_WEB else UnverifiedLead.KIND_SPEC,
-                        hard = if (err.first == "WEB_QUOTE_MISS") UnverifiedLead.SOFT else UnverifiedLead.HARD,
-                        reason = err.first,
-                        c = c,
-                        detail = err.second,
-                    )
-                } else {
-                    reject(err.first, stmt, err.second)
-                }
-            }
-        }
-
-        // 结构规则：不同类型对出处条数/来源的要求不同，判据见 prompts/verify.md §4.1。
+        // ① 结构规则：不同类型对出处条数/来源的要求不同，判据见 prompts/verify.md §4.1。
+        //    必须在证据检查之前——否则「矛盾只给一处」会被 QUOTE_MISS 降级成线索而绕过。
         when (c.type) {
             "ABSENCE" -> if (c.refs.none { it is MaterialRef }) {
-                return reject("ABSENCE_NEEDS_MATERIAL_REF", stmt, "缺席必须有材料内的对照物")
+                return CheckOutcome.Reject("ABSENCE_NEEDS_MATERIAL_REF", stmt, "缺席必须有材料内的对照物")
             }
 
             "CONTRADICTION" -> {
@@ -140,15 +127,42 @@ class Verifier(
                     if (it is MaterialRef) "m:${it.materialId}" else "w:${(it as WebRef).url}"
                 }.toSet()
                 if (distinct.size < 2) {
-                    return reject("CONTRADICTION_NEEDS_TWO_SOURCES", stmt, "同一处不能自己跟自己矛盾")
+                    return CheckOutcome.Reject(
+                        "CONTRADICTION_NEEDS_TWO_SOURCES",
+                        stmt,
+                        "同一处不能自己跟自己矛盾",
+                    )
                 }
             }
 
             "DEVIATION", "MISMATCH" -> if (c.refs.size < 2) {
-                return reject("${c.type}_NEEDS_TWO_REFS", stmt, "需要两条出处（宣称 + 对照）")
+                return CheckOutcome.Reject("${c.type}_NEEDS_TWO_REFS", stmt, "需要两条出处（宣称 + 对照）")
             }
         }
-        return null
+
+        // ② 证据：硬失败优先。任一引用「材料不存在 / 坐标越界 / 结构不对」就整条丢；
+        //    只有引文对不上原文才降级成线索（材料本地字节、网页会变，两类都是软）。
+        var soft: Pair<String, String>? = null
+        for (ref in c.refs) {
+            val err = when (ref) {
+                is MaterialRef -> checkMaterialRef(ref, views)
+                is WebRef -> checkWebRef(ref, sourceByUrl)
+            } ?: continue
+            if (err.first == "QUOTE_MISS" || err.first == "WEB_QUOTE_MISS") {
+                if (soft == null) soft = err
+            } else {
+                return CheckOutcome.Reject(err.first, stmt, err.second)
+            }
+        }
+        return if (soft == null) {
+            CheckOutcome.Pass
+        } else {
+            CheckOutcome.ToLead(
+                kind = if (soft.first == "WEB_QUOTE_MISS") UnverifiedLead.KIND_WEB else UnverifiedLead.KIND_SPEC,
+                reason = soft.first,
+                detail = soft.second,
+            )
+        }
     }
 
     private fun checkMaterialRef(ref: MaterialRef, views: Map<String, ViewDoc>): Pair<String, String>? {
@@ -220,29 +234,38 @@ class Verifier(
     private fun hostOf(url: String): String =
         url.removePrefix("https://").substringBefore('/').substringBefore(':').lowercase()
 
-    private fun reject(reason: String, statement: String, detail: String) =
-        Rejection(reason, statement, detail)
-
-    /** 软失败：整条候选不丢，但降级成线索，明确标注「未核实」。 */
-    private fun lead(kind: String, hard: String, reason: String, c: Candidate, detail: String) =
-        UnverifiedLead(
-            leadId = "",
-            sessionId = "",
-            verifyRunId = "",
-            kind = kind,
-            hard = hard,
-            reason = reason,
-            claimedType = c.type,
-            statement = c.statement.trim(),
-            impact = c.impact,
-            refs = c.refs.map { ref ->
-                when (ref) {
-                    is MaterialRef -> LeadRef(materialId = ref.materialId, quote = ref.quote)
-                    is WebRef -> LeadRef(url = ref.url, quote = ref.quote)
-                }
-            },
-            detail = detail,
-        )
+    /**
+     * 软失败：整条候选不丢，但降级成线索，明确标注「未核实」。
+     *
+     * 两类引文缺失都是 SOFT：材料字节虽是本地的，但抽取会截断/改标点，直接判「编造」
+     * 会误伤真实候选；网页更不用说，快照随时会变。
+     */
+    private fun leadOf(
+        outcome: CheckOutcome.ToLead,
+        c: Candidate,
+        sessionId: String,
+        runId: String,
+        now: Long,
+        seq: Int,
+    ) = UnverifiedLead(
+        leadId = UnverifiedLead.id(seq),
+        sessionId = sessionId,
+        verifyRunId = runId,
+        kind = outcome.kind,
+        hard = UnverifiedLead.SOFT,
+        reason = outcome.reason,
+        claimedType = c.type,
+        statement = c.statement.trim(),
+        impact = c.impact,
+        refs = c.refs.map { ref ->
+            when (ref) {
+                is MaterialRef -> LeadRef(materialId = ref.materialId, quote = ref.quote)
+                is WebRef -> LeadRef(url = ref.url, quote = ref.quote)
+            }
+        },
+        detail = outcome.detail,
+        createdAt = now,
+    )
 
     companion object {
         private const val EPS = 0.01

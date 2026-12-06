@@ -202,7 +202,7 @@ data class UnverifiedLead(
     val verifyRunId: String,
     /** [KIND_SPEC]：材料内引文对不上；[KIND_WEB]：网页引文对不上。 */
     val kind: String,
-    /** [HARD]：材料是本地字节，对不上就是可疑；[SOFT]：网页会变，对不上可能只是过期。 */
+    /** 两类引文缺失现在都按 [SOFT] 处理：抽取会截断/改标点，硬判「编造」会误伤真实候选。 */
     val hard: String,
     val reason: String,
     val claimedType: String,
@@ -255,6 +255,10 @@ data class VerifyResult(
     val skipped: List<String> = emptyList(),
     /** 降级线索：引文对不上原文的候选。不进 findings，不计入「已核实」。 */
     val leads: List<UnverifiedLead> = emptyList(),
+    /** 降级线索涉及的引用条数：与 `rejectedRefs` 分开，免得把「未核实」说成「丢弃」。 */
+    val unverifiedRefs: Int = 0,
+    /** 全局提示（不属于任何材料），如「线索写盘失败」。Pipeline 会并进 JobStatus.notices。 */
+    val notices: List<String> = emptyList(),
 ) {
     val kept: Int get() = findings.size
     val dropped: Int get() = rejections.size

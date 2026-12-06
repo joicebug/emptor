@@ -12,7 +12,8 @@ import java.io.File
  */
 class LeadStore(private val root: File) {
 
-    private fun fileOf(sessionId: String) = File(File(root, "leads"), "$sessionId.leads.json")
+    /** 和 `confirm_points.json` 同目录：按会话清理/导出时不会漏掉线索。 */
+    private fun fileOf(sessionId: String) = File(File(root, sessionId), "leads.json")
 
     fun load(sessionId: String): List<UnverifiedLead> {
         val file = fileOf(sessionId)
@@ -54,9 +55,26 @@ class LeadStore(private val root: File) {
             put("session_id", sessionId)
             put("verify_run_id", runId)
             put("generated_at", System.currentTimeMillis() / 1000)
-            put("leads", JSONArray(leads.map { it.toJson() }))
+            // 每条线索的 `verify_run_id` 以本次 `runId` 为准：调用方可能复用了旧对象，
+            // 文档头和条目里的轮次必须一致，否则回看时对不上。
+            put("leads", JSONArray(leads.map { it.copy(verifyRunId = runId).toJson() }))
         }
-        file.writeText(doc.toString(2), Charsets.UTF_8)
+        // 原子写：先写临时文件再挪过去。线索写失败不该把整轮查证打挂，由调用方降级成提示。
+        // 用 `Files.move(REPLACE_EXISTING)` 而不是 `renameTo`：后者在目标已存在时返回 false。
+        val tmp = File(file.parentFile, "${file.name}.tmp")
+        tmp.writeText(doc.toString(2), Charsets.UTF_8)
+        val moved = runCatching {
+            java.nio.file.Files.move(
+                tmp.toPath(),
+                file.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            )
+            true
+        }.getOrDefault(false)
+        if (!moved) {
+            tmp.delete()
+            throw IllegalStateException("leads.json 写入失败：${file.path}")
+        }
     }
 
     private inline fun <T> JSONArray.mapObjects(f: (JSONObject) -> T): List<T> =
