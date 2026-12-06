@@ -131,6 +131,9 @@ internal fun createProductionEngine(context: Context): EngineApi {
                         }.getOrDefault(emptyList())
                     },
                     outboundCheck = masker::assertClean,
+                    // 判组要看「这页确认到了什么」：只有标题时，「包装清单」这类页认不出属于哪台机器。
+                    loadPoints = analysis::loadPoints,
+                    sessionTitle = { id -> sessions.get(id)?.title },
                 )
                 Pipeline(
                     viewBuilder, materials::bySession, root, analysis, verify, compare,
