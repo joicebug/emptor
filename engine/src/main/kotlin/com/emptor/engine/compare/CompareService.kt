@@ -142,6 +142,12 @@ class CompareService(
                 anchors = d.anchors,
                 // 这条点属于哪个商品：A 的「商品详情页」按它分组展示；跨组点在前面已经被拒。
                 groupKey = d.anchors.firstNotNullOfOrNull { groupOf(it.materialId) },
+                // 锚点全落在未归类材料上时，这条点没有分组约束——必须让 A 显式标出来。
+                scope = if (d.anchors.all { groupOf(it.materialId).isNullOrEmpty() }) {
+                    ConfirmedPoint.SCOPE_UNGROUPED
+                } else {
+                    ConfirmedPoint.SCOPE_IN_GROUP
+                },
             )
         }
         store.save(sessionId, points, preserveUnmatched = preserveUnmatched)

@@ -65,6 +65,20 @@ data class ConfirmedPoint(
     val anchors: List<DraftAnchor>,
     /** 所属商品组；null = 未归类（不参与组内核对）。契约 v1.1。 */
     val groupKey: String? = null,
-)
+    /**
+     * 这条点的核对范围（P80 配套，2026-12-06）。
+     *
+     * - `IN_GROUP`：锚点落在某个已归类的商品组里，这条点的比较有组内依据。
+     * - `UNGROUPED`：锚点全在**未归类**的材料上。这类点没有分组约束，
+     *   跨商品误报最容易从这里漏出来（比如「手机」会话里 iPhone 与 iPad 被当成同一商品）。
+     *   A 必须显式标出来，不能混进普通待办——否则「不拒绝」就变成了「看不见」。
+     */
+    val scope: String = SCOPE_IN_GROUP,
+) {
+    companion object {
+        const val SCOPE_IN_GROUP = "IN_GROUP"
+        const val SCOPE_UNGROUPED = "UNGROUPED"
+    }
+}
 
 data class Rejection(val title: String, val reason: String)

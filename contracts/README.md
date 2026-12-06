@@ -168,11 +168,13 @@
 | `materials/index.json` | `product_key` | string，≤40，可空 | `UNGROUPED` | 材料归到哪个商品组 |
 | `finding.schema.json` | `scope` | `INTRA` / `CROSS` | `INTRA` | 组内比对 / 跨组对照 |
 | `confirm_point.schema.json` | `group_key` | string，≤40，可空 | 空 | 该确认点属于哪个组；空 = 未归类或跨组点 |
+| `confirm_point.schema.json` | `scope` | `IN_GROUP` / `UNGROUPED` | `IN_GROUP` | 这条点的核对范围（P80）。`UNGROUPED` = 锚点全在未归类材料上，**没有分组约束**，A 必须显式标出；不拒绝不等于可以混进普通待办 |
 
 **接口层两处**（不在 JSON schema 里，A 直接消费）：
 
 - `MaterialInfo` 增 `title: String?`（组名展示用）、`groupKey: String?`（当前归属）；
 - `ConfirmPoint` 增 `groupKey: String?`（空 = 未归类或跨组点；A 用来按商品分区待确认）；
+- `ConfirmPoint` 增 `scope: String`（`IN_GROUP` / `UNGROUPED`）：锚点全落在未归类材料上时为 `UNGROUPED`。这类点**没有分组约束**，跨商品误报最容易从这里漏出来，A 要单独标出来（例如列表顶部一条「以下 N 条未归入商品，跨商品比较需人工复核」），不能混在普通待办里；
 - `EngineApi` 增 `listGroups(sessionId)`、`setMaterialGroup(sessionId, materialIds, groupKey?)`（**批量**，`materialIds` 列表；`groupKey` 空 = 移入未归类）、`getGroupTable(sessionId)`。
 - `ProductGroup` 必须是**带统计**的返回，否则三层目录的每一行都要额外查询：
 

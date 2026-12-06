@@ -95,6 +95,12 @@ class Pipeline(
     companion object {
         const val GROUPING_AI = "AI"
         const val GROUPING_RULE_FALLBACK = "RULE_FALLBACK"
+        /**
+         * 规则兜底跑完了，但**一个组都没分出来**——这不是「有效兜底」，
+         * 是「只能给 UNKNOWN」。两者混在一起统计会让 `fallback_rate` 失真：
+         * 前者还能用，后者等于没分组，④ 完全失去组内依据。
+         */
+        const val GROUPING_RULE_UNKNOWN = "RULE_UNKNOWN"
         const val GROUPING_RULE_ONLY = "RULE_ONLY"
         const val GROUPING_NONE = "NONE"
     }
@@ -167,8 +173,8 @@ class Pipeline(
             } catch (e: Exception) {
                 if (fallbackGrouper != null) {
                     try {
-                        fallbackGrouper.reassign(sessionId)
-                        groupingSource = GROUPING_RULE_FALLBACK
+                        val fb = fallbackGrouper.reassign(sessionId)
+                        groupingSource = if (fb.groups.isEmpty()) GROUPING_RULE_UNKNOWN else GROUPING_RULE_FALLBACK
                     } catch (inner: Exception) {
                         failures += "group: ${e.message}; group-fallback: ${inner.message}"
                     }
@@ -178,8 +184,8 @@ class Pipeline(
             }
         } else if (fallbackGrouper != null) {
             try {
-                fallbackGrouper.reassign(sessionId)
-                groupingSource = GROUPING_RULE_ONLY
+                val fb = fallbackGrouper.reassign(sessionId)
+                groupingSource = if (fb.groups.isEmpty()) GROUPING_RULE_UNKNOWN else GROUPING_RULE_ONLY
             } catch (e: Exception) {
                 failures += "group: ${e.message}"
             }

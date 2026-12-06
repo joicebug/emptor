@@ -38,6 +38,11 @@
       "maxLength": 40,
       "description": "可选：该确认点属于哪个商品组（schema v1.1）。空 = 未归类或跨组对照点。"
     },
+    "scope": {
+      "enum": ["IN_GROUP", "UNGROUPED"],
+      "description": "可选：这条点的核对范围（P80）。IN_GROUP = 锚点落在某个已归类商品组里；UNGROUPED = 锚点全在未归类材料上，这条点没有分组约束，跨商品误报最容易从这里漏出来。A 必须显式标出，不能混进普通待办。",
+      "default": "IN_GROUP"
+    },
     "anchors": {
       "type": "array",
       "minItems": 1,

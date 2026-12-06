@@ -161,6 +161,8 @@ class CompareServiceTest {
         assertEquals(2, result.points.size)
         assertTrue(result.rejections.none { it.reason == "CROSS_GROUP" })
         assertNull(result.points[0].groupKey)
+        // 不拒还不够：这条点没有分组约束，必须让 A 显式看见，否则「不拒绝」就是「看不见」。
+        assertEquals(ConfirmedPoint.SCOPE_UNGROUPED, result.points[0].scope)
     }
 
     @Test

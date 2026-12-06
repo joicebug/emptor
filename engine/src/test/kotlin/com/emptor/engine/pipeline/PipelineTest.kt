@@ -117,6 +117,27 @@ class PipelineTest {
     }
 
     @Test
+    fun `规则兜底也没分出组：报告标 RULE_UNKNOWN，不装成降级成功`() = runBlocking {
+        store.stageText("ses_u", "com.emptor.app", "某商品\n价格 100", "USER_PASTE")
+        val broken = object : com.emptor.engine.group.MaterialGrouper {
+            override suspend fun reassign(sessionId: String): com.emptor.engine.group.GroupAssignment =
+                throw IllegalStateException("模型吐了坏 JSON")
+        }
+        // 规则兜底跑完了，但一个组都没分出来：这不是「有效兜底」，是「只能给 UNKNOWN」。
+        // 两者混在一起统计，fallback_rate 会失真——后者等于没分组，④ 完全失去组内依据。
+        val empty = object : com.emptor.engine.group.MaterialGrouper {
+            override suspend fun reassign(sessionId: String): com.emptor.engine.group.GroupAssignment =
+                com.emptor.engine.group.GroupAssignment(emptyList(), emptyMap(), 1, 0)
+        }
+
+        val report = pipeline(grouper = broken, fallback = empty, grouperIsModel = true)
+            .run("ses_u", "job_u")
+
+        assertTrue(report.failures.toString(), report.ok)
+        assertEquals(Pipeline.GROUPING_RULE_UNKNOWN, report.groupingSource)
+    }
+
+    @Test
     fun `模型归组成功时报告标 AI`() = runBlocking {
         store.stageText("ses_ai", "com.emptor.app", "联想 R7000 商品页\n价格 6999", "USER_PASTE")
         val groups = com.emptor.engine.group.GroupStore(root)
