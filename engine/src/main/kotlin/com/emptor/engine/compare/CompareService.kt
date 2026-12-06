@@ -141,15 +141,24 @@ class CompareService(
      * 证据页才有位置可画；对不上就保持 null，A 会显示「无精确坐标」而不是乱画。
      */
     private fun fillBoxes(drafts: List<DraftPoint>, findings: List<Finding>): List<DraftPoint> {
-        val boxes = findings.flatMap { it.refs }
+        val refs = findings.flatMap { it.refs }
             .filterIsInstance<MaterialRef>()
             .filter { it.box != null }
-            .associateBy({ it.materialId to it.quote }, { it.box!! })
-        if (boxes.isEmpty()) return drafts
+        if (refs.isEmpty()) return drafts
+        // E-01：模型重写的引文常只是空白/换行不同，精确匹配补不上坐标，A 就画不出框。
+        // 先精确、再按「去掉所有空白」归一化匹配；都对不上就留 null，让 A 显示「没有坐标」。
+        val exact = refs.associateBy({ it.materialId to it.quote }, { it.box!! })
+        val loose = refs.groupBy { it.materialId to it.quote.filterNot { c -> c.isWhitespace() } }
+            .mapValues { (_, list) -> list.first().box!! }
         return drafts.map { draft ->
             draft.copy(anchors = draft.anchors.map { anchor ->
-                if (anchor.box != null) anchor
-                else anchor.copy(box = boxes[anchor.materialId to anchor.quote])
+                if (anchor.box != null) {
+                    anchor
+                } else {
+                    val box = exact[anchor.materialId to anchor.quote]
+                        ?: loose[anchor.materialId to anchor.quote.filterNot { c -> c.isWhitespace() }]
+                    anchor.copy(box = box)
+                }
             })
         }
     }

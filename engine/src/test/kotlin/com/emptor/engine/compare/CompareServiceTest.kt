@@ -287,6 +287,20 @@ class CompareServiceTest {
         )
     }
 
+    @Test
+    fun `模型重写的引文只差空白也能补上坐标并通过判官`() = runBlocking {
+        seedFindings()
+        // 引文多一个空格、且不带 box：归一化后应匹配到 fd_0001 的坐标，不能被判成编造
+        val respond = """{"confirm_points":[{"title":"包邮和运费到付对不上","dim":"MONEY","risk":"MONEY",
+            "severity":3,"suggestion":"到底是包邮还是到付？",
+            "anchors":[{"material_id":"mt_0001","quote":"4500 包邮的","box":null},
+                       {"material_id":"mt_0003","quote":"运费到付","box":null}]}]}"""
+        val result = service(respond = { _, _ -> respond }).compare(session)
+
+        val point = result.points.first { it.title.contains("包邮") }
+        assertNotNull(point.anchors.first().box)
+    }
+
     companion object {
         const val TWO_POINTS = """
         {

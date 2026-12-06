@@ -119,7 +119,9 @@ class ConfirmRules(
         /** 出处指纹：`material_id|quote|box`，box 用定点两位小数避免浮点误差。 */
         fun refKey(materialId: String, quote: String, box: List<Double>?): String {
             val b = box?.joinToString(",") { String.format(java.util.Locale.ROOT, "%.2f", it) } ?: "null"
-            return "$materialId|$quote|$b"
+            // 引文按「去掉所有空白」归一化：模型常只改空格/换行，不归一化会把同一条引文
+            // 当成「编造锚点」整条丢掉（P82 复审）。
+            return "$materialId|${quote.filterNot { it.isWhitespace() }}|$b"
         }
 
         /** 浮点坐标按 0.01 容差比较，避免 63.5 与 63.500001 被当成两条。 */
