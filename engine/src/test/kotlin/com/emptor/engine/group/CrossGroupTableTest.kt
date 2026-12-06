@@ -145,6 +145,39 @@ class CrossGroupTableTest {
     }
 
     @Test
+    fun `同组里有一份还没分析时，整组不能判没写`() {
+        val store = MaterialStore(tmp.root) { true }
+        val groups = GroupStore(tmp.root)
+        val session = "ses_half_analyzed"
+        val analyzed = store.stageText(session, "com.test", "价格 1000，包邮", "USER_PASTE")
+        val pending = store.stageText(session, "com.test", "同商品的第二张截图，还没跑分析", "USER_PASTE")
+        store.setProductGroups(
+            session,
+            mapOf(analyzed.materialId to "g_0001", pending.materialId to "g_0001"),
+            SOURCE_MANUAL,
+        )
+        groups.save(session, listOf(GroupRecord("g_0001", "联想 R7000", 0L, "MANUAL")))
+
+        val table = CrossGroupTable(store, groups) { material ->
+            if (material.materialId == analyzed.materialId) {
+                PointsDoc(
+                    material.materialId,
+                    "PRODUCT",
+                    listOf(Point("MONEY", "VALUE", "1000", "价格 1000", null)),
+                    emptyList(),
+                )
+            } else {
+                // 这一份还没跑过分析：组里一半看过、一半没看
+                null
+            }
+        }.build(session)
+
+        val warranty = table.rows.first { it.dim == "WARRANTY" }
+        // 看着像「没写」，但组里还有一份没分析，只能说「未分析」——不许替没看的材料下结论
+        assertEquals(CellStatus.UNANALYZED, warranty.cells.single().status)
+    }
+
+    @Test
     fun `组内按 seq 取第一条命中的材料`() {
         val root = tmp.root
         val store = MaterialStore(root) { true }

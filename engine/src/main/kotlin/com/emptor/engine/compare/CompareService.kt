@@ -53,7 +53,16 @@ class CompareService(
 
     suspend fun compare(sessionId: String, preserveUnmatched: Boolean = false): CompareResult {
         val active = findingsStore.load(sessionId).filter { it.state == Finding.ACTIVE }
-        if (active.isEmpty()) return CompareResult(sessionId, emptyList(), emptyList())
+        if (active.isEmpty()) {
+            // E-03：没有 findings 不等于没事可做——六维表里「整组都没写」的维度仍要补缺席点。
+            // 这类轮次不调模型（没有结论可对照），只走规则，避免白白多一次付费调用。
+            val drafts = absenceDrafts(sessionId)
+            return if (drafts.isEmpty()) {
+                CompareResult(sessionId, emptyList(), emptyList())
+            } else {
+                save(sessionId, drafts, emptyList(), preserveUnmatched = false)
+            }
+        }
 
         val payload = buildPayload(sessionId, active)
         val allowed = allowedRefs(active)
@@ -91,7 +100,10 @@ class CompareService(
 
     /** Clear only pending points after an independently verified, complete round with zero findings. */
     fun resolveEmptyRound(sessionId: String) {
-        store.save(sessionId, emptyList(), completeRound = true)
+        // 只清「这轮没再出现」的模型待办。RULE_ABSENT 是六维表推出来的缺席项，
+        // 不是这轮模型漏掉的，清掉会让 E-03 刚补的线索下一轮就消失。
+        val kept = store.load(sessionId).filter { it.source == ConfirmedPoint.SOURCE_RULE_ABSENT }
+        store.save(sessionId, kept, completeRound = true)
     }
 
     /** 首屏摘要：直接读盘上的点，不重新调模型。 */
