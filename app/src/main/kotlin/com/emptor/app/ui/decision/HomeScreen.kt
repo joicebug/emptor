@@ -134,8 +134,11 @@ fun HomeScreen(
                                 CalmMeta(if (section == DecisionSection.CHECKLIST) "没有待确认事项" else "暂无处理记录")
                             }
                             itemsIndexed(visible, key = { _, point -> point.pointId }) { index, point ->
-                                val supporting = if (section == DecisionSection.CHECKLIST) "${severityLabel(point.severity)} · ${point.suggestion}"
-                                else when (point.status) {
+                                val supporting = if (section == DecisionSection.CHECKLIST) {
+                                    val base = "${severityLabel(point.severity)} · ${point.suggestion}"
+                                    // 未归类的点没有分组约束，跨商品比较需人工复核（P80）。
+                                    if (point.scope == "UNGROUPED") "未归类 · 跨商品需复核 · $base" else base
+                                } else when (point.status) {
                                     "CONFIRMED" -> "已确认"
                                     "SKIPPED" -> "已跳过"
                                     "FALSE_POSITIVE" -> "已标记误报"

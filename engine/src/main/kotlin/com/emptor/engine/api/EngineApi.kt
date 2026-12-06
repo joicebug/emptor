@@ -77,6 +77,14 @@ data class ConfirmPoint(
     val anchors: List<Anchor>, // 1..3 条
     /** 所属商品组；null = 未归类（不参与组内核对）。契约 v1.1。 */
     val groupKey: String? = null,
+    /**
+     * 这条点的核对范围。`IN_GROUP` = 锚点落在已归类商品里；
+     * `UNGROUPED` = 锚点全在未归类材料上，**没有分组约束**。
+     *
+     * 不拒绝未归类的跨组判断是为了不制造沉默失败，但代价是这类点可能把两个商品
+     * 混在一起比较。A 必须把 `UNGROUPED` 显式标出来，不能混进普通待办。
+     */
+    val scope: String = "IN_GROUP",
 )
 
 data class SummaryItem(

@@ -93,6 +93,7 @@ class EngineApiImpl(
             )
         },
         groupKey = groupKey,
+        scope = scope,
     )
 
     /**
@@ -274,7 +275,7 @@ class EngineApiImpl(
         }
         val ungrouped = rows.count { it.productKey.isNullOrBlank() }
         return if (ungrouped > 0) {
-            groups + ProductGroup(GroupStore.UNGROUPED, "未归类", ungrouped, 0)
+            groups + ProductGroup(GroupStore.UNGROUPED, "未归类", ungrouped, pending[GroupStore.UNGROUPED] ?: 0)
         } else {
             groups
         }
@@ -287,10 +288,13 @@ class EngineApiImpl(
         val groupOfMaterial = materials.bySession(sessionId).associate { it.materialId to it.productKey }
         return compare?.points(sessionId).orEmpty()
             .filter { it.status == "PENDING" }
-            .mapNotNull { point ->
-                point.groupKey ?: point.anchors.firstOrNull()?.materialId?.let { groupOfMaterial[it] }
+            .map { point ->
+                // 点没带组号、锚点材料也没归属时，它是「未归类」的待确认，
+                // 不能从统计里静默消失（P80：这类点要单独露面）。
+                point.groupKey?.takeIf { it.isNotBlank() }
+                    ?: point.anchors.firstOrNull()?.materialId?.let { groupOfMaterial[it] }?.takeIf { it.isNotBlank() }
+                    ?: GroupStore.UNGROUPED
             }
-            .filterNotNull()
             .groupingBy { it }
             .eachCount()
     }

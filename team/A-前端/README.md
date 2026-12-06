@@ -129,3 +129,18 @@
 `SubmitItem` 加了 `provenance`，缺省 `USER_NOTE`（用户手输的说明，不会产生 VALUE 点）。分享 / 粘贴对方原文的入口请显式传 `OBSERVED` / `SHARED`，否则卖家原话会被降级成「用户理解」。
 
 `MaterialInfo` 也带 `provenance` 了，材料卡片可以据此显示「我的说明 / 卖家原话」。
+
+## 2026-12-06 · 未归类的确认点必须单独标出
+
+来源 P80。契约上 `ConfirmPoint` 新增 `scope`：`IN_GROUP`（锚点落在某个已归类商品组里）与 `UNGROUPED`（锚点全在未归类材料上，**没有分组约束**）。
+
+D 侧已改完引擎，A 侧的四处渲染也已补（`ProductDirectoryScreens.kt` / `HomeScreen.kt` / `PointDetailScreen.kt` / `TradeDialogueScreen.kt`），但这几处**必须一起守**：
+
+1. **`groupPoints("UNGROUPED", …)` 不能再返回空**。它以前第一行就是 `if (key == "UNGROUPED") return emptyList()`，导致锚点全在未归类材料上的点在整个界面上不存在。现在返回「`groupKey` 为空且锚点全在该组材料上」的点。
+2. **商品详情页的「待确认」整段不能在未归类时跳过**。它原本包在 `if (!group.ungrouped)` 里，未归类页连标题都不渲染。
+3. **未归类组的 `pendingCount` 不能硬编码 0**（`EngineApiImpl` 的 `listGroups`）。现在是 `pendingByGroup` 里把「点没带组号、锚点材料也没归属」的归到 `UNGROUPED` 再计数。
+4. **文案前缀**：`HomeScreen` 清单行、`ProductDecisionSections` 分组行、`TradeDialogueScreen` 严重度、`PointDetailScreen` 的说明，都要能区分 `UNGROUPED`——写「未归类 · 跨商品需复核」。不要只换个颜色或图标，用户在灰阶截图和读屏里也必须能看出来。
+
+验收断言（`ProductApiAlignmentTest` 已有一条反例，改动时会被它挡住）：未归类页的「待确认」计数与下面列表条数必须一致；`scope == "UNGROUPED"` 的点不得出现在任何已归组商品的列表里。
+
+模拟器实测已过（2026-12-06）：未归类页显示「待确认 1」+「未归类 · 跨商品需复核 · 必须问 · 这份截图是哪个商品的报价？……」。

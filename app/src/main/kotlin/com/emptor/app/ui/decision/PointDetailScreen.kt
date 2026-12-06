@@ -133,6 +133,12 @@ fun PointDetailScreen(
                 CalmMeta("${dimLabel(point.dim)} · ${riskLabel(point.risk)}")
                 EditHeadline(point.title)
                 CalmMeta("${severityLabel(point.severity)} · ${pointStatusLabel(point.status)}")
+                if (point.scope == "UNGROUPED") {
+                    CalmNote(
+                        "这条点没有归入某个商品",
+                        "引用材料还没分组，可能是跨商品比较。请人工复核后再据此决定。",
+                    )
+                }
             }
         }
         item {

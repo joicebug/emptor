@@ -51,8 +51,18 @@ internal fun materialGroupKey(key: String?): String = key?.takeIf { it.isNotBlan
 internal fun groupMaterials(key: String, rows: List<MaterialInfo>) =
     rows.filter { it.state != "DELETED" && materialGroupKey(it.groupKey) == key }
 internal fun groupPoints(key: String, rows: List<ConfirmPoint>, materials: List<MaterialInfo>): List<ConfirmPoint> {
-    if (key == "UNGROUPED") return emptyList()
     val ids = materials.map { it.materialId }.toSet()
+    // 未归类组以前一律返回空，导致「锚点全在未归类材料上」的确认点在界面上无处可看
+    // （P80：这类点标记 scope=UNGROUPED，跨商品比较需人工复核，不能直接藏掉）。
+    if (key == "UNGROUPED") {
+        // 自己筛一遍未归类材料：调用方可能把全部材料传进来，不能靠它已经筛过。
+        val ungroupedIds = materials
+            .filter { it.state != "DELETED" && materialGroupKey(it.groupKey) == key }
+            .map { it.materialId }.toSet()
+        return rows.filter { p ->
+            p.groupKey.isNullOrEmpty() && p.anchors.isNotEmpty() && p.anchors.all { it.materialId in ungroupedIds }
+        }
+    }
     return rows.filter { it.groupKey == key && it.anchors.all { a -> a.materialId in ids } }
 }
 
@@ -219,7 +229,10 @@ internal fun ProductDetail(
                     }
                 }
             }
-            item { CalmSection("待确认", group.pendingCount.toString()) }
+        }
+        // 待确认列表对已归组和未归类两类都显示：未归类的点以前整段被隐藏，
+        // 用户看不到「锚点全在未归类材料上」的确认点（P80）。
+        item { CalmSection("待确认", group.pendingCount.toString()) }
             if (pointsStatus == UiStatus.ERROR) item { CalmNote("确认点读取失败","请重新读取"); TextButton(onClick=onRetry){Text("重试")} }
             else if (pointsStatus == UiStatus.LOADING || processing) item { CalmMeta("正在读取核对结果…") }
             else if (pending.isEmpty()) item {
@@ -231,9 +244,11 @@ internal fun ProductDetail(
                 })
             }
             items(pending, key = { "point-" + it.pointId }) { point ->
-                CalmRow(point.title, "${severityLabel(point.severity)} · ${point.suggestion}", { onPoint(point.pointId) })
+                val base = "${severityLabel(point.severity)} · ${point.suggestion}"
+                CalmRow(point.title,
+                    if (point.scope == "UNGROUPED") "未归类 · 跨商品需复核 · $base" else base,
+                    { onPoint(point.pointId) })
             }
-        }
         item { CalmSection("材料", group.materialCount.toString()) }
         if (materialsStatus == UiStatus.ERROR) item { CalmNote("材料读取失败","请重新读取"); TextButton(onClick=onRetry){Text("重试")} }
         else if (materialsStatus == UiStatus.LOADING) item { CalmMeta("正在读取材料…") }

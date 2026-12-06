@@ -231,7 +231,7 @@ internal fun TradeDialogueScreen(
                     var expanded by rememberSaveable(point.pointId) { mutableStateOf(false) }
                     Column(Modifier.fillMaxWidth().border(1.dp,EditPalette.Outline,RoundedCornerShape(16.dp)).padding(14.dp),
                         verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        CalmMeta(severityLabel(point.severity))
+                        CalmMeta(if (point.scope == "UNGROUPED") "${severityLabel(point.severity)} · 未归类，跨商品需复核" else severityLabel(point.severity))
                         Text(point.title,color=EditPalette.Ink,fontWeight=FontWeight.SemiBold)
                         if(point.suggestion.isNotBlank()) {
                             SelectionContainer { Text(point.suggestion,color=EditPalette.Ink,maxLines=if(expanded) Int.MAX_VALUE else 3,overflow=TextOverflow.Ellipsis) }

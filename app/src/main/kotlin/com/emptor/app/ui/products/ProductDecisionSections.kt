@@ -44,7 +44,9 @@ internal fun ProductDecisionSections(
                     }
                     pending.forEach { point ->
                         key(point.pointId) {
-                            CalmRow(point.title, "${severityLabel(point.severity)} · ${point.suggestion}",
+                            val base = "${severityLabel(point.severity)} · ${point.suggestion}"
+                            CalmRow(point.title,
+                                if (point.scope == "UNGROUPED") "未归类 · 跨商品需复核 · $base" else base,
                                 onClick = { onOpenPoint(point.pointId) })
                         }
                     }
