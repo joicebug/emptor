@@ -34,6 +34,11 @@ data class Material(
     val masked: Int = 0,
     /** 遮盖副本的路径，相对 `materialsDir`；没遮盖为 null。 */
     val maskedPath: String? = null,
+    /**
+     * 2026-12-06（B 的 extract v1.15）：读屏材料采集时同时存下的屏幕截图，相对 `materialsDir`。
+     * 它和 `items[].box` 是同一坐标系，发原图能让模型直接对照版面；TEXT 材料恒为 null。
+     */
+    val screenshotPath: String? = null,
     /** 所属商品组；null = 未归类（不参与组内核对）。 */
     val productKey: String? = null,
     /** 这个归属是谁定的：AUTO（分组器）/ MANUAL（用户改的，重算不覆盖）。 */
@@ -684,6 +689,7 @@ class MaterialStore(
             height = meta.height,
             masked = meta.masked,
             maskedPath = meta.maskedPath,
+            screenshotPath = meta.screenshotPath,
             productKey = productKey,
             productKeySource = if (productKey == null) SOURCE_AUTO else SOURCE_MANUAL,
         )
@@ -791,6 +797,7 @@ class MaterialStore(
                         height = row.optInt("height", 0).takeIf { it > 0 },
                         masked = row.optInt("masked", 0),
                         maskedPath = row.optString("masked_path").takeIf { it.isNotEmpty() },
+                        screenshotPath = row.optString("screenshot_path").takeIf { it.isNotEmpty() },
                         productKey = row.optString("product_key").takeIf { it.isNotEmpty() },
                         productKeySource = row.optString("product_key_source").ifEmpty { SOURCE_AUTO },
                     ),
@@ -818,6 +825,7 @@ class MaterialStore(
                     .put("height", row.height ?: 0)
                     .put("masked", row.masked)
                     .put("masked_path", row.maskedPath ?: "")
+                    .put("screenshot_path", row.screenshotPath ?: "")
                     .put("product_key", row.productKey ?: "")
                     .put("product_key_source", row.productKeySource),
             )

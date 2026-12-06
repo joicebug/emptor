@@ -45,8 +45,9 @@ class AnalysisService(
         // 出站前先遮：模型能看到的一切都来自这份 View
         val view = masker?.prepare(built, material) ?: built
         // 图片另带原图：OCR 会把「7天无理由」切成孤立的 7，模型只看文字会抽成金额。
-        // 接了 masker 时只发「已遮盖」的图——否则文本遮了、图没遮，等于把遮盖整个绕过。
-        val image = if (visionEnabled && (masker == null || material.masked == 1)) {
+        // 2026-12-06 队长决定「先不做过滤，保证功能正常」：不再要求先遮盖才发图。
+        // 代价是含姓名/电话/地址的截图会原样出站；《项目约定》里的遮盖条款要同步裁决。
+        val image = if (visionEnabled) {
             ImagePrep.sourceOf(materialsDir, material)?.let { ImagePrep.encode(it) }
         } else {
             null

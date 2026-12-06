@@ -15,8 +15,9 @@ import java.io.File
  * 为什么压：3200×2136 的截图常见 3–6 MB，base64 后 4–8 MB，逼近单图上限；
  * 长边 1600 px + JPEG 85 后通常 150–400 KB，商品名、价格、按钮仍清晰可读。
  *
- * 为什么不全都发：[shouldSend] 只对商品页或已生成遮盖副本的图片放行——聊天页最可能含
- * 姓名、电话、地址，这批先不发原图。
+ * 为什么不全都发：2026-12-06 队长决定「先不做过滤，保证功能正常」，所以有图的材料都发——
+ * 含姓名、电话、地址的聊天截图也会原样出站。这条要跟《项目约定》的遮盖条款一起裁决，
+ * 现在的取舍是先用起来；真要收紧，把 [shouldSend] 改回按 [PAGE_PRODUCT] 或 `masked == 1` 放行即可。
  */
 object ImagePrep {
 
@@ -32,26 +33,29 @@ object ImagePrep {
     const val PAGE_PRODUCT = "PRODUCT"
     const val KIND_IMAGE = "IMAGE"
 
+    /** 读屏材料：本体是 json，但采集时可能同时存了一张屏幕截图。 */
+    const val KIND_A11Y_TREE = "A11Y_TREE"
+
     /**
      * 这份材料该不该带图。
      *
-     * 优先级：已有遮盖副本（最安全，文字与图都遮过） > 商品页原图（演示主场景） > 不发。
+     * 2026-12-06 起「有图就发」：`IMAGE` 本体是图，`A11Y_TREE` 带截图也发（B 的 extract v1.15）。
+     * 发哪一张见 [sourceOf]——已遮盖优先，其次读屏截图，最后才是原图。
      */
-    fun shouldSend(material: Material): Boolean = when {
-        material.sourceKind != KIND_IMAGE -> false
-        material.masked == 1 && !material.maskedPath.isNullOrBlank() -> true
-        material.pageKind == PAGE_PRODUCT -> true
+    fun shouldSend(material: Material): Boolean = when (material.sourceKind) {
+        KIND_IMAGE -> true
+        KIND_A11Y_TREE -> !material.screenshotPath.isNullOrBlank()
         else -> false
     }
 
     /** [material] 对应要发的文件；[materialsDir] 是 App 私有材料根目录。 */
     fun sourceOf(materialsDir: File, material: Material): File? {
         if (!shouldSend(material)) return null
-        val relative = if (material.masked == 1 && !material.maskedPath.isNullOrBlank()) {
-            material.maskedPath
-        } else {
-            material.rawPath
-        }
+        val relative = when {
+            material.masked == 1 && !material.maskedPath.isNullOrBlank() -> material.maskedPath
+            material.sourceKind == KIND_A11Y_TREE -> material.screenshotPath
+            else -> material.rawPath
+        } ?: return null
         return File(materialsDir, relative).takeIf { it.isFile }
     }
 
