@@ -341,6 +341,26 @@ class EngineApiImpl(
         compare?.points(sessionId)?.map { it.toApi() }.orEmpty()
     }
 
+    override fun listUnverifiedLeads(sessionId: String): EngineResult<List<UnverifiedLead>> = guard {
+        requireSession(sessionId)
+        // 每轮覆盖写；没有就是空列表。A 必须单独呈现，不能并进待确认列表。
+        com.emptor.engine.verify.LeadStore(File(rootDir, "materials")).load(sessionId).map { lead ->
+            UnverifiedLead(
+                leadId = lead.leadId,
+                kind = lead.kind,
+                hard = lead.hard,
+                reason = lead.reason,
+                statement = lead.statement,
+                impact = lead.impact,
+                refs = lead.refs.map { LeadRef(it.materialId, it.quote, it.url) },
+                detail = lead.detail,
+                scope = lead.scope,
+                groupKeys = lead.groupKeys,
+                createdAt = lead.createdAt,
+            )
+        }
+    }
+
     override fun getMaterialText(materialId: String): EngineResult<String> = guard {
         val material = materials.material(materialId)
             ?: throw EngineFailure(ErrorCode.NOT_FOUND, "材料不存在：$materialId")

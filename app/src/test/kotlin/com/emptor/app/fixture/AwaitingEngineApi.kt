@@ -19,6 +19,10 @@ class AwaitingEngineApi : EngineApi {
     override fun getMaterials(sessionId: String): EngineResult<List<MaterialInfo>> =
         missing("D", "材料列表")
 
+    override fun listUnverifiedLeads(
+        sessionId: String,
+    ): EngineResult<List<com.emptor.engine.api.UnverifiedLead>> = missing("D", "未核实线索")
+
     override fun getSessionSummary(sessionId: String): EngineResult<SessionSummary> =
         missing("D", "待确认清单")
 

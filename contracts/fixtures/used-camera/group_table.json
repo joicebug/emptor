@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.1",
+  "schema_version": "1.2",
   "session_id": "ses_20261111_a1",
   "group_keys": ["pg_1"],
   "titles": ["索尼 A7M3 机身"],
@@ -7,37 +7,37 @@
     {
       "dim": "PRICE",
       "cells": [
-        { "status": "PRESENT", "value": "4500", "material_id": "mt_0002", "quote": "¥4500" }
+        { "status": "PRESENT", "value": "4500", "material_id": "mt_0002", "quote": "¥4500", "box": [61.2, 22.4, 78.0, 26.1] }
       ]
     },
     {
       "dim": "SHIPPING",
       "cells": [
-        { "status": "PRESENT", "value": "4500", "material_id": "mt_0001", "quote": "4500包邮的" }
+        { "status": "PRESENT", "value": "4500", "material_id": "mt_0001", "quote": "4500包邮的", "box": [50.0, 63.5, 70.0, 67.2] }
       ]
     },
     {
       "dim": "WARRANTY",
       "cells": [
-        { "status": "PRESENT", "value": "保修剩三个月", "material_id": "mt_0003", "quote": "保修剩三个月" }
+        { "status": "PRESENT", "value": "保修剩三个月", "material_id": "mt_0003", "quote": "保修剩三个月", "box": null }
       ]
     },
     {
       "dim": "RETURNS",
       "cells": [
-        { "status": "ABSENT", "value": null, "material_id": null, "quote": null }
+        { "status": "ABSENT", "value": null, "material_id": null, "quote": null, "box": null }
       ]
     },
     {
       "dim": "DISPATCH",
       "cells": [
-        { "status": "ABSENT", "value": null, "material_id": null, "quote": null }
+        { "status": "ABSENT", "value": null, "material_id": null, "quote": null, "box": null }
       ]
     },
     {
       "dim": "INVOICE",
       "cells": [
-        { "status": "PRESENT", "value": "无发票", "material_id": "mt_0002", "quote": "无发票" }
+        { "status": "PRESENT", "value": "无发票", "material_id": "mt_0002", "quote": "无发票", "box": [30.0, 56.0, 50.0, 60.0] }
       ]
     }
   ]

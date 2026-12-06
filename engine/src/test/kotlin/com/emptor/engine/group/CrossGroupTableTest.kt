@@ -259,4 +259,36 @@ class CrossGroupTableTest {
         assertEquals(CellStatus.PRESENT, price.status)
         assertEquals("7480起", price.value)
     }
+
+    @Test
+    fun `命中格带出 points 的坐标，没有坐标的只留空`() {
+        val root = tmp.root
+        val store = MaterialStore(root) { true }
+        val groups = GroupStore(root)
+        val session = "ses_box"
+        val a1 = store.stageImage(session, "com.test", ByteArray(64) { it.toByte() }, "USER_CAPTURE")
+        store.setProductGroups(session, mapOf(a1.materialId to "g_0001"), SOURCE_MANUAL)
+        groups.save(session, listOf(GroupRecord("g_0001", "联想 R7000", 0L, "MANUAL")))
+        val docs = mapOf(
+            a1.materialId to PointsDoc(
+                a1.materialId,
+                "PRODUCT",
+                listOf(
+                    Point("MONEY", "VALUE", "¥6999", "¥6999", listOf(10.0, 20.0, 30.0, 25.0)),
+                    Point("COND", "VALUE", "包邮", "包邮", null),
+                ),
+                emptyList(),
+            ),
+        )
+
+        val table = CrossGroupTable(store, groups) { docs[it.materialId] }.build(session)
+
+        val price = table.rows.first { it.dim == "PRICE" }.cells[0]
+        assertEquals(CellStatus.PRESENT, price.status)
+        // E-01：坐标必须原样带出去，否则证据页没有可画的位置
+        assertEquals(listOf(10.0, 20.0, 30.0, 25.0), price.box)
+        val shipping = table.rows.first { it.dim == "SHIPPING" }.cells[0]
+        assertEquals(CellStatus.PRESENT, shipping.status)
+        assertNull(shipping.box)
+    }
 }

@@ -176,10 +176,23 @@ def main() -> int:
                         cell["quote"] in quotes,
                         f"group_table/{row['dim']}[{i}]: quote {cell['quote']!r} 不在 {mid} 的 points 里",
                     )
+                    # E-01：有坐标就必须是合法百分比框，且与 points 上那处对得上；
+                    # 对不上说明这格拿了别处的坐标，证据页会画到错误位置。
+                    box = cell.get("box")
+                    if box is not None:
+                        need(box_ok(box), f"group_table/{row['dim']}[{i}]: box 非法 {box}")
+                        same = [p["box"] for p in points[mid]["points"]
+                                if p.get("quote") == cell["quote"] and p.get("box") is not None]
+                        need(
+                            not same or box in same,
+                            f"group_table/{row['dim']}[{i}]: box {box} 不是 quote 那处的坐标，"
+                            f"points 里是 {same}",
+                        )
             else:
                 need(
-                    cell["value"] is None and cell["material_id"] is None and cell["quote"] is None,
-                    f"group_table/{row['dim']}[{i}]: {cell['status']} 必须三项全空，"
+                    cell["value"] is None and cell["material_id"] is None
+                    and cell["quote"] is None and cell.get("box") is None,
+                    f"group_table/{row['dim']}[{i}]: {cell['status']} 必须四项全空，"
                     f"否则「未分析」会被 A 显示成「没写」",
                 )
 

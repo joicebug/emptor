@@ -11,7 +11,8 @@ import org.junit.Test
 /**
  * ④ 的判官：拿 golden findings 当「应当全过」的底稿，再逐条构造「应当被丢」的候选。
  *
- * 原则：宁可错杀不可放过——引用对不上就整条作废，因为它是给用户看的「对不上」结论。
+ * 原则：引用对不上不再整条吞掉（2026-12-07 L 类），而是降级成未核实线索；
+ * 结构不合规仍然整条丢弃——那种候选连「值不值得让用户看」都谈不上。
  */
 class VerifierTest {
 
@@ -48,17 +49,38 @@ class VerifierTest {
     // ── 引用不实 ────────────────────────────────────────────────
 
     @Test
-    fun `编造的引用整条被丢并计数`() {
+    fun `编造的引文降级成线索，不再整条吞掉`() {
         val c = candidate(
             "CONTRADICTION", "两处说法对不上",
             MaterialRef("mt_0001", "顺丰包邮", listOf(50.0, 63.5, 70.0, 67.2)),
             MaterialRef("mt_0003", "运费到付", null),
         )
-        val result = verifier.verify(sessionId, listOf(c), views, emptyList())
+        val result = verifier.verify(sessionId, listOf(c), views, emptyList(), runId = "vr_1")
 
         assertEquals(0, result.kept)
-        assertEquals("QUOTE_MISS", result.rejections.single().reason)
+        assertTrue(result.rejections.toString(), result.rejections.isEmpty())
+        val lead = result.leads.single()
+        assertEquals("QUOTE_MISS", lead.reason)
+        assertEquals(UnverifiedLead.KIND_SPEC, lead.kind)
+        assertEquals(UnverifiedLead.HARD, lead.hard)
+        assertEquals("vr_1", lead.verifyRunId)
+        assertEquals("ld_0001", lead.leadId)
+        assertEquals("两处说法对不上", lead.statement)
         assertEquals(2, result.rejectedRefs)
+        // 线索要带原始引用，用户才能点过去自己看
+        assertEquals(listOf("mt_0001", "mt_0003"), lead.refs.map { it.materialId })
+    }
+
+    @Test
+    fun `结构不合规仍然整条丢弃，不进线索`() {
+        val c = candidate(
+            "CONTRADICTION", "两处说法对不上",
+            MaterialRef("mt_0001", "4500包邮的", listOf(50.0, 63.5, 70.0, 67.2)),
+        )
+        val result = verifier.verify(sessionId, listOf(c), views, emptyList())
+
+        assertTrue(result.leads.isEmpty())
+        assertEquals("CONTRADICTION_NEEDS_TWO_SOURCES", result.rejections.single().reason)
     }
 
     @Test
@@ -212,7 +234,7 @@ class VerifierTest {
     }
 
     @Test
-    fun `网页引用没在该快照里出现被丢`() {
+    fun `网页引用没在该快照里出现，降级成软线索`() {
         val src = WebSource("https://sony.com.cn/dealer", 1L, HASH, WebSource.OK, "授权店铺：北京店、上海店")
         val c = candidate(
             "DEVIATION", "参数对不上",
@@ -220,7 +242,11 @@ class VerifierTest {
             WebRef("https://sony.com.cn/dealer", 1L, HASH, "授权店铺：广州店"),
         )
         val result = verifier.verify(sessionId, listOf(c), views, listOf(src))
-        assertEquals("WEB_QUOTE_MISS", result.rejections.single().reason)
+        // 网页会变：对不上只算软线索，不整条丢
+        val lead = result.leads.single()
+        assertEquals("WEB_QUOTE_MISS", lead.reason)
+        assertEquals(UnverifiedLead.KIND_WEB, lead.kind)
+        assertEquals(UnverifiedLead.SOFT, lead.hard)
     }
 
     @Test

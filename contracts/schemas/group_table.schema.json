@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "required": ["schema_version", "session_id", "group_keys", "titles", "rows"],
   "properties": {
-    "schema_version": { "enum": ["1.1"] },
+    "schema_version": { "enum": ["1.2"] },
     "session_id": { "type": "string", "pattern": "^ses_[0-9]{8}_[a-z0-9]+$" },
     "group_keys": {
       "type": "array",
@@ -35,7 +35,7 @@
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["status", "value", "material_id", "quote"],
+              "required": ["status", "value", "material_id", "quote", "box"],
               "properties": {
                 "status": {
                   "enum": ["PRESENT", "ABSENT", "UNANALYZED"],
@@ -43,7 +43,14 @@
                 },
                 "value": { "type": ["string", "null"] },
                 "material_id": { "type": ["string", "null"] },
-                "quote": { "type": ["string", "null"] }
+                "quote": { "type": ["string", "null"] },
+                "box": {
+                  "type": ["array", "null"],
+                  "items": { "type": "number", "minimum": 0, "maximum": 100 },
+                  "minItems": 4,
+                  "maxItems": 4,
+                  "description": "E-01：引用在原文里的位置 [l,t,r,b]（百分比，与 points 同基准）；TEXT 材料或模型没给坐标时为 null"
+                }
               },
               "allOf": [
                 {
@@ -62,7 +69,8 @@
                     "properties": {
                       "value": { "type": "null" },
                       "material_id": { "type": "null" },
-                      "quote": { "type": "null" }
+                      "quote": { "type": "null" },
+                      "box": { "type": "null" }
                     }
                   }
                 }

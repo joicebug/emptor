@@ -36,7 +36,12 @@ fun interface ProfileSource {
 /** 锚点：契约要求 `material_id` + `box` + `quote` 三件套，TEXT 材料的 `box` 为 null。 */
 data class DraftAnchor(val materialId: String, val box: List<Double>?, val quote: String)
 
-/** 模型给的候选确认点，还没分配 `point_id` / `status`（那两个由 D 分配，见提示词 §2）。 */
+/**
+ * 模型给的候选确认点，还没分配 `point_id` / `status`（那两个由 D 分配，见提示词 §2）。
+ *
+ * `source` 区分来源：模型提的（`MODEL`）与规则从「整组都没写」补出来的（`RULE_ABSENT`）。
+ * 后者没有锚点——总表 E-03 的口径是「整组材料都没这句话」，不该伪造一条引用去凑。
+ */
 data class DraftPoint(
     val title: String,
     val dim: String,
@@ -44,6 +49,9 @@ data class DraftPoint(
     val severity: Int,
     val suggestion: String,
     val anchors: List<DraftAnchor>,
+    /** 属于哪个商品组；模型草稿为 null（从锚点推），规则缺席草稿直接给。 */
+    val groupKey: String? = null,
+    val source: String = ConfirmedPoint.SOURCE_MODEL,
 )
 
 /** 减法结果：本轮确认点 + 被丢的候选（带原因，便于回答「为什么没这条」）。 */
@@ -74,10 +82,21 @@ data class ConfirmedPoint(
      *   A 必须显式标出来，不能混进普通待办——否则「不拒绝」就变成了「看不见」。
      */
     val scope: String = SCOPE_IN_GROUP,
+    /**
+     * 这条点是谁提的（总表 E-03，2026-12-07）。
+     *
+     * - `MODEL`：⑤ 的模型从 `findings` 里做减法得出来的。
+     * - `RULE_ABSENT`：规则层发现「整组材料都没写这个维度」后补出来的。
+     *   它没有锚点（没有可引的原文），A 要显示成「缺项」而不是「引用对不上」。
+     */
+    val source: String = SOURCE_MODEL,
 ) {
     companion object {
         const val SCOPE_IN_GROUP = "IN_GROUP"
         const val SCOPE_UNGROUPED = "UNGROUPED"
+
+        const val SOURCE_MODEL = "MODEL"
+        const val SOURCE_RULE_ABSENT = "RULE_ABSENT"
     }
 }
 

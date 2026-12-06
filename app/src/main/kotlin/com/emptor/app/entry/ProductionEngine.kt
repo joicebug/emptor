@@ -127,11 +127,22 @@ internal fun createProductionEngine(context: Context): EngineApi {
                         }.getOrNull()
                     },
                     titleOf = { id -> sessions.get(id)?.title },
+                    // L 类：给线索判组边界——同一组内的引文对不上才算「可疑」，
+                    // 跨组的对不上多半是模型把两个商品混着说了，只作背景。
+                    groupOf = { id -> materials.material(id)?.productKey },
                 )
                 val compare = CompareService(
                     root, client, prompts, ConfirmRules(banned),
                     // 确认点带上组号：A 的商品详情页按它分组展示；跨组锚点的点在 D 侧就被拒。
                     groupOf = { id -> materials.material(id)?.productKey },
+                    // E-03：整组都没写的维度由规则补一条确认点，需要会话的分组表。
+                    tableOf = { id ->
+                        runCatching {
+                            com.emptor.engine.group.CrossGroupTable(
+                                materials, groupStore, analysis::loadPoints,
+                            ).build(id)
+                        }.getOrNull()
+                    },
                 )
                 // ⑥ 归组：模型看过 ②③ 的每一页之后，按商品名/型号把页归到一组。
                 // 它挂了（超时、吐坏 JSON）由 Pipeline 退回 grouper 的纯规则。

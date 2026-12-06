@@ -55,7 +55,9 @@ class ConfirmRules(
         if (d.dim !in DIMS) return "维度不在枚举内：${d.dim}"
         if (d.risk !in RISKS) return "风险不在枚举内：${d.risk}"
         if (d.severity !in 1..3) return "severity 越界：${d.severity}"
-        if (d.anchors.isEmpty()) return "没有锚点"
+        // E-03：规则缺席点是「整组材料都没写这句话」，本来就没有可引的原文，
+        // 不能因为缺锚点把它丢掉——伪造一条引用反而更糟。
+        if (d.anchors.isEmpty() && d.source != ConfirmedPoint.SOURCE_RULE_ABSENT) return "没有锚点"
         if (d.anchors.size > MAX_ANCHORS) return "锚点 ${d.anchors.size} 条，超过 $MAX_ANCHORS"
         titleNoise.firstOrNull { d.title.contains(it) }?.let { return "标题里有废话「$it」" }
         internalTerms.firstOrNull { d.title.contains(it, ignoreCase = true) }?.let {

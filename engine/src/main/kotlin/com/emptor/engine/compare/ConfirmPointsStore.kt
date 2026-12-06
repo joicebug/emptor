@@ -154,6 +154,8 @@ class ConfirmPointsStore(private val materialsDir: File) {
             groupKey = o.optString("group_key").takeIf { it.isNotEmpty() },
             scope = o.optString("scope", ConfirmedPoint.SCOPE_IN_GROUP)
                 .ifBlank { ConfirmedPoint.SCOPE_IN_GROUP },
+            source = o.optString("source", ConfirmedPoint.SOURCE_MODEL)
+                .ifBlank { ConfirmedPoint.SOURCE_MODEL },
         )
     }
 
@@ -174,6 +176,7 @@ internal fun ConfirmedPoint.toJson(): JSONObject = JSONObject().apply {
     put("status", status)
     put("group_key", groupKey ?: "")
     put("scope", scope)
+    put("source", source)
     put(
         "anchors",
         JSONArray(

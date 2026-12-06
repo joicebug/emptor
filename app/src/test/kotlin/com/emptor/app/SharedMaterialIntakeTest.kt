@@ -31,6 +31,9 @@ class SharedMaterialIntakeTest {
         override fun createSession(title: String) = EngineResult.Ok("ses_1")
         override fun setScreenRead(sessionId: String, enabled: Boolean) = EngineResult.Ok(Unit)
         override fun getMaterials(sessionId: String) = EngineResult.Ok(emptyList<MaterialInfo>())
+        override fun listUnverifiedLeads(
+            sessionId: String,
+        ): EngineResult<List<com.emptor.engine.api.UnverifiedLead>> = EngineResult.Ok(emptyList())
         override fun getSessionSummary(sessionId: String) = EngineResult.Ok(
             SessionSummary(sessionId, SummaryState.EMPTY, 0, false, emptyList()),
         )

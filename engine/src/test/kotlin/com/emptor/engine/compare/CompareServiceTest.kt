@@ -1,6 +1,10 @@
 package com.emptor.engine.compare
 
 import com.emptor.engine.analyze.DirTextSource
+import com.emptor.engine.api.CellStatus
+import com.emptor.engine.api.GroupTable
+import com.emptor.engine.api.GroupTableCell
+import com.emptor.engine.api.GroupTableRow
 import com.emptor.engine.analyze.FakeModelClient
 import com.emptor.engine.analyze.PromptRepository
 import com.emptor.engine.store.EngineFailure
@@ -29,6 +33,7 @@ class CompareServiceTest {
     private fun service(
         respond: (String, String) -> String = { _, _ -> TWO_POINTS },
         groupOf: (String) -> String? = { null },
+        tableOf: (String) -> GroupTable? = { null },
     ): CompareService =
         CompareService(
             materialsDir = tmp.root,
@@ -36,6 +41,7 @@ class CompareServiceTest {
             prompts = prompts,
             rules = ConfirmRules(bannedWords = listOf("卖假货", "诈骗")),
             groupOf = groupOf,
+            tableOf = tableOf,
         )
 
     private fun seedFindings(active: Boolean = true) {
@@ -187,7 +193,53 @@ class CompareServiceTest {
         assertNull(service().pointDetail("cp_9999"))
     }
 
-    private companion object {
+    @Test
+    fun `整组都没写时报一条缺项线索，不伪造引用`() = runBlocking {
+        seedFindings()
+        val table = GroupTable(
+            groupKeys = listOf("g_phone"),
+            titles = listOf("索尼 A7M3"),
+            rows = listOf(
+                GroupTableRow(
+                    "PRICE",
+                    listOf(GroupTableCell("4500", "mt_0001", "4500包邮的", null, CellStatus.PRESENT)),
+                ),
+                GroupTableRow(
+                    "SHIPPING",
+                    listOf(GroupTableCell(null, null, null, null, CellStatus.ABSENT)),
+                ),
+            ),
+        )
+        val result = service(respond = { _, _ -> "{\"confirm_points\": []}" }, tableOf = { table })
+            .compare(session)
+        val point = result.points.single { it.source == ConfirmedPoint.SOURCE_RULE_ABSENT }
+        // 分组表的 SHIPPING 维度映射到确认点的 MONEY 维度，不能直接用分组表枚举
+        assertEquals("MONEY", point.dim)
+        assertEquals(ConfirmedPoint.SOURCE_RULE_ABSENT, point.source)
+        assertEquals("g_phone", point.groupKey)
+        assertTrue(point.anchors.isEmpty())
+        assertTrue(point.suggestion.contains("运费"))
+    }
+
+    @Test
+    fun `有一份材料写了运费就不补缺项线索`() = runBlocking {
+        seedFindings()
+        val table = GroupTable(
+            groupKeys = listOf("g_phone"),
+            titles = listOf("索尼 A7M3"),
+            rows = listOf(
+                GroupTableRow(
+                    "SHIPPING",
+                    listOf(GroupTableCell("包邮", "mt_0001", "4500包邮的", null, CellStatus.PRESENT)),
+                ),
+            ),
+        )
+        val result = service(respond = { _, _ -> "{\"confirm_points\": []}" }, tableOf = { table })
+            .compare(session)
+        assertTrue(result.points.none { it.source == ConfirmedPoint.SOURCE_RULE_ABSENT })
+    }
+
+    companion object {
         const val TWO_POINTS = """
         {
           "confirm_points": [

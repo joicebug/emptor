@@ -157,8 +157,11 @@ class VerifyServiceTest {
         val result = runBlocking { service.verifySession(SESSION, listOf(material)) }
 
         assertEquals(0, result.kept)
-        assertEquals("QUOTE_MISS", result.rejections.single().reason)
+        val lead = result.leads.single()
+        assertEquals("QUOTE_MISS", lead.reason)
         assertEquals(1, result.rejectedRefs)
+        // 线索要落盘，A 才读得到
+        assertEquals(1, com.emptor.engine.verify.LeadStore(root).load(SESSION).size)
     }
 
     private fun serviceReturning(candidateJson: String): VerifyService {

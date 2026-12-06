@@ -65,6 +65,8 @@ class FeatureIsolationTest {
         override fun listPoints(sessionId: String) = EngineResult.Ok(listOf(point))
         override fun getMaterialText(materialId: String) = EngineResult.Ok("4500包邮")
         override fun getMaterialLines(materialId: String): com.emptor.engine.api.EngineResult<com.emptor.engine.api.MaterialLines> = com.emptor.engine.api.EngineResult.Err("E_NOT_FOUND", "")
+        override fun listUnverifiedLeads(sessionId: String) =
+            EngineResult.Ok(emptyList<com.emptor.engine.api.UnverifiedLead>())
         override fun getAnchorImage(materialId: String, box: List<Double>?) =
             EngineResult.Ok(AnchorImage("/tmp/fake.png", box))
         override suspend fun submitMaterials(sessionId: String, items: List<SubmitItem>) =

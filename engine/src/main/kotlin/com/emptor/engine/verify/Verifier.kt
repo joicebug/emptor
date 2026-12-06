@@ -11,7 +11,11 @@ import com.emptor.engine.view.ViewItem
  * 2. 每条出处必须是原文的严格子串（`CitationValidator`），不能用相似度蒙混。
  * 3. `box` 只能落在承载该引用的那一块里；模型不许凭空给坐标。
  *
- * 判不过的候选整条丢弃，并进 [Rejection]——**丢弃也要计数**（`rejected_ref`），不能静默吞。
+ * 判不过的候选分两种去处（L 类，2026-12-07 起）：
+ * - **硬失败**（结构不合规、出处根本不存在、网页没抓到）→ 整条丢弃，进 [Rejection] 计数；
+ * - **软失败**（引文对不上原文）→ 降级成 [UnverifiedLead]，附原文线索交给用户自己看，
+ *   不再整条吞掉。这不是放松标准——Lead 不进 findings、不计入「已核实」，
+ *   只是把「我们判不准」和「材料里没这句」分开。
  */
 class Verifier(
     private val validator: CitationValidator = CitationValidator(),
@@ -29,20 +33,38 @@ class Verifier(
         sources: List<WebSource>,
         startSeq: Int = 1,
         version: Int = 1,
+        /** 本轮查证的标识；Lead 会记住它，便于回看「是哪一轮判不过」。 */
+        runId: String = "",
     ): VerifyResult {
         val findings = ArrayList<Finding>()
         val rejections = ArrayList<Rejection>()
+        val leads = ArrayList<UnverifiedLead>()
         var rejectedRefs = 0
         var seq = startSeq
+        var leadSeq = 1
         val seen = HashSet<String>()
         val sourceByUrl = sources.associateBy { it.url }
+        val now = System.currentTimeMillis()
 
         for (c in candidates) {
-            val reason = check(c, views, sourceByUrl)
-            if (reason != null) {
-                rejections += reason
-                rejectedRefs += c.refs.size
-                continue
+            val outcome = check(c, views, sourceByUrl)
+            when (outcome) {
+                is Rejection -> {
+                    rejections += outcome
+                    rejectedRefs += c.refs.size
+                    continue
+                }
+                is UnverifiedLead -> {
+                    leads += outcome.copy(
+                        leadId = UnverifiedLead.id(leadSeq++),
+                        sessionId = sessionId,
+                        verifyRunId = runId,
+                        createdAt = now,
+                    )
+                    rejectedRefs += c.refs.size
+                    continue
+                }
+                null -> {}
             }
             val dedupKey = c.type + "\u0000" + validator.normalize(c.statement)
             if (!seen.add(dedupKey)) {
@@ -60,15 +82,17 @@ class Verifier(
                 refs = stamp(c.refs, sourceByUrl),
             )
         }
-        return VerifyResult(findings, rejections, rejectedRefs)
+        return VerifyResult(findings, rejections, rejectedRefs, leads = leads)
     }
 
-    /** 返回 null 表示通过；否则返回一条 [Rejection]。 */
+    /**
+     * 返回 null 表示通过；[Rejection] 是硬失败；[UnverifiedLead] 是软失败（要留线索）。
+     */
     private fun check(
         c: Candidate,
         views: Map<String, ViewDoc>,
         sourceByUrl: Map<String, WebSource>,
-    ): Rejection? {
+    ): Any? {
         val stmt = c.statement.trim()
         if (stmt.isEmpty()) return reject("EMPTY_STATEMENT", stmt, "statement 为空")
         val cp = stmt.codePointCount(0, stmt.length)
@@ -89,7 +113,20 @@ class Verifier(
                 is MaterialRef -> checkMaterialRef(ref, views)
                 is WebRef -> checkWebRef(ref, sourceByUrl)
             }
-            if (err != null) return reject(err.first, stmt, err.second)
+            if (err != null) {
+                // 引文对不上原文：材料是本地字节，对不上就是可疑；网页会变，只能算软。
+                return if (err.first == "QUOTE_MISS" || err.first == "WEB_QUOTE_MISS") {
+                    lead(
+                        kind = if (err.first == "WEB_QUOTE_MISS") UnverifiedLead.KIND_WEB else UnverifiedLead.KIND_SPEC,
+                        hard = if (err.first == "WEB_QUOTE_MISS") UnverifiedLead.SOFT else UnverifiedLead.HARD,
+                        reason = err.first,
+                        c = c,
+                        detail = err.second,
+                    )
+                } else {
+                    reject(err.first, stmt, err.second)
+                }
+            }
         }
 
         // 结构规则：不同类型对出处条数/来源的要求不同，判据见 prompts/verify.md §4.1。
@@ -185,6 +222,27 @@ class Verifier(
 
     private fun reject(reason: String, statement: String, detail: String) =
         Rejection(reason, statement, detail)
+
+    /** 软失败：整条候选不丢，但降级成线索，明确标注「未核实」。 */
+    private fun lead(kind: String, hard: String, reason: String, c: Candidate, detail: String) =
+        UnverifiedLead(
+            leadId = "",
+            sessionId = "",
+            verifyRunId = "",
+            kind = kind,
+            hard = hard,
+            reason = reason,
+            claimedType = c.type,
+            statement = c.statement.trim(),
+            impact = c.impact,
+            refs = c.refs.map { ref ->
+                when (ref) {
+                    is MaterialRef -> LeadRef(materialId = ref.materialId, quote = ref.quote)
+                    is WebRef -> LeadRef(url = ref.url, quote = ref.quote)
+                }
+            },
+            detail = detail,
+        )
 
     companion object {
         private const val EPS = 0.01

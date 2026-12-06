@@ -57,6 +57,9 @@ class RecoveryAndFeedbackTest {
             EngineResult.Ok(Unit)
         override fun getMaterials(sessionId: String): EngineResult<List<MaterialInfo>> =
             EngineResult.Ok(emptyList())
+        override fun listUnverifiedLeads(
+            sessionId: String,
+        ): EngineResult<List<com.emptor.engine.api.UnverifiedLead>> = EngineResult.Ok(emptyList())
         override fun getSessionSummary(sessionId: String): EngineResult<SessionSummary> =
             EngineResult.Ok(SessionSummary(sessionId, SummaryState.EMPTY, 0, false, emptyList()))
         override fun getPointDetail(pointId: String): EngineResult<ConfirmPoint> =

@@ -78,6 +78,8 @@ class CrossGroupTable(
                         value = (value ?: quote)?.trim()?.take(40),
                         materialId = material.materialId,
                         quote = (quote ?: value)?.trim(),
+                        // E-01：把 points 上的真实坐标一并带出去，A 才画得出引用框。
+                        box = point.box,
                         status = CellStatus.PRESENT,
                     )
                 }

@@ -61,15 +61,15 @@ class VerifyPayloadTest {
                 GroupTableRow(
                     "PRICE",
                     listOf(
-                        GroupTableCell("5771", "mt_0001", "5771", CellStatus.PRESENT),
-                        GroupTableCell("3999", "mt_0002", "3999", CellStatus.PRESENT),
+                        GroupTableCell("5771", "mt_0001", "5771", status = CellStatus.PRESENT),
+                        GroupTableCell("3999", "mt_0002", "3999", status = CellStatus.PRESENT),
                     ),
                 ),
                 GroupTableRow(
                     "INVOICE",
                     listOf(
-                        GroupTableCell(null, null, null, CellStatus.ABSENT),
-                        GroupTableCell("无发票", "mt_0002", "无发票", CellStatus.PRESENT),
+                        GroupTableCell(null, null, null, status = CellStatus.ABSENT),
+                        GroupTableCell("无发票", "mt_0002", "无发票", status = CellStatus.PRESENT),
                     ),
                 ),
             ),

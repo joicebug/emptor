@@ -40,6 +40,7 @@
 | `getMaterialText(materialId)` | 材料 ID | `String` 原文；`TEXT`/`A11Y_TREE` 可用，`IMAGE` 回 `E_NO_TEXT` | 「看全文」 |
 | `getAnchorImage(materialId, box?)` | 材料 ID ＋ 框（可空） | `AnchorImage(imagePath, rect?)` | 点开原文；`box` 是 0–100 的百分比，`rect` 由 D 按图片真实宽高换成**像素** `[left, top, right, bottom]`，框缺失或不合法时 `rect = null`（整图） |
 | `getMaterialLines(materialId)` | 材料 ID | `MaterialLines{kind, width, height, extractorVersion, lines[]}`，每行 `text` ＋ `box`（百分比，TEXT 为 null）＋ `align` ＋ `depth` | 图片逐行对照：点识别文字高亮对应区域。没分析过的材料回 `E_NOT_FOUND`，不现场重跑 OCR |
+| `listUnverifiedLeads(sessionId)` | 会话 ID | `List<UnverifiedLead>`：本轮没通过校验的候选（`kind`=SPEC/WEB，`hard`=HARD/SOFT，`scope`=IN_GROUP/UNGROUPED/CROSS_GROUP，`refs[]` 带材料/引文/网页地址）。每轮覆盖，**不进确认点、不计入 `has_more`** | 「未核实线索」区：A 单独展示、可展开看出处 |
 | `submitMaterials(sessionId, items)` | 会话 ID ＋ `List<SubmitItem>` | `jobId`（立刻返回，解析异步） | 用户送料 |
 | `recordAction(pointId, action)` | 确认点 ID ＋ 动作 | 更新后的 `ConfirmPoint` | 确认 / 跳过 / 误报 / 补充 |
 | `getJobStatus(jobId)` | job ID | `JobStatus{state, error?, skipped[], notices[], truncated[], duplicates[], problemMaterials, problemReasons}`；`duplicates` 是「字节已存在、没重复入库」（≠ skipped）；`notices[]` 是全局提示（如「查证丢弃 1 条候选」），**不属于任何材料**，不能算成「材料未分析」；`problemMaterials` / `problemReasons` 是抬头口径（N 份材料、M 条原因） | 送料进度 |
@@ -53,6 +54,7 @@
 
 - 全部返回 `EngineResult<T>`：`Ok(data)` 或 `Err(code, message)`；A 不接异常、不做 try/catch 兜底。
 - `SubmitItem{kind, uri?, text?, trigger, provenance?}`：粘贴走 `text`，选图/分享走 `uri`，两者必居其一；**落盘、sha256、去重全在 D**（D 自己实现，不调 C 的类），A 不写文件。`provenance` 缺省 `USER_NOTE`（用户手输的说明），分享/粘贴对方原文时由 A 显式传 `OBSERVED` / `SHARED`。
+- `UnverifiedLead` 是「有据可查但没过校验」的候选，**不是结论**：`QUOTE_MISS`（引文对不上原文）与 `WEB_QUOTE_MISS`（网页快照变了）是 SOFT；结构不合规、材料不存在、坐标越界仍整条丢弃（只进 `notices` 计数），不在这里。`scope=CROSS_GROUP` 表示锚点横跨两个商品，A 默认折叠、展开才看。
 - `box=null` 表示要整张图；TEXT 材料没有图，D 回 `E_NO_IMAGE`。
 - 状态枚举只有四个：`LOADING / EMPTY / ERROR / READY`，A 不许自编第五个。
 - `has_more=true`：首屏被折叠（>10 条只给前 3 条），A 显示「查看全部 N 条」，点进去调 `listPoints`。
@@ -195,6 +197,8 @@
   | `ABSENT` | 这组材料**跑过分析**，但这一维确实没写 | 「—（没写）」 |
   | `UNANALYZED` | 这组材料**一份可用的 points 都没有**（模型还没跑） | 「未分析」，不可点 |
 
+  `PRESENT` 的格子还带 `box`（`[l,t,r,b]` 百分比，与 points 同基准，E-01）：有坐标时 A 在证据页画出引用框；`null`（TEXT 材料，或模型没给坐标）时只显示文字、不画框。
+
   ```kotlin
   enum class CellStatus { PRESENT, ABSENT, UNANALYZED }
 
@@ -208,11 +212,12 @@
       val value: String?,        // PRESENT 时是该组写的原文值，其余为 null
       val materialId: String?,   // 出处材料，点格子回原文用
       val quote: String?,
+      val box: List<Double>? = null,   // E-01：引用位置 [l,t,r,b]；null = 无精确坐标，别画框
       val status: CellStatus = CellStatus.UNANALYZED,  // 默认保守：漏传时说「未分析」，不误报「没写」
   )
   ```
 
-  落盘/样例形式见 `schemas/group_table.schema.json` 与 `fixtures/used-camera/group_table.json`（snake_case），由 `tools/check_contracts.py` 交叉校验两件事：`PRESENT` 的 `quote` 必须真在该材料的 points 里；`ABSENT` / `UNANALYZED` 必须三项全空。
+  落盘/样例形式见 `schemas/group_table.schema.json` 与 `fixtures/used-camera/group_table.json`（snake_case），由 `tools/check_contracts.py` 交叉校验三件事：`PRESENT` 的 `quote` 必须真在该材料的 points 里、`box` 若非空必须与该处 points 的坐标一致；`ABSENT` / `UNANALYZED` 必须四项全空。
 
 - `SessionInfo` 增两个带默认值的字段，首页会话目录据此显示「2 个商品 · 3 件待确认」，避免 A 对每个会话再调一次 `getAnalysisStatus`：
 

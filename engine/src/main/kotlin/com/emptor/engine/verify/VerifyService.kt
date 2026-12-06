@@ -44,6 +44,10 @@ class VerifyService(
      */
     private val tableOf: (String) -> com.emptor.engine.api.GroupTable? = { null },
     private val titleOf: (String) -> String? = { null },
+    /** 材料 → 商品组；给 Lead 判组边界用（`IN_GROUP` / `UNGROUPED` / `CROSS_GROUP`）。 */
+    private val groupOf: (String) -> String? = { null },
+    /** 未核实线索落盘；每轮覆盖，与 findings 分开存。 */
+    private val leadStore: LeadStore = LeadStore(materialsDir),
 ) {
 
     /**
@@ -60,6 +64,19 @@ class VerifyService(
             names.joinToString("、") +
             "。同一组的材料之间才做核对；不同组的材料不是同一个商品，不要互相比较价格、保修、运费，" +
             "也不要把两组的条件拼成一条结论。groups 里每份材料的 product_key 就是它所属的组。"
+    }
+
+    /** 给一条线索判组边界：跨组只作背景，不默认展开。 */
+    private fun scopeOf(lead: UnverifiedLead): UnverifiedLead {
+        val keys = lead.refs
+            .mapNotNull { it.materialId.takeIf { id -> id.isNotEmpty() } }
+            .mapNotNull { groupOf(it) }
+            .distinct()
+        return when {
+            keys.size >= 2 -> lead.copy(scope = UnverifiedLead.SCOPE_CROSS_GROUP, groupKeys = keys)
+            keys.size == 1 -> lead.copy(scope = UnverifiedLead.SCOPE_IN_GROUP, groupKeys = keys)
+            else -> lead.copy(scope = UnverifiedLead.SCOPE_UNGROUPED, groupKeys = keys)
+        }
     }
 
     /**
@@ -97,6 +114,7 @@ class VerifyService(
         }
 
         val table = tableOf(sessionId)
+        val runId = "vr_%d".format(System.currentTimeMillis())
         val payload = VerifyPayload.build(sessionId, groups, sources, titleOf(sessionId), table).toString()
         val prompt = prompts.verify() + scopeNote(table)
         masker?.assertClean(payload)
@@ -132,13 +150,17 @@ class VerifyService(
                 sources = effective,
                 startSeq = seq,
                 version = version,
+                runId = runId,
             )
             // 一次调用里模型可能跨商品引用；engine 不信它，按材料归属硬过滤并留痕。
             val scoped = GroupScope.keepIntraGroup(result.findings, materialGroups)
+            val leads = result.leads.map { scopeOf(it) }
+            leadStore.save(sessionId, runId, leads)
             val merged = result.copy(
                 findings = scoped.findings,
                 rejections = result.rejections + scoped.rejections,
                 rejectedRefs = result.rejectedRefs + scoped.rejectedRefs,
+                leads = leads,
             )
             store.save(sessionId, previous, merged.findings)
             return merged.copy(skipped = skipped)

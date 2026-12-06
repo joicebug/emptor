@@ -65,6 +65,33 @@ data class MaterialLines(
     val lines: List<MaterialLine>,
 )
 
+/**
+ * 一条「模型说了、但出处对不上」的降级线索（L 类）。
+ *
+ * 与 [ConfirmPoint] 的区别必须让用户一眼看出来：ConfirmPoint 是**已核实**的待确认点，
+ * Lead 是**我们判不准**的候选。A 端必须分开呈现，Lead 不能混进待办、不能计入「已核实」。
+ */
+data class UnverifiedLead(
+    val leadId: String,
+    val kind: String,
+    val hard: String,
+    val reason: String,
+    val statement: String,
+    val impact: String,
+    val refs: List<LeadRef>,
+    val detail: String,
+    /** `IN_GROUP` / `UNGROUPED` / `CROSS_GROUP`；跨组只作背景，默认折叠。 */
+    val scope: String,
+    val groupKeys: List<String>,
+    val createdAt: Long,
+)
+
+data class LeadRef(
+    val materialId: String = "",
+    val quote: String = "",
+    val url: String = "",
+)
+
 data class ConfirmPoint(
     val pointId: String,
     val sessionId: String,
@@ -156,6 +183,13 @@ data class GroupTableCell(
     val value: String?,
     val materialId: String?,
     val quote: String?,
+    /**
+     * 引用在原文里的位置 `[l, t, r, b]`（百分比，与 points 同基准）。
+     *
+     * E-01：这一格以前没有 box，A 侧只能 `Anchor(materialId, null, quote)`，
+     * 证据页因此永远无坐标可画。TEXT 材料或模型没给坐标时为 null。
+     */
+    val box: List<Double>? = null,
     /** 默认 UNANALYZED 是保守方向：漏传时宁可说「未分析」，也不误报「没写」。 */
     val status: CellStatus = CellStatus.UNANALYZED,
 )
@@ -290,6 +324,9 @@ interface EngineApi {
      * 给 A 的「查看全部」用：`getSessionSummary` 在 >10 条时只放 3 条，这里不折叠、不分页。
      */
     fun listPoints(sessionId: String): EngineResult<List<ConfirmPoint>>
+
+    /** 本轮的降级线索（L 类）；与 [listPoints] 分开，A 必须单独呈现，不能混进待办。 */
+    fun listUnverifiedLeads(sessionId: String): EngineResult<List<UnverifiedLead>>
 
     /**
      * 材料全文。只有 `TEXT` / `A11Y_TREE` 能取（文本或节点树原文），`IMAGE` 报 `E_NO_TEXT`

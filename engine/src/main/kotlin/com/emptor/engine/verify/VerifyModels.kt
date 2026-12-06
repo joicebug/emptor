@@ -171,12 +171,90 @@ data class Rejection(
     val detail: String,
 )
 
+/**
+ * 降级线索里的一条引用：模型当时想引用哪份材料的哪句话，或哪一个网页。
+ *
+ * 为什么不直接放 [Ref]：`MaterialRef`/`WebRef` 带着 box、快照哈希这些 D 自己填的字段，
+ * 而线索的用途只有一个——让用户点过去自己看原文。多余的字段反而会让人以为它「已验证」。
+ */
+data class LeadRef(
+    val materialId: String = "",
+    val quote: String = "",
+    val url: String = "",
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        if (materialId.isNotEmpty()) put("material_id", materialId)
+        if (quote.isNotEmpty()) put("quote", quote)
+        if (url.isNotEmpty()) put("url", url)
+    }
+}
+
+/**
+ * 「候选说得像真的，但出处对不上」的降级线索（L 类，2026-12-07）。
+ *
+ * 它和 [Finding] 的关系：Finding 是「已核实」，Lead 是「未核实、需要用户自己看」。
+ * **两者绝不能混**——Lead 不进 findings.json、不进 ⑤ 的减法、不计入 `verifiedComplete`，
+ * 否则「待办为 0」会变成「都核完了」，那是比跨商品误报更贵的错。
+ */
+data class UnverifiedLead(
+    val leadId: String,
+    val sessionId: String,
+    val verifyRunId: String,
+    /** [KIND_SPEC]：材料内引文对不上；[KIND_WEB]：网页引文对不上。 */
+    val kind: String,
+    /** [HARD]：材料是本地字节，对不上就是可疑；[SOFT]：网页会变，对不上可能只是过期。 */
+    val hard: String,
+    val reason: String,
+    val claimedType: String,
+    val statement: String,
+    val impact: String,
+    val refs: List<LeadRef>,
+    val detail: String,
+    /** 分组上下文：`IN_GROUP` / `UNGROUPED` / `CROSS_GROUP`（跨组只作背景，默认折叠）。 */
+    val scope: String = SCOPE_IN_GROUP,
+    val groupKeys: List<String> = emptyList(),
+    val createdAt: Long = 0,
+) {
+    val crossGroup: Boolean get() = scope == SCOPE_CROSS_GROUP
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("lead_id", leadId)
+        put("verify_run_id", verifyRunId)
+        put("kind", kind)
+        put("hard", hard)
+        put("reason", reason)
+        put("claimed_type", claimedType)
+        put("statement", statement)
+        put("impact", impact)
+        put("refs", JSONArray(refs.map { it.toJson() }))
+        put("detail", detail)
+        put("scope", scope)
+        put("group_keys", JSONArray(groupKeys))
+        put("created_at", createdAt)
+    }
+
+    companion object {
+        const val KIND_SPEC = "SPEC"
+        const val KIND_WEB = "WEB"
+        const val HARD = "HARD"
+        const val SOFT = "SOFT"
+
+        const val SCOPE_IN_GROUP = "IN_GROUP"
+        const val SCOPE_UNGROUPED = "UNGROUPED"
+        const val SCOPE_CROSS_GROUP = "CROSS_GROUP"
+
+        fun id(seq: Int): String = "ld_%04d".format(seq)
+    }
+}
+
 data class VerifyResult(
     val findings: List<Finding>,
     val rejections: List<Rejection>,
     val rejectedRefs: Int,
     /** ③ 还没出点的材料：不是「没问题」，是「还没看」。 */
     val skipped: List<String> = emptyList(),
+    /** 降级线索：引文对不上原文的候选。不进 findings，不计入「已核实」。 */
+    val leads: List<UnverifiedLead> = emptyList(),
 ) {
     val kept: Int get() = findings.size
     val dropped: Int get() = rejections.size
