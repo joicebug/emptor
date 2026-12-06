@@ -6,7 +6,7 @@ B 只交文件，不写代码，不参与运行时。D 在调模型前加载这�
 
 | 路径 | 内容 | 版本 |
 |---|---|---|
-| `extract.md` | 抽取提示词：View → point JSON（接口③）；§1.2 `provenance`、§1.3 带图判据、§7.0 页型必看区域 | v1.11 |
+| `extract.md` | 抽取提示词：View → point JSON（接口③）；§1.2 `provenance`、§1.3 带图判据（含打码黑块）、§7.0 页型必看区域 | v1.12 |
 | `verify.md` | 查证提示词：points + 抓取正文 → 发现候选（S9，D 内部结构）；`USER_NOTE` 不当矛盾的一方 | v1.8 |
 | `confirm_points.md` | 确认点生成提示词：findings + 画像 → 确认点候选（S12） | v1.7 |
 | `grouping.md` | 归组提示词：若干页摘要 + 已有组与六维表 → `{"groups":[{title,material_ids}],"ungrouped":[]}`（P72 第六步） | v1.2 |
