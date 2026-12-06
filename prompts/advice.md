@@ -1,6 +1,6 @@
 # 建议层提示词（只出关注点）
 
-> 版本 v2.3 · 2026-12-04 · §1 的 `scope` 依赖改成稳健写法：D 的 `Finding` 数据类**不产** `scope` 字段（跨组在 `VerifyService` 落盘前就被 `GroupScope.keepIntraGroup()` 滤掉），原写法「只看 `scope=INTRA`」在现行实现下读到的是空值。同 v2.2：按 D 的 v2.1 复核再修一处：例 2 第二问改成「保修还剩多久」，与证据「保修剩三个月」对齐（问渠道配时长证据对不上）。同 v2.1：按 D 的 5 条审查修：README 同步、条数改 33、标题不写死条数、例 2 证据补齐、只读 scope=INTRA。同 v2.0：按 P67 裁决重写，**替代被作废的 v1.0**：只出关注点（`CHECK_FIRST` / `WATCH`），不出购买推荐、不排序购买、不比价、不给砍价目标。负责人 B。**仍未接入运行时**——是否加载第 4 份提示词由 D 定；在此之前本文件只是口径。
+> 版本 v2.2 · 2026-12-04 · 按 D 的 v2.1 复核再修一处：例 2 第二问改成「保修还剩多久」，与证据「保修剩三个月」对齐（问渠道配时长证据对不上）。同 v2.1：按 D 的 5 条审查修：README 同步、条数改 33、标题不写死条数、例 2 证据补齐、只读 scope=INTRA。同 v2.0：按 P67 裁决重写，**替代被作废的 v1.0**：只出关注点（`CHECK_FIRST` / `WATCH`），不出购买推荐、不排序购买、不比价、不给砍价目标。负责人 B。**仍未接入运行时**——是否加载第 4 份提示词由 D 定；在此之前本文件只是口径。
 >
 > v1.0 的打回原因与打回清单见 `docs/plan/待决问题.md` P67；B 的复议（`team/B-提示词/P67_复议_20261129.md`）与本版不冲突——复议只争「行情事实卡」，本版不含任何行情内容。
 
@@ -17,19 +17,14 @@
   "session_id": "ses_20261130_a1",
   "product_key": "索尼 A7M3 机身",
   "points": [ … ③ 的 points，带 dim/state/value_raw/quote/box … ],
-  "findings": [ … ④ 校验通过、已按商品组过滤的发现，带 refs；scope 字段可能不存在 … ],
+  "findings": [ … ④ 校验通过的发现，带 refs 与 scope … ],
   "confirm_points": [ … ⑤ 的确认点，带 severity/risk/anchors … ]
 }
 ```
 
 **没有行情样本，也不该有**：比价不在这一层（P67——`market` 链路未设计，不得写进提示词假设）。
 
-**只读组内的发现**：跨商品横向对照由 D 的 `CrossGroupTable` 按维度拼表，**不进本层**——读它等于回到「猜同款」（P68）。两种输入形态都要接得住：
-
-- 输入里**带** `scope`（`finding.schema.json` 有这个字段，`INTRA` / `CROSS`，缺省 `INTRA`）→ 只读 `INTRA`，`CROSS` 一律跳过。
-- 输入里**不带** `scope`（现行实现的真实形态：`VerifyService` 在落盘前就用 `GroupScope.keepIntraGroup()` 把跨组滤掉了）→ 当成全部是 `INTRA`，正常处理。
-
-**不要因为字段缺失就拒读，也不要自己猜哪条是跨组的**——哪条属于哪个商品组不是本层能判断的事。
+**只看 `scope=INTRA` 的发现**：D 的 `findings` 带 `Finding.scope`（`INTRA` / `CROSS`）。`WATCH` 只读 `INTRA`；`CROSS` 是跨商品横向对照，由 D 的 `CrossGroupTable` 拼表，**不进本层**——读它等于回到「猜同款」（P68）。
 
 ## 2　输出
 
