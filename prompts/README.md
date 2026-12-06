@@ -6,17 +6,18 @@ B 只交文件，不写代码，不参与运行时。D 在调模型前加载这�
 
 | 路径 | 内容 | 版本 |
 |---|---|---|
-| `extract.md` | 抽取提示词：View → point JSON（接口③） | v1.8 |
-| `verify.md` | 查证提示词：points + 抓取正文 → 发现候选（S9，D 内部结构） | v1.7 |
-| `confirm_points.md` | 确认点生成提示词：findings + 画像 → 确认点候选（S12） | v1.6 |
-| `grouping.md` | 归组提示词：若干页摘要 → `{"groups":[{title,material_ids}],"ungrouped":[]}`（P72 第六步） | v1.1 |
+| `extract.md` | 抽取提示词：View → point JSON（接口③）；§1 第 5 条按 `provenance` 区分用户说明，§1.3 带图判据 | v1.9 |
+| `verify.md` | 查证提示词：points + 分组上下文 + 抓取正文 → 发现候选（S9，D 内部结构）；跨组不比价 | v1.8 |
+| `confirm_points.md` | 确认点生成提示词：findings + 画像 → 确认点候选（S12）；锚点必须同组 | v1.7 |
+| `grouping.md` | 归组提示词：页摘要 + 已有组与六维表 → `{"groups":[{title,material_ids}],"ungrouped":[]}`（P72 第六步） | v1.2 |
 | `rules/six-class.md` | 六维 33 条确认点判定条件（清单 #6） | v1.3 |
 | `rules/banned_words.txt` | 违禁词表（拦），38 词 + 灰名单 + 放行词 | v1.0 |
 | `rules/trade-signals.md` | 自动采集增强方案参考（清单 #8）；当前版本没有运行时消费者，现行采集及入库规则见该文件 §7 | v1.2 |
 | `rules/source-authorship.md` | 来源身份（B04）：用户说明 vs 卖家原话；含 `provenance` 字段规格（D 已交付）与 A05 的 OCR 修订口径；规则文档，不加载运行时 | v1.1 |
 | `phrasing/sendable.md` | 可发送话术：六维 × 两场景 30 组 + 服务换算 + 多商品对照 | v1.2 |
-| `tests/cases.md` | 19 组边界用例与期望输出（含服务预付、推荐位/跨商品、归组回归） | v1.3 |
+| `tests/cases.md` | 20 组边界用例与期望输出（含服务预付、推荐位/跨商品、归组回归、来源身份） | v1.4 |
 | `advice.md` | 建议层：只给关注点（`CHECK_FIRST` / `WATCH`），不做购买推荐（P67） | v2.2 · 未接入 |
+| `insight.md` | 购前须知：材料缺口 / 关键指标 / 常见坑 / 交易风险，每条带 `why` 与 `how`（无 quote、不指控、不进 findings） | v0.4 · 未接入 |
 
 ## 三条硬规矩
 
