@@ -111,18 +111,33 @@ internal fun createProductionEngine(context: Context): EngineApi {
                 val client = HttpModelClient(config)
                 val masker = OutboundMasker(root, materials)
                 val analysis = AnalysisService(root, viewBuilder, Analyzer(client, prompts, schemas), masker)
+                val groupStore = com.emptor.engine.group.GroupStore(root)
                 val verify = VerifyService(
                     materialsDir = root, viewBuilder = viewBuilder, analysis = analysis,
                     client = client, prompts = prompts,
                     verifier = Verifier(allowlist = allowlist, bannedWords = banned),
                     fetcher = HttpPageFetcher(allowlist), masker = masker,
+                    // ④ 也要知道「这单在比几个商品」：不给的话模型只看见几份材料，
+                    // 跨商品的两处报价会被当成同一个商品的矛盾（「手机」会话的真实误报）。
+                    tableOf = { id ->
+                        runCatching {
+                            com.emptor.engine.group.CrossGroupTable(
+                                materials, groupStore, analysis::loadPoints,
+                            ).build(id)
+                        }.getOrNull()
+                    },
+                    titleOf = { id -> sessions.get(id)?.title },
                 )
-                val compare = CompareService(root, client, prompts, ConfirmRules(banned))
+                val compare = CompareService(
+                    root, client, prompts, ConfirmRules(banned),
+                    // 确认点带上组号：A 的商品详情页按它分组展示；跨组锚点的点在 D 侧就被拒。
+                    groupOf = { id -> materials.material(id)?.productKey },
+                )
                 // ⑥ 归组：模型看过 ②③ 的每一页之后，按商品名/型号把页归到一组。
                 // 它挂了（超时、吐坏 JSON）由 Pipeline 退回 grouper 的纯规则。
                 val grouping = com.emptor.engine.group.AiGrouper(
                     materials = materials,
-                    groups = com.emptor.engine.group.GroupStore(root),
+                    groups = groupStore,
                     client = client,
                     prompts = prompts,
                     linesOf = { material ->
@@ -137,7 +152,7 @@ internal fun createProductionEngine(context: Context): EngineApi {
                 )
                 Pipeline(
                     viewBuilder, materials::bySession, root, analysis, verify, compare,
-                    grouper = grouping, fallbackGrouper = grouper,
+                    grouper = grouping, fallbackGrouper = grouper, grouperIsModel = true,
                 )
             }
         },

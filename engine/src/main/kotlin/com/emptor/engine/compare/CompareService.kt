@@ -32,6 +32,13 @@ class CompareService(
     /** 场景只有三种；判不出来按 `UNKNOWN`，提示词会退回个人卖家口径。 */
     private val scene: String = SCENE_UNKNOWN,
     private val attempts: Int = 2,
+    /**
+     * 材料 → 所属商品组。
+     *
+     * 模型可能写「A 比 B 便宜」却只引用 A 的材料，锚点全同组也挡不住；但**锚点跨组**
+     * 是明确错误（一条结论不能横跨两个商品），这里直接拒绝并记 rejection。
+     */
+    private val groupOf: (String) -> String? = { null },
 ) {
 
     private val findingsStore = FindingsStore(materialsDir)
@@ -58,7 +65,9 @@ class CompareService(
                 lastProblem = "第 $attempt 次：confirm_points 结构无法解析"
                 continue
             }
-            val (kept, rejections) = rules.sanitize(drafts, allowed)
+            val (sanitized, ruleRejections) = rules.sanitize(drafts, allowed)
+            val (kept, crossRejections) = keepSameGroupAnchor(sanitized)
+            val rejections = ruleRejections + crossRejections
             // 候选全被判官丢了不是格式问题，重试同样的输入也是同样结果，直接认
             return save(sessionId, kept, rejections, preserveUnmatched || rejections.isNotEmpty())
         }
@@ -95,6 +104,29 @@ class CompareService(
     fun recordAction(sessionId: String, pointId: String, status: String): ConfirmedPoint? =
         store.updateStatus(sessionId, pointId, status)
 
+    /**
+     * 一条结论的锚点必须落在同一个商品组里。
+     *
+     * 只拒绝「锚点明确属于两个不同组」的候选；完全未归类的锚点不动（那是另一条口径，
+     * 由 ④ 的 GroupScope 负责），免得一次改动把老会话全部变成「没有待确认」。
+     */
+    private fun keepSameGroupAnchor(drafts: List<DraftPoint>): Pair<List<DraftPoint>, List<Rejection>> {
+        if (drafts.isEmpty()) return drafts to emptyList()
+        val kept = ArrayList<DraftPoint>(drafts.size)
+        val rejected = ArrayList<Rejection>()
+        for (draft in drafts) {
+            val groups = draft.anchors.mapNotNull { anchor ->
+                groupOf(anchor.materialId)?.takeIf { it.isNotBlank() }
+            }.distinct()
+            if (groups.size <= 1) {
+                kept += draft
+            } else {
+                rejected += Rejection(draft.title, "CROSS_GROUP")
+            }
+        }
+        return kept to rejected
+    }
+
     private fun save(sessionId: String, kept: List<DraftPoint>, rejections: List<Rejection>, preserveUnmatched: Boolean): CompareResult {
         var seq = store.nextSeq(sessionId)
         val points = kept.map { d ->
@@ -108,6 +140,8 @@ class CompareService(
                 suggestion = d.suggestion.trim(),
                 status = ConfirmPointsStore.STATUS_PENDING,
                 anchors = d.anchors,
+                // 这条点属于哪个商品：A 的「商品详情页」按它分组展示；跨组点在前面已经被拒。
+                groupKey = d.anchors.firstNotNullOfOrNull { groupOf(it.materialId) },
             )
         }
         store.save(sessionId, points, preserveUnmatched = preserveUnmatched)

@@ -37,7 +37,30 @@ class VerifyService(
     /** 出站遮盖：给了就先遮 View 再拼 payload，并在发请求前做 L3 扫描（A 的 P0）。 */
     private val masker: com.emptor.engine.privacy.OutboundMasker? = null,
     private val attempts: Int = 2,
+    /**
+     * ④ 的上下文：这单在比几个商品、各自已知什么。
+     *
+     * 不给也能跑（单测与老调用），只是模型看不到分组——那种情况下跨商品误报挡不住。
+     */
+    private val tableOf: (String) -> com.emptor.engine.api.GroupTable? = { null },
+    private val titleOf: (String) -> String? = { null },
 ) {
+
+    /**
+     * 给 ④ 的提示词补一段「本次范围」。
+     *
+     * 只在一个会话真的分出了两个以上商品时才拼；单商品时返回空串，提示词与之前完全一致。
+     */
+    private fun scopeNote(table: com.emptor.engine.api.GroupTable?): String {
+        if (table == null || table.titles.size < 2) return ""
+        val names = table.titles.mapIndexed { index, title ->
+            "${table.groupKeys.getOrNull(index) ?: "?"}「$title」"
+        }
+        return "\n\n【本次范围】这个会话里有 ${table.titles.size} 个商品：" +
+            names.joinToString("、") +
+            "。同一组的材料之间才做核对；不同组的材料不是同一个商品，不要互相比较价格、保修、运费，" +
+            "也不要把两组的条件拼成一条结论。groups 里每份材料的 product_key 就是它所属的组。"
+    }
 
     /**
      * 跑一轮查证。
@@ -73,8 +96,9 @@ class VerifyService(
             return VerifyResult(emptyList(), emptyList(), 0, skipped)
         }
 
-        val payload = VerifyPayload.build(sessionId, groups, sources).toString()
-        val prompt = prompts.verify()
+        val table = tableOf(sessionId)
+        val payload = VerifyPayload.build(sessionId, groups, sources, titleOf(sessionId), table).toString()
+        val prompt = prompts.verify() + scopeNote(table)
         masker?.assertClean(payload)
 
         var lastError: Exception? = null

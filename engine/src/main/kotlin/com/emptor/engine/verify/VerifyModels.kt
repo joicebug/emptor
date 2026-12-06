@@ -189,8 +189,31 @@ object VerifyPayload {
         sessionId: String,
         groups: List<Pair<com.emptor.engine.store.Material, PointsDoc?>>,
         sources: List<WebSource>,
+        sessionTitle: String? = null,
+        table: com.emptor.engine.api.GroupTable? = null,
     ): JSONObject = JSONObject().apply {
         put("session_id", sessionId)
+        // ④ 的模型原先只知道「几份材料」，不知道「这单在比几个商品」——「手机」会话因此
+        // 把 iPhone 5771 和 iPad 3999 当成同一商品的两处报价，让用户「先别付款」。
+        // 加上会话名与分组表，跨商品误报在源头上就少了一类。
+        if (!sessionTitle.isNullOrBlank()) put("session_title", sessionTitle)
+        if (table != null && table.titles.isNotEmpty()) {
+            put("session_groups", JSONArray(table.groupKeys.mapIndexed { index, key ->
+                JSONObject().apply {
+                    put("group_key", key)
+                    put("title", table.titles.getOrNull(index) ?: "")
+                    // 只给已确认的格子：未分析和没写都不进这里，免得模型把「没写」当事实。
+                    put("known", JSONObject().apply {
+                        for (row in table.rows) {
+                            val cell = row.cells.getOrNull(index) ?: continue
+                            if (cell.status == com.emptor.engine.api.CellStatus.PRESENT) {
+                                cell.value?.let { put(row.dim, it) }
+                            }
+                        }
+                    })
+                }
+            }))
+        }
         put("groups", JSONArray(groups.map { (material, points) ->
             JSONObject().apply {
                 put("material_id", material.materialId)

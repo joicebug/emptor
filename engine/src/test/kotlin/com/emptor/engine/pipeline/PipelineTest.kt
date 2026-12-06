@@ -79,7 +79,9 @@ class PipelineTest {
         analysis: AnalysisService? = null,
         verify: VerifyService? = null,
         materialsOf: (String) -> List<com.emptor.engine.store.Material> = { sid -> store.bySession(sid) },
-        grouper: com.emptor.engine.group.ProductGrouper? = null,
+        grouper: com.emptor.engine.group.MaterialGrouper? = null,
+        fallback: com.emptor.engine.group.MaterialGrouper? = null,
+        grouperIsModel: Boolean = false,
         builder: ViewBuilder = viewBuilder,
     ) = Pipeline(
         viewBuilder = builder,
@@ -88,10 +90,45 @@ class PipelineTest {
         analysis = analysis,
         verify = verify,
         grouper = grouper,
+        fallbackGrouper = fallback,
+        grouperIsModel = grouperIsModel,
     )
 
     private fun stageText(sessionId: String = "ses_test", text: String = "卖家说包邮。\n保修两年。"): String =
         store.stageText(sessionId, "com.emptor.app", text, "USER_PASTE").materialId
+
+    @Test
+    fun `AI 归组失败退规则：报告标 RULE_FALLBACK，但这一轮不算失败`() = runBlocking {
+        store.stageText("ses_f", "com.emptor.app", "联想 R7000 商品页\n价格 6999", "USER_PASTE")
+        val groups = com.emptor.engine.group.GroupStore(root)
+        val rule = com.emptor.engine.group.ProductGrouper(store, groups)
+        val broken = object : com.emptor.engine.group.MaterialGrouper {
+            override suspend fun reassign(sessionId: String): com.emptor.engine.group.GroupAssignment =
+                throw IllegalStateException("模型吐了坏 JSON")
+        }
+
+        val report = pipeline(grouper = broken, fallback = rule, grouperIsModel = true)
+            .run("ses_f", "job_f")
+
+        // 降级不等于失败：材料都处理完了，用户还能看到商品分组（规则猜的）。
+        // 但报告必须说清「这轮的分组不是模型判的」，否则跨商品误报会被当成模型结论。
+        assertTrue(report.failures.toString(), report.ok)
+        assertEquals(Pipeline.GROUPING_RULE_FALLBACK, report.groupingSource)
+    }
+
+    @Test
+    fun `模型归组成功时报告标 AI`() = runBlocking {
+        store.stageText("ses_ai", "com.emptor.app", "联想 R7000 商品页\n价格 6999", "USER_PASTE")
+        val groups = com.emptor.engine.group.GroupStore(root)
+        val ok = object : com.emptor.engine.group.MaterialGrouper {
+            override suspend fun reassign(sessionId: String): com.emptor.engine.group.GroupAssignment =
+                com.emptor.engine.group.GroupAssignment(emptyList(), emptyMap(), 0, 0)
+        }
+
+        val report = pipeline(grouper = ok, grouperIsModel = true).run("ses_ai", "job_ai")
+
+        assertEquals(Pipeline.GROUPING_AI, report.groupingSource)
+    }
 
     @Test
     fun `没配模型时只建 View，job 仍算成功`() = runBlocking {

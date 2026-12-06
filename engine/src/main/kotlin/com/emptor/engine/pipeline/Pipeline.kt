@@ -22,6 +22,13 @@ import java.io.File
 data class PipelineReport(
     val jobId: String,
     val sessionId: String,
+    /**
+     * 这一轮的分组是怎么来的：AI / RULE_FALLBACK / RULE_ONLY / NONE。
+     *
+     * 「规则兜底」是可用的降级，但它不是模型判的——跨商品的结论可能因此不准。
+     * 让用户看见这一行，比把降级藏进 failures 或装成模型分组都诚实。
+     */
+    val groupingSource: String = Pipeline.GROUPING_NONE,
     val viewed: Int = 0,
     val analyzed: Int = 0,
     val findings: Int = 0,
@@ -39,6 +46,7 @@ data class PipelineReport(
     fun toJson(): JSONObject = JSONObject().apply {
         put("job_id", jobId)
         put("session_id", sessionId)
+        put("grouping_source", groupingSource)
         put("viewed", viewed)
         put("analyzed", analyzed)
         put("findings", findings)
@@ -75,7 +83,21 @@ class Pipeline(
     private val grouper: MaterialGrouper? = null,
     /** 主路径失败时的退路：AI 归组挂了退回纯规则，别让整场会话没有组。 */
     private val fallbackGrouper: MaterialGrouper? = null,
+    /**
+     * [grouper] 是不是模型归组。
+     *
+     * 只有模型归组才值得叫「AI 分组」；规则版分组器走同一个入口，但它只是按标题/型号猜的，
+     * 报告里必须分开说，否则用户会把「猜的」当成「看过每一页之后判的」。
+     */
+    private val grouperIsModel: Boolean = false,
 ) {
+
+    companion object {
+        const val GROUPING_AI = "AI"
+        const val GROUPING_RULE_FALLBACK = "RULE_FALLBACK"
+        const val GROUPING_RULE_ONLY = "RULE_ONLY"
+        const val GROUPING_NONE = "NONE"
+    }
 
     suspend fun run(sessionId: String, jobId: String, materialIds: List<String>? = null): PipelineReport {
         val failures = ArrayList<String>()
@@ -132,12 +154,35 @@ class Pipeline(
             }
         }
 
-        // ④ 之前先做一次**过渡分组**：只用纯规则（不调模型、本地算）把还没归属的材料补上，
-// 好让 ④ 的跨组硬过滤有 `product_key` 可用——首次运行全是未归类时它拦不住任何跨商品比较。
-// 它不决定最终分组，⑥ 的 AI 分组会整轮覆盖。
-        val warm = fallbackGrouper
-        if (grouper != null && warm != null) {
-            runCatching { warm.reassign(sessionId) }
+        // ⑥ 归组（2026-12-06 前移到 ④ 之前）。
+        // ④ 靠 product_key 判「这两份材料是不是同一个商品」，原先用的是规则过渡分组猜的归属；
+        // 猜错了，iPhone 5771 与 iPad 3999 就会被当成同一商品的两处报价（「手机」会话的真实误报）。
+        // 归组失败退规则，但「这轮是猜的」必须让用户看见（groupingSource），不能装成模型分组。
+        var groupingSource = GROUPING_NONE
+        val primary = grouper
+        if (primary != null) {
+            try {
+                primary.reassign(sessionId)
+                groupingSource = if (grouperIsModel) GROUPING_AI else GROUPING_RULE_ONLY
+            } catch (e: Exception) {
+                if (fallbackGrouper != null) {
+                    try {
+                        fallbackGrouper.reassign(sessionId)
+                        groupingSource = GROUPING_RULE_FALLBACK
+                    } catch (inner: Exception) {
+                        failures += "group: ${e.message}; group-fallback: ${inner.message}"
+                    }
+                } else {
+                    failures += "group: ${e.message}"
+                }
+            }
+        } else if (fallbackGrouper != null) {
+            try {
+                fallbackGrouper.reassign(sessionId)
+                groupingSource = GROUPING_RULE_ONLY
+            } catch (e: Exception) {
+                failures += "group: ${e.message}"
+            }
         }
 
         // ④ 查证（可选）
@@ -183,33 +228,11 @@ class Pipeline(
             compare.resolveEmptyRound(sessionId)
         }
 
-        // ⑥ 归组（可选；2026-12-03 起挪到 ②③④⑤ 之后）。
-        // 主路径挂了先记 failure，再退回纯规则——分组失败不该让用户看到「没有商品」。
-        val primary = grouper
-        if (primary != null) {
-            try {
-                primary.reassign(sessionId)
-            } catch (e: Exception) {
-                failures += "group: ${e.message}"
-                if (fallbackGrouper != null) {
-                    try {
-                        fallbackGrouper.reassign(sessionId)
-                    } catch (inner: Exception) {
-                        failures += "group-fallback: ${inner.message}"
-                    }
-                }
-            }
-        } else if (fallbackGrouper != null) {
-            try {
-                fallbackGrouper.reassign(sessionId)
-            } catch (e: Exception) {
-                failures += "group: ${e.message}"
-            }
-        }
-
+        // ⑥ 归组已前移到 ④ 之前（见上方），这里不再跑第二遍：同一轮里分组只应发生一次。
         val report = PipelineReport(
             jobId = jobId,
             sessionId = sessionId,
+            groupingSource = groupingSource,
             viewed = viewed,
             analyzed = analyzed,
             findings = findings,
@@ -231,6 +254,7 @@ class Pipeline(
         return PipelineReport(
             jobId = root.optString("job_id", jobId),
             sessionId = root.optString("session_id", sessionId),
+            groupingSource = root.optString("grouping_source", GROUPING_NONE).ifBlank { GROUPING_NONE },
             viewed = root.optInt("viewed"),
             analyzed = root.optInt("analyzed"),
             findings = root.optInt("findings"),

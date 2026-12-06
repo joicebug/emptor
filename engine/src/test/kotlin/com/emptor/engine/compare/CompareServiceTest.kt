@@ -26,12 +26,16 @@ class CompareServiceTest {
 
     private val session = "ses_20261111_a1"
 
-    private fun service(respond: (String, String) -> String = { _, _ -> TWO_POINTS }): CompareService =
+    private fun service(
+        respond: (String, String) -> String = { _, _ -> TWO_POINTS },
+        groupOf: (String) -> String? = { null },
+    ): CompareService =
         CompareService(
             materialsDir = tmp.root,
             client = FakeModelClient(respond),
             prompts = prompts,
             rules = ConfirmRules(bannedWords = listOf("卖假货", "诈骗")),
+            groupOf = groupOf,
         )
 
     private fun seedFindings(active: Boolean = true) {
@@ -89,7 +93,7 @@ class CompareServiceTest {
     @Test
     fun `模型编造锚点整条丢掉并计数`() = runBlocking {
         seedFindings()
-        val result = service { _, _ -> ONE_FAKE_POINT }.compare(session)
+        val result = service(respond = { _, _ -> ONE_FAKE_POINT }).compare(session)
         assertTrue(result.points.isEmpty())
         assertEquals(1, result.rejections.size)
         assertTrue(result.rejections[0].reason.contains("锚点不在已验证出处里"))
@@ -99,7 +103,7 @@ class CompareServiceTest {
     fun `模型两次给不出 JSON 就报 E_SCHEMA_INVALID`() {
         seedFindings()
         val failure = assertThrows(EngineFailure::class.java) {
-            runBlocking { service { _, _ -> "抱歉，我无法完成" }.compare(session) }
+            runBlocking { service(respond = { _, _ -> "抱歉，我无法完成" }).compare(session) }
         }
         assertEquals(ErrorCode.SCHEMA_INVALID, failure.code)
         assertTrue(failure.message!!.contains("已试 2 次"))
@@ -131,6 +135,32 @@ class CompareServiceTest {
         val kept = second.points.single { it.pointId == "cp_0001" }
         assertEquals("CONFIRMED", kept.status)
         assertEquals(1, second.points.count { it.status == "PENDING" })
+    }
+
+    @Test
+    fun `锚点跨两个商品组的确认点被拒，同组的那条带上组号`() = runBlocking {
+        seedFindings()
+        val result = service(groupOf = { id -> if (id == "mt_0001") "g_phone_a" else "g_pad" })
+            .compare(session)
+
+        // 「包邮 vs 运费到付」引用的是两台机器的材料——一条结论不能横跨两个商品，
+        // 这正是「手机」会话里误报的形态，必须被拒而不是发给用户。
+        assertEquals(1, result.points.size)
+        assertTrue(result.points[0].title.contains("发货"))
+        assertEquals("g_phone_a", result.points[0].groupKey)
+        assertTrue(result.rejections.any { it.reason == "CROSS_GROUP" })
+    }
+
+    @Test
+    fun `全部未归类时一条都不拒`() = runBlocking {
+        seedFindings()
+        val result = service().compare(session)
+
+        // 未归类是「还没分组」，不是「两个不同商品」。一次改动不能把老会话全部变成
+        // 「没有待确认」——那比跨组误报更难发现。
+        assertEquals(2, result.points.size)
+        assertTrue(result.rejections.none { it.reason == "CROSS_GROUP" })
+        assertNull(result.points[0].groupKey)
     }
 
     @Test
