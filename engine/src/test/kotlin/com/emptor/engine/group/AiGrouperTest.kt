@@ -10,6 +10,7 @@ import com.emptor.engine.store.SOURCE_AUTO
 import com.emptor.engine.store.SOURCE_MANUAL
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -72,6 +73,75 @@ class AiGrouperTest {
     }
 
     private fun group(): AiGrouper = requireNotNull(grouper) { "先调用 setUpGrouper" }
+
+    /** 2026-12-06：带「已有分组 / 会话名 / points」上下文的装配。 */
+    private fun setUpGrouperWithContext(
+        reply: String,
+        pointsDoc: com.emptor.engine.analyze.PointsDoc?,
+        title: String?,
+    ) {
+        val fake = FakeClient(reply)
+        client = fake
+        grouper = AiGrouper(
+            materials = store,
+            groups = GroupStore(dir),
+            client = fake,
+            prompts = PromptRepository(NoPrompt()),
+            linesOf = { material -> listOfNotNull(store.titleOf(material)) },
+            loadPoints = { material -> pointsDoc?.takeIf { it.materialId == material.materialId } },
+            sessionTitle = { title },
+        )
+    }
+
+    @Test
+    fun payloadCarriesExistingGroupsTableAndPointsWhenTableHasValue() = runBlocking {
+        setUpStore()
+        val a1 = stage("iPhone 17 256GB")
+        store.setProductGroups(session, mapOf(a1 to "g_0001"), SOURCE_AUTO)
+        GroupStore(dir).save(session, listOf(GroupRecord("g_0001", "iPhone 17 256GB")))
+        val doc = com.emptor.engine.analyze.PointsDoc(
+            materialId = a1,
+            pageKind = "PRODUCT",
+            points = listOf(com.emptor.engine.analyze.Point("MONEY", "VALUE", "5771", "5771", null)),
+            unreadable = emptyList(),
+        )
+        setUpGrouperWithContext(
+            reply = """{"groups":[{"title":"iPhone 17 256GB","material_ids":["$a1"]}],"ungrouped":[]}""",
+            pointsDoc = doc,
+            title = "手机",
+        )
+
+        runCatching { group().reassign(session) }
+
+        val payload = requireNotNull(client).seenPayload.orEmpty()
+        // 会话名、已有组、组内页、六维值、抽到的点，五样都要送到模型面前
+        assertTrue(payload.contains("session_title"))
+        assertTrue(payload.contains("手机"))
+        assertTrue(payload.contains("existing_groups"))
+        assertTrue(payload.contains("g_0001"))
+        assertTrue(payload.contains("5771"))
+        assertTrue(payload.contains("\"points\""))
+    }
+
+    @Test
+    fun allEmptyTableIsNotSent() = runBlocking {
+        setUpStore()
+        val a1 = stage("iPhone 17 256GB")
+        store.setProductGroups(session, mapOf(a1 to "g_0001"), SOURCE_AUTO)
+        GroupStore(dir).save(session, listOf(GroupRecord("g_0001", "iPhone 17 256GB")))
+        // 没有任何 points：六维表全 UNANALYZED，发过去只是噪声
+        setUpGrouperWithContext(
+            reply = """{"groups":[{"title":"iPhone 17 256GB","material_ids":["$a1"]}],"ungrouped":[]}""",
+            pointsDoc = null,
+            title = null,
+        )
+
+        runCatching { group().reassign(session) }
+
+        val payload = requireNotNull(client).seenPayload.orEmpty()
+        assertFalse(payload.contains("existing_groups"))
+        assertFalse(payload.contains("session_title"))
+    }
 
     private fun stage(title: String, page: Int = 1): String =
         store.stageText(session, "com.taobao.taobao", "$title\n第 $page 页参数", "USER_CAPTURE").materialId
