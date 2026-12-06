@@ -33,7 +33,9 @@ class IntegrationRecoveryTest {
         }
         val status = ok(api.getAnalysisStatus(id))
         assertEquals(AnalysisPhase.MODEL_REQUIRED, status.phase)
-        assertEquals(1, status.pendingCount)
+        // 语义已拆：pendingCount 是「待确认的确认点数」，needsAnalysisCount 才是「还没分析的材料数」
+        assertEquals(0, status.pendingCount)
+        assertEquals(1, status.needsAnalysisCount)
         assertEquals("STAGING", ok(api.getMaterials(id)).single().state)
         assertEquals(1, ok(api.getJobStatus(job)).skipped.size)
         assertEquals(job, ok(api.listJobs(id)).single().jobId)
