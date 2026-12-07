@@ -8,6 +8,7 @@ C 把用户选定或授权采集的商品页面、沟通原文和付款材料交
 
 - 目录为 `materials/<session_id>/`。C 用独立的 `cap_…` 文件名暂存，D 入库时分配 `material_id`。
 - 元数据文件后缀为 `.bundle.json`，在原始文件写完后发布。`raw_path` 和 `screenshot_path` 相对私有根。
+- 新写入的包使用 CaptureBundle 1.2 并携带 `provenance`。读屏和截图为 `OBSERVED`，系统分享和标明为复制原文的文字为 `SHARED`，“我的说明”为 `USER_NOTE`。采集试用版的文字入口可选来源，默认“我的说明”。
 - `writeImage` 在有 URI 读取授权时复制图片原字节，`writeText` 写 UTF-8 原文。`writeTree` 写节点树，可附上与节点坐标对应的 PNG。
 - 节点保留 `cls`、`vid`、`text`、`desc`、`box`、`click`、`children`。`box` 是相对原始画面的百分比坐标。最多保留 5000 个节点（含根），深度 0 至 60。Android 读取时，根计一次预算，无论是否可读，子节点查询也各计一次。超限时树和元数据都写 `truncated: true`，调用端可提示 `E_TRUNCATED`。
 - 逐文件限制 20 MiB。超限报 `E_TOO_LARGE`。缺少有效的 D 会话 ID 时，写盘前报 `E_SESSION_MISSING`。
@@ -40,7 +41,7 @@ C 把用户选定或授权采集的商品页面、沟通原文和付款材料交
 
 ## 协作边界
 
-- A 的选图、分享和粘贴走 `submitMaterials`，由 D 自行落盘。C 和 D 使用同一目录、命名和八个必填字段，依赖方向见[待决问题 P11](../docs/plan/待决问题.md)。
+- A 的选图、分享和粘贴走 `submitMaterials`，由 D 自行落盘。C 和 D 使用同一目录、命名和 CaptureBundle 契约，依赖方向见[待决问题 P11](../docs/plan/待决问题.md)。
 - C 交付原始材料。字段解析、页面类型判定、入库去重和材料指纹由 D 负责。试用版的相邻帧指纹只用于减少本机重复写盘，独立于接口①的 `sha256`。
 - 读屏由系统权限和用户的采集开关控制，采集时显示通知，离开目标或锁屏时自动采集停止。C 禁止开机自启、后台保活和无提示采集。试用版已接 MediaStore 监听，程序自动截屏仍按 P8 排期。
 
@@ -76,7 +77,7 @@ try {
 }
 ```
 
-停止、切换会话、取消或被新请求替代后，旧请求不能写盘；同一请求最多发布一份。单次请求不会替换持续读屏的 `ReadWindow`。生成的材料为 `IMAGE / USER_CAPTURE`，PNG 字节直接写盘、`masked: 0`，仍采用兼容契约 v1.1 的 CaptureBundle v1.0 形状，没有新增 `page_title` 或商品字段。所有 `writeTree` 默认是 `USER_CAPTURE`；自动读屏必须显式传 `AUTO_OBSERVE`。
+停止、切换会话、取消或被新请求替代后，旧请求不能写盘；同一请求最多发布一份。单次请求不会替换持续读屏的 `ReadWindow`。生成的材料为 `IMAGE / USER_CAPTURE / OBSERVED`，PNG 字节直接写盘，`masked: 0`。所有 `writeTree` 默认是 `USER_CAPTURE`；自动读屏必须显式传 `AUTO_OBSERVE`。
 
 商品定向入库使用引擎私有根下的 `product-capture` 暂存目录。A 把同一个会话、商品组和 C 交付的包名传给 D 的 `saveProductCapture`。D 一次写入材料和手动归属。同组重复返回已有材料，已在其他组或未归类的重复材料保留原归属。
 

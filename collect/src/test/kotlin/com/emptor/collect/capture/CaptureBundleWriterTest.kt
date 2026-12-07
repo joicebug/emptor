@@ -25,26 +25,40 @@ class CaptureBundleWriterTest {
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jqicAAAAASUVORK5CYII=",
     )
 
-    @Test fun textKeepsOriginalUtf8AndOnlyTheEightRequiredMetadataFields() {
+    @Test fun textKeepsOriginalUtf8AndRequiredVersion12Metadata() {
         val text = "  二手相机\n4500 元 📷\n"
         val bundle = writer.writeText(source, text)
         val meta = metadata(bundle)
 
         assertEquals(
-            setOf("schema_version", "session_id", "source_app", "captured_at", "source_kind", "trigger", "raw_path", "masked"),
+            setOf(
+                "schema_version", "session_id", "source_app", "captured_at", "source_kind",
+                "trigger", "provenance", "raw_path", "masked",
+            ),
             meta.keySet(),
         )
-        assertEquals("1.0", meta.getString("schema_version"))
+        assertEquals("1.2", meta.getString("schema_version"))
         assertEquals(source.sessionId, meta.getString("session_id"))
         assertEquals(source.sourceApp, meta.getString("source_app"))
         assertEquals(source.capturedAt, meta.getLong("captured_at"))
         assertEquals("TEXT", meta.getString("source_kind"))
         assertEquals("USER_PASTE", meta.getString("trigger"))
+        assertEquals("USER_NOTE", meta.getString("provenance"))
         assertEquals(0, meta.getInt("masked"))
         val raw = payload(meta, "raw_path")
         assertEquals(bundle.file.parentFile, raw.parentFile)
         assertEquals("txt", raw.extension)
         assertEquals(text, raw.readText())
+    }
+
+    @Test fun copiedAndSharedOriginalTextKeepTheirProvenance() {
+        val copied = writer.writeText(source, "对方原文", provenance = Provenance.SHARED)
+        val shared = writer.writeText(source, "对方原文", Trigger.USER_SHARE)
+
+        assertEquals("USER_PASTE", metadata(copied).getString("trigger"))
+        assertEquals("SHARED", metadata(copied).getString("provenance"))
+        assertEquals("USER_SHARE", metadata(shared).getString("trigger"))
+        assertEquals("SHARED", metadata(shared).getString("provenance"))
     }
 
     @Test fun imageKeepsTheSourceBytesAndDoesNotReuseAnExistingPath() {
@@ -54,12 +68,15 @@ class CaptureBundleWriterTest {
         val meta = metadata(share)
 
         assertEquals("USER_SHARE", meta.getString("trigger"))
+        assertEquals("SHARED", meta.getString("provenance"))
         assertEquals("IMAGE", meta.getString("source_kind"))
         assertFalse(meta.has("screenshot_path"))
         assertArrayEquals(png, payload(meta, "raw_path").readBytes())
         assertFalse(share.file == capture.file)
         assertEquals("USER_CAPTURE", metadata(capture).getString("trigger"))
+        assertEquals("OBSERVED", metadata(capture).getString("provenance"))
         assertEquals("AUTO_CAPTURE", metadata(automatic).getString("trigger"))
+        assertEquals("OBSERVED", metadata(automatic).getString("provenance"))
     }
 
     @Test fun tenNodeTreeUsesOnlyTheAllowedFieldsAndCanCarryTheMatchingPng() {
@@ -98,7 +115,9 @@ class CaptureBundleWriterTest {
         val manual = writer.writeTree(source, CaptureTree(node))
         val automatic = writer.writeTree(source, CaptureTree(node), Trigger.AUTO_OBSERVE)
         assertEquals("USER_CAPTURE", metadata(manual).getString("trigger"))
+        assertEquals("OBSERVED", metadata(manual).getString("provenance"))
         assertEquals("AUTO_OBSERVE", metadata(automatic).getString("trigger"))
+        assertEquals("OBSERVED", metadata(automatic).getString("provenance"))
         val before = manual.file.parentFile!!.listFiles()!!.size
         for (trigger in listOf(Trigger.USER_SHARE, Trigger.USER_PASTE, Trigger.AUTO_CAPTURE)) {
             assertThrows(IllegalArgumentException::class.java) { writer.writeTree(source, CaptureTree(node), trigger) }

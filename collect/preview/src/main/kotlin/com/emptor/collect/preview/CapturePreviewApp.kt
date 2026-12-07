@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import com.emptor.collect.capture.CaptureBundle
 import com.emptor.collect.capture.CaptureException
 import com.emptor.collect.capture.CaptureSource
+import com.emptor.collect.capture.Provenance
 import com.emptor.collect.capture.SystemScreenshotObserver
 import com.emptor.collect.capture.Trigger
 import com.emptor.collect.service.AutoCaptureOptions
@@ -237,11 +238,16 @@ class CapturePreviewApp : Application(), CaptureServiceHost {
         }
     }
 
-    internal fun addText(text: String, trigger: Trigger = Trigger.USER_PASTE, onSaved: () -> Unit = {}) {
+    internal fun addText(
+        text: String,
+        provenance: Provenance,
+        trigger: Trigger = Trigger.USER_PASTE,
+        onSaved: () -> Unit = {},
+    ) {
         val active = current ?: return show("请先新建会话，再添加材料")
         if (text.isBlank()) return show("请输入要保存的文本")
         val source = CaptureSource(active.id, packageName)
-        persist(active, afterSave = onSaved) { store.writer.writeText(source, text, trigger) }
+        persist(active, afterSave = onSaved) { store.writer.writeText(source, text, trigger, provenance) }
     }
 
     internal fun addImage(
