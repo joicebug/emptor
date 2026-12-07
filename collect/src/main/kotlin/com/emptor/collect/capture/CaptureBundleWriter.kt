@@ -17,6 +17,8 @@ enum class SourceKind { IMAGE, TEXT, A11Y_TREE }
 
 enum class Trigger { USER_SHARE, USER_CAPTURE, USER_PASTE, AUTO_OBSERVE, AUTO_CAPTURE }
 
+enum class Provenance { USER_NOTE, OBSERVED, SHARED }
+
 data class CaptureSource(
     val sessionId: String?,
     val sourceApp: String,
@@ -72,9 +74,15 @@ class CaptureBundleWriter(private val privateRoot: File) {
         }
     }
 
-    fun writeText(source: CaptureSource, text: String, trigger: Trigger = Trigger.USER_PASTE): CaptureBundle {
+    fun writeText(
+        source: CaptureSource,
+        text: String,
+        trigger: Trigger = Trigger.USER_PASTE,
+        provenance: Provenance = if (trigger == Trigger.USER_SHARE) Provenance.SHARED else Provenance.USER_NOTE,
+    ): CaptureBundle {
         require(trigger == Trigger.USER_PASTE || trigger == Trigger.USER_SHARE)
-        return writeBundle(source, SourceKind.TEXT, trigger, "txt") { raw ->
+        require(trigger != Trigger.USER_SHARE || provenance == Provenance.SHARED)
+        return writeBundle(source, SourceKind.TEXT, trigger, provenance, "txt") { raw ->
             writeUtf8(raw, text)
             false
         }
@@ -111,7 +119,8 @@ class CaptureBundleWriter(private val privateRoot: File) {
             "image/heif" -> "heif"
             else -> throw CaptureException("E_INVALID_ACTION", "不支持的图片类型")
         }
-        return writeBundle(source, SourceKind.IMAGE, trigger, extension) { raw ->
+        val provenance = if (trigger == Trigger.USER_SHARE) Provenance.SHARED else Provenance.OBSERVED
+        return writeBundle(source, SourceKind.IMAGE, trigger, provenance, extension) { raw ->
             copyRaw(raw, openImage)
             false
         }
@@ -131,7 +140,7 @@ class CaptureBundleWriter(private val privateRoot: File) {
         openScreenshot: (() -> InputStream)? = null,
     ): CaptureBundle {
         require(trigger == Trigger.USER_CAPTURE || trigger == Trigger.AUTO_OBSERVE)
-        return writeBundle(source, SourceKind.A11Y_TREE, trigger, "json", openScreenshot) { raw ->
+        return writeBundle(source, SourceKind.A11Y_TREE, trigger, Provenance.OBSERVED, "json", openScreenshot) { raw ->
             val tree = CaptureTreeJson().serialize(observed.root)
             if (observed.truncated) tree.put("truncated", true)
             writeUtf8(raw, tree.toString())
@@ -143,6 +152,7 @@ class CaptureBundleWriter(private val privateRoot: File) {
         source: CaptureSource,
         kind: SourceKind,
         trigger: Trigger,
+        provenance: Provenance,
         extension: String,
         openScreenshot: (() -> InputStream)? = null,
         writeRaw: (File) -> Boolean,
@@ -163,12 +173,13 @@ class CaptureBundleWriter(private val privateRoot: File) {
         try {
             val truncated = writeRaw(raw)
             val metadata = JSONObject()
-                .put("schema_version", "1.0")
+                .put("schema_version", "1.2")
                 .put("session_id", sessionId)
                 .put("source_app", source.sourceApp)
                 .put("captured_at", source.capturedAt)
                 .put("source_kind", kind.name)
                 .put("trigger", trigger.name)
+                .put("provenance", provenance.name)
                 .put("raw_path", "$relativeDir/" + raw.name)
                 .put("masked", 0)
             if (screenshot != null) {

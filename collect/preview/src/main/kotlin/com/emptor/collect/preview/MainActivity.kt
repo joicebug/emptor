@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import com.emptor.collect.capture.Provenance
 import com.emptor.collect.capture.SystemScreenshotObserver
 import com.emptor.collect.capture.Trigger
 
@@ -148,7 +149,7 @@ class MainActivity : ComponentActivity() {
         val material = sharedMaterial ?: return
         val onSaved: () -> Unit = { if (sharedMaterial === material) clearShare() }
         when (material) {
-            is SharedMaterial.Text -> preview.addText(material.value, Trigger.USER_SHARE, onSaved)
+            is SharedMaterial.Text -> preview.addText(material.value, Provenance.SHARED, Trigger.USER_SHARE, onSaved)
             is SharedMaterial.Image -> preview.addImage(material.uri, Trigger.USER_SHARE, material.mimeType, onSaved)
         }
     }

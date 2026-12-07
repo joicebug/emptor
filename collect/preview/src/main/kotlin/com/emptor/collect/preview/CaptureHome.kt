@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.emptor.collect.capture.Provenance
 import com.emptor.collect.capture.SourceKind
 import com.emptor.collect.service.AutoCaptureOptions
 import com.emptor.collect.service.WECHAT
@@ -274,9 +275,9 @@ internal fun CaptureHome(
                 newSession = false
                 preview.newSession(target)
             }
-            addText -> TextDialog(onClose = { addText = false }) { text ->
+            addText -> TextDialog(onClose = { addText = false }) { text, provenance ->
                 addText = false
-                preview.addText(text)
+                preview.addText(text, provenance)
             }
         }
     }
@@ -368,19 +369,36 @@ private fun NewSessionDialog(replace: Boolean, hostPackage: String, onClose: () 
 }
 
 @Composable
-private fun TextDialog(onClose: () -> Unit, onSubmit: (String) -> Unit) {
-    var text by remember { mutableStateOf("") }
+private fun TextDialog(onClose: () -> Unit, onSubmit: (String, Provenance) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    var provenance by rememberSaveable { mutableStateOf(Provenance.USER_NOTE) }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("添加文本") },
         text = {
-            OutlinedTextField(
-                value = text, onValueChange = { text = it },
-                minLines = 3, maxLines = 8, label = { Text("粘贴或输入原文") },
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = provenance == Provenance.USER_NOTE,
+                        onClick = { provenance = Provenance.USER_NOTE },
+                        label = { Text("我的说明") },
+                    )
+                    FilterChip(
+                        selected = provenance == Provenance.SHARED,
+                        onClick = { provenance = Provenance.SHARED },
+                        label = { Text("复制的原文") },
+                    )
+                }
+                OutlinedTextField(
+                    value = text, onValueChange = { text = it },
+                    minLines = 3, maxLines = 8, label = { Text("粘贴或输入文字") },
+                )
+            }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("取消") } },
-        confirmButton = { Button(enabled = text.isNotBlank(), onClick = { onSubmit(text) }) { Text("保存文本") } },
+        confirmButton = {
+            Button(enabled = text.isNotBlank(), onClick = { onSubmit(text, provenance) }) { Text("保存文本") }
+        },
     )
 }
 
