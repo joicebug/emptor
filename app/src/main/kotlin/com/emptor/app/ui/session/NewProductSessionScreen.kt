@@ -60,7 +60,7 @@ internal fun NewProductSessionScreen(
             enabled = !changing,
         )
         EditAction(
-            if (changing) "正在创建…" else "创建交易",
+            if (changing) "正在创建…" else "创建并添加材料",
             onClick = {
                 submitted = true
                 onCreate(title.trim())

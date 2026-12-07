@@ -23,7 +23,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val directoryTimeFormat = DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.ROOT)
-private val preciseTimeFormat = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT)
 private fun localTime(millis: Long) = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
 internal fun directoryTime(millis: Long) = directoryTimeFormat.format(localTime(millis))
 private fun dayTitle(day: LocalDate, today: LocalDate): String = when (day) {
@@ -40,11 +39,11 @@ internal fun sessionDirectoryStatus(session: SessionInfo, processing: Boolean): 
 
 /** Disambiguate identical displayed titles in the same minute without modifying D's persisted names. */
 internal fun sessionDisplayTitles(rows: List<SessionInfo>): Map<String,String> {
-    fun base(row:SessionInfo)=row.title.ifBlank{"未命名交易 · "+directoryTime(row.createdAt)}
+    fun base(row:SessionInfo)=row.title.ifBlank{"未命名交易"}
     return rows.groupBy { base(it) to directoryTime(it.createdAt) }.values.flatMap { matches ->
         val ordered=matches.sortedWith(compareBy<SessionInfo>{it.createdAt}.thenBy{it.sessionId})
         ordered.mapIndexed { index,row ->
-            row.sessionId to if(ordered.size==1) base(row) else base(row)+" · "+preciseTimeFormat.format(localTime(row.createdAt))+" #"+(index+1)
+            row.sessionId to if(ordered.size==1) base(row) else base(row)+" #"+(index+1)
         }
     }.toMap()
 }
@@ -77,7 +76,6 @@ internal fun SessionDirectoryScreen(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         CalmSection("交易目录")
-                        if (state.history.status == UiStatus.READY) CalmMeta("${state.history.value.orEmpty().size} 笔交易")
                     }
                     EditAction("+ 新建交易", onNew, enabled = !state.changing)
                 }

@@ -35,6 +35,9 @@ data class DecisionUiState(
     val pointId: String? = null,
     val detail: DataState<ConfirmPoint> = DataState(UiStatus.EMPTY),
     val anchor: Anchor? = null,
+    val anchorVerified: Boolean = true,
+    val leads: DataState<List<com.emptor.engine.api.UnverifiedLead>> = DataState(UiStatus.EMPTY),
+    val leadSessionId: String? = null,
     val image: DataState<AnchorImage> = DataState(UiStatus.EMPTY),
     val anchorText: DataState<String> = DataState(UiStatus.EMPTY),
     val actionNotice: String? = null,
@@ -81,7 +84,7 @@ class DecisionViewModel(
     fun refreshSummary() {
         val sessionId = activeSession.id.value ?: return
         summaryJob?.cancel()
-        mutableUi.value = mutableUi.value.copy(summary = DataState(UiStatus.LOADING, mutableUi.value.summary.value), points = DataState(UiStatus.LOADING, mutableUi.value.points.value), analysis = DataState(UiStatus.LOADING, mutableUi.value.analysis.value))
+        mutableUi.value = mutableUi.value.copy(summary = DataState(UiStatus.LOADING, mutableUi.value.summary.value), points = DataState(UiStatus.LOADING, mutableUi.value.points.value), analysis = DataState(UiStatus.LOADING, mutableUi.value.analysis.value), leads = DataState(UiStatus.LOADING), leadSessionId = sessionId)
         summaryJob = viewModelScope.launch {
             when (val result = withContext(Dispatchers.IO) { engine.getAnalysisStatus(sessionId) }) {
                 is EngineResult.Ok -> if (activeSession.id.value == sessionId)
@@ -103,6 +106,15 @@ class DecisionViewModel(
                     )
                 }
             }
+            when (val result = withContext(Dispatchers.IO) { engine.listUnverifiedLeads(sessionId) }) {
+                is EngineResult.Ok -> if (activeSession.id.value == sessionId) {
+                    mutableUi.value = mutableUi.value.copy(leads = DataState(
+                        if (result.data.isEmpty()) UiStatus.EMPTY else UiStatus.READY, result.data))
+                }
+                is EngineResult.Err -> if (activeSession.id.value == sessionId) {
+                    mutableUi.value = mutableUi.value.copy(leads = DataState(UiStatus.ERROR, message = result.userFacingMessage()))
+                }
+            }
             when (val result = withContext(Dispatchers.IO) { engine.listPoints(sessionId) }) {
                 is EngineResult.Ok -> if (activeSession.id.value == sessionId) {
                     mutableUi.value = mutableUi.value.copy(points = DataState(
@@ -119,7 +131,7 @@ class DecisionViewModel(
     suspend fun refreshForPull(pointId: String? = null, evidence: Boolean = false) {
         when {
             evidence -> {
-                mutableUi.value.anchor?.let { loadAnchor(it); anchorJob?.join() }
+                mutableUi.value.anchor?.let { loadAnchor(it, mutableUi.value.anchorVerified); anchorJob?.join() }
             }
             pointId != null -> {
                 if (!mutableUi.value.actionSubmitting) { loadPoint(pointId); detailJob?.join() }
@@ -152,9 +164,14 @@ class DecisionViewModel(
         }
     }
 
-    fun loadAnchor(anchor: Anchor) {
+    fun loadAnchor(anchor: Anchor, verified: Boolean = true) {
         anchorJob?.cancel()
-        mutableUi.value = mutableUi.value.copy(anchor = anchor, image = DataState(), anchorText = DataState())
+        val safeAnchor = if (verified) anchor else anchor.copy(box = null)
+        mutableUi.value = mutableUi.value.copy(anchor = safeAnchor, anchorVerified = verified, image = DataState(), anchorText = DataState())
+        loadAnchorData(safeAnchor)
+    }
+
+    private fun loadAnchorData(anchor: Anchor) {
         anchorJob = viewModelScope.launch {
             when (val result = withContext(Dispatchers.IO) {
                 engine.getAnchorImage(anchor.materialId, anchor.box)

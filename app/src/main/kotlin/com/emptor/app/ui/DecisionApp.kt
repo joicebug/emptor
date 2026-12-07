@@ -239,6 +239,9 @@ fun DecisionApp(
                                     processing=processing, changing=sessionUi.changing || groupSaving, notice=sessionUi.sessionNotice ?: materialUi.recoveryNotice ?: materialUi.intakeError,
                                     pendingShareCount=materialUi.pendingShare.size,
                                     headline=analysisHeadline(materialUi.analysis,materialUi.job),
+                                    sessionId=page.id,
+                                    leads=if(decisionUi.leadSessionId == page.id) decisionUi.leads else DataState(UiStatus.EMPTY),
+                                    onLeadAnchor={ anchor -> decisions.loadAnchor(anchor, verified = false); navigator.openEvidence() },
                                 )
                             }
                             is AppPage.ProductDetail -> {
@@ -320,7 +323,9 @@ fun DecisionApp(
                                         recoverableJob = materialUi.recoverableJob != null,
                                         receiptText=materialUi.receiptText.takeIf { materialUi.receiptJobId==(materialUi.job?.value ?: materialUi.analysis.value?.latestJob)?.jobId },
                                     ),
-                                    review = DialogueReview(decisionUi.analysis, decisionUi.points),
+                                    review = DialogueReview(decisionUi.analysis, decisionUi.points,
+                                        if (decisionUi.leadSessionId == sessionUi.sessionId) decisionUi.leads else DataState(UiStatus.EMPTY)),
+                                    onOpenLeadAnchor = { anchor -> decisions.loadAnchor(anchor, verified = false); navigator.openEvidence() },
                                     onBack = { navigator.back() }, onRefresh = pullLogoState::requestRefresh,
                                     onDraft = materials::updateTextDraft,
                                     onSubmit = { text -> materials.submitText(text) },
@@ -373,7 +378,7 @@ fun DecisionApp(
                                 },
                                 model = sessions,
                                 onMaterials = {
-                                    sessionUi.sessionId?.let { navigator.openSession(it); navigator.openDialogue() }
+                                    sessionUi.sessionId?.let { navigator.openSession(it); materials.selectSection(MaterialsSection.ADD); navigator.openMaterials() }
                                 },
                                 onDecisions = { sessionUi.sessionId?.let(navigator::openSession) }, onPermissions = navigator::openSessionPermissions,
                                 onBack = { navigator.back() },

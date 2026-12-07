@@ -29,20 +29,18 @@ internal fun AnalysisProgress(analysis: DataState<AnalysisStatus>, job: JobStatu
     val status=analysis.value?.takeIf { analysis.status==UiStatus.READY }
     Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
         if(status!=null) {
-            MetricStrip(listOf("已保存" to status.materialCount.toString(),"待分析" to status.pendingCount.toString()))
+            MetricStrip(listOf("已保存" to status.materialCount.toString(),"待分析" to status.needsAnalysisCount.toString()))
             val stage=analysisStage(status.phase) ?: 0
             Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.Top) {
                 listOf("添加","核对","查看").forEachIndexed { index,label ->
                     Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally,
                         verticalArrangement=Arrangement.spacedBy(5.dp)) {
-                        Box(Modifier.size(36.dp).background(if(index==stage) EditPalette.Forest else if(index<stage) EditPalette.Mint else EditPalette.Cream,CircleShape),
-                            contentAlignment=Alignment.Center) {
-                            StudioGlyph(if(index<stage) "✓" else listOf("+","◎","▤")[index],Modifier.size(19.dp),if(index==stage) Color.White else EditPalette.Forest)
-                        }
+                        Box(Modifier.padding(top=8.dp).size(8.dp).background(
+                            if(index==stage) EditPalette.Forest else EditPalette.Outline,CircleShape))
                         Text(label,color=if(index==stage) EditPalette.Forest else EditPalette.Subtext,
                             fontWeight=if(index==stage) FontWeight.SemiBold else FontWeight.Normal)
                     }
-                    if(index<2) Box(Modifier.padding(top=17.dp).width(16.dp).height(2.dp)
+                    if(index<2) Box(Modifier.padding(top=11.dp).width(16.dp).height(2.dp)
                         .background(EditPalette.Outline,RoundedCornerShape(2.dp)))
                 }
             }

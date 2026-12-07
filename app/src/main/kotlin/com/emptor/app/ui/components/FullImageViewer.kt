@@ -82,7 +82,7 @@ internal fun FullImageViewer(image:AnchorImage,onClose:()->Unit) {
                     val initial=anchor?.let{((it.top*height).toInt()/1024).coerceIn(0,slices.lastIndex)}?:0
                     val list=rememberLazyListState(initialFirstVisibleItemIndex=initial)
                     val horizontal=rememberScrollState()
-                    CalmMeta("${(zoom*100).toInt()}% · ${width} × ${height} · 双指缩放 / 滑动")
+                    CalmMeta("双指放大 · 滑动查看")
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().pointerInput(image.imagePath) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)

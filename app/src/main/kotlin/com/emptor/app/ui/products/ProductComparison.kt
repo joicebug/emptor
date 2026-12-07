@@ -32,13 +32,13 @@ internal enum class ComparisonDimension(val title: String) {
     DISPATCH("发货"), INVOICE("发票")
 }
 
-internal data class ComparisonCell(val text: String?, val pointId: String? = null, val materialId: String? = null, val quote: String? = null, val status: CellStatus = CellStatus.UNANALYZED)
+internal data class ComparisonCell(val text: String?, val pointId: String? = null, val materialId: String? = null, val quote: String? = null, val status: CellStatus = CellStatus.UNANALYZED, val box: List<Double>? = null)
 internal data class ComparisonColumn(val title: String, val cells: Map<ComparisonDimension, ComparisonCell>, val groupKey: String = "")
 
 internal fun comparisonText(cell: ComparisonCell?): String =
     when (cell?.status) {
         CellStatus.PRESENT -> if (!cell.materialId.isNullOrBlank() && !cell.quote.isNullOrBlank()) cell.text?.takeIf { it.isNotBlank() } ?: "未分析" else "原文依据尚未核实"
-        CellStatus.ABSENT -> "—（没写）"
+        CellStatus.ABSENT -> "材料里未见"
         else -> "未分析"
     }
 
@@ -48,6 +48,11 @@ internal fun comparisonClickable(cell: ComparisonCell?): Boolean = when(cell?.st
     else -> false
 }
 
+internal fun comparisonAnchor(cell: ComparisonCell?): Anchor? {
+    if (cell?.status != CellStatus.PRESENT || !comparisonClickable(cell)) return null
+    return Anchor(requireNotNull(cell.materialId), cell.box, requireNotNull(cell.quote))
+}
+
 internal fun comparisonColumns(table: GroupTable): List<ComparisonColumn>? {
     if (table.groupKeys.size != table.titles.size || table.groupKeys.distinct().size != table.groupKeys.size ||
         table.rows.map { it.dim } != ComparisonDimension.entries.map { it.name } ||
@@ -55,7 +60,7 @@ internal fun comparisonColumns(table: GroupTable): List<ComparisonColumn>? {
     return table.groupKeys.mapIndexedNotNull { index, key ->
         if (key == "UNGROUPED") null else ComparisonColumn(table.titles[index], ComparisonDimension.entries.associateWith { dim ->
             val cell = table.rows[dim.ordinal].cells[index]
-            ComparisonCell(cell.value, materialId=cell.materialId, quote=cell.quote,status=cell.status)
+            ComparisonCell(cell.value, materialId=cell.materialId, quote=cell.quote,status=cell.status,box=cell.box)
         }, key)
     }
 }
@@ -86,7 +91,8 @@ internal fun ProductComparison(
                         val cell = column.cells[dimension]
                         Column(Modifier.width(152.dp).heightIn(min=64.dp).background(EditPalette.Cream,RoundedCornerShape(10.dp)).padding(10.dp)) {
                             Text(comparisonText(cell), color = if(cell?.status==CellStatus.PRESENT) EditPalette.Ink else EditPalette.Subtext)
-                            if (comparisonClickable(cell) && cell?.status == CellStatus.PRESENT && cell.materialId != null) TextButton(onClick={onOpenAnchor(Anchor(cell.materialId,null,cell.quote.orEmpty()))}){Text("查看原文")}
+                            val anchor = comparisonAnchor(cell)
+                            if (anchor != null) TextButton(onClick={onOpenAnchor(anchor)}){Text("查看原文")}
                             else if (cell?.status == CellStatus.ABSENT && column.groupKey.isNotBlank()) TextButton(onClick={onOpenGroup(column.groupKey)}){Text("查看商品")}
                             cell?.pointId?.takeIf { comparisonClickable(cell) && it.isNotBlank() }?.let { id ->
                                 TextButton(onClick = { onOpenPoint(id) }) { Text("查看确认点") }

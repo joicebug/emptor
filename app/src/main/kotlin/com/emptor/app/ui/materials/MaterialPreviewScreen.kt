@@ -107,9 +107,9 @@ fun MaterialPreviewScreen(
 
 /** 材料来源一句话：告诉用户这份内容是怎么来的，决定「原文能不能定位」。 */
 internal fun sourceLabel(kind: String): String = when (kind) {
-    "A11Y_TREE" -> "页面读取 · 保留页面结构记录"
-    "IMAGE" -> "截图 / 图片 · 查看原始材料"
-    "TEXT" -> "文字 · 自己粘贴或输入"
+    "A11Y_TREE" -> "来源：页面读取"
+    "IMAGE" -> "来源：截图或图片"
+    "TEXT" -> "来源：粘贴或输入"
     else -> "其他材料"
 }
 

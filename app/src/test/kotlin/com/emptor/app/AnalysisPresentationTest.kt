@@ -44,7 +44,7 @@ class AnalysisPresentationTest {
         val pending=ComparisonCell(null, materialId="stale", status=CellStatus.UNANALYZED)
         assertEquals("未分析",comparisonText(pending))
         assertFalse(comparisonClickable(pending))
-        assertEquals("—（没写）",comparisonText(ComparisonCell(null,status=CellStatus.ABSENT)))
+        assertEquals("材料里未见",comparisonText(ComparisonCell(null,status=CellStatus.ABSENT)))
         assertTrue(comparisonClickable(ComparisonCell(null,status=CellStatus.ABSENT)))
         assertTrue(comparisonClickable(ComparisonCell("原文",materialId="m",quote="原文",status=CellStatus.PRESENT)))
         assertFalse(comparisonClickable(ComparisonCell(null,status=CellStatus.PRESENT)))

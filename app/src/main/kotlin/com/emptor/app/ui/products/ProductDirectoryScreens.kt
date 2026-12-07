@@ -83,6 +83,9 @@ internal fun ProductDirectory(
     notice: String? = null,
     pendingShareCount: Int = 0,
     headline: String? = null,
+    sessionId: String? = null,
+    leads: DataState<List<com.emptor.engine.api.UnverifiedLead>> = DataState(UiStatus.EMPTY),
+    onLeadAnchor: (Anchor) -> Unit = {},
 ) {
     var confirmEnd by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (confirmEnd) androidx.compose.material3.AlertDialog(onDismissRequest={confirmEnd=false}, title={Text("结束本次交易？")}, text={Text("结束后保留材料与记录，不再接收新材料。")}, confirmButton={TextButton(onClick={confirmEnd=false; onEnd()}){Text("结束交易")}}, dismissButton={TextButton(onClick={confirmEnd=false}){Text("取消")}})
@@ -118,6 +121,7 @@ internal fun ProductDirectory(
             if (row.ungrouped) CalmRow("未归类", "${row.materialCount} 份材料 · ${row.pendingCount} 件待确认 · 不参与同组核对", { onGroup(row.key) }, leading = "▧")
             else CalmRow(row.title, "${row.materialCount} 份材料 · ${row.pendingCount} 件待确认", { onGroup(row.key) }, leading = "▤")
         }
+        item { UnverifiedLeadsSection(sessionId, leads, onLeadAnchor, onRetry) }
         notice?.let { item { CalmMeta(it) } }
         item { ArtActionCard(if(historical) "查看材料与核对记录" else "材料与核对",if(!historical && pendingShareCount>0) "${pendingShareCount} 份待提交 · 请确认后提交" else "添加材料、查看原文与真实核对进度",EvidenceMotif.DIALOG,onDialogue) }
         if (groups.status in listOf(UiStatus.EMPTY,UiStatus.READY) && rows.isEmpty()) item { DirectoryEmpty("暂无商品","添加材料后由系统分组。",EvidenceMotif.PACKAGE) }
@@ -209,7 +213,7 @@ internal fun ProductDetail(
         if (!group.ungrouped) {
             item {
                 CalmSection("商品信息归纳")
-                VisualBanner("依据材料逐项核对","仅显示引擎返回的已知信息及未知项，不生成无来源结论。",EvidenceMotif.PACKAGE)
+                VisualBanner("依据材料逐项核对","只列材料里写到的，未见的信息会标出来。",EvidenceMotif.PACKAGE)
             }
             when(groupSummary.status) {
                 UiStatus.LOADING -> item { CalmMeta("正在读取商品归纳…") }
@@ -220,11 +224,17 @@ internal fun ProductDetail(
                     items(ComparisonDimension.entries,key={"summary-"+it.name}){dim->
                         val cell=summary?.cells?.get(dim)
                         val source=cell?.materialId?.let { id -> materials.firstOrNull { it.materialId==id } }
-                        val anchor=if(cell?.status==com.emptor.engine.api.CellStatus.PRESENT && source!=null && !cell.quote.isNullOrBlank()) Anchor(source.materialId,null,cell.quote) else null
+                        val anchor=if(source!=null) comparisonAnchor(cell) else null
                         if(anchor!=null) CalmRow(dim.title,comparisonText(cell)+" · 查看原文",{onAnchor(anchor)},leading="▧")
                         else Column(Modifier.fillMaxWidth().padding(12.dp)) {
                             CalmMeta(dim.title)
                             Text(if(cell?.status==com.emptor.engine.api.CellStatus.PRESENT) "原文依据尚未核实" else comparisonText(cell),color=EditPalette.Subtext)
+                            if (cell?.status == com.emptor.engine.api.CellStatus.ABSENT) {
+                                CalmMeta(if (dim == ComparisonDimension.PRICE) "可能没截到价格区域，可补一张商品首屏截图或直接问卖家。" else "可能没有截到相关说明，可补充材料或直接问卖家。")
+                                if (!historical && dim == ComparisonDimension.PRICE) TextButton(
+                                    onClick = onCaptureOne, enabled = !processing && !captureInProgress,
+                                ) { Text("补充价格截图") }
+                            }
                         }
                     }
                 }
@@ -262,7 +272,7 @@ internal fun ProductDetail(
             item { CalmSection("原文依据") }
             points.forEach { point ->
                 items(point.anchors.take(3), key = null) { anchor ->
-                    CalmRow("材料 " + anchor.materialId, anchor.quote, { onAnchor(anchor) }, leading = "▧")
+                    CalmRow("材料原文", anchor.quote, { onAnchor(anchor) }, leading = "▧")
                 }
             }
         }

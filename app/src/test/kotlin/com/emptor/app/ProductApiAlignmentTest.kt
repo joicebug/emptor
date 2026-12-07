@@ -55,14 +55,16 @@ class ProductApiAlignmentTest {
 
     @Test fun tableUsesDimensionOrderAndDMaterialIdsWithoutInventingPointIds() {
         val table=GroupTable(listOf("b","a"),listOf("商品 B","商品 A"),ComparisonDimension.entries.map {
-            GroupTableRow(it.name,listOf(GroupTableCell("原文值","m-b","原文", status = CellStatus.PRESENT),GroupTableCell(null,null,null, status = CellStatus.ABSENT)))
+            GroupTableRow(it.name,listOf(GroupTableCell("原文值","m-b","原文", status = CellStatus.PRESENT, box = listOf(10.0, 20.0, 80.0, 90.0)),GroupTableCell(null,null,null, status = CellStatus.ABSENT)))
         })
         val columns=requireNotNull(comparisonColumns(table))
         assertEquals(listOf("b","a"),columns.map{it.groupKey})
         val cell=columns[0].cells[ComparisonDimension.PRICE]!!
         assertEquals("m-b",cell.materialId)
         assertNull(cell.pointId)
-        assertEquals("—（没写）",comparisonText(columns[1].cells[ComparisonDimension.PRICE]))
+        assertEquals(Anchor("m-b", listOf(10.0, 20.0, 80.0, 90.0), "原文"), comparisonAnchor(cell))
+        assertNull(comparisonAnchor(columns[1].cells[ComparisonDimension.PRICE]))
+        assertEquals("材料里未见",comparisonText(columns[1].cells[ComparisonDimension.PRICE]))
         assertNull(comparisonColumns(table.copy(rows=table.rows.reversed())))
         assertFalse(canCompareGroups(listOf(GroupDirectoryRow("a","A",1,0),GroupDirectoryRow("b","B",0,0))))
     }

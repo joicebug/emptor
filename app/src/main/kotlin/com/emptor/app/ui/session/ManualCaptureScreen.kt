@@ -172,7 +172,7 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
                 } catch(_:ActivityNotFoundException) { Toast.makeText(context,"目标应用不可用，请从桌面打开。",Toast.LENGTH_LONG).show() }
                 catch(_:SecurityException) { Toast.makeText(context,"系统限制了启动目标应用，请从桌面打开。",Toast.LENGTH_LONG).show() }
             }
-            if (capture.frame != null) FramePreview("来源：读屏抓取 · 页面结构", capture.frame?.summary)
+            if (capture.frame != null) FramePreview("来源：页面读取", capture.frame?.summary)
             else CalmNote("还没读到内容", "切到目标应用，打开要核对的那一页，再回到这里。")
             if (capture.pages.size > 1) {
                 CalmNote("本次读到 ${capture.pages.size} 页", "继续滑也可以，回来一次存下全部，只核对一次。")

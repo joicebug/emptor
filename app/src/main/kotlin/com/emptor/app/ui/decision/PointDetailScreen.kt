@@ -154,8 +154,8 @@ fun PointDetailScreen(
         item {
             CalmSection("原文依据", "${point.anchors.take(3).size} 处")
         }
-        point.anchors.take(3).groupBy { it.materialId }.forEach { (materialId, anchors) ->
-            item { CalmMeta("材料 $materialId") }
+        point.anchors.take(3).groupBy { it.materialId }.values.forEachIndexed { materialIndex, anchors ->
+            item { CalmMeta("材料 ${materialIndex + 1}") }
             itemsIndexed(anchors) { index, anchor ->
                 CalmRow(
                     title = if (anchor.box == null) "文字出处" else "定位原文",

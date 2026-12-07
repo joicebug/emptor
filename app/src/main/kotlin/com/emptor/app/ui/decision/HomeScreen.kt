@@ -59,6 +59,8 @@ fun HomeScreen(
     onCopySuggestion: (String) -> Unit = {},
     analysisState: DataState<AnalysisStatus> = DataState(UiStatus.EMPTY),
     onModelSettings: () -> Unit = onOpenSession,
+    leadsState: DataState<List<com.emptor.engine.api.UnverifiedLead>> = DataState(UiStatus.EMPTY),
+    onOpenLeadAnchor: (Anchor) -> Unit = {},
 ) {
     LaunchedEffect(section) { listState.scrollToItem(0) }
     val summary = summaryState.value
@@ -86,6 +88,9 @@ fun HomeScreen(
             }
             item { EditAction("创建交易会话", onOpenSession, Modifier.fillMaxWidth()) }
         } else {
+        if (section == DecisionSection.OVERVIEW) item {
+            com.emptor.app.ui.components.UnverifiedLeadsSection(sessionId, leadsState, onOpenLeadAnchor, onRetry)
+        }
         val phase = analysisState.value?.phase
         if (analysisState.value?.ended == true) item { CalmMeta("历史交易 · 只读") }
         if (analysisState.status == UiStatus.ERROR || phase in listOf(AnalysisPhase.MODEL_REQUIRED, AnalysisPhase.INCOMPLETE, AnalysisPhase.PROCESSING)) {
@@ -120,7 +125,7 @@ fun HomeScreen(
                                 .groupBy { it.second.materialId }
                             if (grouped.isEmpty()) item { CalmMeta("暂无原文依据") }
                             grouped.forEach { (materialId, entries) ->
-                                item { CalmSection("材料 $materialId", "${entries.size} 处引用") }
+                                item { CalmSection("材料原文", "${entries.size} 处引用") }
                                 itemsIndexed(entries) { _, (point, anchor) ->
                                     CalmRow(point.title, anchor.quote, { onOpenAnchor(anchor) }, leading = "▧")
                                 }

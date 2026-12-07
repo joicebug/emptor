@@ -66,6 +66,7 @@ internal data class DialogueIntake(
 internal data class DialogueReview(
     val analysis: DataState<AnalysisStatus>,
     val points: DataState<List<ConfirmPoint>>,
+    val leads: DataState<List<com.emptor.engine.api.UnverifiedLead>> = DataState(UiStatus.EMPTY),
 )
 
 /** Display chronology, not inferred speaker attribution or generated conversation turns. */
@@ -115,6 +116,7 @@ internal fun TradeDialogueScreen(
     onModelSettings: () -> Unit,
     readText: suspend (String, String) -> DataState<String>,
     readImage: suspend (String, String) -> DataState<AnchorImage>,
+    onOpenLeadAnchor: (com.emptor.engine.api.Anchor) -> Unit = {},
 ) {
     val rows = orderedDialogueMaterials(intake.materials.value.orEmpty())
     val listState = rememberLazyListState()
@@ -196,6 +198,7 @@ internal fun TradeDialogueScreen(
                 UiStatus.ERROR -> item { CalmNote("材料读取失败",intake.materials.message ?: "请刷新后重试") }
                 else -> if (rows.isEmpty()) item {
                     DirectoryEmpty("从一份材料开始","选择图片、粘贴交易文字或读取页面。材料保存与模型核对是两个步骤。", EvidenceMotif.DIALOG)
+                    if (!ended) TextButton(onClick = { attachmentOpen = true }) { Text("添加材料") }
                 }
             }
             items(rows,key={ "material-" + it.materialId }) { material ->
@@ -224,9 +227,10 @@ internal fun TradeDialogueScreen(
                     }
                 }
             }
+            item { UnverifiedLeadsSection(sessionId, review.leads, onOpenLeadAnchor, onRefresh) }
             if(review.points.status==UiStatus.ERROR) item { CalmNote("确认点读取失败",review.points.message ?: "请刷新") }
             if(pending.isNotEmpty()) {
-                item { CalmSection("引擎返回的待确认事项", "${pending.size} 件") }
+                item { CalmSection("待确认事项", "${pending.size} 件") }
                 items(pending,key={"point-"+it.pointId}) { point ->
                     var expanded by rememberSaveable(point.pointId) { mutableStateOf(false) }
                     Column(Modifier.fillMaxWidth().border(1.dp,EditPalette.Outline,RoundedCornerShape(16.dp)).padding(14.dp),

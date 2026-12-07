@@ -26,7 +26,7 @@ internal fun materialKindLabel(kind: String): String = when(kind) {
 }
 
 internal fun materialCardTitle(material: MaterialInfo): String =
-    material.title?.takeIf { it.isNotBlank() } ?: materialKindLabel(material.kind)
+    material.title?.takeIf { it.isNotBlank() } ?: if (material.pageKind == "PRODUCT") "商品页 · 第 ${material.seq} 屏" else materialKindLabel(material.kind)
 
 @Composable
 internal fun MaterialCard(

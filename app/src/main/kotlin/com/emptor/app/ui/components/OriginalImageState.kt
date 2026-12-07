@@ -5,6 +5,11 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -34,6 +39,9 @@ import com.emptor.engine.api.AnchorImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+
+internal fun longImageAnchorScroll(top: Float, max: Int): Int =
+    (top.coerceIn(0f, 1f) * max.coerceAtLeast(0)).toInt().coerceIn(0, max.coerceAtLeast(0))
 
 /**
  * Stateless shared image renderer. Decision and Materials pass only a D-supplied
@@ -72,12 +80,26 @@ private fun OriginalImage(image: AnchorImage) {
         return
     }
     val bitmap = loaded.bitmap
+    val aspect = loaded.originalWidth.toFloat() / loaded.originalHeight
+    val rect = relativeImageRect(image.rect, loaded.originalWidth, loaded.originalHeight)
     if (loaded.originalHeight.toFloat() / loaded.originalWidth > 3f) {
-        MaterialThumbnail(DataState(UiStatus.READY,image),Modifier.fillMaxWidth().height(240.dp))
-        return
-    }
+        val scroll = rememberScrollState()
+        LaunchedEffect(image.imagePath, rect) {
+            if (rect != null) {
+                val max = snapshotFlow { scroll.maxValue }.first { it != Int.MAX_VALUE }
+                scroll.scrollTo(longImageAnchorScroll(rect.top, max))
+            }
+        }
+        Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(scroll)) {
+            HighlightedImage(bitmap, rect, aspect)
+        }
+    } else HighlightedImage(bitmap, rect, aspect)
+}
+
+@Composable
+private fun HighlightedImage(bitmap: Bitmap, rect: RelativeImageRect?, aspect: Float) {
     Box(
-        Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat() / bitmap.height)
+        Modifier.fillMaxWidth().aspectRatio(aspect)
             .clip(EditRound).background(EditPalette.Cream),
     ) {
         Image(
@@ -86,7 +108,6 @@ private fun OriginalImage(image: AnchorImage) {
             modifier = Modifier.matchParentSize(),
             contentScale = ContentScale.FillBounds,
         )
-        val rect = relativeImageRect(image.rect, loaded.originalWidth, loaded.originalHeight)
         if (rect != null) {
             Canvas(Modifier.matchParentSize()) {
                 val left = size.width * rect.left
