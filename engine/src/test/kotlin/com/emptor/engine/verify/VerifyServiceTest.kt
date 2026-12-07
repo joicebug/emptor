@@ -159,7 +159,8 @@ class VerifyServiceTest {
         assertEquals(0, result.kept)
         val lead = result.leads.single()
         assertEquals("QUOTE_MISS", lead.reason)
-        assertEquals(1, result.rejectedRefs)
+        assertEquals(0, result.rejectedRefs)
+        assertEquals(1, result.unverifiedRefs)
         // 线索要落盘，A 才读得到
         assertEquals(1, com.emptor.engine.verify.LeadStore(root).load(SESSION).size)
     }

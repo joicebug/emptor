@@ -204,6 +204,11 @@ class Pipeline(
                 val result = verify.verifySession(sessionId, allMaterials)
                 findings = result.findings.size
                 result.skipped.forEach { skip(it, "还没分析出要点，先不查它") }
+                result.notices.forEach { skipped += it }
+                if (result.unverifiedRefs > 0) {
+                    // 未核实 ≠ 丢弃：候选还在，只是出处对不上，用户能自己看原文判断
+                    skipped += "另有 ${result.leads.size} 条候选未核实（${result.unverifiedRefs} 处出处对不上原文），没算进丢弃"
+                }
                 if (result.dropped > 0) {
                     // 丢弃有记录，不改变成功与否
                     skipped += "查证丢弃 ${result.dropped} 条候选（${result.rejectedRefs} 处出处）"
@@ -220,8 +225,10 @@ class Pipeline(
         }
 
         // ⑤ 减法（可选）
+        // E-03：0 findings 也要进 ⑤——六维表里「整组都没写」的维度仍要补缺席点。
+        // compare() 自己判断：没有 active findings 也没有缺席草稿时直接返回空，不调模型。
         var points = 0
-        if (compare != null && findings > 0) {
+        if (compare != null) {
             try {
                 val result = compare.compare(sessionId, preserveUnmatched = !verifiedComplete)
                 points = result.points.size

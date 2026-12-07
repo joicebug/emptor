@@ -155,15 +155,25 @@ class VerifyService(
             // 一次调用里模型可能跨商品引用；engine 不信它，按材料归属硬过滤并留痕。
             val scoped = GroupScope.keepIntraGroup(result.findings, materialGroups)
             val leads = result.leads.map { scopeOf(it) }
-            leadStore.save(sessionId, runId, leads)
             val merged = result.copy(
                 findings = scoped.findings,
                 rejections = result.rejections + scoped.rejections,
                 rejectedRefs = result.rejectedRefs + scoped.rejectedRefs,
                 leads = leads,
             )
+            // 先落 findings 再落线索：线索是附带产物，写失败不能连结论一起丢。
             store.save(sessionId, previous, merged.findings)
-            return merged.copy(skipped = skipped)
+            val leadNote = if (leads.isEmpty()) {
+                null
+            } else {
+                runCatching { leadStore.save(sessionId, runId, leads) }
+                    .exceptionOrNull()
+                    ?.let { "未核实线索暂未保存：${it.message ?: it::class.simpleName}" }
+            }
+            return merged.copy(
+                skipped = skipped,
+                notices = if (leadNote != null) merged.notices + leadNote else merged.notices,
+            )
         }
 
         throw EngineFailure(

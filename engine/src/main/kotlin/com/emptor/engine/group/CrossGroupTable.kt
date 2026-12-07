@@ -54,11 +54,11 @@ class CrossGroupTable(
     }
 
     private fun cellOf(materials: List<Material>, column: Column): GroupTableCell {
-        var analyzed = false
+        var analyzed = 0
         for (material in materials.sortedBy { it.seq }) {
             val doc = loadPoints(material) ?: continue
             // 读到了 points.json 才算「跑过分析」；空数组也算，说明抽过但没抽到。
-            analyzed = true
+            analyzed++
             for (point in doc.points) {
                 val value = point.valueRaw
                 val quote = point.quote
@@ -90,7 +90,13 @@ class CrossGroupTable(
             value = null,
             materialId = null,
             quote = null,
-            status = if (analyzed) CellStatus.ABSENT else CellStatus.UNANALYZED,
+            // 必须**整组都分析过**才敢说 ABSENT（E-03 复审）：组里只要有一份没跑过分析，
+            // 「没写」就可能其实是「没看」，宁可标「未分析」也不替它下结论。
+            status = if (materials.isNotEmpty() && analyzed == materials.size) {
+                CellStatus.ABSENT
+            } else {
+                CellStatus.UNANALYZED
+            },
         )
     }
 

@@ -43,13 +43,30 @@
       "description": "可选：这条点的核对范围（P80）。IN_GROUP = 锚点落在某个已归类商品组里；UNGROUPED = 锚点全在未归类材料上，这条点没有分组约束，跨商品误报最容易从这里漏出来。A 必须显式标出，不能混进普通待办。",
       "default": "IN_GROUP"
     },
+    "source": {
+      "enum": ["MODEL", "RULE_ABSENT"],
+      "description": "可选：这条点从哪来（P82）。MODEL = 模型候选过校验；RULE_ABSENT = 规则发现整组四维全 ABSENT 补的缺席项，没有可引原文，anchors 为空，A 必须按 source 区分显示。",
+      "default": "MODEL"
+    },
     "anchors": {
       "type": "array",
-      "minItems": 1,
+      "minItems": 0,
       "maxItems": 3,
-      "items": { "$ref": "#/$defs/anchor" }
+      "items": { "$ref": "#/$defs/anchor" },
+      "description": "MODEL 点 1..3 条；RULE_ABSENT 点为空数组（不伪造引用）"
     }
   },
+  "allOf": [
+    {
+      "if": {
+        "not": {
+          "properties": { "source": { "const": "RULE_ABSENT" } },
+          "required": ["source"]
+        }
+      },
+      "then": { "properties": { "anchors": { "minItems": 1 } } }
+    }
+  ],
   "$defs": {
     "box": {
       "type": "array",

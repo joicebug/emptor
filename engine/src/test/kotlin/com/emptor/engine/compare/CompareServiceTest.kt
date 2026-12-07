@@ -12,6 +12,7 @@ import com.emptor.engine.store.ErrorCode
 import com.emptor.engine.view.Fixtures
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -237,6 +238,67 @@ class CompareServiceTest {
         val result = service(respond = { _, _ -> "{\"confirm_points\": []}" }, tableOf = { table })
             .compare(session)
         assertTrue(result.points.none { it.source == ConfirmedPoint.SOURCE_RULE_ABSENT })
+    }
+
+    @Test
+    fun `没有 findings 时仍然补出整组没写的缺项，且不调模型`() = runBlocking {
+        // 不 seed 任何 finding：这一轮 ④ 一条都没查出来
+        val table = GroupTable(
+            groupKeys = listOf("g_phone"),
+            titles = listOf("索尼 A7M3"),
+            rows = listOf(
+                GroupTableRow(
+                    "SHIPPING",
+                    listOf(GroupTableCell(null, null, null, null, CellStatus.ABSENT)),
+                ),
+            ),
+        )
+        var called = false
+        val result = service(
+            respond = { _, _ -> called = true; "{}" },
+            tableOf = { table },
+        ).compare(session)
+
+        assertFalse("没有 findings 时不该调模型", called)
+        val point = result.points.single { it.source == ConfirmedPoint.SOURCE_RULE_ABSENT }
+        assertEquals("MONEY", point.dim)
+        assertTrue(point.suggestion.contains("运费"))
+    }
+
+    @Test
+    fun `空轮收尾保留规则缺席点，不会把刚补的线索抹掉`() = runBlocking {
+        val table = GroupTable(
+            groupKeys = listOf("g_phone"),
+            titles = listOf("索尼 A7M3"),
+            rows = listOf(
+                GroupTableRow(
+                    "SHIPPING",
+                    listOf(GroupTableCell(null, null, null, null, CellStatus.ABSENT)),
+                ),
+            ),
+        )
+        val svc = service(respond = { _, _ -> "{\"confirm_points\": []}" }, tableOf = { table })
+        svc.compare(session)
+        svc.resolveEmptyRound(session)
+
+        assertTrue(
+            "规则缺席点不该被空轮收尾清掉",
+            svc.points(session).any { it.source == ConfirmedPoint.SOURCE_RULE_ABSENT },
+        )
+    }
+
+    @Test
+    fun `模型重写的引文只差空白也能补上坐标并通过判官`() = runBlocking {
+        seedFindings()
+        // 引文多一个空格、且不带 box：归一化后应匹配到 fd_0001 的坐标，不能被判成编造
+        val respond = """{"confirm_points":[{"title":"包邮和运费到付对不上","dim":"MONEY","risk":"MONEY",
+            "severity":3,"suggestion":"到底是包邮还是到付？",
+            "anchors":[{"material_id":"mt_0001","quote":"4500 包邮的","box":null},
+                       {"material_id":"mt_0003","quote":"运费到付","box":null}]}]}"""
+        val result = service(respond = { _, _ -> respond }).compare(session)
+
+        val point = result.points.first { it.title.contains("包邮") }
+        assertNotNull(point.anchors.first().box)
     }
 
     companion object {

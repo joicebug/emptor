@@ -62,11 +62,13 @@ class VerifierTest {
         val lead = result.leads.single()
         assertEquals("QUOTE_MISS", lead.reason)
         assertEquals(UnverifiedLead.KIND_SPEC, lead.kind)
-        assertEquals(UnverifiedLead.HARD, lead.hard)
+        assertEquals(UnverifiedLead.SOFT, lead.hard)
         assertEquals("vr_1", lead.verifyRunId)
         assertEquals("ld_0001", lead.leadId)
         assertEquals("两处说法对不上", lead.statement)
-        assertEquals(2, result.rejectedRefs)
+        // 未核实单独计数：候选没丢，不能算成「丢弃 2 处出处」
+        assertEquals(0, result.rejectedRefs)
+        assertEquals(2, result.unverifiedRefs)
         // 线索要带原始引用，用户才能点过去自己看
         assertEquals(listOf("mt_0001", "mt_0003"), lead.refs.map { it.materialId })
     }
@@ -323,6 +325,33 @@ class VerifierTest {
             }
             Candidate(f.getString("type"), f.getString("statement"), f.getString("impact"), "IN_MATERIAL", refs)
         }
+    }
+
+    @Test
+    fun `矛盾只给一处引用时，即使引文也查不到也判硬失败`() {
+        val c = candidate(
+            "CONTRADICTION", "两处说法对不上",
+            MaterialRef("mt_0001", "不存在的句子", null),
+        )
+        val result = verifier.verify(sessionId, listOf(c), views, emptyList())
+
+        assertEquals(0, result.kept)
+        // 结构规则先于证据：不能因为引文对不上就降级成线索，绕过「矛盾要两处来源」
+        assertTrue(result.leads.toString(), result.leads.isEmpty())
+        assertEquals("CONTRADICTION_NEEDS_TWO_SOURCES", result.rejections.single().reason)
+    }
+
+    @Test
+    fun `一条引文对不上、另一条材料不存在时判硬失败而不是留线索`() {
+        val c = candidate(
+            "MISMATCH", "页面写 5771，聊天里说 5999",
+            MaterialRef("mt_0001", "不存在的句子", null),
+            MaterialRef("mt_9999", "随便一句", null),
+        )
+        val result = verifier.verify(sessionId, listOf(c), views, emptyList())
+
+        assertTrue(result.leads.toString(), result.leads.isEmpty())
+        assertEquals("MATERIAL_UNKNOWN", result.rejections.single().reason)
     }
 
     private companion object {
