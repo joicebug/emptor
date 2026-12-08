@@ -5,14 +5,15 @@
 ## 1. 前端呈现
 - 会话商品目录、材料与核对、任务详情共用 modelRoundLines。
 - 本轮模型覆盖必须以 D 报告的实际送达材料 ID 去重计算；当前接口无该字段，明确显示「暂未提供送达材料数」，不使用已保存材料数、待分析数或 DONE 推算。
-- 跳过和截断按各自材料 ID 去重计数，两类可重叠；重复提交按 duplicates 的记录条数统计，与材料保存回执一致。重复不是分析失败。
-- notices 单独显示为核对提示，不混入未分析材料数；任务详情保留每份问题材料的原因与原文入口。
+- 本轮统计只在 live job 的 jobId 与当前 analysis 快照的 latestJob 一致时显示；历史任务行、已结束交易、analysis 读取失败时不显示，避免旧轮数字冒充本轮。
+- 跳过和截断按各自材料 ID 去重计数，两类可重叠，零值类别不显示；重复提交只由材料保存回执说明，不在本轮统计里重复计数。重复不是分析失败。
+- notices 单独显示为核对提示，不混入未分析材料数；任务详情保留每份问题材料的原因与原文入口；商品目录不重复展示同一提示。
 - 确认点仍由 D 的 ConfirmPoint 提供，保留查看出处和复制问法；listUnverifiedLeads 仍单独成区，不能确认、跳过或计入待办。
 - 不新增页面；截图压缩、实际调用次数、候选校验与重试均由 C/D 负责。
 
 ## 2. D 侧联调所需（提议，非现行契约）
-当前 EngineApi.JobStatus 仅有 skipped/truncated/duplicates/notices/problemMaterials/problemReasons，未返回真实发送清单或截图覆盖诊断。
-建议在 JobStatus 或正式的会话级报告中新增可空的实际送达材料 ID 列表（未报告为 null，已报告无送达为 []），由 D 绑定冻结的 jobId 与 seq 快照、跨批去重。A 将其映射到 modelRoundLines 的 reportedMaterialIds 参数。
+当前 EngineApi.JobStatus 现为 jobId/state/error/skipped/truncated/duplicates/notices/problemMaterials/problemReasons，未返回真实发送清单或截图覆盖诊断。
+建议在 JobStatus 或正式的会话级报告中新增实际送达材料 ID 列表；未报告/无送达不用 null 表达（与 contracts/README.md §4 的 null 语义一致），由 D 在 contracts 中用显式状态定义，并按 schema_version、fixture、check_contracts.py 流程升版。D 绑定冻结的 jobId 与 seq 快照、跨批去重；A 只映射字段，不自行定义空值含义。
 另请 D 在现有 notices 明确分别报告截图缺失与压缩失败（或提供正式结构化字段与材料 ID）。截图缺失不必然意味着该份文字未送达。重试后覆盖只依据同一轮实际送达集合，不能混入下一轮新材料。
 字段名、兼容性、统计口径以 D 与公共契约最终决定为准；A 不私自新增引擎字段。
 

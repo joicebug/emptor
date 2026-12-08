@@ -123,6 +123,11 @@ internal fun TradeDialogueScreen(
     val pending = review.points.value.orEmpty().filter { it.status == "PENDING" && it.sessionId == sessionId }
     val phase = intake.analysis.value?.phase ?: review.analysis.value?.phase
     val job = intake.job?.value ?: intake.analysis.value?.latestJob ?: review.analysis.value?.latestJob
+    val roundAnalysis = if (intake.analysis.status == UiStatus.EMPTY) review.analysis else intake.analysis
+    val roundJob = if (roundAnalysis.status == UiStatus.READY)
+        intake.job?.takeIf { it.status == UiStatus.READY }?.value
+            ?.let { com.emptor.app.ui.currentRoundJob(roundAnalysis, it) }
+    else null
     val status = dialogueStatus(intake,review)
     val focus = LocalFocusManager.current
     val scrollScope = rememberCoroutineScope()
@@ -214,10 +219,11 @@ internal fun TradeDialogueScreen(
                         intake.submission?.message?.let { CalmMeta(it) }
                         intake.job?.message?.let { CalmMeta(it) }
                         if (status == "正在核对" || status == "正在提交材料") LinearProgressIndicator(Modifier.fillMaxWidth())
-                        if (intake.job?.status !in listOf(UiStatus.LOADING, UiStatus.ERROR) &&
-                            intake.analysis.status !in listOf(UiStatus.LOADING, UiStatus.ERROR)) {
-                            com.emptor.app.ui.modelRoundLines(job).forEach { CalmMeta(it) }
-                            job?.notices.orEmpty().distinct().forEach { CalmMeta("核对提示：$it") }
+                        if (!ended) {
+                            roundJob?.let { round ->
+                                com.emptor.app.ui.modelRoundLines(round).forEach { CalmMeta(it) }
+                                round.notices.distinct().forEach { CalmMeta("核对提示：$it") }
+                            }
                         }
                         if(phase == AnalysisPhase.MODEL_REQUIRED || job?.state==JobState.FAILED) TextButton(onClick=onModelSettings) { Text("检查模型设置") }
                         (intake.receiptText ?: com.emptor.app.domain.submissionReceiptText(job,null))?.let { CalmMeta(it) }

@@ -26,20 +26,38 @@ fun analysisHeadline(analysis: DataState<AnalysisStatus>, job: DataState<JobStat
 /**
  * P84: a round is not the session's current material list. Only IDs actually
  * reported as sent by D may be used for coverage; null means not reported.
- * Duplicate intake is not a failed analysis and notices are not material errors.
+ * Zero-value categories are omitted instead of rendering "0 份" noise.
+ * Duplicate intake is receipt-only (see submissionReceiptText), not a failed analysis.
  */
 internal fun modelRoundLines(job: JobStatus?, reportedMaterialIds: List<String>? = null): List<String> {
     if (job == null) return emptyList()
     return buildList {
-        val coverage = reportedMaterialIds?.filter { it.isNotBlank() }?.distinct()?.size
-        add(if (coverage == null) "本轮模型覆盖：暂未提供送达材料数" else "本轮模型覆盖：$coverage 份材料")
+        val coverage = reportedMaterialIds?.countDistinctNonBlank()
+        add(
+            when {
+                coverage != null -> "本轮模型覆盖：$coverage 份材料"
+                job.state in listOf(JobState.QUEUED, JobState.RUNNING) ->
+                    "本轮模型覆盖：核对中，送达材料数待报告"
+                else -> "本轮模型覆盖：暂未提供送达材料数"
+            },
+        )
         if (job.state == JobState.DONE || job.state == JobState.FAILED) {
-            add("未分析（跳过）：${job.skipped.map { it.materialId }.filter { it.isNotBlank() }.distinct().size} 份")
-            add("可能截断：${job.truncated.filter { it.isNotBlank() }.distinct().size} 份")
-            add("重复提交（已存在）：${job.duplicates.size} 项")
+            val skipped = job.skipped.map { it.materialId }.countDistinctNonBlank()
+            val truncated = job.truncated.countDistinctNonBlank()
+            if (skipped > 0) add("未分析（跳过）：$skipped 份")
+            if (truncated > 0) add("可能截断：$truncated 份")
         }
     }
 }
+
+/**
+ * P84: statistics may only describe the job the current analysis snapshot
+ * points at. A cached latestJob from another round is not "本轮".
+ */
+internal fun currentRoundJob(analysis: DataState<AnalysisStatus>, job: JobStatus?): JobStatus? =
+    job?.takeIf { it.jobId == analysis.value?.latestJob?.jobId }
+
+private fun List<String>.countDistinctNonBlank(): Int = filter { it.isNotBlank() }.distinct().size
 
 /** A material returned by getMaterials is already saved; STAGING is not an upload queue. */
 fun savedMaterialLabel(state: String): String = when(state) {

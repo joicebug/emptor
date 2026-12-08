@@ -40,6 +40,8 @@ fun TaskRecoverySection(
     materials: List<MaterialInfo> = emptyList(),
     onOpenMaterial: ((MaterialInfo)->Unit)? = null,
     receiptText: String? = null,
+    /** Non-null only when this is the live job of the current analysis snapshot. */
+    roundJob: JobStatus? = null,
     historical: Boolean = false,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -65,10 +67,12 @@ fun TaskRecoverySection(
             }
             if(!historical && analysis.status==UiStatus.READY) AnalysisProgress(analysis,result.value)
             val receipt=result.value?.takeIf { result.status == UiStatus.READY }
-            if (receipt != null) {
-                CalmSection("本轮模型核对")
-                com.emptor.app.ui.modelRoundLines(receipt).forEach { CalmMeta(it) }
-                receipt.notices.distinct().forEach { CalmNote("核对提示", it) }
+            if (!historical && analysis.status == UiStatus.READY) {
+                roundJob?.let { round ->
+                    CalmSection("本轮模型核对")
+                    com.emptor.app.ui.modelRoundLines(round).forEach { CalmMeta(it) }
+                    round.notices.distinct().forEach { CalmMeta("核对提示：$it") }
+                }
             }
             val savedReceipt=receiptText ?: com.emptor.app.domain.submissionReceiptText(receipt,null)
             savedReceipt?.let { CalmNote("材料保存回执",it + "。核对状态以实际任务结果为准。") }
