@@ -16,9 +16,9 @@
 
 `finding` 是 D 内部结构（不跨区），放在这里只是为了让校验脚本能一起验。
 
-- 接口④（D → A）的全量清单见 §3；《分工》v0.5 起不再写死函数个数，新增或删除函数以本节表格为准。
+- 接口④（D → A）的全量清单见 §3；《分工》v0.6 起（v0.5 已定，v0.6 沿用）不再写死函数个数，新增或删除函数以本节表格为准。
 - 测试期口径（2026-12-08 起）：出站不遮盖（`ProductionEngine` 构造处 `masker` 置空），字段与 schema 不变；补遮盖时也只改这一处，不动四个接口的格式。见《分工》§8。
-- 接口②自 2026-12-08 起按会话送全量：一次调用是 View 数组（本会话全部材料，按 `seq`），每份仍符合 `view.schema.json`；模型返回的每条线索必须带 `material_id`，D 按它回锚。单份 schema 不升版；读屏材料附当次采集的截图、图片材料附原图，图片作为请求附件随行，不改变 JSON 结构。见《分工》§2。
+- 接口②自 2026-12-08 起按会话送全量：一次调用是 View 数组（本会话全部材料，按 `seq`），每份仍符合 `view.schema.json`；模型返回的每条线索必须带 `material_id`，D 按它回锚。单份 schema 不升版；读屏材料截图必送、图片材料附原图，图片作为请求附件随行，发请求前压到长边 1024 以内，不改变 JSON 结构；多材料 points 的拆分落盘待契约升版。见《分工》§2。
 
 ## 2. schema 清单
 
@@ -26,7 +26,7 @@
 |---|---|---|
 | `schemas/capture_bundle.schema.json` | ① | C 给 8 个必填字段；`sha256 / raw_bytes / width / height / seq / state` 由 D 补；可选 `file_created_at`、`screenshot_path`（节点树材料的截图，见 P10）。**`schema_version=1.2` 起 `provenance` 必填**（B04），1.0 / 1.1 的旧材料 D 按 `OBSERVED` 处理 |
 | `schemas/view.schema.json` | ② | `kind=TEXT` 时 `box` 恒为 null（P1）；可选 `page_kind`，由 D 从 ① 带过来，省得模型自己猜；可选 `provenance`，缺省 `OBSERVED`，由 D 从 ① 同名字段带过来（B04） |
-| `schemas/points.schema.json` | ③ | 点 `state=MISSING` 时 `quote`、`box` 必须为 null；其余 `value_raw` 不许为空；`unreadable[].box` 允许 null（TEXT） |
+| `schemas/points.schema.json` | ③ | 单材料结构；点 `state=MISSING` 时 `quote`、`box` 必须为 null；其余 `value_raw` 不许为空；`unreadable[].box` 允许 null（TEXT）。一次返回多材料 points 需按 `material_id` 拆分落盘，契约未升版 |
 | `schemas/confirm_point.schema.json` | ④ | `anchors` 1–3 条，`quote` 必须逐字可核；`status` 必填 |
 | `schemas/session_summary.schema.json` | ④ | `getSessionSummary` 的返回；`has_more` 表示首屏是否被折叠 |
 | `schemas/finding.schema.json` | D 内部 | 比对结论，`refs` 支持材料与网页两种出处 |
