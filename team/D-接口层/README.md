@@ -104,3 +104,13 @@
 `provenance`（`USER_NOTE` / `OBSERVED` / `SHARED`）已经贯通：`SubmitItem` → `BundleMeta` → `Material` → `ViewDoc`，`verify_input` 里也带上了。`schema_version` 升到 1.2，1.0 / 1.1 的旧材料读入按 `OBSERVED`。
 
 还剩一件不在 D：`collect/` 的 `CaptureBundleWriter` 写 bundle 时要带 `provenance`（现在不传也能跑，但 1.2 契约是必填）。
+
+## 2026-12-08 · 分工 v0.5 对你的口径
+
+[分工 v0.5](../../docs/plan/分工.docx) §2 改为「一个会话一次送全部材料」，D 的本阶段重点：
+
+- 会话级全量 payload（View 数组 ＋ 读屏截图 / 图片原图）、一次调用、按 `material_id` 回锚、超预算切分与未送出材料可见；
+- 测试期 `ProductionEngine` 构造处 `masker` 置空（出站不遮盖），四接口与 schema 不变；补遮盖时只改这一处。
+- 接口④不再写死「十二个函数」，清单以 [`contracts/README.md`](../../contracts/README.md) §3 为准。
+- 已知未完成按影响排序：token 预算未压测、View 仍丢 `cls` / `desc`、读屏默认不带截图（C 不落 `screenshot_path` 时）、粘贴丢说话人、归组只看前 24 行 × 80 字、图片遮盖未实现、E-03 展示未接、B 的 `extract.md` 未改。
+- 本轮验收仍看 `check_contracts` OK 与失败可见（`skipped` / `truncated` / `duplicates`）。

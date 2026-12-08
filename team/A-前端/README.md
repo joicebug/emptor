@@ -156,3 +156,13 @@ D 侧已改完引擎，A 侧的四处渲染也已补（`ProductDirectoryScreens.
 - 待确认点数与待分析材料数分别消费 pendingCount / needsAnalysisCount，缺席待确认规则仍归 D，不在 A 生成。
 
 验收：契约 530 项通过；app 90、engine 281（2 跳过）、collect 28 项，0 失败；assembleDebug、lintDebug、前端边界检查通过。Pixel 7 API 35 arm64 模拟器安装、冷启成功。未对全部真实交易的长图定位与 Lead 交互逐页完成视觉验收；不把启动冒烟当成端到端验收。
+
+## 2026-12-08 · 分工 v0.5 对你的口径
+
+[分工 v0.5](../../docs/plan/分工.docx) §2 改为「送模型的数据」：D 一次送全量材料，A 侧要能看到本轮覆盖：
+
+- 能看到本轮覆盖了几份材料（payload 里有多少 `material_id`）；
+- 确认点展示与一键复制；
+- `listUnverifiedLeads` 单独成区、不混进待办、不计入待确认数；
+- `skipped` / `truncated` / `duplicates` 三种失败分开说，不合并成「部分失败」；
+- 验收看的是「三类结论分得清 ＋ 每条能点回原文」，不新增页面。

@@ -88,3 +88,11 @@
 ## 2026-12-05 · 采集侧要补一个字段
 
 `CaptureBundle` 从 1.2 起 `provenance` 必填：读屏/截图写 `OBSERVED`，分享转发的原文写 `SHARED`。不传时 D 按 `OBSERVED` 兜底，但 1.2 的 bundle 会被 D 拒收（`E_SCHEMA_INVALID`），别等联调才发现。
+
+## 2026-12-08 · 分工 v0.5 对你的口径
+
+[分工 v0.5](../../docs/plan/分工.docx) 把 R01 写成 C 的本阶段第一出口：
+
+- 真机连续读屏，滚动、停留、切页各录一段；**未录完不得写成已验证**；
+- **每份读屏材料都落截图**（`screenshot_path`，不只图片材料），否则一次送全量时视觉通道对读屏材料仍不可用；
+- `CaptureBundle` 1.2 的 `provenance` 仍必填，`collect` 的 writer 要带。
