@@ -15,18 +15,20 @@
 | 5 compare | points + 抓取正文 | `findings` | 矛盾 / 缺席 / 偏差 / 对不上；结论停在「对不上」 |
 | 6 present | findings + 画像 | `ConfirmPoint[]` | 减法；一条结论至少一个锚点 |
 
-## 送模型的数据（2026-12-08 起，v0.6）
+## 送模型的数据（2026-12-08 P84 已落地）
 
-抽取阶段不再逐份材料调用：一个会话一次 payload，`View` 数组按 `seq` 排列；模型一次返回带 `material_id` 的 points，D 按 `material_id` 回锚后再拆回各自的 `points.json`。要点：
+抽取阶段不再逐份材料调用：同一会话一次 payload，`materials[]` 按 `seq` 排列，每项带 `view` / `page_kind` / `provenance` / `truncated` / `image_index`；模型一次返回 `{"materials":[{material_id,page_kind,points,unreadable}]}`，D 按 `material_id` 回锚、逐份过 `points.schema.json`，再拆回各自的 `points.json`。实现见 `analyze/SessionExtractionService` 与 `Analyzer.extractBatch`。
 
-- 读屏材料截图必送；发请求前统一压到长边 1024（JPEG），只压尺寸、不改内容，原图与 sha256 不动。现有 `ImagePrep` 压到 1600，且 `shouldSend` 对 A11Y 材料要求 `screenshot_path`，C 不落图时会静默退纯文本——两处都要改。
-- `ModelClient.extractPointsWithImage` 现在只收单图，多图请求 / 分批与按材料降级未实现。
-- `points.schema.json` 仍是单材料结构：多材料结果按 `material_id` 拆分落盘，契约未升版。
-- 每次调用落 `payload-manifest.json`（sent / unsent、估算 token、切分与缺图原因），并进 `JobStatus.notices`。
-- 自动读屏每页触发 × 会话级全量 = O(n²)，先做去抖或显式触发；`maxTokens=8192` 长会话会截断，分片或提高上限未定。
-- 归组在抽取之后，模型在一次调用里不知道分组；短期靠 `seq` / `page_kind` 区分，中期再考虑按组送。
+- **只送还没出点的材料**：补一页不会把全会话重算一遍；已有点的材料直接复用。这是当前的去抖口径，自动读屏每页触发也不会变成 O(n²) 次模型调用。
+- **截图与多图**：`ImagePrep.shouldSend` 对 `IMAGE` 与带 `screenshot_path` 的 `A11Y_TREE` 放行；批量路径统一压到长边 1024（单材料路径仍 1600），`HttpModelClient.extractPointsWithImages` 按 `materials[].image_index` 顺序发多张图。C 没落截图时按纯文本送，并进 manifest 的缺图计数。
+- **预算与切分**：单批 6 万字 / 6 张图；超了就切下一批。某一批失败只丢这一批，其余批照常落盘；失败原因进 `PipelineReport.failures`。
+- **manifest**：每轮写 `materials/<session>/payload-manifest.json`，含 `all_material_ids` / `sent_material_ids` / `failed_material_ids` / 每批 `chars`、`token_estimate`、`images` 与降级说明；摘要同时并进 `JobStatus` 的 notices。
+- **truncated / unreadable**：`truncated=true` 随材料进 payload，并提示模型「没看到的部分不要写成 MISSING/NONE」；`unreadable` 出点后随 `VerifyPayload` 一起给 ④，避免把「看不清」当「没写」。
+- **模型参数**：`maxTokens` 默认 16384（原 8192），截断仍由 `HttpModelClient` 翻倍重试到 32768。
+- **测试期遮盖**：`ProductionEngine` 的 `TEST_PERIOD_UNMASKED=true` 时 `OutboundMasker` 原样放行、不再拦截；规则、单测与 `masked` 落盘格式都保留，产品后期改回 `false` 即恢复。
+- **points schema 不变**：多材料只是传输层的包装，落盘仍单材料一份；`contracts/` 与 fixture 未动，`check_contracts` 仍 530 项。
 
-D 侧任务与验收见 [`team/D-接口层/README.md`](../team/D-接口层/README.md) 的 2026-12-08 节；口径见《分工》v0.6 §2 / §8。
+D 侧任务与验收见 [`team/D-接口层/README.md`](../team/D-接口层/README.md) 的 2026-12-08 P84 节；口径见《分工》v0.6 §2 / §8。
 
 ## 第 7 步：分组（2026-11-30 起；2026-12-03 起挪到 ②–⑥ 之后，由模型判组）
 
@@ -82,6 +84,7 @@ engine/src/main/kotlin/com/emptor/engine/
              PointsDoc.kt         接口③ 的数据结构 + 去重 + 序列化
              Analyzer.kt          View → 点：调模型 + 过 schema + 重试一次
              AnalysisService.kt   ②建 View → ③出点 → 落到材料旁边
+             SessionExtractionService.kt  ③ 会话级：多材料一次送、切批、manifest、拆分落盘
   verify/    CitationValidator.kt 引用校验器（不许出现模型调用）
              Verifier.kt          ④ 的判官：四类结论的硬规则
              VerifyModels.kt      候选 / 出处 / Finding / verify_input 的内存形态

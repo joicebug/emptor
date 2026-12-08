@@ -1,0 +1,244 @@
+package com.emptor.engine.analyze
+
+import com.emptor.engine.privacy.OutboundMasker
+import com.emptor.engine.store.EngineFailure
+import com.emptor.engine.store.Material
+import com.emptor.engine.view.ViewDoc
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * ③ 的会话级入口（P84，2026-12-08）：**一次请求送同一会话的多份材料**，一次拿回多份 point 文档。
+ *
+ * 与 [AnalysisService] 的关系：
+ * - [AnalysisService] 仍是单材料入口（老链路、单测、补跑一份材料时用它）；
+ * - 这里只做「批量编排」——建好的 View 进来，按预算切批、拼 payload、调 [Analyzer.extractBatch]、
+ *   再把每份材料的点写回自己的目录。**落盘仍是单材料一份**，所以 ④⑤ 与 A 不用改。
+ *
+ * 三条口径：
+ * 1. 只送**还没出点**的材料（`force` 除外）。已有旧点的材料不重跑，避免补一页就全量重算；
+ *    跨材料的信息在 ④ 的 points 里对齐，不需要在抽取阶段重复送一遍。
+ * 2. 预算按字符数切批：一批超 [maxPayloadChars] 或图超 [maxImagesPerBatch] 就换批。
+ *    某一批失败只影响这一批，其余批照常落盘；失败原因进 [SessionExtractionResult.failures]。
+ * 3. 每次出站写 `payload-manifest.json`：送了谁、多少字/图、没送谁、为什么。A 的 job notices 可读。
+ *
+ * 出站遮盖沿用 [masker]；测试期把 masker 关掉时，这里也自然按未遮盖的 View 出站。
+ */
+class SessionExtractionService(
+    private val materialsDir: File,
+    private val analyzer: Analyzer,
+    private val masker: OutboundMasker? = null,
+    private val visionEnabled: Boolean = true,
+    /** 单批字符预算。中文约 1 字 1 token，留出提示词与输出空间后取 6 万。 */
+    private val maxPayloadChars: Int = 60_000,
+    /** 单批最多带几张图；超出就换批，避免单请求无限膨胀。 */
+    private val maxImagesPerBatch: Int = 6,
+    /** manifest 落盘目录；默认与材料同目录。 */
+    private val manifestDir: File = materialsDir,
+) {
+
+    data class Batch(
+        val materials: List<Material>,
+        val views: List<ViewDoc>,
+        val images: List<ByteArray>,
+        val entries: List<JSONObject>,
+        val chars: Int,
+    )
+
+    data class Result(
+        val analyzed: Int,
+        val reused: Int,
+        val batches: Int,
+        val truncated: List<String> = emptyList(),
+        /** 真失败：这一批没出点。Pipeline 会并进 job failures。 */
+        val failures: List<String> = emptyList(),
+        /** 不算失败、但要让人看见的降级：超预算、缺图、批失败后剩余材料。 */
+        val notices: List<String> = emptyList(),
+    )
+
+    /**
+     * @param items 已建好 View 的材料；调用方负责把 View 的 `truncated` 一起带进来。
+     */
+    suspend fun analyze(items: List<Pair<Material, ViewDoc>>, force: Boolean = false): Result {
+        if (items.isEmpty()) return Result(analyzed = 0, reused = 0, batches = 0)
+        val sessionId = items.first().first.sessionId
+        val pending = items.filter { force || loadPoints(it.first) == null }
+        val reused = items.size - pending.size
+        if (pending.isEmpty()) {
+            return Result(
+                analyzed = 0,
+                reused = reused,
+                batches = 0,
+                truncated = items.filter { it.second.truncated }.map { it.first.materialId },
+                notices = listOf("材料都已出过点，本次跳过模型抽取"),
+            )
+        }
+
+        val prepared = pending.map { (material, view) ->
+            val safe = masker?.prepare(view, material) ?: view
+            val image = if (visionEnabled) {
+                ImagePrep.sourceOf(materialsDir, material)?.let { ImagePrep.encodeForBatch(it) }
+            } else {
+                null
+            }
+            Prepared(material, safe, image)
+        }
+
+        val notices = ArrayList<String>()
+        val failures = ArrayList<String>()
+        val batches = split(prepared, notices)
+        var analyzed = 0
+        val failedIds = LinkedHashSet<String>()
+
+        batches.forEachIndexed { index, batch ->
+            val payload = payloadOf(sessionId, batch)
+            try {
+                val docs = analyzer.extractBatch(
+                    payload = payload,
+                    views = batch.views.associateBy { it.materialId },
+                    images = batch.images,
+                )
+                for (doc in docs) {
+                    val material = batch.materials.firstOrNull { it.materialId == doc.materialId }
+                        ?: continue
+                    writePoints(material, doc)
+                    analyzed++
+                    if (doc.unreadable.isNotEmpty()) {
+                        notices += "材料 ${doc.materialId.take(8)} 有 ${doc.unreadable.size} 处看不清，已记在点文件里"
+                    }
+                }
+            } catch (e: EngineFailure) {
+                failedIds += batch.materials.map { it.materialId }
+                failures += "batch ${index + 1}/${batches.size}: ${e.code} ${e.message}"
+            } catch (e: Exception) {
+                failedIds += batch.materials.map { it.materialId }
+                failures += "batch ${index + 1}/${batches.size}: ${e.javaClass.simpleName}: ${e.message}"
+            }
+        }
+
+        writeManifest(sessionId, items.map { it.first.materialId }, reused, batches, failedIds, notices)
+        return Result(
+            analyzed = analyzed,
+            reused = reused,
+            batches = batches.size,
+            truncated = items.filter { it.second.truncated }.map { it.first.materialId },
+            failures = failures,
+            notices = notices,
+        )
+    }
+
+    private data class Prepared(val material: Material, val view: ViewDoc, val image: ByteArray?)
+
+    /** 按字符/图数切批；单份材料本身超预算时仍单独成批，并在 notices 里说明。 */
+    private fun split(prepared: List<Prepared>, notices: MutableList<String>): List<Batch> {
+        val batches = ArrayList<Batch>()
+        var current = ArrayList<Prepared>()
+        var currentChars = 0
+        var currentImages = 0
+
+        fun flush() {
+            if (current.isEmpty()) return
+            var imageIndex = 0
+            val entries = current.map { item ->
+                entryOf(item, if (item.image != null) imageIndex++ else null)
+            }
+            batches += Batch(
+                materials = current.map { it.material },
+                views = current.map { it.view },
+                images = current.mapNotNull { it.image },
+                entries = entries,
+                chars = currentChars,
+            )
+            current = ArrayList()
+            currentChars = 0
+            currentImages = 0
+        }
+
+        for (item in prepared) {
+            val entry = entryOf(item, 0)
+            val chars = entry.toString().length
+            val images = if (item.image != null) 1 else 0
+            val overChars = currentChars + chars > maxPayloadChars
+            val overImages = currentImages + images > maxImagesPerBatch
+            if (current.isNotEmpty() && (overChars || overImages)) flush()
+            if (chars > maxPayloadChars) {
+                notices += "材料 ${item.material.materialId.take(8)} 单份超预算（$chars 字），仍单独送"
+            }
+            current += item
+            currentChars += chars
+            currentImages += images
+        }
+        flush()
+
+        val missingImages = prepared.filter { it.image == null && ImagePrep.shouldSend(it.material) }
+        if (missingImages.isNotEmpty()) {
+            notices += "${missingImages.size} 份材料该带图但没读到图（缺截图或压缩失败），已按纯文本送"
+        }
+        return batches
+    }
+
+    private fun entryOf(item: Prepared, imageIndex: Int?): JSONObject = JSONObject().apply {
+        put("material_id", item.material.materialId)
+        put("page_kind", item.view.pageKind ?: JSONObject.NULL)
+        put("provenance", item.view.provenance)
+        put("truncated", item.view.truncated)
+        // 图片顺序必须与 Batch.images 的顺序一致；没有图的材料不写。
+        if (imageIndex != null) put("image_index", imageIndex)
+        put("view", item.view.toJson())
+    }
+
+    private fun payloadOf(sessionId: String, batch: Batch): JSONObject = JSONObject().apply {
+        put("session_id", sessionId)
+        put("materials", JSONArray(batch.entries))
+    }
+
+    private fun writeManifest(
+        sessionId: String,
+        allMaterialIds: List<String>,
+        reused: Int,
+        batches: List<Batch>,
+        failedIds: Set<String>,
+        notices: List<String>,
+    ) {
+        runCatching {
+            val dir = File(manifestDir, "materials/$sessionId").apply { mkdirs() }
+            val sentIds = batches.flatMap { batch -> batch.materials.map { it.materialId } }.toSet()
+            val root = JSONObject()
+                .put("session_id", sessionId)
+                .put("all_material_ids", JSONArray(allMaterialIds))
+                .put("reused_count", reused)
+                .put("sent_material_ids", JSONArray(sentIds.toList()))
+                .put("failed_material_ids", JSONArray(failedIds.toList()))
+                .put("batches", JSONArray(batches.mapIndexed { index, batch ->
+                    JSONObject()
+                        .put("index", index + 1)
+                        .put("material_ids", JSONArray(batch.materials.map { it.materialId }))
+                        .put("chars", batch.chars)
+                        // 粗略估算：中文约 1 字 1 token；这里给一个便于排查的量级，不做精确计费。
+                        .put("token_estimate", batch.chars / 2)
+                        .put("images", batch.images.size)
+                }))
+                .put("notices", JSONArray(notices))
+            File(dir, "payload-manifest.json").writeText(root.toString(2), Charsets.UTF_8)
+        }
+    }
+
+    private fun loadPoints(material: Material): PointsDoc? {
+        val file = pointsFile(material)
+        if (!file.isFile) return null
+        return PointsDoc.parse(file.readText(Charsets.UTF_8))
+    }
+
+    private fun writePoints(material: Material, doc: PointsDoc) {
+        val file = pointsFile(material)
+        file.parentFile?.mkdirs()
+        file.writeText(doc.toJsonString(), Charsets.UTF_8)
+    }
+
+    private fun pointsFile(material: Material): File {
+        val raw = File(materialsDir, material.rawPath)
+        val dir = raw.parentFile ?: materialsDir
+        return File(dir, "${material.materialId}.points.json")
+    }
+}

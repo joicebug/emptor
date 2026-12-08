@@ -150,7 +150,7 @@
 - 缺图、压缩失败、切分、截断四种情况都有计数，且「未送出」与 `ABSENT` 在报告 / 接口里分开。
 - 不静默：不允许「模型没看到」被写成「材料里没写」。
 
-### 已知未完成（按影响排序）
+### 已知未完成（2026-12-08 计划态；D 侧收口见下一节）
 
 1. 读屏截图必送但 1024 压缩与多图请求未实现；
 2. 多材料 points 拆分落盘未做（`points.schema.json` 仍单材料，本次不升版）；
@@ -172,3 +172,22 @@
 **测试**：`EngineApiSubmitTest`（组不存在、空白、重复异组 / 同组）、`VerifyPayloadTest`（只发 VALUE）；`:engine:test` 通过。
 
 **文档**：`contracts/README.md` §11、`docs/plan/待决问题.md` P85、`docs/plan/商品级补料与USER_NOTE修复方案_20261208.md` §6。
+
+## 2026-12-08 · P84 D 侧收口（会话级全量材料）
+
+**改了什么**：
+
+- 新增 `engine/analyze/SessionExtractionService.kt`：同一会话的待抽材料一次组装 `materials[]`，按 6 万字 / 6 图切批，调 `Analyzer.extractBatch`，按 `material_id` 拆回单材料 `points.json`；只送还没出点的材料，补一页不重算全会话。
+- `Analyzer.extractBatch`：接收 `{"materials":[{material_id,page_kind,provenance,truncated,image_index,view}]}`，逐份过 `points.schema.json` 与一致性检查；模型漏材料、重复材料、引用错材料都整批重试，两次不过只失败这一批。
+- `ModelClient.extractPointsWithImages` + `HttpModelClient` 多图：按 `image_index` 顺序拼 `image_url`，文字在前、图在后；`ImagePrep.encodeForBatch` 压到长边 1024（单材料仍 1600）。
+- `payload-manifest.json`：`all_material_ids` / `sent_material_ids` / `failed_material_ids` / 每批 `chars`、`token_estimate`、`images`、降级说明；缺图、超预算、批失败都有记录，摘要并进 `JobStatus` notices。
+- `ViewDoc.truncated` 随材料进 payload，并在会话提示里写明「没看到的部分不要写成 MISSING/NONE」；`unreadable` 随 `VerifyPayload` 给 ④。
+- `maxTokens` 默认 16384；`AiGrouper` 每页 50 行 × 120 字（原 24 × 80）；`ProductionEngine` 加 `TEST_PERIOD_UNMASKED` 开关（当前 true，`OutboundMasker` 原样放行）。
+
+**为什么**：P84 要求「模型拿到整个会话的材料再判断」，同时避免补一页触发全会话重算；多图与 1024 压缩是为读屏截图进模型；manifest 保证「模型没看到什么」可查，不把「没看到」写成「材料里没写」。
+
+**兼容**：`points.schema.json` / `view.schema.json` / fixtures 全未动，`schema_version` 不升；`AnalysisService` 单材料入口保留，老调用方与单测不变；`Pipeline` 只有在注入 `sessionExtraction` 时才走批量，未注入仍逐份。
+
+**测试**：新增 `SessionExtractionServiceTest`（两页一次调用、超预算切批、旧点不重跑、truncated 进 payload、模型漏材料整批失败不落半套点）；`:engine:test` 与 `:app:testDebugUnitTest` 通过；`check_contracts.py` 仍 `OK: 契约与 fixture 自洽（530 项检查）`。
+
+**仍未做（明确不是 D 能单独收口的）**：C 不落读屏截图时 D 只能按纯文本送（manifest 计数）；A 的未核实价格同形展示（P86）；B 的 `extract.md` 仍按单材料口吻写（D 在 payload 里补了会话格式说明，B 正式版待改）；图片遮盖未实现；真机压测未做。

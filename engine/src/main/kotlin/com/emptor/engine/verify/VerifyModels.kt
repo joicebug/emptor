@@ -314,6 +314,9 @@ object VerifyPayload {
                         }
                     }
                 } ?: JSONArray())
+                // P84：把「OCR 都读不清」的段落一起带给 ④。它不能当证据，但能解释
+                // 「为什么这份材料没有某条信息」——否则模型会把看不清误判成对方没写。
+                put("unreadable", points?.toJson()?.optJSONArray("unreadable") ?: JSONArray())
             }
         }))
         put("sources", JSONArray(sources.map { it.toJson() }))

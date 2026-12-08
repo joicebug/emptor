@@ -51,8 +51,12 @@ class AiGrouper(
     private val sessionTitle: (String) -> String? = { null },
     /** 单次最多送多少页；超出的那批保持原归属，不参与本轮归组。 */
     private val maxPages: Int = 120,
-    private val maxLines: Int = 24,
-    private val lineChars: Int = 80,
+    /**
+     * 每页给模型看的行数（2026-12-08 从 24 放宽）：商品名/型号常在页面中段，
+     * 只给前 24 行会把「包装清单」「规格参数」这类页判错组。50 行仍受 [maxPayloadChars] 总预算约束。
+     */
+    private val maxLines: Int = 50,
+    private val lineChars: Int = 120,
     private val maxPayloadChars: Int = 120_000,
 ) : MaterialGrouper {
 

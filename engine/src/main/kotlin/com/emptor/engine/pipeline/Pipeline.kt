@@ -90,6 +90,11 @@ class Pipeline(
      * 报告里必须分开说，否则用户会把「猜的」当成「看过每一页之后判的」。
      */
     private val grouperIsModel: Boolean = false,
+    /**
+     * ③ 的会话级入口（P84）。给了它就**一次送多份材料**；null 时退回逐份 [AnalysisService.analyze]，
+     * 既照顾老调用方，也方便单测只验单材料路径。
+     */
+    private val sessionExtraction: com.emptor.engine.analyze.SessionExtractionService? = null,
 ) {
 
     companion object {
@@ -124,11 +129,14 @@ class Pipeline(
         var viewed = 0
         var analyzed = 0
 
+        // ② 建 View：先全部建完，再决定 ③ 是「会话级一次送」还是「逐份送」。
+        // 分开跑是为了让 P84 的批量入口拿到所有 View，而不是边建边分析、只看到当前那份。
+        val built = LinkedHashMap<String, ViewDoc>()
         for (material in targets) {
-            // ② 建 View
             try {
                 val view = viewBuilder.build(material)
                 persistView(material.sessionId, view)
+                built[material.materialId] = view
                 if (view.truncated) truncated += material.materialId
                 viewed++
             } catch (e: EngineFailure) {
@@ -149,14 +157,38 @@ class Pipeline(
                 }
                 continue
             }
+        }
 
-            // ③ 出点（可选）
-            val service = analysis ?: continue
-            try {
-                service.analyze(material)
-                analyzed++
-            } catch (e: EngineFailure) {
-                failures += "${material.materialId}: ${e.code} ${e.message}"
+        // ③ 出点（可选）
+        val service = analysis
+        if (service != null) {
+            val batch = sessionExtraction
+            if (batch != null) {
+                val input = targets.mapNotNull { material ->
+                    built[material.materialId]?.let { material to it }
+                }
+                try {
+                    val result = batch.analyze(input)
+                    analyzed += result.analyzed
+                    // truncated 已在 ② 记过；这里只补批量入口自己发现的（理论上不会重复）。
+                    for (id in result.truncated) if (id !in truncated) truncated += id
+                    failures += result.failures
+                    result.notices.forEach { skipped += it }
+                } catch (e: EngineFailure) {
+                    failures += "analyze: ${e.code} ${e.message}"
+                } catch (e: Exception) {
+                    failures += "analyze: ${e.javaClass.simpleName}: ${e.message}"
+                }
+            } else {
+                for (material in targets) {
+                    if (built[material.materialId] == null) continue
+                    try {
+                        service.analyze(material)
+                        analyzed++
+                    } catch (e: EngineFailure) {
+                        failures += "${material.materialId}: ${e.code} ${e.message}"
+                    }
+                }
             }
         }
 

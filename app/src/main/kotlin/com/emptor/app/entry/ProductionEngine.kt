@@ -10,6 +10,7 @@ import com.emptor.engine.analyze.HttpModelClient
 import com.emptor.engine.analyze.ModelConfig
 import com.emptor.engine.analyze.PromptRepository
 import com.emptor.engine.analyze.SchemaRepository
+import com.emptor.engine.analyze.SessionExtractionService
 import com.emptor.engine.analyze.TextSource
 import com.emptor.engine.api.EngineApi
 import com.emptor.engine.api.EngineApiImpl
@@ -40,6 +41,14 @@ import java.io.File
  *
  * 无模型配置时保留原始材料待处理；运行期配置保存后下一任务生效。
  */
+/**
+ * 测试期出站遮盖开关（2026-12-08 决定）：true 时不遮盖、不拦截，先把功能跑通。
+ *
+ * 这是「关掉过滤器」而不是「删掉过滤器」：`OutboundMasker`、规则、单测和落盘格式都还在，
+ * 产品后期要恢复隐私处理时改回 false 即可。A 侧 P0 的验收仍按「开关打开时有效」跑。
+ */
+private const val TEST_PERIOD_UNMASKED = true
+
 internal fun createProductionEngine(context: Context): EngineApi {
     val app = context.applicationContext
     val root = File(app.filesDir, "engine")
@@ -109,8 +118,13 @@ internal fun createProductionEngine(context: Context): EngineApi {
         runtimePipeline = {
             currentModelConfig()?.let { config ->
                 val client = HttpModelClient(config)
-                val masker = OutboundMasker(root, materials)
-                val analysis = AnalysisService(root, viewBuilder, Analyzer(client, prompts, schemas), masker)
+                // 测试期口径（2026-12-08）：先不做出站遮盖，保证功能跑通；规则与单测都保留，
+                // 产品后期要收紧时把这一行改回 true 即可（或接 BuildConfig 开关）。
+                val masker = OutboundMasker(root, materials, enabled = !TEST_PERIOD_UNMASKED)
+                val analyzer = Analyzer(client, prompts, schemas)
+                val analysis = AnalysisService(root, viewBuilder, analyzer, masker)
+                // P84：同一会话的材料一次送模型；落盘仍是一份材料一份 points。
+                val sessionExtraction = SessionExtractionService(root, analyzer, masker)
                 val groupStore = com.emptor.engine.group.GroupStore(root)
                 val verify = VerifyService(
                     materialsDir = root, viewBuilder = viewBuilder, analysis = analysis,
@@ -164,6 +178,7 @@ internal fun createProductionEngine(context: Context): EngineApi {
                 Pipeline(
                     viewBuilder, materials::bySession, root, analysis, verify, compare,
                     grouper = grouping, fallbackGrouper = grouper, grouperIsModel = true,
+                    sessionExtraction = sessionExtraction,
                 )
             }
         },

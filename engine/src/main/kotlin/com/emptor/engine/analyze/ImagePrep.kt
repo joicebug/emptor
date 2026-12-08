@@ -24,6 +24,14 @@ object ImagePrep {
     /** 长边上限。3200 宽的平板截图正好减半。 */
     const val MAX_EDGE = 1600
 
+    /**
+     * 会话级一次送多张时的长边上限（P84）。
+     *
+     * 一次带 4–8 张图，1600 px 会让 payload 迅速膨胀；1024 px 仍能读清商品名、价格与按钮，
+     * 但单张通常压到 80–200 KB。单材料路径仍用 [MAX_EDGE]，避免既有链路行为突变。
+     */
+    const val MAX_EDGE_BATCH = 1024
+
     /** JPEG 初始质量；超过 [MAX_BYTES] 会继续降。 */
     const val QUALITY = 85
 
@@ -62,14 +70,19 @@ object ImagePrep {
     /**
      * 读图 → 按长边缩放 → JPEG。任何一步失败返回 null，调用方回落到纯文本，不阻断分析。
      */
-    fun encode(file: File): ByteArray? = runCatching {
+    fun encode(file: File): ByteArray? = encode(file, MAX_EDGE)
+
+    /** 会话批量出站用的压缩：长边 [MAX_EDGE_BATCH]，其余口径与 [encode] 一致。 */
+    fun encodeForBatch(file: File): ByteArray? = encode(file, MAX_EDGE_BATCH)
+
+    private fun encode(file: File, maxEdge: Int): ByteArray? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
 
         val longest = maxOf(bounds.outWidth, bounds.outHeight)
         val options = BitmapFactory.Options().apply {
-            inSampleSize = if (longest <= MAX_EDGE) 1 else (longest / MAX_EDGE).coerceAtLeast(1)
+            inSampleSize = if (longest <= maxEdge) 1 else (longest / maxEdge).coerceAtLeast(1)
         }
         val bitmap = BitmapFactory.decodeFile(file.absolutePath, options) ?: return@runCatching null
 

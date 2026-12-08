@@ -22,6 +22,23 @@ interface ModelClient {
     suspend fun extractPointsWithImage(viewJson: String, prompt: String, image: ByteArray?): String =
         extractPoints(viewJson, prompt)
 
+    /**
+     * 会话级抽取：一次请求带多份材料的 View 与多张图。
+     *
+     * 默认实现退回单图/纯文本：老客户端与假客户端不用改；[HttpModelClient] 才真正发多图。
+     * 图片顺序与 payload 里 `materials[].image_index` 一一对应，调用方负责对齐。
+     */
+    suspend fun extractPointsWithImages(
+        viewJson: String,
+        prompt: String,
+        images: List<ByteArray>,
+    ): String = when {
+        images.isEmpty() -> extractPoints(viewJson, prompt)
+        images.size == 1 -> extractPointsWithImage(viewJson, prompt, images.single())
+        // 默认实现不知道怎么发第二张：宁可退回纯文本，也不静默丢图后假装带过图。
+        else -> extractPoints(viewJson, prompt)
+    }
+
     /** 查证：points + 白名单正文 → findings 候选。 */
     suspend fun verify(pointsJson: String, sourcesJson: String, prompt: String): String
 
