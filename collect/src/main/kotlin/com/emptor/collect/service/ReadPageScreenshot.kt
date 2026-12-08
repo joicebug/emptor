@@ -5,14 +5,16 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
-import android.util.Log
 import android.view.Display
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.annotation.MainThread
 import androidx.annotation.RequiresApi
 import com.emptor.collect.capture.CaptureException
 import com.emptor.collect.capture.MAX_CAPTURE_FILE_BYTES
+import com.emptor.collect.capture.ReadScreenshot
+import com.emptor.collect.capture.ReadScreenshotStatus
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executor
 
@@ -24,6 +26,7 @@ internal class ReadPageScreenshot(
     private val worker: Executor,
     private val handler: Handler,
 ) {
+    @MainThread
     @Suppress("DEPRECATION")
     fun viewport(windowId: Int, screen: Rect): ScreenshotViewport? {
         if (Build.VERSION.SDK_INT < 30 || screen.isEmpty) return null
@@ -53,52 +56,80 @@ internal class ReadPageScreenshot(
     }
 
     /** On the main thread. Call complete once even if the system callback is delayed or rejected. */
+    @MainThread
     @RequiresApi(30)
-    fun capture(windowId: Int, viewport: ScreenshotViewport, isCurrent: () -> Boolean, complete: (ByteArray?) -> Unit) {
+    fun capture(
+        windowId: Int,
+        viewport: ScreenshotViewport,
+        unavailable: () -> ReadScreenshotStatus?,
+        complete: (ReadScreenshot) -> Unit,
+    ) {
         var finished = false
         lateinit var timeout: Runnable
-        fun finish(png: ByteArray?) {
+        fun finish(result: ReadScreenshot) {
             if (finished) return
             finished = true
             handler.removeCallbacks(timeout)
-            complete(png?.takeIf { isCurrent() })
+            val reason = if (result.png != null) unavailable() else null
+            complete(if (reason == null) result else ReadScreenshot(reason))
         }
-        timeout = Runnable { finish(null) }
+        timeout = Runnable { finish(ReadScreenshot(ReadScreenshotStatus.TIMEOUT)) }
         handler.postDelayed(timeout, 2_000L)
-        if (!isCurrent()) {
-            finish(null)
+        val unavailableBeforeRequest = unavailable()
+        if (unavailableBeforeRequest != null) {
+            finish(ReadScreenshot(unavailableBeforeRequest))
             return
         }
         val callback = object : AccessibilityService.TakeScreenshotCallback {
             override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
-                if (finished || !isCurrent()) {
+                if (finished) {
                     screenshot.hardwareBuffer.close()
-                    finish(null)
+                    return
+                }
+                val reason = unavailable()
+                if (reason != null) {
+                    screenshot.hardwareBuffer.close()
+                    finish(ReadScreenshot(reason))
                     return
                 }
                 try {
                     worker.execute {
-                        val png = runCatching { encodeScreenshotPng(screenshot, viewport) }
-                            .onFailure { Log.d("EmptorCap", "Read screenshot could not be encoded: ${it.message}") }
-                            .getOrNull()
-                        handler.post { finish(png) }
+                        val result = try {
+                            ReadScreenshot(ReadScreenshotStatus.READY, encodeScreenshotPng(screenshot, viewport))
+                        } catch (failure: Exception) {
+                            val status = when ((failure as? CaptureException)?.code) {
+                                "E_NO_IMAGE" -> ReadScreenshotStatus.BLANK_REGION
+                                "E_TOO_LARGE" -> ReadScreenshotStatus.TOO_LARGE
+                                else -> ReadScreenshotStatus.ENCODE_FAILED
+                            }
+                            ReadScreenshot(status)
+                        }
+                        handler.post { finish(result) }
                     }
                 } catch (_: RuntimeException) {
                     screenshot.hardwareBuffer.close()
-                    finish(null)
+                    finish(ReadScreenshot(ReadScreenshotStatus.ENCODE_FAILED))
                 }
             }
 
             override fun onFailure(errorCode: Int) {
-                Log.d("EmptorCap", "Read screenshot rejected by the system ($errorCode)")
-                finish(null)
+                val status = when {
+                    Build.VERSION.SDK_INT >= 34 && errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW ->
+                        ReadScreenshotStatus.PROTECTED_WINDOW
+                    errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT ->
+                        ReadScreenshotStatus.RATE_LIMITED
+                    Build.VERSION.SDK_INT >= 34 && errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_INVALID_WINDOW ->
+                        ReadScreenshotStatus.WINDOW_UNAVAILABLE
+                    else -> ReadScreenshotStatus.SYSTEM_REJECTED
+                }
+                finish(ReadScreenshot(status))
             }
         }
         try {
             if (Build.VERSION.SDK_INT >= 34) service.takeScreenshotOfWindow(windowId, service.mainExecutor, callback)
             else service.takeScreenshot(Display.DEFAULT_DISPLAY, service.mainExecutor, callback)
         } catch (_: RuntimeException) {
-            finish(null)
+            finish(ReadScreenshot(ReadScreenshotStatus.SYSTEM_REJECTED))
         }
     }
 }
@@ -125,8 +156,8 @@ internal fun encodeScreenshotPng(
                 pixels, crop.left, crop.top, crop.width(), crop.height(),
             )
             try {
-                if (crop != null && !image.hasVisiblePixels()) {
-                    throw CaptureException("E_INVALID_ACTION", "系统未提供可读取的窗口像素")
+                if (crop != null && image.isBlackedOut()) {
+                    throw CaptureException("E_NO_IMAGE", "系统未提供可读取的窗口像素")
                 }
                 val output = ByteArrayOutputStream()
                 if (!image.compress(Bitmap.CompressFormat.PNG, 100, output)) {
@@ -147,11 +178,11 @@ internal fun encodeScreenshotPng(
     }
 }
 
-private fun Bitmap.hasVisiblePixels(): Boolean {
+private fun Bitmap.isBlackedOut(): Boolean {
     val row = IntArray(width)
-    for (y in 0 until height step 8) {
+    for (y in 0 until height) {
         getPixels(row, 0, width, 0, y, width, 1)
-        if (row.any { color -> color ushr 24 != 0 && (color and 0x00ffffff) != 0 }) return true
+        if (row.any { color -> color ushr 24 != 0 && (color and 0x00ffffff) != 0 }) return false
     }
-    return false
+    return true
 }

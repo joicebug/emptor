@@ -15,9 +15,26 @@ data class CaptureNode(
 )
 
 data class CaptureTree(val root: CaptureNode, val truncated: Boolean = false) {
-    /** The sampled window pixels, retained until the bundle has been published. */
-    @Volatile internal var screenshotPng: ByteArray? = null
+    /** In-memory handoff from the sampler to the writer. The bundle schema is unchanged. */
+    @Volatile internal var readScreenshot: ReadScreenshot? = null
 }
+
+internal enum class ReadScreenshotStatus(val category: String, val retryable: Boolean = false) {
+    READY("available"),
+    API_UNAVAILABLE("missing"),
+    WINDOW_UNAVAILABLE("missing", retryable = true),
+    CONTENT_CHANGED("missing", retryable = true),
+    PROTECTED_WINDOW("missing"),
+    BLANK_REGION("missing"),
+    TIMEOUT("failed", retryable = true),
+    RATE_LIMITED("failed", retryable = true),
+    SYSTEM_REJECTED("failed"),
+    ENCODE_FAILED("failed", retryable = true),
+    TOO_LARGE("failed"),
+    BUNDLE_WRITE_FAILED("failed"),
+}
+
+internal data class ReadScreenshot(val status: ReadScreenshotStatus, val png: ByteArray? = null)
 
 internal const val MAX_TREE_NODES = 5000
 internal const val MAX_TREE_DEPTH = 60

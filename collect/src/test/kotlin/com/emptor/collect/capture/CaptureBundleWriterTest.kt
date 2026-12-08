@@ -132,13 +132,15 @@ class CaptureBundleWriterTest {
 
         for (trigger in listOf(Trigger.USER_CAPTURE, Trigger.AUTO_OBSERVE)) {
             val window = service.start(session, trigger)
-            val tree = CaptureTree(node).apply { screenshotPng = png }
+            val tree = CaptureTree(node).apply {
+                readScreenshot = ReadScreenshot(ReadScreenshotStatus.READY, png)
+            }
             val bundle = requireNotNull(service.onTreeCaptured(window, source.sourceApp, source.capturedAt, tree))
             val meta = metadata(bundle)
             assertEquals(trigger.name, meta.getString("trigger"))
             assertEquals("OBSERVED", meta.getString("provenance"))
             assertArrayEquals(png, payload(meta, "screenshot_path").readBytes())
-            assertNull(tree.screenshotPng)
+            assertNull(tree.readScreenshot)
         }
     }
 
@@ -147,13 +149,42 @@ class CaptureBundleWriterTest {
         val session = requireNotNull(source.sessionId)
         service.onSessionChanged(session)
         val staleWindow = service.start(session)
-        val staleTree = CaptureTree(node).apply { screenshotPng = png }
+        val staleTree = CaptureTree(node).apply {
+            readScreenshot = ReadScreenshot(ReadScreenshotStatus.READY, png)
+        }
         val activeWindow = service.start(session)
 
         assertNull(service.onTreeCaptured(staleWindow, source.sourceApp, source.capturedAt, staleTree))
         val bundle = requireNotNull(service.onTreeCaptured(activeWindow, source.sourceApp, source.capturedAt, CaptureTree(node)))
         assertFalse(metadata(bundle).has("screenshot_path"))
         assertEquals(2, bundle.file.parentFile!!.listFiles()!!.size)
+    }
+
+    @Test fun failedScreenshotStillWritesTheTreeWithoutAddingAContractField() {
+        val tree = CaptureTree(node).apply {
+            readScreenshot = ReadScreenshot(ReadScreenshotStatus.TIMEOUT)
+        }
+
+        val bundle = writer.writeTree(source, tree)
+        val meta = metadata(bundle)
+        assertTrue(payload(meta, "raw_path").isFile)
+        assertFalse(meta.has("screenshot_path"))
+        assertFalse(meta.has("screenshot_status"))
+        assertFalse(meta.has("metadata"))
+        assertNull(tree.readScreenshot)
+    }
+
+    @Test fun failedBundleWriteReleasesTheCapturedPng() {
+        val tree = CaptureTree(node).apply {
+            readScreenshot = ReadScreenshot(ReadScreenshotStatus.READY, png)
+        }
+
+        assertThrows(IOException::class.java) {
+            writer.writeTree(source, tree, openScreenshot = { throw IOException("disk failure") })
+        }
+        assertNull(tree.readScreenshot)
+        val dir = File(folder.root, "materials/${source.sessionId}")
+        assertTrue(dir.listFiles().orEmpty().isEmpty())
     }
 
     @Test fun childrenBelowDepthSixtyAreTruncated() {
