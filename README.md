@@ -27,7 +27,7 @@
                       │
                       ▼
                  D 接口层
-   ① 落盘＋sha256　② 组装 View　③ 调模型
+   ① 落盘＋sha256　② 按会话组装全部材料　③ 一次调模型
    ④ 严格子串校验　⑤ 比对出确认点
    ⓖ 归组（一个会话里的材料分成几个商品）
                       │
@@ -44,6 +44,8 @@
 
 四个接口的格式只写一遍，在 [contracts/](contracts/README.md)。
 
+本阶段（2026-12-08 起）改的是**送模型的数据**：一个会话一次调用，把本会话全部材料的 View（文本全文、读屏条目、图片原图与 OCR 行，读屏材料附截图）一起送给模型，模型一次返回带 `material_id` 的线索，D 仍逐条回锚校验；超预算按商品组/材料顺序切分并在报告里可见。View 字段不变、单份 schema 不升版。测试期出站不遮盖；送什么/模型返回什么/验收五条见 [`docs/plan/分工.docx`](docs/plan/分工.docx) §2，测试期约定与已知未完成见 §8。
+
 ## 3. 目录地图
 
 | 目录 | 归谁 | 放什么 | 其他区 |
@@ -56,7 +58,7 @@
 | `collect/preview/` | **C** | 采集试用版 APK，挂成 `:collect-preview`（工具性质，不算四模块之一） | 只读 |
 | `prompts/` | **B** | 三份提示词、六类判定条件、违禁词、可发送话术 | 只读 |
 | `tools/` | **D** | 脱离 App 可跑的校验脚本（标准库即可） | 只读 |
-| `docs/plan/` | 全员可读 | 三份方案文档 + 阅读索引 + 待决问题 | 只读 |
+| `docs/plan/` | 全员可读 | 三份方案文档（分工 v0.5）+ 阅读索引 + 待决问题 | 只读 |
 | `team/<代号>/` | 各自 | 个人工作区说明、首日任务、验收标准 | 只读 |
 
 四模块骨架（`settings.gradle.kts` ＋ 四个模块 ＋ wrapper）已由 D 建好；C 的采集试用版 `collect/preview` 另外挂成 `:collect-preview`，它是工具性质的第五个模块，不在四模块口径内。模块名、包名与版本基线在 [docs/plan/工程初始化.md](docs/plan/工程初始化.md) 里定死。D 已在本机 `F:\dsh\toolchain` 跑通 `:engine` 单测、`:app:assembleDebug` 与 `:collect` 单测；装机与模拟器验收仍需有 Studio 的机器按 §8 执行。
@@ -66,11 +68,11 @@
 | # | 接口 | 方向 | 形态 | 谁定格式 |
 |---|---|---|---|---|
 | ① | CaptureBundle | C → D（A 送料也走这条） | `.json` 节点树 / `.png` / `.txt` ＋ 元数据 | D |
-| ② | View | D 内部产物，B 的输入 | `items[{text, box, align, depth, vid}]` | D |
+| ② | View | D → 模型（B 的输入；2026-12-08 起一次可含多份） | `materials[]`（View 数组，按 seq；单份 `items[{text, box, align, depth, vid}]`） | D |
 | ③ | point JSON | B → D（模型输出） | `points[{dim, state, value_raw, quote, box}]` | schema 由 D 定，内容由 B 填 |
-| ④ | ConfirmPoint | D → A | 结论 ＋ 锚点 ＋ 风险等级 ＋ 状态 ＋ 所属商品组，配 A 侧十二个接口 | D |
+| ④ | ConfirmPoint | D → A | 结论 ＋ 锚点 ＋ 风险等级 ＋ 状态 ＋ 所属商品组，配 A 侧接口④全量 | D |
 
-A 只能通过 `EngineApi` 的十二个函数拿数据、送料、改状态，返回值统一是 `EngineResult`。A 不读数据库、不触发分析、不自己编状态。v1.1 起多三个商品组接口：`listGroups`（组名、材料数、待确认数；未归类以 `UNGROUPED` 行返回）、`setMaterialGroup`（批量改归属，`groupKey` 空 = 移入未归类）、`getGroupTable`（六维对照表，`cells` 与组同序；每格带 `status`，空值分「没写」与「未分析」两种）。**v1.2 起每份材料带 `provenance`**（`USER_NOTE` 用户自己写的 / `OBSERVED` 看到或采集到的 / `SHARED` 分享转发的对方原文；`CaptureBundle` 必填，`View` 随材料带过来），模型据此判断「谁作出的承诺」。
+A 只能通过 `EngineApi` 的接口④全量（清单见 [contracts/README.md](contracts/README.md) §3）拿数据、送料、改状态，返回值统一是 `EngineResult`。A 不读数据库、不触发分析、不自己编状态。v1.1 起多三个商品组接口：`listGroups`（组名、材料数、待确认数；未归类以 `UNGROUPED` 行返回）、`setMaterialGroup`（批量改归属，`groupKey` 空 = 移入未归类）、`getGroupTable`（六维对照表，`cells` 与组同序；每格带 `status`，空值分「没写」与「未分析」两种）。**v1.2 起每份材料带 `provenance`**（`USER_NOTE` 用户自己写的 / `OBSERVED` 看到或采集到的 / `SHARED` 分享转发的对方原文；`CaptureBundle` 必填，`View` 随材料带过来），模型据此判断「谁作出的承诺」。
 
 ## 5. 五分钟开工
 
@@ -125,6 +127,7 @@ python tools\check_contracts.py
 | 四个接口契约 | ✅ schema ＋ fixture 已冻结（v1.0） |
 | 演示 fixture | ✅ 三份材料 + 3 个确认点（示例用二手相机，产品不限品类） |
 | 提示词 | 🟡 只有骨架与 TODO，B 接手 |
+| 送模型的数据 | 🟡 会话级一次送全量材料（2026-12-08 定，代码与 `prompts/extract.md` 未改） |
 | Android 工程 | ✅ 四模块已建；本机 `:app:assembleDebug` 通过（2026-11-12，APK 24 MB，`assets/prompts/*` 已打进包）；装模拟器/真机验收见 `docs/plan/工程初始化.md` §8 |
 | 契约层数据类 | 🟡 `contracts-kotlin` 已建空模块，四接口数据类第二步迁入（`待决问题.md` P14） |
 | 校验脚本 | ✅ `python tools/check_contracts.py` 输出 `OK` |

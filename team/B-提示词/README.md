@@ -170,3 +170,14 @@ B 已推 `c54d57b`（`advice.md` v2.1 + README/`confirm_points.md`/`six-class.md
 
 `provenance` 已在材料级交付（`View.provenance`，与 `items` 同级），`USER_NOTE` 的 View 会原样带过来。`prompts/rules/source-authorship.md` §1 里「字段需 D 加」可以划掉，`extract.md` 的分支规则可以按它落地了。
 
+## 2026-12-08 · 分工 v0.5 对你的口径
+
+[分工 v0.5](../../docs/plan/分工.docx) §2 改为「一个会话一次送全部材料」，B 的本阶段重点：
+
+- `extract.md` 输入改为 `materials[]`（一次读本会话全部材料），每条点必须带 `material_id`；
+- 跨材料引用与归属规则：商品页、聊天、报价单互相矛盾时怎么记，不能只按单页判断；
+- verify 的输入跟着改（仍只给 points / sources，不给原文）；
+- 未核实线索的文案边界不变：只能说「模型提到、未逐字核对」，不能说成结论，也不能写成购买建议。
+
+契约与 View 字段不变；改提示词仍只动 `prompts/`。
+

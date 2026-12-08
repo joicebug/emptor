@@ -10,11 +10,15 @@
 | # | 接口 | 方向 | 形态 | 格式谁定 | 谁读 |
 |---|---|---|---|---|---|
 | ① | CaptureBundle | C → D（A 送料同格式） | `.json` 节点树 ＋ `.png`，或 `.txt`；元数据随文件走 | D | D |
-| ② | View | D → B（模型输入） | `items[{text, box, align, depth, vid}]` | D | B、D |
+| ② | View | D → B（模型输入） | `materials[]`（一次可含本会话多份 View，按 `seq`；单份 `items[{text, box, align, depth, vid}]`） | D | B、D |
 | ③ | point JSON | B → D（模型输出） | `points[{dim, state, value_raw, quote, box}]` | schema 由 D 定，内容由 B 填 | D |
 | ④ | ConfirmPoint | D → A | 结论 ＋ 锚点 ＋ 风险等级 ＋ 状态 | D | A |
 
 `finding` 是 D 内部结构（不跨区），放在这里只是为了让校验脚本能一起验。
+
+- 接口④（D → A）的全量清单见 §3；《分工》v0.5 起不再写死函数个数，新增或删除函数以本节表格为准。
+- 测试期口径（2026-12-08 起）：出站不遮盖（`ProductionEngine` 构造处 `masker` 置空），字段与 schema 不变；补遮盖时也只改这一处，不动四个接口的格式。见《分工》§8。
+- 接口②自 2026-12-08 起按会话送全量：一次调用是 View 数组（本会话全部材料，按 `seq`），每份仍符合 `view.schema.json`；模型返回的每条线索必须带 `material_id`，D 按它回锚。单份 schema 不升版；读屏材料附当次采集的截图、图片材料附原图，图片作为请求附件随行，不改变 JSON 结构。见《分工》§2。
 
 ## 2. schema 清单
 
