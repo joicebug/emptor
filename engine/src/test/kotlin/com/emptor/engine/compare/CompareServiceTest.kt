@@ -265,6 +265,38 @@ class CompareServiceTest {
         assertTrue(point.suggestion.contains("运费"))
     }
 
+    /**
+     * Issue #23：保修不是普适维度——食品、耗材、服务预付都没有保修这回事。
+     * 整组 WARRANTY 为空时不该再补「保修还没写」；价格/运费/退换照补。
+     */
+    @Test
+    fun `保修不是普适维度，整组没写也不补`() = runBlocking {
+        val table = GroupTable(
+            groupKeys = listOf("g_supplement"),
+            titles = listOf("FoYes 锌镁肌酸粉 180g"),
+            rows = listOf(
+                GroupTableRow(
+                    "PRICE",
+                    listOf(GroupTableCell(null, null, null, null, CellStatus.ABSENT)),
+                ),
+                GroupTableRow(
+                    "WARRANTY",
+                    listOf(GroupTableCell(null, null, null, null, CellStatus.ABSENT)),
+                ),
+            ),
+        )
+        val result = service(
+            respond = { _, _ -> "{}" },
+            tableOf = { table },
+        ).compare(session)
+
+        val titles = result.points
+            .filter { it.source == ConfirmedPoint.SOURCE_RULE_ABSENT }
+            .map { it.title }
+        assertTrue("价格缺席该补", titles.any { it.contains("价格") })
+        assertTrue("保修缺席不该补：$titles", titles.none { it.contains("保修") })
+    }
+
     @Test
     fun `空轮收尾保留规则缺席点，不会把刚补的线索抹掉`() = runBlocking {
         val table = GroupTable(
