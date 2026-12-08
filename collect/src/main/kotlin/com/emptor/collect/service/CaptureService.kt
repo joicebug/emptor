@@ -3,6 +3,7 @@ package com.emptor.collect.service
 import android.Manifest
 import android.annotation.SuppressLint
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -35,6 +36,7 @@ class CaptureService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val singleCapture by lazy { SingleScreenCapture(this, worker) }
+    private val pageScreenshot = ReadPageScreenshot(this, worker, handler)
     private val timeout = Runnable {
         val inactive = if (automatic) target else null
         if (automatic) host?.onAutomaticCapturePaused()
@@ -51,6 +53,7 @@ class CaptureService : AccessibilityService() {
 
     @Volatile private var readToken: String? = null
     @Volatile private var eventWindow = 0
+    @Volatile private var pageRevision = 0L
     @Volatile private var shadeOpen = false
     private var target: String? = null
     private var automatic = false
@@ -62,6 +65,7 @@ class CaptureService : AccessibilityService() {
     private var samplePending = false
     private var sampleInProgress = false
     private var resample = false
+    private var screenshotRetryRevision = -1L
     private var receiverRegistered = false
 
     /** A connected service can be idle. This is true only while a read is active. */
@@ -141,7 +145,7 @@ class CaptureService : AccessibilityService() {
             target == WECHAT -> "正在识别已选微信小程序"
             else -> "正在自动采集 " + (host?.captureLabel(target) ?: target)
         }
-        val details = if (auto) "页面原文保存到本机" else "返回交易有据，预览并保存页面原文"
+        val details = if (auto) "页面原文和截图保存到本机" else "返回交易有据，预览并保存页面原文和截图"
         val stopLabel = if (auto) "暂停自动采集" else "停止读屏"
         notifications.notify(NOTIFICATION_ID, Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_reading)
@@ -215,6 +219,9 @@ class CaptureService : AccessibilityService() {
             val pkg = target
             val autoEnabled = host?.autoCapture?.canStartAutomatically(host?.captureSessionId, false) == true
             info.packageNames = if (autoEnabled || pkg == null) emptyArray() else arrayOf(pkg)
+            // The production host supplies its own service XML, so enable window geometry here.
+            val windowFlag = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            info.flags = if (pkg == null) info.flags and windowFlag.inv() else info.flags or windowFlag
             info.eventTypes = when {
                 target != null -> ACTIVE_EVENTS
                 autoEnabled -> AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
@@ -245,6 +252,7 @@ class CaptureService : AccessibilityService() {
             event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
         ) restartTimeout()
         eventWindow = event.windowId
+        pageRevision++
         scheduleSample()
     }
 
@@ -287,6 +295,7 @@ class CaptureService : AccessibilityService() {
                 return
             }
         }
+        pageRevision++
         scheduleSample()
     }
 
@@ -295,16 +304,16 @@ class CaptureService : AccessibilityService() {
         handler.postDelayed(timeout, 10 * 60_000L)
     }
 
-    private fun scheduleSample() {
+    private fun scheduleSample(delay: Long = 350L) {
         if (readToken == null || shadeOpen) return
         if (samplePending) {
-            if (sampleInProgress && automatic) resample = true
+            if (sampleInProgress) resample = true
             return
         }
         samplePending = true
         val interval = if (automatic) 2_500L else 0L
         val untilNext = lastSample + interval - SystemClock.uptimeMillis()
-        handler.postDelayed(sample, maxOf(350L, untilNext))
+        handler.postDelayed(sample, maxOf(delay, untilNext))
     }
 
     @Suppress("DEPRECATION")
@@ -316,6 +325,7 @@ class CaptureService : AccessibilityService() {
         val token = readToken ?: return
         val pkg = target ?: return
         val window = eventWindow
+        val revision = pageRevision
         val auto = automatic
         val session = if (auto) automaticSessionId else null
         val wechatNames = if (auto && pkg == WECHAT) host?.autoCapture?.wechatMiniPrograms.orEmpty() else emptySet()
@@ -323,6 +333,7 @@ class CaptureService : AccessibilityService() {
             readToken == token && eventWindow == window && !shadeOpen &&
                 (!auto || (session != null && host?.captureSessionId == session && host?.autoCapture?.enabled == true))
         }
+        val samePage: () -> Boolean = { stillActive() && revision == pageRevision }
         sampleInProgress = true
         lastSample = SystemClock.uptimeMillis()
         worker.execute {
@@ -330,29 +341,35 @@ class CaptureService : AccessibilityService() {
             var frame: CaptureFrame? = null
             var observed: AutoTarget? = null
             var fingerprint: String? = null
+            var viewport: ScreenshotViewport? = null
+            var mayAttachScreenshot = false
             try {
-                if (stillActive() && isUnlocked()) {
+                if (samePage() && isUnlocked()) {
                     val root = rootInActiveWindow
                     if (root != null) {
                         try {
                             relevant = root.packageName?.toString() == pkg && root.windowId == window
                             if (relevant) {
-                                val bounds = screenBounds()
+                                val screen = screenBounds()
+                                viewport = runCatching { pageScreenshot.viewport(window, screen) }.getOrNull()
+                                val bounds = viewport?.bounds ?: screen
                                 observed = when {
                                     !auto -> null
                                     pkg != WECHAT -> AutoTarget(pkg)
-                                    else -> MiniProgramHeader(bounds, wechatNames, stillActive)
+                                    else -> MiniProgramHeader(bounds, wechatNames, samePage)
                                         .match(root)?.let { AutoTarget(pkg, it) }
                                 }
                                 if (!auto || observed != null) {
                                     val capturedAt = System.currentTimeMillis()
-                                    val tree = AccessibilityTreeReader(pkg, bounds, skipPasswordWindows = auto)
-                                        .read(root, stillActive)
+                                    val reader = AccessibilityTreeReader(pkg, bounds, skipPasswordWindows = auto)
+                                    val tree = reader.read(root, samePage)
+                                    if (reader.containsPassword) viewport = null
                                     val summary = tree?.root?.let(::previewSummary)
                                     if (tree != null && summary != null &&
-                                        (observed == null || confirmAutoWindow(observed, window, bounds, stillActive))
+                                        (observed == null || confirmWindow(observed, window, bounds, samePage))
                                     ) {
                                         frame = CaptureFrame(tree, capturedAt, summary)
+                                        mayAttachScreenshot = Build.VERSION.SDK_INT >= 30 && !reader.containsPassword
                                         if (auto) fingerprint = frameFingerprint(tree.root)
                                     }
                                 }
@@ -367,16 +384,31 @@ class CaptureService : AccessibilityService() {
             } catch (_: SecurityException) {
                 relevant = false
             } finally {
-                handler.post {
-                    if (token == readToken) {
-                        val needsSample = window != eventWindow || resample
+                handler.post deliver@{
+                    if (token != readToken) return@deliver
+                    val resolved = observed
+                    val captured = frame
+                    val stamp = fingerprint
+                    val area = viewport
+                    fun isForegroundPage(): Boolean = samePage() && isUnlocked() && canNotify() && runCatching {
+                        confirmWindow(resolved ?: AutoTarget(pkg), window, area?.bounds ?: screenBounds(), samePage)
+                    }.getOrDefault(false)
+                    fun publish(png: ByteArray?) {
+                        if (token != readToken) return
+                        val needsSample = window != eventWindow || revision != pageRevision || resample
+                        val retryScreenshot = mayAttachScreenshot && png == null &&
+                            screenshotRetryRevision != revision && isForegroundPage()
                         samplePending = false
                         sampleInProgress = false
                         resample = false
-                        val resolved = observed
-                        val captured = frame
-                        val stamp = fingerprint
-                        if (relevant && stillActive() && isUnlocked() && canNotify()) {
+                        if (retryScreenshot) {
+                            screenshotRetryRevision = revision
+                            // Let window transitions and the platform screenshot cooldown settle.
+                            scheduleSample(delay = if (Build.VERSION.SDK_INT >= 34) 500L else 1_100L)
+                            return
+                        }
+                        if (relevant && samePage() && isUnlocked() && canNotify()) {
+                            captured?.tree?.screenshotPng = png
                             if (!auto) host?.onManualFrame(captured)
                             else if (resolved != null && captured != null && stamp != null) {
                                 host?.onAutomaticFrame(resolved, captured, stamp, stillActive)
@@ -384,13 +416,22 @@ class CaptureService : AccessibilityService() {
                         }
                         if (needsSample) scheduleSample()
                     }
+                    if (Build.VERSION.SDK_INT >= 30 && captured != null && area != null && samePage()) {
+                        pageScreenshot.capture(window, area, isCurrent = {
+                            isForegroundPage() && runCatching {
+                                pageScreenshot.viewport(window, screenBounds()) == area
+                            }.getOrDefault(false)
+                        }, complete = ::publish)
+                    } else {
+                        publish(null)
+                    }
                 }
             }
         }
     }
 
     @Suppress("DEPRECATION")
-    private fun confirmAutoWindow(
+    private fun confirmWindow(
         observed: AutoTarget,
         window: Int,
         bounds: Rect,

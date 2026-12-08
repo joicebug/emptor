@@ -14,7 +14,10 @@ data class CaptureNode(
     val children: List<CaptureNode> = emptyList(),
 )
 
-data class CaptureTree(val root: CaptureNode, val truncated: Boolean = false)
+data class CaptureTree(val root: CaptureNode, val truncated: Boolean = false) {
+    /** The sampled window pixels, retained until the bundle has been published. */
+    @Volatile internal var screenshotPng: ByteArray? = null
+}
 
 internal const val MAX_TREE_NODES = 5000
 internal const val MAX_TREE_DEPTH = 60

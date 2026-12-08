@@ -125,6 +125,37 @@ class CaptureBundleWriterTest {
         assertEquals(before, manual.file.parentFile!!.listFiles()!!.size)
     }
 
+    @Test fun readWindowPublishesMatchingPngForManualAndAutomaticFrames() {
+        val service = ScreenCaptureService(writer)
+        val session = requireNotNull(source.sessionId)
+        service.onSessionChanged(session)
+
+        for (trigger in listOf(Trigger.USER_CAPTURE, Trigger.AUTO_OBSERVE)) {
+            val window = service.start(session, trigger)
+            val tree = CaptureTree(node).apply { screenshotPng = png }
+            val bundle = requireNotNull(service.onTreeCaptured(window, source.sourceApp, source.capturedAt, tree))
+            val meta = metadata(bundle)
+            assertEquals(trigger.name, meta.getString("trigger"))
+            assertEquals("OBSERVED", meta.getString("provenance"))
+            assertArrayEquals(png, payload(meta, "screenshot_path").readBytes())
+            assertNull(tree.screenshotPng)
+        }
+    }
+
+    @Test fun switchingReadWindowsCannotPublishThePreviousFramesPng() {
+        val service = ScreenCaptureService(writer)
+        val session = requireNotNull(source.sessionId)
+        service.onSessionChanged(session)
+        val staleWindow = service.start(session)
+        val staleTree = CaptureTree(node).apply { screenshotPng = png }
+        val activeWindow = service.start(session)
+
+        assertNull(service.onTreeCaptured(staleWindow, source.sourceApp, source.capturedAt, staleTree))
+        val bundle = requireNotNull(service.onTreeCaptured(activeWindow, source.sourceApp, source.capturedAt, CaptureTree(node)))
+        assertFalse(metadata(bundle).has("screenshot_path"))
+        assertEquals(2, bundle.file.parentFile!!.listFiles()!!.size)
+    }
+
     @Test fun childrenBelowDepthSixtyAreTruncated() {
         var root = node
         repeat(61) { root = node.copy(children = listOf(root)) }

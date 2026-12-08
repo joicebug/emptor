@@ -7,7 +7,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
-import android.graphics.Bitmap
 import android.os.Build
 import android.os.PowerManager
 import android.view.Display
@@ -18,7 +17,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.concurrent.Executor
 
@@ -70,7 +68,9 @@ internal class SingleScreenCapture(private val service: CaptureService, private 
                     override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
                         try {
                             executor.execute {
-                                val result = runCatching { CapturedScreen(sourceApp, capturedAt, encode(screenshot, ::active)) }
+                                val result = runCatching {
+                                    CapturedScreen(sourceApp, capturedAt, encodeScreenshotPng(screenshot, isActive = ::active))
+                                }
                                 service.mainExecutor.execute {
                                     if (!active()) complete(Result.failure(failure("页面或会话已变化，请重新抓屏")))
                                     else complete(result)
@@ -97,27 +97,6 @@ internal class SingleScreenCapture(private val service: CaptureService, private 
                 complete(Result.failure(failure))
             }
         }
-
-    @RequiresApi(30)
-    private fun encode(screenshot: AccessibilityService.ScreenshotResult, isActive: () -> Boolean): ByteArray {
-        // Release native resources even if cancellation occurs before this worker starts.
-        return screenshot.hardwareBuffer.use { buffer ->
-            if (!isActive()) throw failure("页面或会话已变化，请重新抓屏")
-            val bitmap = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace) ?: throw failure("无法读取本次抓屏")
-            try {
-                val pixels = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: throw failure("无法读取本次抓屏")
-                try {
-                    val output = ByteArrayOutputStream()
-                    if (!pixels.compress(Bitmap.CompressFormat.PNG, 100, output)) throw failure("抓屏保存失败，请重试")
-                    output.toByteArray()
-                } finally {
-                    pixels.recycle()
-                }
-            } finally {
-                bitmap.recycle()
-            }
-        }
-    }
 
     /** Called on the main thread; a notification for an old request cannot cancel a new one. */
     fun cancel(request: String? = token): Boolean {

@@ -18,7 +18,8 @@ class AccessibilityTreeReader(
     private var remainingLookups = MAX_TREE_NODES - 1
     private var remainingChars = 96_000
     private var truncated = false
-    private var containsPassword = false
+    internal var containsPassword = false
+        private set
 
     fun read(root: AccessibilityNodeInfo, isActive: () -> Boolean = { true }): CaptureTree? {
         if (screen.isEmpty) return null

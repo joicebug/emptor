@@ -140,12 +140,13 @@ class CaptureBundleWriter(private val privateRoot: File) {
         openScreenshot: (() -> InputStream)? = null,
     ): CaptureBundle {
         require(trigger == Trigger.USER_CAPTURE || trigger == Trigger.AUTO_OBSERVE)
-        return writeBundle(source, SourceKind.A11Y_TREE, trigger, Provenance.OBSERVED, "json", openScreenshot) { raw ->
+        val screenshot = openScreenshot ?: observed.screenshotPng?.let { png -> { png.inputStream() } }
+        return writeBundle(source, SourceKind.A11Y_TREE, trigger, Provenance.OBSERVED, "json", screenshot) { raw ->
             val tree = CaptureTreeJson().serialize(observed.root)
             if (observed.truncated) tree.put("truncated", true)
             writeUtf8(raw, tree.toString())
             tree.getBoolean("truncated")
-        }
+        }.also { observed.screenshotPng = null }
     }
 
     private fun writeBundle(
@@ -207,9 +208,9 @@ class CaptureBundleWriter(private val privateRoot: File) {
     }
 
     private fun writeUtf8(target: File, text: String) {
-        if (text.length > MAX_FILE_BYTES) throw tooLarge()
+        if (text.length > MAX_CAPTURE_FILE_BYTES) throw tooLarge()
         val bytes = text.toByteArray(Charsets.UTF_8)
-        if (bytes.size > MAX_FILE_BYTES) throw tooLarge()
+        if (bytes.size > MAX_CAPTURE_FILE_BYTES) throw tooLarge()
         target.writeBytes(bytes)
     }
 
@@ -222,7 +223,7 @@ class CaptureBundleWriter(private val privateRoot: File) {
                     val count = input.read(buffer)
                     if (count < 0) break
                     total += count
-                    if (total > MAX_FILE_BYTES) throw tooLarge()
+                    if (total > MAX_CAPTURE_FILE_BYTES) throw tooLarge()
                     output.write(buffer, 0, count)
                 }
             }
@@ -232,9 +233,10 @@ class CaptureBundleWriter(private val privateRoot: File) {
     private fun tooLarge() = CaptureException("E_TOO_LARGE", "单文件不得超过 20 MiB")
 
     private companion object {
-        const val MAX_FILE_BYTES = 20 * 1024 * 1024
         val IMAGE_TRIGGERS = setOf(Trigger.USER_SHARE, Trigger.USER_CAPTURE, Trigger.AUTO_CAPTURE)
         val PENDING_DIR = Regex("""\.pending-[0-9]+""")
         val PAYLOAD_FILE = Regex("""(cap_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.(?:jpg|png|webp|heic|heif|txt|json)""")
     }
 }
+
+internal const val MAX_CAPTURE_FILE_BYTES = 20 * 1024 * 1024
