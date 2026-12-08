@@ -23,6 +23,46 @@ fun analysisHeadline(analysis: DataState<AnalysisStatus>, job: DataState<JobStat
     return analysisHeadline(analysis.value?.phase, job?.value ?: analysis.value?.latestJob)
 }
 
+/**
+ * P84: a round is not the session's current material list. Only IDs actually
+ * reported as sent by D may be used for coverage; null means not reported.
+ * Zero-value categories are omitted instead of rendering "0 份" noise.
+ * When D has not reported coverage, the line is omitted entirely: the headline
+ * already says "正在核对", and a permanent "暂未提供" only looks unfinished.
+ * Duplicate intake is receipt-only (see submissionReceiptText), not a failed analysis.
+ */
+internal fun modelRoundLines(job: JobStatus?, reportedMaterialIds: List<String>? = null): List<String> {
+    if (job == null) return emptyList()
+    return buildList {
+        val coverage = reportedMaterialIds?.countDistinctNonBlank()
+        if (coverage != null) add("本轮模型覆盖：$coverage 份材料")
+        if (job.state == JobState.DONE || job.state == JobState.FAILED) {
+            val skipped = job.skipped.map { it.materialId }.countDistinctNonBlank()
+            val truncated = job.truncated.countDistinctNonBlank()
+            if (skipped > 0) add("未分析（跳过）：$skipped 份")
+            if (truncated > 0) add("可能截断：$truncated 份")
+        }
+    }
+}
+
+/**
+ * P84: statistics may only describe the job the current analysis snapshot
+ * points at. A cached latestJob from another round is not "本轮".
+ */
+internal fun currentRoundJob(analysis: DataState<AnalysisStatus>, job: JobStatus?): JobStatus? =
+    job?.takeIf { it.jobId == analysis.value?.latestJob?.jobId }
+
+/**
+ * P84: only the analysis snapshot's own latestJob may stand in for a missing
+ * live job; a live job from another round is never "本轮".
+ */
+internal fun roundJobFor(analysis: DataState<AnalysisStatus>, liveJob: JobStatus?): JobStatus? =
+    if (analysis.status == UiStatus.READY) {
+        currentRoundJob(analysis, liveJob) ?: analysis.value?.latestJob
+    } else null
+
+private fun List<String>.countDistinctNonBlank(): Int = filter { it.isNotBlank() }.distinct().size
+
 /** A material returned by getMaterials is already saved; STAGING is not an upload queue. */
 fun savedMaterialLabel(state: String): String = when(state) {
     "STAGING", "PROMOTED" -> "已保存"
