@@ -1,5 +1,7 @@
 package com.emptor.engine.api
 
+import com.emptor.engine.group.GroupStore
+import com.emptor.engine.group.ProductGrouper
 import com.emptor.engine.store.MaterialStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -62,6 +64,76 @@ class EngineApiSubmitTest {
 
         assertEquals(listOf("mt_0001"), mixed.duplicates)
         assertEquals(2, MaterialStore(root).bySession(sessionId).size)
+    }
+
+    @Test
+    fun `带 groupKey 的补充材料直接落组，来源记 MANUAL`() = runBlocking {
+        val sessionId = twoProducts()
+        val groupKey = ok(api.listGroups(sessionId)).first { it.groupKey != "UNGROUPED" }.groupKey
+
+        val job = await(
+            ok(
+                api.submitMaterials(
+                    sessionId,
+                    listOf(
+                        SubmitItem(
+                            kind = "TEXT",
+                            text = "卖家回复：原价 100",
+                            trigger = "USER_PASTE",
+                            provenance = "SHARED",
+                            groupKey = groupKey,
+                        ),
+                    ),
+                ),
+            ),
+        )
+        assertEquals(JobState.DONE, job.state)
+
+        val material = MaterialStore(root).bySession(sessionId)
+            .filter { it.productKey == groupKey && it.rawPath.endsWith(".txt") }
+            .maxByOrNull { it.seq }!!
+        assertEquals(groupKey, material.productKey)
+        assertEquals("MANUAL", material.productKeySource)
+
+        // 手动归属不被后续归组覆盖（ProductGrouper 只重算 AUTO 材料）。
+        ProductGrouper(MaterialStore(root) { true }, GroupStore(root)).assign(sessionId)
+        val after = MaterialStore(root).bySession(sessionId).first { it.materialId == material.materialId }
+        assertEquals(groupKey, after.productKey)
+        assertEquals("MANUAL", after.productKeySource)
+    }
+
+    @Test
+    fun `groupKey 不存在时在建任务前报 NOT_FOUND`() = runBlocking {
+        val sessionId = ok(api.createSession("未知组"))
+
+        val error = api.submitMaterials(
+            sessionId,
+            listOf(SubmitItem(kind = "TEXT", text = "原价 100", groupKey = "g_missing")),
+        )
+
+        assertEquals("E_NOT_FOUND", (error as EngineResult.Err).code)
+        assertEquals(0, MaterialStore(root).bySession(sessionId).size)
+    }
+
+    @Test
+    fun `空字符串 groupKey 报 INVALID_ACTION`() = runBlocking {
+        val sessionId = ok(api.createSession("空组"))
+
+        val error = api.submitMaterials(
+            sessionId,
+            listOf(SubmitItem(kind = "TEXT", text = "原价 100", groupKey = " ")),
+        )
+
+        assertEquals("E_INVALID_ACTION", (error as EngineResult.Err).code)
+    }
+
+    private fun twoProducts(): String {
+        val sessionId = ok(api.createSession("补料归属"))
+        val store = MaterialStore(root) { true }
+        store.stageText(sessionId, "com.test", "联想 R7000 2024", "USER_PASTE")
+        store.stageText(sessionId, "com.test", "戴尔 灵越 2025", "USER_PASTE")
+        ProductGrouper(store, GroupStore(root)).assign(sessionId)
+        return sessionId
     }
 
     private suspend fun await(jobId: String): JobStatus {

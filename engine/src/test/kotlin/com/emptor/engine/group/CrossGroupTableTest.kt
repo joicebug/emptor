@@ -324,4 +324,33 @@ class CrossGroupTableTest {
         assertEquals(CellStatus.PRESENT, shipping.status)
         assertNull(shipping.box)
     }
+
+    @Test
+    fun `查证用表只认 VALUE，用户转述不进 known`() {
+        val root = tmp.root
+        val store = MaterialStore(root) { true }
+        val groups = GroupStore(root)
+        val session = "ses_value_only"
+        val a1 = store.stageText(session, "com.test", "卖家说 100，页面标 6999", "USER_PASTE")
+        store.setProductGroups(session, mapOf(a1.materialId to "g_0001"), SOURCE_MANUAL)
+        groups.save(session, listOf(GroupRecord("g_0001", "联想 R7000", 0L, "MANUAL")))
+        val docs = mapOf(
+            a1.materialId to PointsDoc(
+                a1.materialId,
+                "PRODUCT",
+                listOf(
+                    Point("MONEY", "UNVERIFIABLE", "100", "卖家说 100", null),
+                    Point("MONEY", "VALUE", "6999", "页面标 6999", null),
+                ),
+                emptyList(),
+            ),
+        )
+
+        val all = CrossGroupTable(store, groups) { docs[it.materialId] }.build(session)
+        assertEquals("100", all.rows.first { it.dim == "PRICE" }.cells[0].value)
+
+        val verified = CrossGroupTable(store, groups) { docs[it.materialId] }
+            .build(session, valueOnly = true)
+        assertEquals("6999", verified.rows.first { it.dim == "PRICE" }.cells[0].value)
+    }
 }

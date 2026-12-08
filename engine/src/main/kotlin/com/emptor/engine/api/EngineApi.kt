@@ -34,6 +34,15 @@ data class SubmitItem(
      * 分享 / 粘贴对方原文时，由 A 显式传 `"SHARED"` 或 `"OBSERVED"`。
      */
     val provenance: String = "USER_NOTE",
+    /**
+     * B02：商品级补料的归属。
+     *
+     * - `null`：会话级材料，交给分组器（现状不变）；
+     * - 非空：直接落进该商品组，`product_key_source = MANUAL`，后续 AI 归组不覆盖。
+     *
+     * 归属按**每个 item** 各自生效，不要求整批同组；D 在建任务前逐项校验组存在。
+     */
+    val groupKey: String? = null,
 )
 
 data class Anchor(

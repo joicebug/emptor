@@ -123,7 +123,7 @@ internal fun createProductionEngine(context: Context): EngineApi {
                         runCatching {
                             com.emptor.engine.group.CrossGroupTable(
                                 materials, groupStore, analysis::loadPoints,
-                            ).build(id)
+                            ).build(id, valueOnly = true)
                         }.getOrNull()
                     },
                     titleOf = { id -> sessions.get(id)?.title },

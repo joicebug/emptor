@@ -1,6 +1,6 @@
 # 查证提示词
 
-> 版本 v1.8 · 2026-12-06 · 按 P80 对齐输入：`groups[]` 带 `product_key`，新增 `session_title` / `session_groups[{group_key,title,known}]`；§1 第 4 条改写为「跨组不比价、未归类不算另一个商品」。同 v1.7：§1 新增第 4 条「只在商品组内比对」：groups 只含同一个 product_key 的材料，跨商品的价格/承诺不进同一次比对；跨组对照由 D 的 CrossGroupTable 按维度拼表，不调本提示词（P66）。同 v1.6：§4.1 金额矛盾由 MoneyScan 兜底、CONTRADICTION 三步自检；同 v1.5：§5.1 开放域兜底；同 v1.4：全品类口径。负责人 B，对应《技术框架》S9、S10。变更明细见 §9。
+> 版本 v1.9 · 2026-12-08 · §2 新增「`groups[].points` 只含 `state=VALUE` 的点」：`UNVERIFIABLE`/`MISSING`/`NONE` 已在 D 侧过滤，空 points 只表示没有可核宣称，不表示「没写」；§1 第 3 条补「查不到不等于有问题」的同一口径。起因：B02 联调时 `USER_NOTE` 的用户转述被当成对方承诺送进查证。同 v1.8 · 按 P80 对齐输入：`groups[]` 带 `product_key`，新增 `session_title` / `session_groups[{group_key,title,known}]`；§1 第 4 条改写为「跨组不比价、未归类不算另一个商品」。同 v1.7：§1 新增第 4 条「只在商品组内比对」：groups 只含同一个 product_key 的材料，跨商品的价格/承诺不进同一次比对；跨组对照由 D 的 CrossGroupTable 按维度拼表，不调本提示词（P66）。同 v1.6：§4.1 金额矛盾由 MoneyScan 兜底、CONTRADICTION 三步自检；同 v1.5：§5.1 开放域兜底；同 v1.4：全品类口径。负责人 B，对应《技术框架》S9、S10。变更明细见 §9。
 
 ## 0　一句话
 
@@ -39,6 +39,7 @@
 ```
 
 - **`groups[].product_key` 是这份材料所属的商品组**。同一个 `product_key` 才是同一个商品；空串表示**未归类**（还没分出组）。
+- **`groups[].points` 只含 `state=VALUE` 的点**：`UNVERIFIABLE`（用户说明／转述）、`MISSING`、`NONE` 已在 D 侧过滤，不会出现在这里。某份材料的 `points` 为空，只表示它**没有可被第三方核对的宣称**，不表示「这家没写」；不要据此出 `ABSENCE`，也不要把它当成对方承诺。
 - **`session_groups` 是这次会话有几个商品**：`group_key` / `title` / `known`。`known` 只列**已经确认**的格子（没确认的不在里面，别把它当"没写"）。**整个字段可能不出现**——只有一组、或还没有分组表时就没有。
 - `session_title` 也可能缺省。它只是锚，不能替代证据。
 - `sources` 只包含白名单域名，不在白名单的链接根本不会出现在这里。`status` 三选一：`OK`（抓到且有正文）／`EMPTY`（抓到但没正文）／`FAILED`（抓不到、超时、403）。
@@ -240,6 +241,7 @@
 - **v1.4**（2026-11-27）：§5.1 开放域兜底（弱出处降级使用）。
 - **v1.7**（2026-11-30）：§1 新增第 4 条「只在商品组内比对」（groups 同属一个 product_key，跨组由 D 的 CrossGroupTable 拼表，不调本提示词）。
 - **v1.8**（2026-12-06）：按 P80 对齐——`groups[]` 带 `product_key`；§2 输入新增 `session_title` 与 `session_groups[{group_key,title,known}]`（`known` 只含已确认格子，字段可能整体缺省）；§1 第 4 条扩到「跨组不许比价/保修/运费、不许拼结论，未归类不算另一个商品」。
+- **v1.9**（2026-12-08）：§2 新增「`groups[].points` 只含 `state=VALUE` 的点」——`UNVERIFIABLE`/`MISSING`/`NONE` 由 D 过滤；空 `points` 只表示没有可核宣称，不表示「没写」，不许据此出 `ABSENCE`。起因：B02 联调把用户转述当对方承诺送进查证。
 - **v1.6**（2026-11-29）：§4.1 注明金额矛盾由 MoneyScan 兜底，模型优先判金额之外的矛盾。
 - **v1.5**（2026-11-28）：§4.1 补「`CONTRADICTION` 三步自检」（取值相同=互相印证，不算矛盾）。
 - **P13 已关闭**（2026-11-23，队长裁决）：查证输入**不进契约**，`verify_input` / `candidates` 保持 D 内部结构（`VerifyModels.kt`）；B 只维护提示词与期望输出。本文的行文不再等「升契约」。

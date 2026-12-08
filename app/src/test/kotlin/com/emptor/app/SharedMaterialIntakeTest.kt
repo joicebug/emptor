@@ -131,7 +131,8 @@ class SharedMaterialIntakeTest {
             withTimeout(3000L) { model.ui.first { it.intakeReady && it.taskRecoveryVerified && it.analysis.status == com.emptor.app.ui.UiStatus.READY } }
             model.submitPendingShare()
             assertEquals(listOf("content://private/staged"), withTimeout(3000L) { released.await() })
-            assertEquals(listOf(SubmitItem("IMAGE", uri = "content://private/staged", trigger = "USER_CAPTURE")), engine.submitted)
+            assertEquals(listOf(SubmitItem("IMAGE", uri = "content://private/staged", trigger = "USER_CAPTURE",
+                provenance = "OBSERVED")), engine.submitted)
         } } finally {
             models.close()
             Dispatchers.resetMain()

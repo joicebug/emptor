@@ -270,6 +270,8 @@ class MaterialStore(
         masked: Boolean = false,
         /** B04：用户手输的说明按 USER_NOTE，不会产生 VALUE 点。 */
         provenance: String = BundleMeta.PROVENANCE_USER_NOTE,
+        /** B02：非空时直接落该商品组，`product_key_source = MANUAL`。 */
+        productKey: String? = null,
     ): Pair<Material, Boolean> = stageBytesTracked(
         sessionId = sessionId,
         sourceApp = sourceApp,
@@ -279,6 +281,7 @@ class MaterialStore(
         trigger = trigger,
         masked = masked,
         provenance = provenance,
+        productKey = productKey,
     )
 
     /** 同 [stageImage]，把「新入库 / 字节已存在」一起带回去（C02）。 */
@@ -292,6 +295,8 @@ class MaterialStore(
         height: Int? = null,
         /** B04：用户选的截图默认按采集到的原文，用户手写说明时显式传 USER_NOTE。 */
         provenance: String = BundleMeta.PROVENANCE_OBSERVED,
+        /** B02：非空时直接落该商品组，`product_key_source = MANUAL`。 */
+        productKey: String? = null,
     ): Pair<Material, Boolean> = stageBytesTracked(
         sessionId = sessionId,
         sourceApp = sourceApp,
@@ -303,6 +308,7 @@ class MaterialStore(
         width = width,
         height = height,
         provenance = provenance,
+        productKey = productKey,
     )
 
     /** C 采集来的节点树（A11Y_TREE）由 [ingest] 走文件；这里只给测试和迁移脚本用。 */
@@ -344,6 +350,8 @@ class MaterialStore(
         capturedAt: Long = System.currentTimeMillis(),
         /** B04：这份内容是谁给的；不传按 OBSERVED（采集/分享进来的原文）。 */
         provenance: String = BundleMeta.PROVENANCE_OBSERVED,
+        /** B02：非空时直接落该商品组；C 的采集包不走这里（由 bundle 决定）。 */
+        productKey: String? = null,
     ): Pair<Material, Boolean> {
         if (sourceKind !in BundleMeta.SOURCE_KINDS) {
             throw EngineFailure(ErrorCode.INVALID_ACTION, "source_kind 不合法：$sourceKind")
@@ -368,7 +376,7 @@ class MaterialStore(
             width = width,
             height = height,
         )
-        return registerTracked(meta, extension) { ByteArrayInputStream(bytes) }
+        return registerTracked(meta, extension, productKey) { ByteArrayInputStream(bytes) }
     }
 
     @Synchronized

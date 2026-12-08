@@ -45,7 +45,7 @@
 | `getAnchorImage(materialId, box?)` | 材料 ID ＋ 框（可空） | `AnchorImage(imagePath, rect?)` | 点开原文；`box` 是 0–100 的百分比，`rect` 由 D 按图片真实宽高换成**像素** `[left, top, right, bottom]`，框缺失或不合法时 `rect = null`（整图） |
 | `getMaterialLines(materialId)` | 材料 ID | `MaterialLines{kind, width, height, extractorVersion, lines[]}`，每行 `text` ＋ `box`（百分比，TEXT 为 null）＋ `align` ＋ `depth` | 图片逐行对照：点识别文字高亮对应区域。没分析过的材料回 `E_NOT_FOUND`，不现场重跑 OCR |
 | `listUnverifiedLeads(sessionId)` | 会话 ID | `List<UnverifiedLead>`：本轮没通过校验的候选（`kind`=SPEC/WEB，`hard`=HARD/SOFT，`scope`=IN_GROUP/UNGROUPED/CROSS_GROUP，`refs[]` 带材料/引文/网页地址）。每轮覆盖，**不进确认点、不计入 `has_more`** | 「未核实线索」区：A 单独展示、可展开看出处 |
-| `submitMaterials(sessionId, items)` | 会话 ID ＋ `List<SubmitItem>` | `jobId`（立刻返回，解析异步） | 用户送料 |
+| `submitMaterials(sessionId, items)` | 会话 ID ＋ `List<SubmitItem>`（可带 `groupKey`） | `jobId`（立刻返回，解析异步） | 用户送料 |
 | `recordAction(pointId, action)` | 确认点 ID ＋ 动作 | 更新后的 `ConfirmPoint` | 确认 / 跳过 / 误报 / 补充 |
 | `getJobStatus(jobId)` | job ID | `JobStatus{state, error?, skipped[], notices[], truncated[], duplicates[], problemMaterials, problemReasons}`；`duplicates` 是「字节已存在、没重复入库」（≠ skipped）；`notices[]` 是全局提示（如「查证丢弃 1 条候选」），**不属于任何材料**，不能算成「材料未分析」；`problemMaterials` / `problemReasons` 是抬头口径（N 份材料、M 条原因） | 送料进度 |
 | `listSessions()` / `endSession(sessionId)` | 无 / 会话 ID | 历史会话及结束时间 / Unit | 交易历史与只读归档；`SessionInfo` 带 `groupCount` / `pendingCount` 供首页目录直接显示 |
@@ -57,7 +57,7 @@
 | `getPointDetail(sessionId, pointId)` / `recordAction(sessionId, pointId, action)` | 会话 ID + 确认点 ID | ConfirmPoint | A 必须使用会话限定版本；旧单 ID 版本仅兼容唯一匹配 |
 
 - 全部返回 `EngineResult<T>`：`Ok(data)` 或 `Err(code, message)`；A 不接异常、不做 try/catch 兜底。
-- `SubmitItem{kind, uri?, text?, trigger, provenance?}`：粘贴走 `text`，选图/分享走 `uri`，两者必居其一；**落盘、sha256、去重全在 D**（D 自己实现，不调 C 的类），A 不写文件。`provenance` 缺省 `USER_NOTE`（用户手输的说明），分享/粘贴对方原文时由 A 显式传 `OBSERVED` / `SHARED`。
+- `SubmitItem{kind, uri?, text?, trigger, provenance?, groupKey?}`：粘贴走 `text`，选图/分享走 `uri`，两者必居其一；**落盘、sha256、去重全在 D**（D 自己实现，不调 C 的类），A 不写文件。`provenance` 缺省 `USER_NOTE`（用户手输的说明），分享/粘贴对方原文时由 A 显式传 `OBSERVED` / `SHARED`。`groupKey` 非空表示这份材料直接落该商品组（见 §11），空/缺省表示照旧交给分组器。
 - `UnverifiedLead` 是「有据可查但没过校验」的候选，**不是结论**：`QUOTE_MISS`（引文对不上原文）与 `WEB_QUOTE_MISS`（网页快照变了）是 SOFT；结构不合规、材料不存在、坐标越界仍整条丢弃（只进 `notices` 计数），不在这里。`scope=CROSS_GROUP` 表示锚点横跨两个商品，A 默认折叠、展开才看。
 - `box=null` 表示要整张图；TEXT 材料没有图，D 回 `E_NO_IMAGE`。
 - 状态枚举只有四个：`LOADING / EMPTY / ERROR / READY`，A 不许自编第五个。
@@ -243,3 +243,16 @@
 **模型判组的结果也不是契约（2026-12-03 补）**：模型返回的 `{"groups":[{"title","material_ids"}],"ungrouped":[]}` 只在 D 内部流转，由 `engine/.../group/GroupingOutput` 解析校验后直接写 `index.json` 的 `product_key`；它没有 schema 文件、不进 `contracts/schemas/`，因此不升 `schema_version`。对外可见的仍然只有 `ProductGroup` / `GroupTable` 这两个已有结构。
 
 落地硬要求：**旧数据必须照跑**（没有 `product_key` 就按 `UNGROUPED` 处理，不报错）；`check_contracts.py` 要对新字段做缺失与越界两类检查；`schema_version` 的 `const "1.0"` 改成 `enum ["1.0","1.1"]`，新旧双方都能读；按 §8 当天通知 B / C / D / A。
+
+## 11. `SubmitItem.groupKey`（2026-12-08，不改 `schema_version`）
+
+**这是 A 侧接口字段，不是 `CaptureBundle` 字段**：只在 `submitMaterials` 的入参里出现，不进 `contracts/schemas/`，fixture 与 `schema_version=1.2` 都不动。
+
+- **语义**：`groupKey` 为 `null` / 空串＝会话级材料，照旧交给分组器（模型判组或规则兜底）；非空＝这份材料**直接落该商品组**，写 `index.json` 的 `product_key`、`product_key_source=MANUAL`，跳过分组器，也不覆盖已有组名。
+- **按 item 生效**：同一批 `SubmitItem` 可以混合（有的带组、有的不带）；带多个不同 `groupKey` 也允许，各自落各自的组，不做「一个任务只能一个组」的限制。
+- **建任务前逐项校验**：组不存在 → `E_NOT_FOUND`；`groupKey` 只有空白 → `E_INVALID_ACTION`。整批拒绝，不落库、不建任务。
+- **重复材料**：同一份材料再次提交到同一组＝幂等复用；提交到另一组 → `E_INVALID_ACTION`（由 `MaterialStore.registerTracked` 直接抛）。
+- **A 侧对应入口**：商品详情页「补充材料」；文字按 `USER_NOTE`、选图按 `OBSERVED` 传 provenance，并带上当前 `groupKey`。`EntryPoint` 的分享/选图/粘贴也分别显式传 `SHARED` / `OBSERVED` / `USER_NOTE`（B02 修复，2026-12-08）。
+- **D 侧配套**：`VerifyPayload` 只把 `state=VALUE` 的点发给查证模型（`provenance=USER_NOTE` 的转述因此不会冒充对方承诺）；`session_groups.known` 也只由 `state=VALUE` 的格子生成（`CrossGroupTable.build(..., valueOnly=true)`）；`UNVERIFIABLE` / `MISSING` / `NONE` 不进查证输入。
+- **提示词配套**：`prompts/extract.md` v1.11（USER_NOTE 照抽但降级，不整份返回空点）、`prompts/verify.md` v1.9（空 points 不表示「没写」）。
+- **谁受影响**：A 要传 `provenance` 与 `groupKey`；B 只改提示词、无结构变化；C 不涉及。

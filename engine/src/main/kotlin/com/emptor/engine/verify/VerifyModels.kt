@@ -304,7 +304,16 @@ object VerifyPayload {
                 put("page_kind", points?.pageKind ?: JSONObject.NULL)
                 // B04：④ 判矛盾时要看「这话是谁说的」——USER_NOTE 不能当对方承诺
                 put("provenance", material.provenance)
-                put("points", points?.toJson()?.optJSONArray("points") ?: JSONArray())
+                // ④ 只该拿「可被第三方核对」的点：UNVERIFIABLE / MISSING / NONE 不是证据，
+                // 混进 payload 会让模型把用户说明或空缺当成对方承诺（B02 联调）。
+                put("points", points?.toJson()?.optJSONArray("points")?.let { all ->
+                    JSONArray().apply {
+                        for (i in 0 until all.length()) {
+                            val point = all.optJSONObject(i) ?: continue
+                            if (point.optString("state") == "VALUE") put(point)
+                        }
+                    }
+                } ?: JSONArray())
             }
         }))
         put("sources", JSONArray(sources.map { it.toJson() }))

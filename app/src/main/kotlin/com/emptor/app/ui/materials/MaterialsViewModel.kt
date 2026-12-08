@@ -427,7 +427,8 @@ class MaterialsViewModel(
                     val staged = withContext(Dispatchers.IO) { stageImages(uris) }
                     try {
                         saveIntake(state.copy(drafts = (state.drafts + staged.map {
-                            SubmitItem(kind = "IMAGE", uri = it, trigger = trigger)
+                            SubmitItem(kind = "IMAGE", uri = it, trigger = trigger,
+                                provenance = if (trigger == "USER_CAPTURE") "OBSERVED" else "SHARED")
                         }).distinct()))
                     } catch (e: CancellationException) {
                         throw e
@@ -473,13 +474,66 @@ class MaterialsViewModel(
             showInputError("单份文字不能超过 20 MB，请分段提交。")
             return
         }
-        submitItems(listOf(SubmitItem(kind = "TEXT", text = text, trigger = trigger)))
+        submitItems(listOf(SubmitItem(kind = "TEXT", text = text, trigger = trigger, provenance = "USER_NOTE")))
     }
 
     fun updateTextDraft(text: String) {
         if (draftOwner != activeSession.id.value) return
         draftStore.write(draftOwner, text)
         mutableUi.value = mutableUi.value.copy(textDraft = text)
+    }
+
+    /** 商品页「补充材料」：用户说明直接落到该商品组，不再让分组器猜。 */
+    fun submitGroupText(sessionId: String, groupKey: String, text: String) {
+        if (activeSession.id.value != sessionId) {
+            showInputError("交易已切换，请返回商品页重试。")
+            return
+        }
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) {
+            showInputError("请先写要补充的内容")
+            return
+        }
+        submitItems(listOf(SubmitItem(kind = "TEXT", text = trimmed, trigger = "USER_PASTE",
+            provenance = "USER_NOTE", groupKey = groupKey)))
+    }
+
+    /** 商品页「补充材料」选图：先落到应用私有目录，再带上商品组提交。 */
+    fun submitGroupImages(sessionId: String, groupKey: String, uris: List<String>) {
+        if (uris.isEmpty()) return
+        if (activeSession.id.value != sessionId) {
+            showInputError("交易已切换，请返回商品页重试。")
+            return
+        }
+        mutableUi.value = mutableUi.value.copy(preparingImages = mutableUi.value.preparingImages + 1)
+        viewModelScope.launch {
+            // 图片暂存期间 preparingImages > 0，submitItems 会拒绝提交；先归零再交。
+            var preparing = true
+            try {
+                val staged = withContext(Dispatchers.IO) { stageImages(uris) }
+                if (activeSession.id.value != sessionId) {
+                    withContext(Dispatchers.IO) { releaseImages(staged) }
+                    return@launch
+                }
+                mutableUi.value = mutableUi.value.copy(
+                    preparingImages = (mutableUi.value.preparingImages - 1).coerceAtLeast(0),
+                )
+                preparing = false
+                submitItems(staged.map {
+                    SubmitItem(kind = "IMAGE", uri = it, trigger = "USER_CAPTURE",
+                        provenance = "OBSERVED", groupKey = groupKey)
+                })
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                showInputError("图片无法暂存：请检查文件大小（每张不超过 20 MB）或剩余空间，再重新选择。")
+            } finally {
+                if (preparing) {
+                    mutableUi.value = mutableUi.value.copy(
+                        preparingImages = (mutableUi.value.preparingImages - 1).coerceAtLeast(0),
+                    )
+                }
+            }
+        }
     }
 
     /** A share arriving before session creation must remain visible, not be discarded. */

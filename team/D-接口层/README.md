@@ -1,6 +1,6 @@
 # D · 接口层工作区
 
-> 你负责：把字节变成判断。落盘、哈希、去重、View、调模型、校验、比对、确认点；外加四个接口的格式与校验脚本。
+> 你负责：把字节变成判断。落盘、哈希、去重、View、会话级 payload、调模型、校验、比对、确认点；外加四个接口的格式与校验脚本。
 
 ## 工作区
 
@@ -15,8 +15,9 @@
 3. **ConfirmPoint[]**：由 findings 做减法得到，每条至少一个锚点。
 4. **四个接口的格式**：`contracts/schemas/` + fixture；改一次通知下游一次。
 5. **校验脚本**：`tools/check_contracts.py`，任何人改契约都能自检。
+6. **送模型的数据**（2026-12-08 v0.6 起）：会话级 payload（`materials[]` ＋ 读屏截图 / 图片原图）、多材料 points 按 `material_id` 拆分与回锚、`payload-manifest.json` 与失败计数。
 
-## 进度（2026-11-12）
+## 进度（2026-11-12，历史）
 
 - ✅ 四模块骨架（`docs/plan/工程初始化.md`，构建在装了 Studio 的机器上跑）
 - ✅ 圈① 落盘：`MaterialStore`（sha256 / 去重 / ingest / stageText / stageImage）、`SessionStore`、`JobStore`、`BundleJson`、`EngineFailure`
@@ -105,12 +106,69 @@
 
 还剩一件不在 D：`collect/` 的 `CaptureBundleWriter` 写 bundle 时要带 `provenance`（现在不传也能跑，但 1.2 契约是必填）。
 
-## 2026-12-08 · 分工 v0.6 对你的口径
+## 2026-12-08 · 分工 v0.6 对你的口径：会话级全量送模型
 
-[分工 v0.6](../../docs/plan/分工.docx) §2 改为「一个会话一次送全部材料」，D 的本阶段重点：
+[分工 v0.6](../../docs/plan/分工.docx) §2 把抽取改成「一个会话一次调用」，v0.6 追加「读屏截图必送、发请求前压到长边 1024」。D 侧的活按依赖顺序分四块：
 
-- 会话级全量 payload（View 数组 ＋ 读屏截图 / 图片原图，截图压到长边 1024）、一次调用、按 `material_id` 回锚、超预算切分与未送出材料可见；
+### 1. payload 组装（先做，B 的提示词等这个形状）
+
+- 输入：会话内全部 material（按 `seq`），每份走 `ViewBuilder` 得 View；不再逐份调模型。
+- 出站结构：`materials[]`，每项就是现在的 View（`material_id / kind / width / height / extractor_version / page_kind / provenance / items`），顺序按 `seq`；不新增字段、不升 `view.schema.json`。
+- 附带：文本材料全文；读屏材料全部 items；图片材料原图＋OCR 行。
+- 产物：一次调用的 payload，以及 `payload-manifest.json`（sent / unsent 的 `material_id`、每份字符数与估算 token、切分原因）——manifest 是验收和 A 侧展示的依据。
+
+### 2. 图片通道（v0.6 新增，现有代码只覆盖一半）
+
+- 读屏截图必送：`CaptureBundle.screenshot_path` 有图就带；没有图退纯文本并在 manifest 记 `missing_screenshot`，不阻断。
+- 压缩：发请求前统一压到长边 1024、JPEG；只压尺寸、不改内容，不覆盖原图（原图与 sha256 留档不动）。现有 `ImagePrep` 压到 1600，且 `shouldSend` 对 A11Y 材料要求 `screenshot_path`，C 不落图就静默退纯文本——这两处都要改。
+- 多图：`ModelClient.extractPointsWithImage` 现在只收一个 `ByteArray`，要扩成多图或按材料分批；失败按材料降级，不能整会话失败。
+- 缺图 / 压缩失败 / 超张数：都进 manifest 与 `JobStatus.notices`。
+
+### 3. 多材料 points 的拆分与回锚
+
+- 模型一次返回多材料 points：按 `material_id` 拆回每份材料的 `points.json`，落盘仍是单材料结构（`points.schema.json` 不升版）。
+- 回锚：`Verifier` 按 `material_id` 取对应 View，`quote` 必须是该 View 某条 `item.text` 的严格子串；核不上丢弃并计数（沿用现有 `rejected_ref`）。
+- 模型漏 `material_id` 或写了不存在的号：整条丢、计数，不猜归属。
+
+### 4. 调度与预算（不做会拖垮 M1）
+
+- 自动读屏现在每页触发一次分析：会话级全量后每加一页都把全部材料重送，O(n²)。先做去抖（停止滚动后一次）或只在显式核对时跑，至少加「同会话内容哈希未变则跳过」。
+- `maxTokens=8192` 对会话级全量不够：按材料数 / 估算 token 分片，或提高上限；截断必须进 notices，不能静默丢后半段点。
+- 超预算切分：按商品组或 `seq` 切，切几次、哪份没送进 manifest 与 `JobStatus.notices`。
+- 归组在抽取之后：模型在一次调用里不知道哪些材料同组；短期在 payload 里按 `seq` 相邻＋`page_kind` 标注，中期再考虑按组送（与调用单元的后续讨论合并）。
+
+### 不变的两条
+
 - 测试期 `ProductionEngine` 构造处 `masker` 置空（出站不遮盖），四接口与 schema 不变；补遮盖时只改这一处。
 - 接口④不再写死「十二个函数」，清单以 [`contracts/README.md`](../../contracts/README.md) §3 为准。
-- 已知未完成按影响排序：读屏截图必送但压缩与多图请求未实现、多材料 points 拆分落盘未升版、每页触发 × 全量 = O(n²)、`maxTokens=8192` 会截断、归组在抽取之后、token 预算未压测、View 仍丢 `cls` / `desc`、缺图或压缩失败只计数不阻断、粘贴丢说话人、归组只看前 24 行 × 80 字、图片遮盖未实现、E-03 展示未接、B 的 `extract.md` 未改。
-- 本轮验收仍看 `check_contracts` OK 与失败可见（`skipped` / `truncated` / `duplicates`）。
+
+### 验收（D 侧，M1 / M3）
+
+- `check_contracts.py` 仍 OK（本次不改 schema / fixture）。
+- 一次 payload 的 manifest 覆盖会话内全部 `material_id`；缺一份能从 manifest 查出来。
+- 每条 point 的 `quote` 能回到对应材料的条目；核不上的计数可见。
+- 缺图、压缩失败、切分、截断四种情况都有计数，且「未送出」与 `ABSENT` 在报告 / 接口里分开。
+- 不静默：不允许「模型没看到」被写成「材料里没写」。
+
+### 已知未完成（按影响排序）
+
+1. 读屏截图必送但 1024 压缩与多图请求未实现；
+2. 多材料 points 拆分落盘未做（`points.schema.json` 仍单材料，本次不升版）；
+3. 每页触发 × 全量 = O(n²)，去抖未做；
+4. `maxTokens=8192` 长会话会截断，分片 / 提高上限未定；
+5. 归组在抽取之后，同组材料靠 `seq` / `page_kind` 区分，未按组隔离；
+6. token 预算未压测，切分策略只是约定；
+7. View 仍丢 `cls` / `desc`，缺图时只能靠文字条目；
+8. 缺图 / 压缩失败只计数不阻断，粘贴丢说话人，归组只看前 24 行 × 80 字，图片遮盖未实现，E-03 展示未接，B 的 `extract.md` 未改。
+
+## 2026-12-08 · SubmitItem.groupKey 与 verify 只发 VALUE（P85）
+
+**改了什么**：`EngineApi.SubmitItem` 加 `groupKey: String? = null`；`MaterialStore` 三个 stage 方法加 `productKey` 透传，非空时 `MANUAL`、同组幂等、异组拒绝；`EngineApiImpl.submitMaterials` 建任务前逐项校验（空白 `E_INVALID_ACTION`、组不存在 `E_NOT_FOUND`），允许同批混合 / 多组；`VerifyPayload` 只发 `state=VALUE` 的点，`provenance` 照发；`CrossGroupTable.build(..., valueOnly=true)` 让 `session_groups.known` 也只由 `VALUE` 格子生成（A 的横表仍用默认 false，避免用户说明变成「没写」）。
+
+**为什么**：商品详情补料要直接落组、不跑分组；`UNVERIFIABLE` 是用户转述，不能进查证当对方承诺；金额过滤此前只在 `MoneyScan` 一侧。
+
+**兼容**：`groupKey` 缺省 null，旧 A / 旧数据行为不变；不改 `contracts/schemas/`、不升 `schema_version`，`check_contracts` 仍 530 项。
+
+**测试**：`EngineApiSubmitTest`（组不存在、空白、重复异组 / 同组）、`VerifyPayloadTest`（只发 VALUE）；`:engine:test` 通过。
+
+**文档**：`contracts/README.md` §11、`docs/plan/待决问题.md` P85、`docs/plan/商品级补料与USER_NOTE修复方案_20261208.md` §6。

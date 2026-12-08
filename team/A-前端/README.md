@@ -167,3 +167,13 @@ D 侧已改完引擎，A 侧的四处渲染也已补（`ProductDirectoryScreens.
 - `skipped` / `truncated` / `duplicates` 三种失败分开说，不合并成「部分失败」；
 - 截图必送与压缩（长边 1024）是 C / D 的事，A 的接口与页面不用改；缺图或压缩失败会在报告里留计数，按失败可见口径展示；
 - 验收看的是「三类结论分得清 ＋ 每条能点回原文」，不新增页面。
+
+## 2026-12-08 · 商品级补料与 provenance（P85）
+
+**改了什么**：`EntryPoint` 分享 / 选图 / 粘贴分别显式传 `SHARED` / `OBSERVED` / `USER_NOTE`；`MainActivity` 的分享文字传 `SHARED`；`MaterialsViewModel.submitText` 传 `USER_NOTE`，`prepareImages` 按触发器传 `OBSERVED` / `SHARED`；新增 `submitGroupText` / `submitGroupImages`，商品详情页「补充材料」弹窗可写文字或选图，文字 `USER_NOTE`、选图 `OBSERVED`，并带当前 `groupKey`；`ProductDetail` 多两个回调，`DecisionApp` 接线。
+
+**为什么**：A 此前从不传 `provenance`，D 一律按 `USER_NOTE` 落库，本机贴图 / 分享图被当成「用户说明」，抽取空点；补料没有商品归属，只能整页重来。
+
+**待提交存储**：`PendingMaterials` 升 v2，保存 `provenance` 与 `groupKey`，读 v1 时按 `USER_NOTE` 兜底——应用重启 / flush 不再丢来源。
+
+**验收**：`:app:testDebugUnitTest` 通过；商品详情补一条文字后，材料出现在该组、`provenance=USER_NOTE`，同会话 `points` 非空。真机补料入口未走查。

@@ -24,6 +24,31 @@ class VerifyPayloadTest {
     )
 
     @Test
+    fun `只把 VALUE 点发给查证模型`() {
+        val doc = com.emptor.engine.analyze.PointsDoc(
+            materialId = "mt_0001",
+            pageKind = "PRODUCT",
+            points = listOf(
+                com.emptor.engine.analyze.Point("MONEY", "VALUE", "100", "原价 100", null),
+                com.emptor.engine.analyze.Point("COND", "UNVERIFIABLE", "包邮", "卖家说包邮", null),
+                com.emptor.engine.analyze.Point("UNTIL", "MISSING", null, null, null),
+            ),
+            unreadable = emptyList(),
+        )
+
+        val payload = VerifyPayload.build(
+            sessionId = "ses_test",
+            groups = listOf(material("mt_0001", "g_phone_a") to doc),
+            sources = emptyList(),
+        )
+
+        val points = payload.getJSONArray("groups").getJSONObject(0).getJSONArray("points")
+        assertEquals(1, points.length())
+        assertEquals("VALUE", points.getJSONObject(0).getString("state"))
+        assertEquals("100", points.getJSONObject(0).getString("value_raw"))
+    }
+
+    @Test
     fun `每个 group 带上材料所属商品`() {
         val payload = VerifyPayload.build(
             sessionId = "ses_test",
