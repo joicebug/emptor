@@ -4,16 +4,29 @@
 
 **只传数据，不传行为。** D 不调 C 的方法，A 不读 D 的文件。
 
-## 一条材料的六步
+## 从材料到确认点：六步（③ 起是会话级）
 
 | 步 | 输入 | 产出 | 关键约束 |
 |---|---|---|---|
 | 1 ingest | CaptureBundle | `material` 行（`STAGING`） | sha256 8 KB 流式；同会话去重；20 MB 上限 |
 | 2 view | 图片 / 文本 / 节点树 | `View` | 三种形态收敛成同一结构，下游只认 View |
-| 3 analyze | View | point JSON | 用 B 的 `prompts/extract.md`，JSON Schema 强约束 |
-| 4 verify | points | 通过 / 丢弃 | **纯代码**：quote 严格子串、box 合法、措辞合规 |
+| 3 analyze | 会话全部 View（`materials[]`） | point JSON（一次多材料） | 用 B 的 `prompts/extract.md`；按 `material_id` 拆分落盘，JSON Schema 强约束 |
+| 4 verify | points | 通过 / 丢弃 | **纯代码**：按 `material_id` 回锚，quote 严格子串、box 合法、措辞合规 |
 | 5 compare | points + 抓取正文 | `findings` | 矛盾 / 缺席 / 偏差 / 对不上；结论停在「对不上」 |
 | 6 present | findings + 画像 | `ConfirmPoint[]` | 减法；一条结论至少一个锚点 |
+
+## 送模型的数据（2026-12-08 起，v0.6）
+
+抽取阶段不再逐份材料调用：一个会话一次 payload，`View` 数组按 `seq` 排列；模型一次返回带 `material_id` 的 points，D 按 `material_id` 回锚后再拆回各自的 `points.json`。要点：
+
+- 读屏材料截图必送；发请求前统一压到长边 1024（JPEG），只压尺寸、不改内容，原图与 sha256 不动。现有 `ImagePrep` 压到 1600，且 `shouldSend` 对 A11Y 材料要求 `screenshot_path`，C 不落图时会静默退纯文本——两处都要改。
+- `ModelClient.extractPointsWithImage` 现在只收单图，多图请求 / 分批与按材料降级未实现。
+- `points.schema.json` 仍是单材料结构：多材料结果按 `material_id` 拆分落盘，契约未升版。
+- 每次调用落 `payload-manifest.json`（sent / unsent、估算 token、切分与缺图原因），并进 `JobStatus.notices`。
+- 自动读屏每页触发 × 会话级全量 = O(n²)，先做去抖或显式触发；`maxTokens=8192` 长会话会截断，分片或提高上限未定。
+- 归组在抽取之后，模型在一次调用里不知道分组；短期靠 `seq` / `page_kind` 区分，中期再考虑按组送。
+
+D 侧任务与验收见 [`team/D-接口层/README.md`](../team/D-接口层/README.md) 的 2026-12-08 节；口径见《分工》v0.6 §2 / §8。
 
 ## 第 7 步：分组（2026-11-30 起；2026-12-03 起挪到 ②–⑥ 之后，由模型判组）
 
