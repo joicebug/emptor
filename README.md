@@ -44,7 +44,7 @@
 
 四个接口的格式只写一遍，在 [contracts/](contracts/README.md)。
 
-本阶段（2026-12-08 起）改的是**送模型的数据**：一个会话一次调用，把本会话全部材料的 View（文本全文、读屏条目、图片原图与 OCR 行，读屏材料附截图）一起送给模型，模型一次返回带 `material_id` 的线索，D 仍逐条回锚校验；超预算按商品组/材料顺序切分并在报告里可见。View 字段不变、单份 schema 不升版。测试期出站不遮盖；送什么/模型返回什么/验收五条见 [`docs/plan/分工.docx`](docs/plan/分工.docx) §2，测试期约定与已知未完成见 §8。
+本阶段（2026-12-08 起）改的是**送模型的数据**：一个会话一次调用，把本会话全部材料的 View（文本全文、读屏条目、图片原图与 OCR 行，读屏材料截图必送）一起送给模型，模型一次返回带 `material_id` 的线索，D 仍逐条回锚校验；超预算按商品组/材料顺序切分并在报告里可见。截图发请求前压到长边 1024 以内，只压尺寸、不改内容。View 字段不变、单份 schema 不升版。测试期出站不遮盖；送什么/模型返回什么/验收五条见 [`docs/plan/分工.docx`](docs/plan/分工.docx) §2，测试期约定与已知未完成见 §8。
 
 ## 3. 目录地图
 
@@ -58,7 +58,7 @@
 | `collect/preview/` | **C** | 采集试用版 APK，挂成 `:collect-preview`（工具性质，不算四模块之一） | 只读 |
 | `prompts/` | **B** | 三份提示词、六类判定条件、违禁词、可发送话术 | 只读 |
 | `tools/` | **D** | 脱离 App 可跑的校验脚本（标准库即可） | 只读 |
-| `docs/plan/` | 全员可读 | 三份方案文档（分工 v0.5）+ 阅读索引 + 待决问题 | 只读 |
+| `docs/plan/` | 全员可读 | 三份方案文档（分工 v0.6）+ 阅读索引 + 待决问题 | 只读 |
 | `team/<代号>/` | 各自 | 个人工作区说明、首日任务、验收标准 | 只读 |
 
 四模块骨架（`settings.gradle.kts` ＋ 四个模块 ＋ wrapper）已由 D 建好；C 的采集试用版 `collect/preview` 另外挂成 `:collect-preview`，它是工具性质的第五个模块，不在四模块口径内。模块名、包名与版本基线在 [docs/plan/工程初始化.md](docs/plan/工程初始化.md) 里定死。D 已在本机 `F:\dsh\toolchain` 跑通 `:engine` 单测、`:app:assembleDebug` 与 `:collect` 单测；装机与模拟器验收仍需有 Studio 的机器按 §8 执行。
@@ -68,7 +68,7 @@
 | # | 接口 | 方向 | 形态 | 谁定格式 |
 |---|---|---|---|---|
 | ① | CaptureBundle | C → D（A 送料也走这条） | `.json` 节点树 / `.png` / `.txt` ＋ 元数据 | D |
-| ② | View | D → 模型（B 的输入；2026-12-08 起一次可含多份） | `materials[]`（View 数组，按 seq；单份 `items[{text, box, align, depth, vid}]`） | D |
+| ② | View | D → 模型（B 的输入；2026-12-08 起一次可含多份） | `materials[]`（View 数组，按 seq；单份 `items[{text, box, align, depth, vid}]`；读屏材料附截图，必送，发请求前压到长边 1024） | D |
 | ③ | point JSON | B → D（模型输出） | `points[{dim, state, value_raw, quote, box}]` | schema 由 D 定，内容由 B 填 |
 | ④ | ConfirmPoint | D → A | 结论 ＋ 锚点 ＋ 风险等级 ＋ 状态 ＋ 所属商品组，配 A 侧接口④全量 | D |
 
@@ -127,7 +127,7 @@ python tools\check_contracts.py
 | 四个接口契约 | ✅ schema ＋ fixture 已冻结（v1.0） |
 | 演示 fixture | ✅ 三份材料 + 3 个确认点（示例用二手相机，产品不限品类） |
 | 提示词 | 🟡 只有骨架与 TODO，B 接手 |
-| 送模型的数据 | 🟡 会话级一次送全量材料（2026-12-08 定，代码与 `prompts/extract.md` 未改） |
+| 送模型的数据 | 🟡 会话级一次送全量材料、读屏截图必送（v0.6 定，代码与 `prompts/extract.md` 未改；长边 1024 压缩、多材料 points 拆分落盘未实现） |
 | Android 工程 | ✅ 四模块已建；本机 `:app:assembleDebug` 通过（2026-11-12，APK 24 MB，`assets/prompts/*` 已打进包）；装模拟器/真机验收见 `docs/plan/工程初始化.md` §8 |
 | 契约层数据类 | 🟡 `contracts-kotlin` 已建空模块，四接口数据类第二步迁入（`待决问题.md` P14） |
 | 校验脚本 | ✅ `python tools/check_contracts.py` 输出 `OK` |
