@@ -214,8 +214,11 @@ internal fun TradeDialogueScreen(
                         intake.submission?.message?.let { CalmMeta(it) }
                         intake.job?.message?.let { CalmMeta(it) }
                         if (status == "正在核对" || status == "正在提交材料") LinearProgressIndicator(Modifier.fillMaxWidth())
-                        if(job?.skipped.orEmpty().isNotEmpty() || job?.truncated.orEmpty().isNotEmpty())
-                            CalmMeta("有材料未完整分析，查看任务详情。")
+                        if (intake.job?.status !in listOf(UiStatus.LOADING, UiStatus.ERROR) &&
+                            intake.analysis.status !in listOf(UiStatus.LOADING, UiStatus.ERROR)) {
+                            com.emptor.app.ui.modelRoundLines(job).forEach { CalmMeta(it) }
+                            job?.notices.orEmpty().distinct().forEach { CalmMeta("核对提示：$it") }
+                        }
                         if(phase == AnalysisPhase.MODEL_REQUIRED || job?.state==JobState.FAILED) TextButton(onClick=onModelSettings) { Text("检查模型设置") }
                         (intake.receiptText ?: com.emptor.app.domain.submissionReceiptText(job,null))?.let { CalmMeta(it) }
                         AnalysisProgress(intake.analysis,job)

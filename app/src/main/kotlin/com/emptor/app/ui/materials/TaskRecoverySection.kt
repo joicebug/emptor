@@ -64,7 +64,12 @@ fun TaskRecoverySection(
                 }
             }
             if(!historical && analysis.status==UiStatus.READY) AnalysisProgress(analysis,result.value)
-            val receipt=result.value
+            val receipt=result.value?.takeIf { result.status == UiStatus.READY }
+            if (receipt != null) {
+                CalmSection("本轮模型核对")
+                com.emptor.app.ui.modelRoundLines(receipt).forEach { CalmMeta(it) }
+                receipt.notices.distinct().forEach { CalmNote("核对提示", it) }
+            }
             val savedReceipt=receiptText ?: com.emptor.app.domain.submissionReceiptText(receipt,null)
             savedReceipt?.let { CalmNote("材料保存回执",it + "。核对状态以实际任务结果为准。") }
             val failures=materialFailures(receipt)

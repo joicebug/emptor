@@ -23,6 +23,24 @@ fun analysisHeadline(analysis: DataState<AnalysisStatus>, job: DataState<JobStat
     return analysisHeadline(analysis.value?.phase, job?.value ?: analysis.value?.latestJob)
 }
 
+/**
+ * P84: a round is not the session's current material list. Only IDs actually
+ * reported as sent by D may be used for coverage; null means not reported.
+ * Duplicate intake is not a failed analysis and notices are not material errors.
+ */
+internal fun modelRoundLines(job: JobStatus?, reportedMaterialIds: List<String>? = null): List<String> {
+    if (job == null) return emptyList()
+    return buildList {
+        val coverage = reportedMaterialIds?.filter { it.isNotBlank() }?.distinct()?.size
+        add(if (coverage == null) "本轮模型覆盖：暂未提供送达材料数" else "本轮模型覆盖：$coverage 份材料")
+        if (job.state == JobState.DONE || job.state == JobState.FAILED) {
+            add("未分析（跳过）：${job.skipped.map { it.materialId }.filter { it.isNotBlank() }.distinct().size} 份")
+            add("可能截断：${job.truncated.filter { it.isNotBlank() }.distinct().size} 份")
+            add("重复提交（已存在）：${job.duplicates.size} 项")
+        }
+    }
+}
+
 /** A material returned by getMaterials is already saved; STAGING is not an upload queue. */
 fun savedMaterialLabel(state: String): String = when(state) {
     "STAGING", "PROMOTED" -> "已保存"

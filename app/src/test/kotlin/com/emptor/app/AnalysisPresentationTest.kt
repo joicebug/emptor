@@ -40,6 +40,26 @@ class AnalysisPresentationTest {
         assertEquals("已保存",savedMaterialLabel("PROMOTED"))
     }
 
+    @Test fun modelRoundSeparatesCoverageAndFailureCategories() {
+        val job = JobStatus("j", JobState.DONE,
+            skipped = listOf(JobSkip("m1", "缺图"), JobSkip("m1", "未分析")),
+            truncated = listOf("m1", "m2", "m2"),
+            duplicates = listOf("m3", "m3"),
+            notices = listOf("丢弃候选"))
+        assertEquals(listOf("本轮模型覆盖：暂未提供送达材料数", "未分析（跳过）：1 份",
+            "可能截断：2 份", "重复提交（已存在）：2 项"), modelRoundLines(job))
+        assertEquals("本轮模型覆盖：2 份材料", modelRoundLines(job, listOf("m1", "m2", "m2")).first())
+        assertEquals("本轮模型覆盖：0 份材料", modelRoundLines(job, emptyList()).first())
+        assertEquals("本轮核对结束", analysisHeadline(AnalysisPhase.COMPLETE,
+            JobStatus("j", JobState.DONE, duplicates = listOf("m1"))))
+    }
+
+    @Test fun incompleteRoundDoesNotInventFinalCounts() {
+        assertTrue(modelRoundLines(null).isEmpty())
+        assertEquals(listOf("本轮模型覆盖：暂未提供送达材料数"),
+            modelRoundLines(JobStatus("j", JobState.RUNNING)))
+    }
+
     @Test fun tableNeverConfusesUnknownWithAbsent() {
         val pending=ComparisonCell(null, materialId="stale", status=CellStatus.UNANALYZED)
         assertEquals("未分析",comparisonText(pending))
