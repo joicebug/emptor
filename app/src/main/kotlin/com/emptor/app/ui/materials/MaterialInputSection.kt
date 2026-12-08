@@ -41,7 +41,7 @@ import com.emptor.engine.api.SubmitItem
 import com.emptor.app.domain.PendingJobRef
 import com.emptor.app.ui.DataState
 import com.emptor.app.ui.analysisHeadline
-import com.emptor.app.ui.currentRoundJob
+import com.emptor.app.ui.roundJobFor
 import com.emptor.app.ui.savedMaterialLabel
 import com.emptor.app.ui.UiStatus
 import com.emptor.app.ui.components.CalmMeta
@@ -297,7 +297,7 @@ fun MaterialInputSection(
                     }
                     TaskRecoverySection(
                         job = job ?: analysis.value?.latestJob?.let { DataState(UiStatus.READY,it) },
-                        roundJob = currentRoundJob(analysis, job?.value),
+                        roundJob = roundJobFor(analysis, job?.value),
                         analysis = analysis,
                         receiptText=receiptText,
                         materials=materials.value.orEmpty(), onOpenMaterial=onOpenMaterial,

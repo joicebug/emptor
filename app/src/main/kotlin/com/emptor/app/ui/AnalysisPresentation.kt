@@ -27,20 +27,15 @@ fun analysisHeadline(analysis: DataState<AnalysisStatus>, job: DataState<JobStat
  * P84: a round is not the session's current material list. Only IDs actually
  * reported as sent by D may be used for coverage; null means not reported.
  * Zero-value categories are omitted instead of rendering "0 份" noise.
+ * When D has not reported coverage, the line is omitted entirely: the headline
+ * already says "正在核对", and a permanent "暂未提供" only looks unfinished.
  * Duplicate intake is receipt-only (see submissionReceiptText), not a failed analysis.
  */
 internal fun modelRoundLines(job: JobStatus?, reportedMaterialIds: List<String>? = null): List<String> {
     if (job == null) return emptyList()
     return buildList {
         val coverage = reportedMaterialIds?.countDistinctNonBlank()
-        add(
-            when {
-                coverage != null -> "本轮模型覆盖：$coverage 份材料"
-                job.state in listOf(JobState.QUEUED, JobState.RUNNING) ->
-                    "本轮模型覆盖：核对中，送达材料数待报告"
-                else -> "本轮模型覆盖：暂未提供送达材料数"
-            },
-        )
+        if (coverage != null) add("本轮模型覆盖：$coverage 份材料")
         if (job.state == JobState.DONE || job.state == JobState.FAILED) {
             val skipped = job.skipped.map { it.materialId }.countDistinctNonBlank()
             val truncated = job.truncated.countDistinctNonBlank()
@@ -56,6 +51,15 @@ internal fun modelRoundLines(job: JobStatus?, reportedMaterialIds: List<String>?
  */
 internal fun currentRoundJob(analysis: DataState<AnalysisStatus>, job: JobStatus?): JobStatus? =
     job?.takeIf { it.jobId == analysis.value?.latestJob?.jobId }
+
+/**
+ * P84: only the analysis snapshot's own latestJob may stand in for a missing
+ * live job; a live job from another round is never "本轮".
+ */
+internal fun roundJobFor(analysis: DataState<AnalysisStatus>, liveJob: JobStatus?): JobStatus? =
+    if (analysis.status == UiStatus.READY) {
+        currentRoundJob(analysis, liveJob) ?: analysis.value?.latestJob
+    } else null
 
 private fun List<String>.countDistinctNonBlank(): Int = filter { it.isNotBlank() }.distinct().size
 

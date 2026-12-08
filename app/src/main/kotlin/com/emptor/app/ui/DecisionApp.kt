@@ -241,7 +241,7 @@ fun DecisionApp(
                                     headline=analysisHeadline(materialUi.analysis,materialUi.job),
                                     roundLines=if (!ended && materialUi.analysis.status == UiStatus.READY &&
                                         materialUi.job?.status !in listOf(UiStatus.LOADING, UiStatus.ERROR))
-                                        modelRoundLines(currentRoundJob(materialUi.analysis, materialUi.job?.value))
+                                        modelRoundLines(roundJobFor(materialUi.analysis, materialUi.job?.value))
                                     else emptyList(),
                                     sessionId=page.id,
                                     leads=if(decisionUi.leadSessionId == page.id) decisionUi.leads else DataState(UiStatus.EMPTY),

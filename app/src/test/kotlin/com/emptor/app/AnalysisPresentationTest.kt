@@ -46,7 +46,7 @@ class AnalysisPresentationTest {
             truncated = listOf("m1", "m2", "m2"),
             duplicates = listOf("m3", "m3"),
             notices = listOf("丢弃候选"))
-        assertEquals(listOf("本轮模型覆盖：暂未提供送达材料数", "未分析（跳过）：1 份",
+        assertEquals(listOf("未分析（跳过）：1 份",
             "可能截断：2 份"), modelRoundLines(job))
         assertEquals("本轮模型覆盖：2 份材料", modelRoundLines(job, listOf("m1", "m2", "m2")).first())
         assertEquals("本轮模型覆盖：0 份材料", modelRoundLines(job, emptyList()).first())
@@ -56,15 +56,19 @@ class AnalysisPresentationTest {
 
     @Test fun incompleteRoundDoesNotInventFinalCounts() {
         assertTrue(modelRoundLines(null).isEmpty())
-        assertEquals(listOf("本轮模型覆盖：核对中，送达材料数待报告"),
-            modelRoundLines(JobStatus("j", JobState.RUNNING)))
+        assertTrue(modelRoundLines(JobStatus("j", JobState.RUNNING)).isEmpty())
     }
 
     @Test fun zeroValueCategoriesAreOmitted() {
-        assertEquals(listOf("本轮模型覆盖：暂未提供送达材料数"),
-            modelRoundLines(JobStatus("j", JobState.DONE)))
-        assertEquals(listOf("本轮模型覆盖：暂未提供送达材料数", "未分析（跳过）：1 份"),
+        assertTrue(modelRoundLines(JobStatus("j", JobState.DONE)).isEmpty())
+        assertEquals(listOf("未分析（跳过）：1 份"),
             modelRoundLines(JobStatus("j", JobState.DONE, skipped = listOf(JobSkip("m1", "缺图")))))
+    }
+
+    @Test fun failedRoundStillReportsSkipAndTruncation() {
+        val job = JobStatus("j", JobState.FAILED,
+            skipped = listOf(JobSkip("m1", "失败")), truncated = listOf("m2"))
+        assertEquals(listOf("未分析（跳过）：1 份", "可能截断：1 份"), modelRoundLines(job))
     }
 
     @Test fun currentRoundOnlyMatchesAnalysisSnapshot() {
@@ -74,6 +78,15 @@ class AnalysisPresentationTest {
         assertNull(currentRoundJob(analysis, JobStatus("j1", JobState.DONE)))
         assertNull(currentRoundJob(DataState(UiStatus.EMPTY), round))
         assertNull(currentRoundJob(analysis, null))
+    }
+
+    @Test fun roundJobFallsBackToSnapshotOwnLatestOnly() {
+        val round = JobStatus("j2", JobState.DONE)
+        val analysis = DataState(UiStatus.READY, AnalysisStatus(AnalysisPhase.COMPLETE, 1, 1, round))
+        assertEquals(round, roundJobFor(analysis, round))
+        assertEquals(round, roundJobFor(analysis, null))
+        assertEquals(round, roundJobFor(analysis, JobStatus("j1", JobState.DONE)))
+        assertNull(roundJobFor(DataState(UiStatus.EMPTY), round))
     }
 
     @Test fun tableNeverConfusesUnknownWithAbsent() {

@@ -11,6 +11,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import com.emptor.engine.api.AnchorImage
+import com.emptor.app.ui.modelRoundLines
+import com.emptor.app.ui.roundJobFor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -124,10 +126,7 @@ internal fun TradeDialogueScreen(
     val phase = intake.analysis.value?.phase ?: review.analysis.value?.phase
     val job = intake.job?.value ?: intake.analysis.value?.latestJob ?: review.analysis.value?.latestJob
     val roundAnalysis = if (intake.analysis.status == UiStatus.EMPTY) review.analysis else intake.analysis
-    val roundJob = if (roundAnalysis.status == UiStatus.READY)
-        intake.job?.takeIf { it.status == UiStatus.READY }?.value
-            ?.let { com.emptor.app.ui.currentRoundJob(roundAnalysis, it) }
-    else null
+    val roundJob = roundJobFor(roundAnalysis, intake.job?.value)
     val status = dialogueStatus(intake,review)
     val focus = LocalFocusManager.current
     val scrollScope = rememberCoroutineScope()
@@ -221,7 +220,7 @@ internal fun TradeDialogueScreen(
                         if (status == "正在核对" || status == "正在提交材料") LinearProgressIndicator(Modifier.fillMaxWidth())
                         if (!ended) {
                             roundJob?.let { round ->
-                                com.emptor.app.ui.modelRoundLines(round).forEach { CalmMeta(it) }
+                                modelRoundLines(round).forEach { CalmMeta(it) }
                                 round.notices.distinct().forEach { CalmMeta("核对提示：$it") }
                             }
                         }
