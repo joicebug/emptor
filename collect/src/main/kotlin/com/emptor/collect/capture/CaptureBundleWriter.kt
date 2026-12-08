@@ -12,6 +12,7 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.Path
 import java.util.Comparator
 import java.util.UUID
+import java.util.logging.Logger
 
 enum class SourceKind { IMAGE, TEXT, A11Y_TREE }
 
@@ -140,12 +141,23 @@ class CaptureBundleWriter(private val privateRoot: File) {
         openScreenshot: (() -> InputStream)? = null,
     ): CaptureBundle {
         require(trigger == Trigger.USER_CAPTURE || trigger == Trigger.AUTO_OBSERVE)
-        return writeBundle(source, SourceKind.A11Y_TREE, trigger, Provenance.OBSERVED, "json", openScreenshot) { raw ->
-            val tree = CaptureTreeJson().serialize(observed.root)
-            if (observed.truncated) tree.put("truncated", true)
-            writeUtf8(raw, tree.toString())
-            tree.getBoolean("truncated")
+        val captured = observed.readScreenshot
+        val screenshot = openScreenshot ?: captured?.png?.let { png -> { png.inputStream() } }
+        val bundle = try {
+            writeBundle(source, SourceKind.A11Y_TREE, trigger, Provenance.OBSERVED, "json", screenshot) { raw ->
+                val tree = CaptureTreeJson().serialize(observed.root)
+                if (observed.truncated) tree.put("truncated", true)
+                writeUtf8(raw, tree.toString())
+                tree.getBoolean("truncated")
+            }
+        } catch (failure: Exception) {
+            if (captured != null) reportScreenshot(source.capturedAt, ReadScreenshotStatus.BUNDLE_WRITE_FAILED)
+            throw failure
+        } finally {
+            observed.readScreenshot = null
         }
+        if (captured != null) reportScreenshot(source.capturedAt, captured.status)
+        return bundle
     }
 
     private fun writeBundle(
@@ -207,9 +219,9 @@ class CaptureBundleWriter(private val privateRoot: File) {
     }
 
     private fun writeUtf8(target: File, text: String) {
-        if (text.length > MAX_FILE_BYTES) throw tooLarge()
+        if (text.length > MAX_CAPTURE_FILE_BYTES) throw tooLarge()
         val bytes = text.toByteArray(Charsets.UTF_8)
-        if (bytes.size > MAX_FILE_BYTES) throw tooLarge()
+        if (bytes.size > MAX_CAPTURE_FILE_BYTES) throw tooLarge()
         target.writeBytes(bytes)
     }
 
@@ -222,7 +234,7 @@ class CaptureBundleWriter(private val privateRoot: File) {
                     val count = input.read(buffer)
                     if (count < 0) break
                     total += count
-                    if (total > MAX_FILE_BYTES) throw tooLarge()
+                    if (total > MAX_CAPTURE_FILE_BYTES) throw tooLarge()
                     output.write(buffer, 0, count)
                 }
             }
@@ -231,10 +243,16 @@ class CaptureBundleWriter(private val privateRoot: File) {
 
     private fun tooLarge() = CaptureException("E_TOO_LARGE", "单文件不得超过 20 MiB")
 
+    private fun reportScreenshot(capturedAt: Long, status: ReadScreenshotStatus) {
+        SCREENSHOT_LOG.info("captured_at=$capturedAt status=${status.category} reason=${status.name}")
+    }
+
     private companion object {
-        const val MAX_FILE_BYTES = 20 * 1024 * 1024
         val IMAGE_TRIGGERS = setOf(Trigger.USER_SHARE, Trigger.USER_CAPTURE, Trigger.AUTO_CAPTURE)
+        val SCREENSHOT_LOG = Logger.getLogger("EmptorReadPage")
         val PENDING_DIR = Regex("""\.pending-[0-9]+""")
         val PAYLOAD_FILE = Regex("""(cap_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.(?:jpg|png|webp|heic|heif|txt|json)""")
     }
 }
+
+internal const val MAX_CAPTURE_FILE_BYTES = 20 * 1024 * 1024

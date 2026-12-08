@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="collect_service_name">交易有据 · 采集</string>
-    <string name="collect_service_description">按你的设置读取指定应用。开启自动采集后，所选平台的可读页面原文会保存到本机。通知栏可随时暂停。</string>
+    <string name="collect_service_description">开启采集时保存指定应用的页面原文，系统允许时一并保存截图。通知栏可随时暂停。</string>
 </resources>
