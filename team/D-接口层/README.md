@@ -191,3 +191,17 @@
 **测试**：新增 `SessionExtractionServiceTest`（两页一次调用、超预算切批、旧点不重跑、truncated 进 payload、模型漏材料整批失败不落半套点）；`:engine:test` 与 `:app:testDebugUnitTest` 通过；`check_contracts.py` 仍 `OK: 契约与 fixture 自洽（530 项检查）`。
 
 **仍未做（明确不是 D 能单独收口的）**：C 不落读屏截图时 D 只能按纯文本送（manifest 计数）；A 的未核实价格同形展示（P86）；B 的 `extract.md` 仍按单材料口吻写（D 在 payload 里补了会话格式说明，B 正式版待改）；图片遮盖未实现；真机压测未做。
+
+## 2026-12-09 · C 落读屏截图后的 D 侧收口（图片策略 / 预算 / manifest）
+
+C 的 `7d12aab` 把读屏截图落进 `screenshot_path` 后，D 的出站面多了一条原来只在图片材料上存在的通路。核对后修了三类问题：
+
+- **遮盖开关与发图分开**：`ImagePrep` 从「有图就发」改成 `plan()` 四态（`SEND` / `SUPPRESSED` / `MISSING` / `NONE`）。`SessionExtractionService` 与 `AnalysisService` 都按 masker 状态传 `allowRawImages`；masker 开启时 A11Y/IMAGE 的原图一律不发（图片遮盖还没实现），只送文本。测试期 `TEST_PERIOD_UNMASKED=true` 时行为不变。
+- **`maskedPath` 不再当图片**：`ImagePrep.sourceOf` 只返回原始图/读屏截图；A11Y 的 `maskedPath` 是 `<id>.masked.view.json`，此前会被 `BitmapFactory` 解码失败后静默丢图，或在文本没改动时反而把原图发出去。
+- **预算按「材料数 + 图数 + 图字节 + 字数」切批**：单批 4 份 / 4 图 / 2 MB 图 / 6 万字；`token_estimate` 改为 `chars/2 + 图片数×1500`；`maxTokens` 默认 16384→24576。manifest 新增 `suppressed_material_ids`（策略停发）与 `missing_image_material_ids`（真缺图），notice 也分开说，不再把「遮盖开启主动不发」算成缺图。
+
+**测试**：`ImagePrepTest` 加「masker 开启不发」「A11Y `masked=1` 取截图而不是 masked JSON」；`SessionExtractionServiceTest` 加「suppressed 进 manifest 且不计缺图」「文件不在才计 missing_image_material_ids」。`:engine:test`、`:app:testDebugUnitTest` 通过；`check_contracts.py` 仍 530 项 OK（本次不动 `contracts/`）。
+
+**兼容**：接口与 schema 不变；`AnalysisService` 单材料路径在 masker 关闭时照旧发图，masker 开启时退纯文本。`Pipeline` 未注入 `sessionExtraction` 时仍逐份。
+
+**仍未做**：图片遮盖（原图一旦需要保留，得在图上打码）；C 的 `ReadScreenshotStatus` 只进 logcat，D 只能从 manifest 看到「有图/没图」；A11Y 的 `View.width/height` 仍为 0（百分比坐标自包含，`getAnchorImage` 用图片 bounds 兜底）；真机压测 4 图 + 6 万字的实际耗时未跑。

@@ -33,7 +33,13 @@ class SessionExtractionService(
     /** 单批字符预算。中文约 1 字 1 token，留出提示词与输出空间后取 6 万。 */
     private val maxPayloadChars: Int = 60_000,
     /** 单批最多带几张图；超出就换批，避免单请求无限膨胀。 */
-    private val maxImagesPerBatch: Int = 6,
+    private val maxImagesPerBatch: Int = 4,
+    /** 单批图片原始 JPEG 字节上限；base64 后约 ×1.33，留出传输余量。 */
+    private val maxImageBytesPerBatch: Int = 2_000_000,
+    /** 单批最多几份材料；输出 token 预算按这个上限估（6 份 × 多点的回包会撞 16k）。 */
+    private val maxMaterialsPerBatch: Int = 4,
+    /** 遮盖未实现时是否仍允许发原图。测试期 masker 关闭为 true；正式期传 false。 */
+    private val allowRawImages: Boolean = true,
     /** manifest 落盘目录；默认与材料同目录。 */
     private val manifestDir: File = materialsDir,
 ) {
@@ -44,6 +50,7 @@ class SessionExtractionService(
         val images: List<ByteArray>,
         val entries: List<JSONObject>,
         val chars: Int,
+        val imageBytes: Int,
     )
 
     data class Result(
@@ -75,14 +82,22 @@ class SessionExtractionService(
             )
         }
 
+        // masker 真的开着时，原图一律不发（图片遮盖还没实现）；visionEnabled 关掉时也不发。
+        val imagesAllowed = visionEnabled && allowRawImages && masker?.isEnabled != true
         val prepared = pending.map { (material, view) ->
             val safe = masker?.prepare(view, material) ?: view
-            val image = if (visionEnabled) {
-                ImagePrep.sourceOf(materialsDir, material)?.let { ImagePrep.encodeForBatch(it) }
+            val plan = if (visionEnabled) {
+                ImagePrep.plan(material, imagesAllowed)
+            } else {
+                ImagePrep.ImagePlan.NONE
+            }
+            val image = if (plan == ImagePrep.ImagePlan.SEND) {
+                ImagePrep.sourceOf(materialsDir, material, imagesAllowed)
+                    ?.let { ImagePrep.encodeForBatch(it) }
             } else {
                 null
             }
-            Prepared(material, safe, image)
+            Prepared(material, safe, image, plan)
         }
 
         val notices = ArrayList<String>()
@@ -117,7 +132,22 @@ class SessionExtractionService(
             }
         }
 
-        writeManifest(sessionId, items.map { it.first.materialId }, reused, batches, failedIds, notices)
+        val suppressedIds = prepared
+            .filter { it.plan == ImagePrep.ImagePlan.SUPPRESSED }
+            .map { it.material.materialId }
+        val missingIds = prepared
+            .filter { it.plan == ImagePrep.ImagePlan.SEND && it.image == null }
+            .map { it.material.materialId }
+        writeManifest(
+            sessionId = sessionId,
+            allMaterialIds = items.map { it.first.materialId },
+            reused = reused,
+            batches = batches,
+            failedIds = failedIds,
+            suppressedIds = suppressedIds,
+            missingImageIds = missingIds,
+            notices = notices,
+        )
         return Result(
             analyzed = analyzed,
             reused = reused,
@@ -128,14 +158,20 @@ class SessionExtractionService(
         )
     }
 
-    private data class Prepared(val material: Material, val view: ViewDoc, val image: ByteArray?)
+    private data class Prepared(
+        val material: Material,
+        val view: ViewDoc,
+        val image: ByteArray?,
+        val plan: ImagePrep.ImagePlan,
+    )
 
-    /** 按字符/图数切批；单份材料本身超预算时仍单独成批，并在 notices 里说明。 */
+    /** 按字符/图数/图字节/材料数切批；单份材料本身超预算时仍单独成批，并在 notices 里说明。 */
     private fun split(prepared: List<Prepared>, notices: MutableList<String>): List<Batch> {
         val batches = ArrayList<Batch>()
         var current = ArrayList<Prepared>()
         var currentChars = 0
         var currentImages = 0
+        var currentImageBytes = 0
 
         fun flush() {
             if (current.isEmpty()) return
@@ -149,29 +185,41 @@ class SessionExtractionService(
                 images = current.mapNotNull { it.image },
                 entries = entries,
                 chars = currentChars,
+                imageBytes = currentImageBytes,
             )
             current = ArrayList()
             currentChars = 0
             currentImages = 0
+            currentImageBytes = 0
         }
 
         for (item in prepared) {
             val entry = entryOf(item, 0)
             val chars = entry.toString().length
             val images = if (item.image != null) 1 else 0
+            val imageBytes = item.image?.size ?: 0
             val overChars = currentChars + chars > maxPayloadChars
             val overImages = currentImages + images > maxImagesPerBatch
-            if (current.isNotEmpty() && (overChars || overImages)) flush()
+            val overBytes = currentImageBytes + imageBytes > maxImageBytesPerBatch
+            val overMaterials = current.size + 1 > maxMaterialsPerBatch
+            if (current.isNotEmpty() && (overChars || overImages || overBytes || overMaterials)) flush()
             if (chars > maxPayloadChars) {
                 notices += "材料 ${item.material.materialId.take(8)} 单份超预算（$chars 字），仍单独送"
             }
             current += item
             currentChars += chars
             currentImages += images
+            currentImageBytes += imageBytes
         }
         flush()
 
-        val missingImages = prepared.filter { it.image == null && ImagePrep.shouldSend(it.material) }
+        val suppressed = prepared.filter { it.plan == ImagePrep.ImagePlan.SUPPRESSED }
+        if (suppressed.isNotEmpty()) {
+            notices += "${suppressed.size} 份材料有原图，但遮盖未实现，本轮只送文本（未发图）"
+        }
+        val missingImages = prepared.filter {
+            it.plan == ImagePrep.ImagePlan.SEND && it.image == null
+        }
         if (missingImages.isNotEmpty()) {
             notices += "${missingImages.size} 份材料该带图但没读到图（缺截图或压缩失败），已按纯文本送"
         }
@@ -199,6 +247,8 @@ class SessionExtractionService(
         reused: Int,
         batches: List<Batch>,
         failedIds: Set<String>,
+        suppressedIds: List<String>,
+        missingImageIds: List<String>,
         notices: List<String>,
     ) {
         runCatching {
@@ -210,14 +260,20 @@ class SessionExtractionService(
                 .put("reused_count", reused)
                 .put("sent_material_ids", JSONArray(sentIds.toList()))
                 .put("failed_material_ids", JSONArray(failedIds.toList()))
+                // 有图但被策略拦下（遮盖未实现）——不是缺图，别混进 missing。
+                .put("suppressed_material_ids", JSONArray(suppressedIds))
+                // 允许发、但采集侧没给图或压缩失败——这才是真缺图。
+                .put("missing_image_material_ids", JSONArray(missingImageIds))
                 .put("batches", JSONArray(batches.mapIndexed { index, batch ->
                     JSONObject()
                         .put("index", index + 1)
                         .put("material_ids", JSONArray(batch.materials.map { it.materialId }))
                         .put("chars", batch.chars)
-                        // 粗略估算：中文约 1 字 1 token；这里给一个便于排查的量级，不做精确计费。
-                        .put("token_estimate", batch.chars / 2)
+                        // 量级估算：中文约 1 字 1 token；图片按 1500 token/张折进去，
+                        // 否则 manifest 会把「六张图」报成和纯文本一样。
+                        .put("token_estimate", batch.chars / 2 + batch.images.size * 1500)
                         .put("images", batch.images.size)
+                        .put("image_bytes", batch.imageBytes)
                 }))
                 .put("notices", JSONArray(notices))
             File(dir, "payload-manifest.json").writeText(root.toString(2), Charsets.UTF_8)

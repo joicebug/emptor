@@ -15,17 +15,17 @@
 | 5 compare | points + 抓取正文 | `findings` | 矛盾 / 缺席 / 偏差 / 对不上；结论停在「对不上」 |
 | 6 present | findings + 画像 | `ConfirmPoint[]` | 减法；一条结论至少一个锚点 |
 
-## 送模型的数据（2026-12-08 P84 已落地）
+## 送模型的数据（2026-12-08 P84 已落地；2026-12-09 加图片策略与预算）
 
 抽取阶段不再逐份材料调用：同一会话一次 payload，`materials[]` 按 `seq` 排列，每项带 `view` / `page_kind` / `provenance` / `truncated` / `image_index`；模型一次返回 `{"materials":[{material_id,page_kind,points,unreadable}]}`，D 按 `material_id` 回锚、逐份过 `points.schema.json`，再拆回各自的 `points.json`。实现见 `analyze/SessionExtractionService` 与 `Analyzer.extractBatch`。
 
 - **只送还没出点的材料**：补一页不会把全会话重算一遍；已有点的材料直接复用。这是当前的去抖口径，自动读屏每页触发也不会变成 O(n²) 次模型调用。
-- **截图与多图**：`ImagePrep.shouldSend` 对 `IMAGE` 与带 `screenshot_path` 的 `A11Y_TREE` 放行；批量路径统一压到长边 1024（单材料路径仍 1600），`HttpModelClient.extractPointsWithImages` 按 `materials[].image_index` 顺序发多张图。C 没落截图时按纯文本送，并进 manifest 的缺图计数。
-- **预算与切分**：单批 6 万字 / 6 张图；超了就切下一批。某一批失败只丢这一批，其余批照常落盘；失败原因进 `PipelineReport.failures`。
-- **manifest**：每轮写 `materials/<session>/payload-manifest.json`，含 `all_material_ids` / `sent_material_ids` / `failed_material_ids` / 每批 `chars`、`token_estimate`、`images` 与降级说明；摘要同时并进 `JobStatus` 的 notices。
+- **截图与多图**：`ImagePrep.plan` 分四种结果——`SEND`（发）、`SUPPRESSED`（有图但遮盖未实现，只送文本）、`MISSING`（允许发但文件不在）、`NONE`（本来没图）。`IMAGE` 与带 `screenshot_path` 的 `A11Y_TREE` 才有图；批量路径统一压到长边 1024（单材料路径仍 1600），`HttpModelClient.extractPointsWithImages` 按 `materials[].image_index` 顺序发多张图。**`sourceOf` 不再返回 `maskedPath`**：那是 `.masked.view.json`，不是图片。
+- **预算与切分**：单批 4 份材料 / 4 张图 / 2 MB 图 / 6 万字；超了就切下一批。`token_estimate` 按 `chars/2 + 图片数×1500` 估，不再把图当零。`maxTokens` 默认 24576。某一批失败只丢这一批，其余批照常落盘；失败原因进 `PipelineReport.failures`。
+- **manifest**：每轮写 `materials/<session>/payload-manifest.json`，含 `all_material_ids` / `sent_material_ids` / `failed_material_ids` / `suppressed_material_ids`（遮盖开启主动不发图）/ `missing_image_material_ids`（真缺图）/ 每批 `chars`、`token_estimate`、`images`、`image_bytes` 与降级说明；摘要同时并进 `JobStatus` 的 notices。
 - **truncated / unreadable**：`truncated=true` 随材料进 payload，并提示模型「没看到的部分不要写成 MISSING/NONE」；`unreadable` 出点后随 `VerifyPayload` 一起给 ④，避免把「看不清」当「没写」。
-- **模型参数**：`maxTokens` 默认 16384（原 8192），截断仍由 `HttpModelClient` 翻倍重试到 32768。
-- **测试期遮盖**：`ProductionEngine` 的 `TEST_PERIOD_UNMASKED=true` 时 `OutboundMasker` 原样放行、不再拦截；规则、单测与 `masked` 落盘格式都保留，产品后期改回 `false` 即恢复。
+- **模型参数**：`maxTokens` 默认 24576（8192 → 16384 → 24576），截断仍由 `HttpModelClient` 翻倍重试到 32768。
+- **测试期遮盖**：`ProductionEngine` 的 `TEST_PERIOD_UNMASKED=true` 时 `OutboundMasker` 原样放行、不再拦截；规则、单测与 `masked` 落盘格式都保留。改回 `false` 后 `allowRawImages=false`：读屏/图片材料只送文本，等图片遮盖实现再放开。
 - **points schema 不变**：多材料只是传输层的包装，落盘仍单材料一份；`contracts/` 与 fixture 未动，`check_contracts` 仍 530 项。
 
 D 侧任务与验收见 [`team/D-接口层/README.md`](../team/D-接口层/README.md) 的 2026-12-08 P84 节；口径见《分工》v0.6 §2 / §8。

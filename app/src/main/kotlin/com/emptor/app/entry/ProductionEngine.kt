@@ -124,7 +124,11 @@ internal fun createProductionEngine(context: Context): EngineApi {
                 val analyzer = Analyzer(client, prompts, schemas)
                 val analysis = AnalysisService(root, viewBuilder, analyzer, masker)
                 // P84：同一会话的材料一次送模型；落盘仍是一份材料一份 points。
-                val sessionExtraction = SessionExtractionService(root, analyzer, masker)
+                // 测试期不开遮盖，原图可发；正式期 masker 打开后 allowRawImages=false，A11Y/图片只送文本。
+                val sessionExtraction = SessionExtractionService(
+                    root, analyzer, masker,
+                    allowRawImages = TEST_PERIOD_UNMASKED,
+                )
                 val groupStore = com.emptor.engine.group.GroupStore(root)
                 val verify = VerifyService(
                     materialsDir = root, viewBuilder = viewBuilder, analysis = analysis,

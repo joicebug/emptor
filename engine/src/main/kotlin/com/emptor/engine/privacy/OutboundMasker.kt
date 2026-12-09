@@ -35,6 +35,9 @@ class OutboundMasker(
     private val enabled: Boolean = true,
 ) {
 
+    /** 出站遮盖是否真的在生效。调用方据此决定能不能把未遮盖的原图送出（2026-12-09）。 */
+    val isEnabled: Boolean get() = enabled
+
     /**
      * 返回**可以出站**的 View：没有敏感串就原样返回；有就返回遮好的那份。
      * 遮盖副本只在第一次生成，之后复用（`masked=1` 且文件还在就算已有）。
