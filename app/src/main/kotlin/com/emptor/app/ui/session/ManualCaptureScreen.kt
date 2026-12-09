@@ -2,6 +2,10 @@ package com.emptor.app.ui.session
 
 import android.Manifest
 import android.content.Intent
+import android.content.ComponentName
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import android.content.ActivityNotFoundException
 import android.widget.Toast
 import android.os.Build
@@ -27,6 +31,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -67,6 +73,19 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
     val context = LocalContext.current
     val capture = app.manualCapture
     val target = capture.selectedTarget
+    val resolver = context.contentResolver
+    val serviceComponent = remember(context.packageName) { ComponentName(context.packageName, CaptureService::class.java.name) }
+    fun systemReadEnabled(): Boolean = Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+        .orEmpty().split(':').any { ComponentName.unflattenFromString(it) == serviceComponent }
+    var systemEnabled by remember(serviceComponent) { mutableStateOf(systemReadEnabled()) }
+    DisposableEffect(resolver, serviceComponent) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { systemEnabled = systemReadEnabled() }
+        }
+        resolver.registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), false, observer)
+        systemEnabled = systemReadEnabled()
+        onDispose { resolver.unregisterContentObserver(observer) }
+    }
     var customTarget by rememberSaveable { mutableStateOf(false) }
     val targets = AutoReadPrefs.targets.map { (pkg, label) -> label to pkg }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
@@ -89,31 +108,46 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
         VisualBanner(
             when {
                 capture.reading -> "监听中"
-                capture.pages.isNotEmpty() -> "已暂停 · 已读 ${capture.pages.size} 页"
+                capture.recovering -> "服务断开 · 正在恢复"
+                capture.recoveryNeedsSettings -> "需要重新授权"
+                capture.pages.isNotEmpty() || capture.shots.isNotEmpty() -> "已暂停 · 材料待确认"
                 else -> "开始前"
             },
             "选择应用 → 浏览页面 → 返回保存。读不到页面结构时可收集截图。",
             EvidenceMotif.SCAN,
         )
 
-        val hasService = app.captureService != null || CaptureService.live != null
+        val hasService = app.captureService != null
+        val recoveryPending = capture.recovering || capture.recoveryNeedsSettings
+        CalmMeta("系统授权：${if (systemEnabled) "已开启" else "未开启"} · 服务：${if (hasService) "已连接" else "未连接"}")
+        val progress = capture.pageProgress
+        MetricStrip(listOf("已采到" to progress.captured.toString(), "已写入本机" to progress.written.toString(),
+            "待写入" to progress.pending.toString()))
+        if (progress.failed > 0) CalmNote("有 ${progress.failed} 页写入失败", "这些页面不算已保存，请回到原页面重新读取或导入截图。")
+        if (progress.captured == 0 && capture.reading) CalmMeta("尚未采到有效页面。")
+        if (capture.reading && capture.lastSampleEmpty) CalmMeta("最近一次采样未读到有效内容；此前已采材料仍保留，请停留或补充截图。")
         if (!capture.reading) {
-            if (capture.pages.isNotEmpty()) {
+            if (capture.pages.isNotEmpty() || capture.shots.isNotEmpty()) {
                 CalmNote(
-                    "已读到 ${capture.pages.size} 页，可以先保存",
-                    "读屏被系统暂停不影响已读页；先保存，或重新开始监听继续读。",
+                    "已读 ${capture.pages.size} 页 · 待提交截图 ${capture.shots.size} 张",
+                    "已经写入本机的材料仍保留。可先确认保存，也可恢复同一目标的监听。",
                 )
                 EditAction(
-                    "保存已读的 ${capture.pages.size} 页",
+                    "保存本次已采材料",
                     { capture.saveAll(onSaved) },
                     Modifier.fillMaxWidth(),
                     enabled = !capture.busy,
                 )
                 CalmSection("继续读取")
             }
-            if (!hasService) EditAction("开启系统无障碍权限", {
-                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            if (!systemEnabled || !hasService || capture.recoveryNeedsSettings || capture.recovering) EditAction("打开系统无障碍设置", {
+                try { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                catch (_: ActivityNotFoundException) { Toast.makeText(context,"请在系统设置中搜索无障碍服务。",Toast.LENGTH_LONG).show() }
             }, Modifier.fillMaxWidth())
+            if (capture.recovering || capture.recoveryNeedsSettings) {
+                CalmMeta("重新开启「交易有据」后将恢复同一笔交易的监听。")
+                TextButton(onClick = capture::stop, enabled = !capture.busy) { Text("取消恢复并停止监听") }
+            }
             CalmSection("选择要读取的应用")
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 (targets + ("其他" to "")).chunked(2).forEach { row ->
@@ -125,8 +159,10 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
                                 .background(if (active) EditPalette.Mint else EditPalette.Cream)
                                 .border(1.dp, if (active) EditPalette.Forest else EditPalette.Outline, shape)
                                 .selectable(selected = active, role = Role.RadioButton, onClick = {
-                                    customTarget = pkg.isEmpty()
-                                    capture.selectTarget(pkg)
+                                    if (!recoveryPending && !capture.busy) {
+                                        customTarget = pkg.isEmpty()
+                                        capture.selectTarget(pkg)
+                                    }
                                 }).padding(12.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center) {
@@ -138,7 +174,7 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
                     }
                 }
             }
-            if (customTarget) OutlinedTextField(value = target, onValueChange = { capture.selectTarget(it) }, label = { Text("应用包名") },
+            if (customTarget) OutlinedTextField(value = target, onValueChange = { capture.selectTarget(it) }, enabled = !recoveryPending && !capture.busy, label = { Text("应用包名") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
             CalmSection("自动读取")
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -152,7 +188,7 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
                         if (on) sessionId?.let { capture.bind(it) }
                         app.setAutoRead(on)
                     },
-                    enabled = sessionId != null && !capture.busy,
+                    enabled = sessionId != null && !capture.busy && !recoveryPending,
                 )
             }
             EditAction("开始监听", {
@@ -160,10 +196,10 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
                 if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                     notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                 else capture.start(id, target.trim())
-            }, Modifier.fillMaxWidth(), enabled = sessionId != null && !capture.busy && target.isNotBlank())
+            }, Modifier.fillMaxWidth(), enabled = sessionId != null && !capture.busy && !recoveryPending && target.isNotBlank())
             CalmMeta("监听只在本次会话内有效；灭屏、切换交易或 10 分钟无操作即停止。")
         } else {
-            MetricStrip(listOf("已读页面" to capture.pages.size.toString(),"收到截图" to capture.shots.size.toString()))
+            CalmMeta("收到截图 ${capture.shots.size} 张 · 尚未确认提交")
             ArtActionCard("打开目标应用","浏览后点击系统采集通知或返回本应用",EvidenceMotif.SCAN) {
                 try {
                     val launch=context.packageManager.getLaunchIntentForPackage(target.trim())
@@ -174,9 +210,7 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
             }
             if (capture.frame != null) FramePreview("来源：页面读取", capture.frame?.summary)
             else CalmNote("还没读到内容", "切到目标应用，打开要核对的那一页，再回到这里。")
-            if (capture.pages.size > 1) {
-                CalmNote("本次读到 ${capture.pages.size} 页", "继续滑也可以，回来一次存下全部，只核对一次。")
-            }
+            CalmNote("采集覆盖提醒", "只统计实际采到的页面快照，快滑可能跳过中间内容。请在商品详情、规格和关键承诺处停留，返回确认预览；遗漏可重读或导入截图。")
             EditAction(
                 buildString {
                     append("保存本次所有材料")

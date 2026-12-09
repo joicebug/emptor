@@ -105,6 +105,7 @@ class EmptorApplication : Application(), CaptureServiceHost {
 
     override fun onReadStarted(desired: DesiredRead) {
         desiredRead = desired
+        if (!desired.automatic) manualCapture.onReadStarted(desired)
     }
 
     override fun onReadCleared() {
