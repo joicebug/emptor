@@ -88,9 +88,10 @@ class Analyzer(
         views: Map<String, ViewDoc>,
         images: List<ByteArray>,
     ): List<PointsDoc> {
-        // 批次说明跟在提示词后面（system 层）而不是塞进 user：它要覆盖提示词里
-        // 「顶层就是这个对象本身、不许再包一层」那条，放在同一个 system 里才有权威性。
-        val prompt = prompts.extract() + "\n\n" + sessionNote(views.values)
+        // 批次说明已由 prompts/extract.md v2.0 原生覆盖（输入两形态、逐份回交、
+        // image_index 指图、truncated 不写 MISSING）；D 不再追加 sessionNote，
+        // 避免同一套批次规则在提示词和代码里各维护一份。
+        val prompt = prompts.extract()
         val schema = schemas.points()
         val user = payload.toString()
         var lastErrors: List<String> = emptyList()
@@ -176,27 +177,20 @@ class Analyzer(
     private fun normalized(doc: JSONObject, view: ViewDoc): JSONObject {
         if (!doc.has("schema_version")) doc.put("schema_version", PointsDoc.SCHEMA_VERSION)
         if (!doc.has("page_kind")) doc.put("page_kind", view.pageKind ?: "OTHER")
-        if (!doc.has("points")) doc.put("points", org.json.JSONArray())
-        if (!doc.has("unreadable")) doc.put("unreadable", org.json.JSONArray())
+        val unreadable = doc.optJSONArray("unreadable") ?: org.json.JSONArray().also { doc.put("unreadable", it) }
+        if (!doc.has("points")) {
+            // 模型「漏了 points 字段」和「明确返回空数组」不是一回事：前者多半是回包截断，
+            // 补空数组时必须留一条 unreadable，否则下游会把截断当成「核过、这页没什么要确认的」
+            // （issue #25：空点会被当成「没有待确认事项」喂给用户）。
+            doc.put("points", org.json.JSONArray())
+            unreadable.put(
+                org.json.JSONObject()
+                    .put("box", org.json.JSONObject.NULL)
+                    .put("why", "模型未返回 points 字段，疑似回包截断"),
+            )
+        }
         return doc
     }
-
-    private fun sessionNote(views: Collection<ViewDoc>): String = """
-        补充：本次输入是同一会话的 ${views.size} 份材料，每份材料的 View 在 materials[].view 里。
-
-        **本节覆盖前文「顶层就是这个对象本身、不许再包一层」那一条**：输入是多份材料时，
-        必须用 materials[] 包一层；只有输入是单份材料时才可以返回单个对象。
-
-        输出必须是：
-        {"materials":[{"schema_version":"1.0","material_id":"…","page_kind":"…","points":[…],"unreadable":[…]}]}
-
-        - material_id 必须与输入一致，一份材料对应一份文档，不许合并、不许省略；
-        - 每份文档都要带 schema_version（与 point schema 的版本一致）与 page_kind；
-        - quote 只能逐字取自该材料自己的 items，跨材料引用不要写；
-        - truncated=true 表示这份材料的读屏树被采集侧截断，没看到的部分不要写成 MISSING/NONE；
-        - 图片按 materials[].image_index 的顺序随附，只用来判断版面，不能成为 quote 的来源。
-    """.trimIndent()
-
 
     private fun consistencyErrors(view: ViewDoc, doc: PointsDoc): List<String> {
         val errors = ArrayList<String>()
