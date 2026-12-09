@@ -41,8 +41,17 @@ internal data class GroupDirectoryRow(
 internal fun orderedGroupRows(rows: List<GroupDirectoryRow>): List<GroupDirectoryRow> =
     rows.sortedWith(compareBy<GroupDirectoryRow> { it.ungrouped }.thenBy { it.title })
 
-internal fun canCompareGroups(rows: List<GroupDirectoryRow>): Boolean =
-    rows.filter { !it.ungrouped && it.materialCount > 0 }.map { it.key }.distinct().size >= 2
+internal fun comparableGroupCount(rows: List<GroupDirectoryRow>): Int =
+    rows.filter { !it.ungrouped && it.materialCount > 0 }.map { it.key }.distinct().size
+
+internal fun canCompareGroups(rows: List<GroupDirectoryRow>): Boolean = comparableGroupCount(rows) >= 2
+
+internal fun comparisonUnavailableText(rows: List<GroupDirectoryRow>): String {
+    val count = comparableGroupCount(rows)
+    val ungrouped = rows.filter { it.ungrouped }.sumOf { it.materialCount }
+    return "已归类 $count 个商品，横向对照至少需要两个。" +
+        if (ungrouped > 0) "另有 $ungrouped 份未归类材料，请检查原文并明确商品归属。" else "请补充另一件商品的材料并核对。"
+}
 
 internal fun groupRows(data: DataState<List<ProductGroup>>): DataState<List<GroupDirectoryRow>> =
     DataState(data.status, data.value?.map { GroupDirectoryRow(it.groupKey,it.title,it.materialCount,it.pendingCount) }, data.message)
@@ -108,9 +117,14 @@ internal fun ProductDirectory(
         if (groups.value != null) {
             item { MetricStrip(listOf("商品" to real.size.toString(),"材料" to rows.sumOf { it.materialCount }.toString(),"待确认" to rows.sumOf { it.pendingCount }.toString())) }
             item {
-                if (canCompareGroups(rows)) ArtActionCard("横向对照", "${real.size} 个商品 · 六维并列", EvidenceMotif.COMPARE, onComparison)
-                else {
-                    VisualBanner("横向对照","至少需要两个商品",EvidenceMotif.COMPARE)
+                if (groups.status == UiStatus.READY && !processing && canCompareGroups(rows)) {
+                    ArtActionCard("横向对照", "${comparableGroupCount(rows)} 个商品 · 六维并列", EvidenceMotif.COMPARE, onComparison)
+                } else {
+                    VisualBanner("横向对照", if (processing || groups.status == UiStatus.LOADING) "正在核对商品归属，请稍候刷新结果。"
+                        else if (groups.status == UiStatus.ERROR) "商品归属尚未读取成功，请重试。"
+                        else comparisonUnavailableText(rows), EvidenceMotif.COMPARE)
+                    if (groups.status == UiStatus.READY && !processing && rows.any { it.ungrouped && it.materialCount > 0 })
+                        TextButton(onClick = { onGroup("UNGROUPED") }) { Text("查看未归类材料") }
                 }
             }
         }
@@ -193,7 +207,10 @@ internal fun ProductDetail(
                 }
             }
             MetricStrip(if(group.ungrouped) listOf("未归类材料" to group.materialCount.toString(), "待确认" to group.pendingCount.toString()) else listOf("材料" to group.materialCount.toString(),"待确认" to group.pendingCount.toString()))
-            if(group.ungrouped) CalmMeta("未归类材料不参与同组核对；这里的待确认点跨商品，需人工复核")
+            if(group.ungrouped) {
+                CalmNote("商品归属尚未确定", "可能缺少商品身份依据，也可能是归组未成功。具体原因需由引擎报告；请打开原文确认商品名称、规格或套餐。未归类材料不会冒充商品组。")
+                if (!historical) CalmMeta("确认归属后，在材料卡片选择「修改归属」，可移到已有商品组。没有合适商品组时，保留未归类并补充该商品的关键页面。")
+            }
             if (historical) CalmMeta("历史交易 · 只读")
             else if (!group.ungrouped) {
                 Row {
@@ -232,7 +249,11 @@ internal fun ProductDetail(
                             CalmMeta(dim.title)
                             Text(if(cell?.status==com.emptor.engine.api.CellStatus.PRESENT) "原文依据尚未核实" else comparisonText(cell),color=EditPalette.Subtext)
                             if (cell?.status == com.emptor.engine.api.CellStatus.ABSENT) {
-                                CalmMeta(if (dim == ComparisonDimension.PRICE) "可能没截到价格区域，可补一张商品首屏截图或直接问卖家。" else "可能没有截到相关说明，可补充材料或直接问卖家。")
+                                CalmMeta(when (dim) {
+                                    ComparisonDimension.PRICE -> "可能没截到价格区域，可补一张商品首屏截图或直接问卖家。"
+                                    ComparisonDimension.WARRANTY -> "材料未见保修说明，不代表该商品需要保修或没有保修。"
+                                    else -> "可能没有截到相关说明，可补充材料或直接问卖家。"
+                                })
                                 if (!historical && dim == ComparisonDimension.PRICE) TextButton(
                                     onClick = onCaptureOne, enabled = !processing && !captureInProgress,
                                 ) { Text("补充价格截图") }

@@ -40,7 +40,8 @@ internal fun ProductGroupPicker(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
                 CalmMeta("确认后将重新核对相关材料。")
-                if (choices.isEmpty()) CalmMeta("暂无可选商品")
+                if (choices.none { it.first != "UNGROUPED" })
+                    CalmMeta("尚无可选商品组。请保留未归类，补充能识别商品的材料后重新核对；当前接口不支持手动新建商品组。")
                 choices.forEach { (key, label) ->
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(

@@ -59,6 +59,14 @@ class ManualCapture(private val app: EmptorApplication) {
     private val writeJobs = Collections.synchronizedList(mutableListOf<Future<Boolean>>())
     private val persisted = Collections.synchronizedSet(mutableSetOf<Long>())
     private var savedPages by mutableStateOf(0)
+    private var failedPages by mutableStateOf(0)
+    val pageProgress: CapturePageProgress get() = CapturePageProgress(pages.size, savedPages, failedPages)
+    var recovering by mutableStateOf(false)
+        private set
+    var recoveryNeedsSettings by mutableStateOf(false)
+        private set
+    var lastSampleEmpty by mutableStateOf(false)
+        private set
 
     private suspend fun setReadFlag(id: String, enabled: Boolean): EngineResult<Unit> =
         flagMutex.withLock { withContext(Dispatchers.IO) { app.engine.setScreenRead(id, enabled) } }
@@ -90,7 +98,7 @@ class ManualCapture(private val app: EmptorApplication) {
 
     /** A return to the app is only routed to preview for the same active manual capture. */
     fun hasReturnableCapture(id: String?): Boolean = id != null && id == sessionId &&
-        id == previewSessionId && (reading || busy || pages.isNotEmpty() || shots.isNotEmpty())
+        id == previewSessionId && (reading || recovering || recoveryNeedsSettings || busy || pages.isNotEmpty() || shots.isNotEmpty())
 
     fun bind(id: String?) {
         if (sessionId == id) return
@@ -98,73 +106,96 @@ class ManualCapture(private val app: EmptorApplication) {
         previewSessionId = null
         sessionId = id
         gate.onSessionChanged(id)
+        window = null
+        target = null
+        frame = null
+        pages = emptyList()
+        shots = emptyList()
+        persisted.clear()
+        writeJobs.clear()
+        savedPages = 0
+        failedPages = 0
+        lastSampleEmpty = false
         notice = null
     }
 
     fun start(id: String, pkg: String) {
         if (reading || busy) return
+        bind(id)
+        if ((pages.isNotEmpty() || shots.isNotEmpty()) && target != pkg) {
+            notice = "请先保存已读材料，再切换目标应用。"
+            return
+        }
+        if (!isExternalAppPackage(pkg, app.packageName) || pkg == "com.android.systemui" || pkg == "android") {
+            notice = "请选择有效的目标应用"
+            return
+        }
         recovery?.cancel()
         recovery = null
-        bind(id)
-        // 先把「要读什么」登记下来：系统在这几秒里重建无障碍服务时，新实例会照这个需求直接续上，
-        // 不会因为这次点击把正在进行的监听清掉（那就是「一按开始又莫名结束」的来源）。
-        app.desiredRead = DesiredRead(id, pkg, automatic = false)
+        recovering = false
+        recoveryNeedsSettings = false
+        app.desiredRead = null
         busy = true
         val attempt = ++generation
         scope.launch {
-            // 切换页面时系统可能重建无障碍服务；等它回来再开，不要立即失败。
-            var svc = app.captureService ?: CaptureService.live
-            var waited = 0
-            while (svc == null && waited < 2500) {
-                kotlinx.coroutines.delay(150)
-                waited += 150
-                svc = app.captureService ?: CaptureService.live
-            }
-            if (svc == null) {
-                app.desiredRead = null
-                notice = "读屏服务还没有连上：到系统设置的无障碍里把「交易有据」关掉再打开，然后回来重试。"
-                busy = false
-                return@launch
-            }
-            if (!svc.canNotify()) {
-                app.desiredRead = null
-                notice = "请允许采集通知，才能开启读屏"
-                busy = false
-                return@launch
-            }
-            if (!isExternalAppPackage(pkg, app.packageName) || pkg == "com.android.systemui" || pkg == "android") {
-                app.desiredRead = null
-                notice = "请选择有效的目标应用"
-                busy = false
-                return@launch
-            }
             try {
+                var waited = 0
+                while (app.captureService == null && waited < 2500) {
+                    kotlinx.coroutines.delay(150)
+                    waited += 150
+                    if (sessionId != id || generation != attempt) return@launch
+                }
+                val connected = app.captureService
+                if (connected == null) {
+                    notice = "读屏服务尚未连接，请在系统无障碍设置开启「交易有据」，回来后点击开始监听。"
+                    return@launch
+                }
+                if (!connected.canNotify()) {
+                    notice = "请允许采集通知，才能开启读屏"
+                    return@launch
+                }
                 val result = setReadFlag(id, true)
-                if (sessionId != id || generation != attempt || (app.captureService ?: CaptureService.live) !== svc) {
-                    // 服务在这几秒里被重建过：desiredRead 还留着，新实例会自己把读屏续上。
+                if (sessionId != id || generation != attempt) {
                     if (result is EngineResult.Ok) setReadFlag(id, false)
                     return@launch
                 }
                 if (result !is EngineResult.Ok) {
-                    app.desiredRead = null
                     notice = "无法开启当前会话的读屏"
                     return@launch
                 }
-                window = gate.start(id)
+                if (window == null || target != pkg) {
+                    window = gate.start(id)
+                    frame = null
+                    pages = emptyList()
+                    persisted.clear()
+                    writeJobs.clear()
+                    savedPages = 0
+                    failedPages = 0
+                    lastSampleEmpty = false
+                }
                 previewSessionId = id
                 this@ManualCapture.target = pkg
-                frame = null
-                pages = emptyList()
-                persisted.clear()
-                savedPages = 0
+                app.desiredRead = DesiredRead(id, pkg, automatic = false)
+                val svc = app.captureService
+                if (svc == null) {
+                    recovering = true
+                    notice = "读屏服务正在重新连接，已读材料保留。"
+                    scheduleRecovery()
+                    return@launch
+                }
                 svc.begin(pkg)
                 reading = true
                 notice = "请切换到目标应用，浏览要采集的页面，再返回这里预览。"
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
-                app.desiredRead = null
-                if (svc.isReading) svc.stop("读屏启动失败，请检查系统权限")
-                else onStopped("读屏启动失败，请检查系统权限")
-                setReadFlag(id, false)
+                if (sessionId == id && generation == attempt) {
+                    app.desiredRead = null
+                    val svc = app.captureService
+                    if (svc?.isReading == true) svc.stop("读屏启动失败，请检查系统权限")
+                    else onStopped("读屏启动失败，请检查系统权限")
+                    setReadFlag(id, false)
+                }
             } finally { busy = false }
         }
     }
@@ -174,9 +205,13 @@ class ManualCapture(private val app: EmptorApplication) {
         private set
 
     fun onFrame(value: CaptureFrame?) {
-        if (!reading || busy || value == null) return
+        if (!reading || busy) return
+        lastSampleEmpty = value == null
+        if (value == null) return
         frame = value
-        if (pages.lastOrNull()?.summary != value.summary) {
+        // The short preview can be identical while SKU, offer, or lower-page text differs.
+        // Only identical adjacent full trees are redundant, not identical preview strings.
+        if (isDistinctSnapshot(pages.lastOrNull(), value) && value.capturedAt !in persisted) {
             pages = pages + value
             enqueueWrite(value)
         }
@@ -193,7 +228,11 @@ class ManualCapture(private val app: EmptorApplication) {
             } catch (_: Exception) {
                 false
             }
-            if (saved) scope.launch { savedPages += 1 }
+            scope.launch {
+                if (window === active) {
+                    if (saved) savedPages += 1 else failedPages += 1
+                }
+            }
             saved
         }
     }
@@ -201,6 +240,8 @@ class ManualCapture(private val app: EmptorApplication) {
     fun stop() {
         recovery?.cancel()
         recovery = null
+        recovering = false
+        recoveryNeedsSettings = false
         app.desiredRead = null
         if ((app.captureService ?: CaptureService.live)?.isReading == true) (app.captureService ?: CaptureService.live)?.stop()
         else onStopped(null)
@@ -213,24 +254,28 @@ class ManualCapture(private val app: EmptorApplication) {
         watch?.cancel()
         watch = null
         watching = false
-        shots = emptyList()
+        // Keep pending screenshots and pages across a service rebuild.
         autoWindow = null
         lastAutoKey = null
         reading = false
+        recovering = false
+        recoveryNeedsSettings = false
         // 不清 pages / window / target：读屏被系统解绑时，已经写盘的页还要能保存
         if (wasActive && id != null) scope.launch {
             setReadFlag(id, false)
         }
-        if (!recover) {
+        if (!recover || !wasActive || app.desiredRead?.automatic != false) {
             recovery?.cancel()
             recovery = null
-            app.desiredRead = null
+            if (!recover) app.desiredRead = null
             if (reason != null) notice = reason
-            else if (pages.isNotEmpty()) notice = "读屏已暂停，已读的 ${pages.size} 页仍可保存"
+            else if (pages.isNotEmpty() || shots.isNotEmpty()) notice = "读屏已暂停，本次已采材料仍可保存"
+            else notice = "读屏已停止"
             return
         }
         // 系统重启了无障碍服务：用户不用重来，这里等它回来并续上。
-        notice = "读屏被系统重启，正在自动恢复…"
+        recovering = true
+        notice = "读屏服务已断开，正在等待恢复；已读材料保留。"
         scheduleRecovery()
     }
 
@@ -238,8 +283,8 @@ class ManualCapture(private val app: EmptorApplication) {
      * 等被系统重建的无障碍服务回来。
      *
      * 小米会在切前台、权限弹窗、甚至 `uiautomator dump` 时把服务销毁重建，重建后旧代码会直接
-     * 停在「已停止」。这里最多等 15 秒：服务回来（服务侧会按 desiredRead 自己 begin）就接着采，
-     * 等不到再让用户手动重开。
+     * 停在「已停止」。15 秒后显示设置入口，但不丢失用户的恢复意图；
+     * C 的 onReadStarted 回调可在任意时刻恢复同一会话。
      */
     private fun scheduleRecovery() {
         val id = sessionId ?: return
@@ -248,17 +293,42 @@ class ManualCapture(private val app: EmptorApplication) {
             val deadline = System.currentTimeMillis() + 15_000
             while (System.currentTimeMillis() < deadline) {
                 if (app.desiredRead?.sessionId != id) return@launch
-                val svc = app.captureService ?: CaptureService.live
-                if (svc != null && svc.isReading) {
-                    setReadFlag(id, true)
-                    reading = true
-                    notice = "读屏已自动恢复，继续浏览并回来预览"
+                val svc = app.captureService
+                if (svc != null && svc.isReading && !busy) {
+                    val desired = app.desiredRead
+                    if (desired != null) onReadStarted(desired)
                     return@launch
                 }
                 kotlinx.coroutines.delay(200)
             }
             if (app.desiredRead?.sessionId != id) return@launch
-            notice = "读屏没有自动恢复：到系统设置的无障碍里关掉「交易有据」再打开，然后回来点「开始监听」。"
+            recovering = false
+            recoveryNeedsSettings = true
+            notice = "读屏尚未恢复：请到无障碍设置重新开启服务。恢复后会继续本次监听，也可先保存已读材料。"
+        }
+    }
+
+    /** C reports every successful begin, including a reconnect after the 15-second UI timeout. */
+    fun onReadStarted(desired: DesiredRead) {
+        if (!matchesManualRead(desired.sessionId, desired.target, desired.automatic, sessionId, target, window != null)) return
+        if (app.desiredRead != desired || reading || busy || (!recovering && !recoveryNeedsSettings)) return
+        recovery?.cancel()
+        recovery = null
+        recovering = false
+        recoveryNeedsSettings = false
+        reading = true
+        notice = "读屏已恢复，继续浏览并回来预览"
+        val id = sessionId ?: return
+        val attempt = generation
+        scope.launch {
+            val result = try { setReadFlag(id, true) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { EngineResult.Err("E_INVALID_ACTION", "读屏状态同步失败") }
+            if (generation != attempt || sessionId != id || app.desiredRead != desired) return@launch
+            if (result !is EngineResult.Ok) {
+                notice = "读屏恢复后未能同步交易状态，请重新开启监听。"
+                (app.captureService ?: CaptureService.live)?.stop(notice)
+            }
         }
     }
 
@@ -271,8 +341,7 @@ class ManualCapture(private val app: EmptorApplication) {
     fun saveAll(onSaved: (String) -> Unit) {
         val id = sessionId ?: return
         val active = window ?: return
-        val pkg = target ?: return
-        if (busy) return
+        if (target == null || busy) return
         val batch = pages.ifEmpty { listOfNotNull(frame) }
         if (batch.isEmpty() && shots.isEmpty()) {
             notice = "还没有读到页面，先切到目标应用浏览一下"
@@ -285,6 +354,8 @@ class ManualCapture(private val app: EmptorApplication) {
         watch = null
         watching = false
         busy = true
+        // Freeze this round before waiting for writes; a late service callback cannot add pages.
+        stop()
         scope.launch {
             try {
                 val pending = synchronized(writeJobs) { writeJobs.toList() }
@@ -311,13 +382,18 @@ class ManualCapture(private val app: EmptorApplication) {
                 pages = emptyList()
                 frame = null
                 persisted.clear()
+                writeJobs.clear()
                 savedPages = 0
+                failedPages = 0
+                window = null
                 notice = buildString {
                     append("已保存本次 ")
                     if (saved > 0) append("$saved 页材料")
                     if (saved > 0 && shotSaved > 0) append(" + ")
                     if (shotSaved > 0) append("$shotSaved 张截图")
-                    append("，开始核对")
+                    val failed = results.count { !it } + pendingShots.size - shotSaved
+                    if (failed > 0) append("；另有 $failed 项未能写入，请重读或补充截图")
+                    append("，开始核对已保存材料")
                 }
                 onSaved(id)
             } catch (_: Exception) {

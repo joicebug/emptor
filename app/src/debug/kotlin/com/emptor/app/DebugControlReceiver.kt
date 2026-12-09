@@ -97,6 +97,8 @@ class DebugControlReceiver : BroadcastReceiver() {
             append(" target=${capture.selectedTarget}")
             append(" desired=${app.desiredRead}")
             append(" pages=${capture.pages.size}")
+            append(" written=${capture.pageProgress.written} pending=${capture.pageProgress.pending} failed=${capture.pageProgress.failed}")
+            append(" recovering=${capture.recovering} needsSettings=${capture.recoveryNeedsSettings}")
             append(" shots=${capture.shots.size}")
             append(" watching=${capture.watching}")
             append(" notice=${capture.notice ?: "null"}")
