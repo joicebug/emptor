@@ -183,9 +183,14 @@ class CompareService(
     /**
      * E-03：整组材料都没写的维度，补一条规则确认点。
      *
-     * 只补四个关键维度（价格、运费、保修、退换），且必须**组内所有材料都 ABSENT**——
+     * 只补三个关键维度（价格、运费、退换），且必须**组内所有材料都 ABSENT**——
      * 有一份写了就由模型正常判断，不重复补；有一份还没分析就不补，
      * 「没分析」不能说成「没写」（这正是 E03 要修的错）。
+     *
+     * 2026-12-09 去掉「保修」：它不是普适维度——食品、耗材、服务预付都没有保修这回事，
+     * 补出来就是「肌酸粉被问保修还有多久」这种牛头不对马嘴的问法（Issue #23）。
+     * 材料里真写了保修，模型抽点时仍会正常出点；只有在「材料没提」这一种情况下不再自动补。
+     * 要做「按商品生成问题」得走 insight 层，不在这条规则里解决。
      */
     private fun absenceDrafts(sessionId: String): List<DraftPoint> {
         val table = tableOf(sessionId) ?: return emptyList()
@@ -335,7 +340,6 @@ class CompareService(
         private val ABSENCE_SPECS = listOf(
             AbsenceSpec("PRICE", "MONEY", "MONEY", "的价格还没写", "这个商品的最终到手价是多少？"),
             AbsenceSpec("SHIPPING", "MONEY", "MONEY", "的运费还没写", "运费怎么算？包邮还是到付？"),
-            AbsenceSpec("WARRANTY", "UNTIL", "USAGE", "的保修还没写", "保修还有多久？从哪天算？"),
             AbsenceSpec("RETURNS", "COND", "REFUND", "的退换还没写", "退换货怎么规定的？几天内可以退？"),
         )
     }
