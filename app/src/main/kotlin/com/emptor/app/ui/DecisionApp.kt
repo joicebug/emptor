@@ -239,6 +239,10 @@ fun DecisionApp(
                                     processing=processing, changing=sessionUi.changing || groupSaving, notice=sessionUi.sessionNotice ?: materialUi.recoveryNotice ?: materialUi.intakeError,
                                     pendingShareCount=materialUi.pendingShare.size,
                                     headline=analysisHeadline(materialUi.analysis,materialUi.job),
+                                    roundLines=if (!ended && materialUi.analysis.status == UiStatus.READY &&
+                                        materialUi.job?.status !in listOf(UiStatus.LOADING, UiStatus.ERROR))
+                                        modelRoundLines(roundJobFor(materialUi.analysis, materialUi.job?.value))
+                                    else emptyList(),
                                     sessionId=page.id,
                                     leads=if(decisionUi.leadSessionId == page.id) decisionUi.leads else DataState(UiStatus.EMPTY),
                                     onLeadAnchor={ anchor -> decisions.loadAnchor(anchor, verified = false); navigator.openEvidence() },

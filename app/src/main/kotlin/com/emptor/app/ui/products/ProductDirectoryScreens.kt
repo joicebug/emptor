@@ -92,6 +92,7 @@ internal fun ProductDirectory(
     sessionId: String? = null,
     leads: DataState<List<com.emptor.engine.api.UnverifiedLead>> = DataState(UiStatus.EMPTY),
     onLeadAnchor: (Anchor) -> Unit = {},
+    roundLines: List<String> = emptyList(),
 ) {
     var confirmEnd by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (confirmEnd) androidx.compose.material3.AlertDialog(onDismissRequest={confirmEnd=false}, title={Text("结束本次交易？")}, text={Text("结束后保留材料与记录，不再接收新材料。")}, confirmButton={TextButton(onClick={confirmEnd=false; onEnd()}){Text("结束交易")}}, dismissButton={TextButton(onClick={confirmEnd=false}){Text("取消")}})
@@ -106,6 +107,7 @@ internal fun ProductDirectory(
             }
             if (historical) CalmMeta("历史交易 · 只读")
             headline?.let { CalmMeta(it) }
+            roundLines.forEach { CalmMeta(it) }
         }
         val rows = orderedGroupRows(groups.value.orEmpty())
         val real = rows.filter { !it.ungrouped && it.materialCount > 0 }
