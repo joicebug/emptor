@@ -6,7 +6,7 @@ B 只交文件，不写代码，不参与运行时。D 在调模型前加载这�
 
 | 路径 | 内容 | 版本 |
 |---|---|---|
-| `extract.md` | 抽取提示词：View → point JSON（接口③）；§1 第 5 条按 `provenance` 区分用户说明，§1.3 带图判据，§7.1.1 营销价不算商品价 | v1.10 |
+| `extract.md` | 抽取提示词：会话级批量 `materials[]`（或单份补跑）→ point JSON（接口③）；`provenance`、带图判据、营销价不算商品价 | v2.0 |
 | `verify.md` | 查证提示词：points + 分组上下文 + 抓取正文 → 发现候选（S9，D 内部结构）；跨组不比价；「不适用」不等于「缺失」 | v1.10 |
 | `confirm_points.md` | 确认点生成提示词：findings + 画像 → 确认点候选（S12）；锚点必须同组 | v1.7 |
 | `grouping.md` | 归组提示词：页摘要 + 已有组与六维表 → `{"groups":[{title,material_ids}],"ungrouped":[]}`；§2.5 先判这一页是不是商品页 | v1.3 |
