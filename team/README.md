@@ -77,3 +77,12 @@
 - A：能看到本轮覆盖了几份材料；确认点一键复制；未核实线索单独成区；三种失败分开说；缺图 / 压缩失败在报告里有计数，按失败可见口径展示。
 
 测试期三条不变：出站不遮盖（字段与 schema 不变）；R01 仍无真机证据；思考 token 仍可能吃满 `max_tokens`。失败可见（`skipped` / `truncated` / `duplicates`）是本轮验收的一部分，不许静默丢。
+
+## 2026-12-09 · 读屏截图进批量后的 D 侧图片策略
+
+C 的 `7d12aab` 起，读屏材料也落 `screenshot_path`。D 侧同步收口（详见 P88 与 `team/D-接口层/README.md`）：
+
+- **遮盖与发图分开**：`ImagePrep.plan()` 四态；`OutboundMasker` 开启时 A11Y/IMAGE 原图一律不发（图片遮盖未实现），只送文本；测试期 `TEST_PERIOD_UNMASKED=true` 行为不变。正式期口径是「遮盖开启 → 停发原图」，不再按 v0.6 的「必送」执行。
+- **`sourceOf` 不再把 `maskedPath` 当图片**：A11Y 的遮盖副本是 `.masked.view.json`，此前会被当图解码失败。
+- **预算**：单批 4 份 / 4 图 / 2 MB 图 / 6 万字，`token_estimate=chars/2+图片数×1500`，`maxTokens` 默认 24576；manifest 分开 `suppressed_material_ids` 与 `missing_image_material_ids`。
+- v0.6 里列为「已知未完成」的多图请求、多材料 points 拆分、`maxTokens=8192` 已在 P87 落地；仍未做的是图片遮盖、自动读屏 O(n²) 去抖、真机压测。

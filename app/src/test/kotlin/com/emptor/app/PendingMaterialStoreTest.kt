@@ -31,6 +31,29 @@ class PendingMaterialStoreTest {
         assertEquals(PendingMaterials(listOf(image)), FilePendingMaterialStore(file).load())
     }
 
+    @Test fun provenanceAndGroupSurviveReopen() {
+        val file = File(temp.root, "intake-v2.json")
+        val note = SubmitItem("TEXT", text = "卖家说价格100元", trigger = "USER_PASTE",
+            provenance = "USER_NOTE", groupKey = "g_phone")
+        val photo = SubmitItem("IMAGE", uri = "content://private/photo", trigger = "USER_CAPTURE",
+            provenance = "OBSERVED", groupKey = "g_phone")
+        val original = PendingMaterials(listOf(note, photo))
+        FilePendingMaterialStore(file).save(original)
+        val reopened = FilePendingMaterialStore(file).load()
+        assertEquals(original, reopened)
+        assertEquals("USER_NOTE", reopened.drafts.first().provenance)
+        assertEquals("g_phone", reopened.drafts.first().groupKey)
+    }
+
+    @Test fun versionOneFileStillLoadsAsUserNote() {
+        val file = File(temp.root, "intake-v1.json")
+        file.writeText("""{"version":1,"drafts":[{"kind":"TEXT","uri":"","text":"旧草稿","trigger":"USER_PASTE"}],"batches":[]}""")
+        val reopened = FilePendingMaterialStore(file).load()
+        assertEquals("旧草稿", reopened.drafts.single().text)
+        assertEquals("USER_NOTE", reopened.drafts.single().provenance)
+        assertNull(reopened.drafts.single().groupKey)
+    }
+
     @Test fun corruptFileIsNotMistakenForAnEmptyQueue() {
         val file = File(temp.root, "intake.json").apply { writeText("{broken") }
         assertTrue(runCatching { FilePendingMaterialStore(file).load() }.isFailure)

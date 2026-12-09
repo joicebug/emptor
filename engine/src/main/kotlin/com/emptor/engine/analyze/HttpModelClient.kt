@@ -34,17 +34,28 @@ class HttpModelClient(
     override suspend fun extractPointsWithImage(viewJson: String, prompt: String, image: ByteArray?): String =
         complete(system = prompt, user = viewJson, image = image)
 
+    override suspend fun extractPointsWithImages(
+        viewJson: String,
+        prompt: String,
+        images: List<ByteArray>,
+    ): String = complete(system = prompt, user = viewJson, images = images)
+
     override suspend fun verify(pointsJson: String, sourcesJson: String, prompt: String): String =
         complete(system = prompt, user = "【points】\n$pointsJson\n\n【检索正文】\n$sourcesJson")
 
-    private suspend fun complete(system: String, user: String, image: ByteArray? = null): String = withContext(Dispatchers.IO) {
+    private suspend fun complete(
+        system: String,
+        user: String,
+        image: ByteArray? = null,
+        images: List<ByteArray> = emptyList(),
+    ): String = withContext(Dispatchers.IO) {
         // 截断不是「模型不会写」：推理型模型的思考也吃 max_tokens，预算一满就切半句。
         // 先按配置跑，真被截断就翻倍重来一次，最多到 MAX_TOKENS_CAP。
         var budget = config.maxTokens
         var content: String? = null
         while (content == null) {
             content = try {
-                callOnce(system, user, budget, image)
+                callOnce(system, user, budget, image, images)
             } catch (truncated: Truncated) {
                 if (budget >= MAX_TOKENS_CAP) {
                     throw EngineFailure(
@@ -59,7 +70,13 @@ class HttpModelClient(
         content
     }
 
-    private fun callOnce(system: String, user: String, maxTokens: Int, image: ByteArray?): String {
+    private fun callOnce(
+        system: String,
+        user: String,
+        maxTokens: Int,
+        image: ByteArray?,
+        images: List<ByteArray> = emptyList(),
+    ): String {
         val payload = JSONObject().apply {
             put("model", config.model)
             put(
@@ -69,7 +86,11 @@ class HttpModelClient(
                     put(
                         JSONObject().put("role", "user").put(
                             "content",
-                            if (image == null) user else multimodalUser(user, image),
+                            when {
+                                image != null -> multimodalUser(user, listOf(image))
+                                images.isNotEmpty() -> multimodalUser(user, images)
+                                else -> user
+                            },
                         ),
                     )
                 },
@@ -117,15 +138,24 @@ class HttpModelClient(
     /**
      * 多模态 user 消息：文字在前、图在后（OpenAI 兼容格式，各厂商解析顺序一致）。
      * 图按 JPEG 传——[ImagePrep] 已经压过，这里不再判断格式。
+     *
+     * 多图顺序就是 [images] 的顺序；payload 里 `materials[].image_index` 必须与之一致。
      */
-    private fun multimodalUser(text: String, image: ByteArray): JSONArray = JSONArray()
-        .put(JSONObject().put("type", "text").put("text", text))
-        .put(
-            JSONObject().put("type", "image_url").put(
-                "image_url",
-                JSONObject().put("url", "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(image)),
-            ),
-        )
+    private fun multimodalUser(text: String, images: List<ByteArray>): JSONArray {
+        val content = JSONArray().put(JSONObject().put("type", "text").put("text", text))
+        for (image in images) {
+            content.put(
+                JSONObject().put("type", "image_url").put(
+                    "image_url",
+                    JSONObject().put(
+                        "url",
+                        "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(image),
+                    ),
+                ),
+            )
+        }
+        return content
+    }
 
     private fun readContent(body: String): String {
         val choice = try {

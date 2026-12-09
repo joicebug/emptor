@@ -62,13 +62,18 @@ internal class FilePendingMaterialStore(private val file: File) : PendingMateria
         val bytes = file.readBytes()
         require(bytes.size <= MAX_BYTES)
         val root = JSONObject(bytes.toString(Charsets.UTF_8))
-        require(root.getInt("version") == 1)
+        // v1 只存 kind/uri/text/trigger；v2 起补 provenance 与 groupKey。
+        require(root.getInt("version") in 1..2)
         fun items(array: JSONArray) = (0 until array.length()).map { i ->
             val row = array.getJSONObject(i)
             SubmitItem(kind = row.getString("kind"),
                 uri = row.optString("uri").takeIf { it.isNotEmpty() },
                 text = row.optString("text").takeIf { it.isNotEmpty() },
-                trigger = row.getString("trigger"))
+                trigger = row.getString("trigger"),
+                // v1 的待提交项从未显式带 provenance，落库时按 USER_NOTE 处理；
+                // v2 一定写了这个字段，空值只可能是旧文件。
+                provenance = row.optString("provenance").takeIf { it.isNotEmpty() } ?: "USER_NOTE",
+                groupKey = row.optString("groupKey").takeIf { it.isNotEmpty() })
         }
         val rows = root.getJSONArray("batches")
         return PendingMaterials(items(root.getJSONArray("drafts")),
@@ -82,9 +87,10 @@ internal class FilePendingMaterialStore(private val file: File) : PendingMateria
     override fun save(state: PendingMaterials) {
         fun items(rows: List<SubmitItem>) = JSONArray().apply {
             rows.forEach { row -> put(JSONObject().put("kind", row.kind)
-                .put("uri", row.uri.orEmpty()).put("text", row.text.orEmpty()).put("trigger", row.trigger)) }
+                .put("uri", row.uri.orEmpty()).put("text", row.text.orEmpty()).put("trigger", row.trigger)
+                .put("provenance", row.provenance).put("groupKey", row.groupKey.orEmpty())) }
         }
-        val root = JSONObject().put("version", 1).put("drafts", items(state.drafts))
+        val root = JSONObject().put("version", 2).put("drafts", items(state.drafts))
             .put("batches", JSONArray().apply {
                 state.batches.forEach { row -> put(JSONObject().put("localId", row.localId)
                     .put("sessionId", row.sessionId).put("jobId", row.jobId.orEmpty())

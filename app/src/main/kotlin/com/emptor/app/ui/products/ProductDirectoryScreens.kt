@@ -1,13 +1,19 @@
 package com.emptor.app.ui.products
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -162,7 +168,38 @@ internal fun ProductDetail(
     sessionId: String? = null,
     readText: suspend (String,String) -> DataState<String> = { _,_ -> DataState(UiStatus.EMPTY) },
     readImage: suspend (String,String) -> DataState<AnchorImage> = { _,_ -> DataState(UiStatus.EMPTY) },
+    onSupplementText: (String) -> Unit = {},
+    onSupplementImages: (List<String>) -> Unit = {},
 ) {
+    var supplementing by remember { mutableStateOf(false) }
+    var supplementNote by remember { mutableStateOf("") }
+    val pickSupplementImages = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (uris.isNotEmpty()) { onSupplementImages(uris.map { it.toString() }); supplementing = false }
+    }
+    if (supplementing) AlertDialog(
+        onDismissRequest = { supplementing = false },
+        title = { Text("补充材料 · " + group.title) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = supplementNote, onValueChange = { supplementNote = it }, minLines = 3,
+                    label = { Text("要补充的内容（用户说明，不当作卖家原话）") },
+                )
+                CalmMeta("这段会作为「用户说明」提交，只用于核对，不会被当成卖家的承诺。")
+                TextButton(onClick = { pickSupplementImages.launch("image/*") }) { Text("选图片补充") }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val note = supplementNote.trim()
+                    if (note.isNotEmpty()) { onSupplementText(note); supplementing = false }
+                },
+                enabled = supplementNote.isNotBlank(),
+            ) { Text("提交") }
+        },
+        dismissButton = { TextButton(onClick = { supplementing = false }) { Text("取消") } },
+    )
     val pending = points.filter { it.status == "PENDING" }
     var renaming by androidx.compose.runtime.remember(group.key) { androidx.compose.runtime.mutableStateOf(false) }
     var draft by androidx.compose.runtime.remember(group.key, group.title) { androidx.compose.runtime.mutableStateOf(group.title) }
@@ -204,6 +241,8 @@ internal fun ProductDetail(
                         modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(if (onCancelCapture != null) "取消抓屏" else "读取设置")
                     }
+                    TextButton(onClick = { supplementing = true }, enabled = !processing,
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text("补充材料") }
                 }
                 captureNotice?.let { CalmMeta(it) }
                 CalmMeta("其他材料请在交易目录导入，导入后可在这里调整归属。")

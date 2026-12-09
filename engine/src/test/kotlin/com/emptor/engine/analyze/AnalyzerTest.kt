@@ -53,6 +53,31 @@ class AnalyzerTest {
         assertTrue(doc.points.all { it.box == null })
     }
 
+    /**
+     * P84 批次协议只点名 material_id / page_kind / points / unreadable 四个字段，
+     * 模型照着吐是合规的；但 points.schema 还要求 schema_version。
+     * 这条回归守住「模型按批次说明吐对了，不该被判成缺必填字段」。
+     */
+    @Test
+    fun `批次回包缺 schema_version 时补齐后照收`() {
+        val view = textView()
+        val batchReply = """{"materials":[{"material_id":"mt_0003","page_kind":"CHAT",""" +
+            """"points":[],"unreadable":[]}]}"""
+        val client = FakeModelClient { _, _ -> batchReply }
+
+        val docs = runBlocking {
+            analyzer(client).extractBatch(
+                payload = org.json.JSONObject(),
+                views = mapOf("mt_0003" to view),
+                images = emptyList(),
+            )
+        }
+
+        assertEquals(1, docs.size)
+        assertEquals("mt_0003", docs.first().materialId)
+        assertEquals("CHAT", docs.first().pageKind)
+    }
+
     @Test
     fun `第一次结构不对、第二次对了就算成功`() {
         var calls = 0

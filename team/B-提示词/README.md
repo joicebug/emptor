@@ -182,3 +182,11 @@ B 已推 `c54d57b`（`advice.md` v2.1 + README/`confirm_points.md`/`six-class.md
 
 契约与 View 字段不变；改提示词仍只动 `prompts/`。
 
+## 2026-12-08 · extract v1.11 / verify v1.9（P85）
+
+**改了什么**：`extract.md` §1 第 5 条改为「`USER_NOTE` 仍抽事实，`state` 只能是 `UNVERIFIABLE`，禁止因为来源是 `USER_NOTE` 就整份返回空点」；§9 第 10 条改成「这份材料没有任何 `VALUE` 点」，不再写成整份不吐点；§10 记 v1.11。`verify.md` 升 v1.9：输入只含 `state=VALUE` 的点，空 `points` 表示「没有已核实陈述」，不代表对方没写；§9 记一条。`cases.md` C20 加断言：`points` 非空（两条 `UNVERIFIABLE`），空数组判失败；查证断言后移一位。
+
+**为什么**：模型把 `UNVERIFIABLE` 读成「整份不抽」，`points=[]` 被当成成功；verify 把用户转述当对方承诺。
+
+**影响**：D 已把 `VerifyPayload` 过滤到 `VALUE`；A 无需改结构；C 不涉及。
+

@@ -26,13 +26,24 @@ import java.io.File
 class OutboundMasker(
     private val materialsDir: File,
     private val materials: MaterialStore,
+    /**
+     * 测试期开关（2026-12-08 决定）：默认开启遮盖；产品方要求先保证功能跑通、
+     * 后期再补隐私处理时，把这里置 false——[prepare] 原样放行、[assertClean] 不再拦截。
+     *
+     * 这是「关掉过滤器」，不是「删掉过滤器」：规则、落盘副本与单测都还在，打开即可恢复。
+     */
+    private val enabled: Boolean = true,
 ) {
+
+    /** 出站遮盖是否真的在生效。调用方据此决定能不能把未遮盖的原图送出（2026-12-09）。 */
+    val isEnabled: Boolean get() = enabled
 
     /**
      * 返回**可以出站**的 View：没有敏感串就原样返回；有就返回遮好的那份。
      * 遮盖副本只在第一次生成，之后复用（`masked=1` 且文件还在就算已有）。
      */
     fun prepare(view: ViewDoc, material: Material): ViewDoc {
+        if (!enabled) return view
         val maskedItems = view.items.map { item ->
             val safe = Redactor.redact(item.text)
             if (safe == item.text) item else item.copy(text = safe)
@@ -54,6 +65,7 @@ class OutboundMasker(
 
     /** L3：发给模型之前对**整段 JSON** 做最后一遍扫描。 */
     fun assertClean(payload: String) {
+        if (!enabled) return
         if (!Redactor.hasSensitive(payload)) return
         throw EngineFailure(
             ErrorCode.MASK_INCOMPLETE,

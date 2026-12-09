@@ -19,7 +19,12 @@ data class ModelConfig(
     val apiKey: String,
     val model: String,
     val timeoutSeconds: Long = 90,
-    val maxTokens: Int = 8192,
+    /**
+     * 单次抽取的 token 预算。2026-12-08 从 8192 提到 16384；2026-12-09 提到 24576：
+     * 会话级一次最多 4 份材料，按每份 20 条点估，16384 仍可能被思考 token 挤到截断。
+     * [HttpModelClient] 仍会在截断时翻倍重试，上限 32768。
+     */
+    val maxTokens: Int = 24576,
     /** 有的厂商不认 `response_format`，兜底关掉也能用（提示词已经要求只输出 JSON）。 */
     val jsonMode: Boolean = true,
     /**

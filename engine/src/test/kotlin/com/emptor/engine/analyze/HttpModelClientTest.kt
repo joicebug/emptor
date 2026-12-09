@@ -110,7 +110,8 @@ class HttpModelClientTest {
         assertEquals("""{"ok":true}""", answer)
         val first = JSONObject(server.takeRequest().body.readUtf8()).getInt("max_tokens")
         val second = JSONObject(server.takeRequest().body.readUtf8()).getInt("max_tokens")
-        assertEquals(first * 2, second)
+        // 默认预算已提到 24576，翻倍会撞 32768 上限；断言「翻倍或被上限截住」。
+        assertEquals(minOf(first * 2, 32768), second)
     }
 
     @Test

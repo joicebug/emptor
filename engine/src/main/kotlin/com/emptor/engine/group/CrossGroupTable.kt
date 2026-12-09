@@ -26,7 +26,12 @@ class CrossGroupTable(
     private val loadPoints: (Material) -> PointsDoc?,
 ) {
 
-    fun build(sessionId: String): GroupTable {
+    /**
+     * @param valueOnly 只把 `state=VALUE` 的点当「已确认」。给 §4 查证用：模型不该从
+     *   `session_groups.known` 里看到用户转述（P85）。A 的横表仍用默认 false，避免
+     *   用户说明从「待核实」直接变成「没写」——那要等 E-03 的展示改造。
+     */
+    fun build(sessionId: String, valueOnly: Boolean = false): GroupTable {
         val rows = materials.bySession(sessionId).filter {
             it.state != MaterialStore.STATE_DELETED && !it.productKey.isNullOrBlank()
         }
@@ -47,19 +52,21 @@ class CrossGroupTable(
             rows = COLUMNS.map { column ->
                 GroupTableRow(
                     dim = column.dim,
-                    cells = keys.map { key -> cellOf(byGroup[key].orEmpty(), column) },
+                    cells = keys.map { key -> cellOf(byGroup[key].orEmpty(), column, valueOnly) },
                 )
             },
         )
     }
 
-    private fun cellOf(materials: List<Material>, column: Column): GroupTableCell {
+    private fun cellOf(materials: List<Material>, column: Column, valueOnly: Boolean): GroupTableCell {
         var analyzed = 0
         for (material in materials.sortedBy { it.seq }) {
             val doc = loadPoints(material) ?: continue
             // 读到了 points.json 才算「跑过分析」；空数组也算，说明抽过但没抽到。
             analyzed++
             for (point in doc.points) {
+                // P85：查证输入只认可被第三方核对的点；用户说明 / 缺失 / 明确没有都不算。
+                if (valueOnly && point.state != "VALUE") continue
                 val value = point.valueRaw
                 val quote = point.quote
                 // 关键词可能只出现在原文里（如 value_raw=「5999」、quote=「价格 5999」），两边都看。

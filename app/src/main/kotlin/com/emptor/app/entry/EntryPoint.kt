@@ -19,14 +19,14 @@ object EntryPoint {
      * session_id 必须由 createSession 拿到；拿不到就走 ERROR 态，不许自己新建会话。
      */
     fun shareItems(uris: List<String>): List<SubmitItem> =
-        uris.map { SubmitItem(kind = "IMAGE", uri = it, trigger = "USER_SHARE") }
+        uris.map { SubmitItem(kind = "IMAGE", uri = it, trigger = "USER_SHARE", provenance = "SHARED") }
 
     fun pickedItems(uris: List<String>): List<SubmitItem> =
-        uris.map { SubmitItem(kind = "IMAGE", uri = it, trigger = "USER_CAPTURE") }
+        uris.map { SubmitItem(kind = "IMAGE", uri = it, trigger = "USER_CAPTURE", provenance = "OBSERVED") }
 
     /** TEXT has no image coordinates; D owns the .txt persistence. */
     fun pasteItem(text: String): SubmitItem =
-        SubmitItem(kind = "TEXT", text = text.trim(), trigger = "USER_PASTE")
+        SubmitItem(kind = "TEXT", text = text.trim(), trigger = "USER_PASTE", provenance = "USER_NOTE")
 
     /** Parse ACTION_SEND and ACTION_SEND_MULTIPLE without generating business IDs. */
     fun parse(intent: Intent?): IncomingShare? {

@@ -293,6 +293,8 @@ fun DecisionApp(
                                         onRetrySummary=sessions::refreshGroupTable,
                                         sessionId=page.sessionId, readText=materials::readDialogueText, readImage=materials::readDialogueImage,
                                         onRename={name -> sessions.renameGroup(page.sessionId,page.groupKey,name){ reloadProducts() }},
+                                        onSupplementText={ text -> materials.submitGroupText(page.sessionId,page.groupKey,text) },
+                                        onSupplementImages={ uris -> materials.submitGroupImages(page.sessionId,page.groupKey,uris) },
                                     )
                                 }
                             }

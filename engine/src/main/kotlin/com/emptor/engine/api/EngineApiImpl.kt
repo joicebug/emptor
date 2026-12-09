@@ -488,6 +488,18 @@ class EngineApiImpl(
             if (items.isEmpty()) {
                 throw EngineFailure(ErrorCode.INVALID_ACTION, "没有要送的材料")
             }
+            // B02：商品级补料直接落组。逐项校验，避免任务建好后材料才落进不存在的组；
+            // 校验放在 ingestPending 之前，校验不过时连采集侧待收材料也不动。
+            val knownGroups = groups.load(sessionId).map { it.groupKey }.toSet()
+            items.forEach { item ->
+                val groupKey = item.groupKey ?: return@forEach
+                if (groupKey.isBlank()) {
+                    throw EngineFailure(ErrorCode.INVALID_ACTION, "groupKey 不能是空字符串")
+                }
+                if (groupKey !in knownGroups) {
+                    throw EngineFailure(ErrorCode.NOT_FOUND, "商品组不存在：$groupKey")
+                }
+            }
             // 先把 C 已经写进私有根的材料收进来，A 这一批与采集侧的料在同一份索引里
             materials.ingestPending(sessionId)
             createSubmissionJob(sessionId)
@@ -703,6 +715,7 @@ class EngineApiImpl(
                     ?: throw EngineFailure(ErrorCode.INVALID_ACTION, "TEXT 材料必须有 text")
                 materials.stageTextTracked(
                     sessionId, SOURCE_APP_SELF, text, item.trigger, provenance = item.provenance,
+                    productKey = item.groupKey,
                 )
             }
 
@@ -712,6 +725,7 @@ class EngineApiImpl(
                     ?: throw EngineFailure(ErrorCode.NOT_FOUND, "读不到图片：$uri")
                 materials.stageImageTracked(
                     sessionId, SOURCE_APP_SELF, bytes, item.trigger, provenance = item.provenance,
+                    productKey = item.groupKey,
                 )
             }
 

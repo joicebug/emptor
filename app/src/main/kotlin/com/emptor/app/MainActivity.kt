@@ -124,7 +124,7 @@ class MainActivity : ComponentActivity() {
                 materialsViewModel.prepareImages(incoming.uris.map { it.toString() }, "USER_SHARE")
             is IncomingShare.PlainText ->
                 materialsViewModel.receiveSharedItems(
-                    listOf(SubmitItem(kind = "TEXT", text = incoming.text, trigger = "USER_SHARE")),
+                    listOf(SubmitItem(kind = "TEXT", text = incoming.text, trigger = "USER_SHARE", provenance = "SHARED")),
                 )
         }
     }
