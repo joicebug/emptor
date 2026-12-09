@@ -86,16 +86,22 @@ class SessionExtractionService(
         val imagesAllowed = visionEnabled && allowRawImages && masker?.isEnabled != true
         val prepared = pending.map { (material, view) ->
             val safe = masker?.prepare(view, material) ?: view
-            val plan = if (visionEnabled) {
+            val policy = if (visionEnabled) {
                 ImagePrep.plan(material, imagesAllowed)
             } else {
                 ImagePrep.ImagePlan.NONE
             }
-            val image = if (plan == ImagePrep.ImagePlan.SEND) {
+            val image = if (policy == ImagePrep.ImagePlan.SEND) {
                 ImagePrep.sourceOf(materialsDir, material, imagesAllowed)
                     ?.let { ImagePrep.encodeForBatch(it) }
             } else {
                 null
+            }
+            // 允许发但文件读不到 / 解码失败：plan 落 MISSING，manifest 与 notice 才能区分「策略停发」。
+            val plan = if (policy == ImagePrep.ImagePlan.SEND && image == null) {
+                ImagePrep.ImagePlan.MISSING
+            } else {
+                policy
             }
             Prepared(material, safe, image, plan)
         }
@@ -136,7 +142,7 @@ class SessionExtractionService(
             .filter { it.plan == ImagePrep.ImagePlan.SUPPRESSED }
             .map { it.material.materialId }
         val missingIds = prepared
-            .filter { it.plan == ImagePrep.ImagePlan.SEND && it.image == null }
+            .filter { it.plan == ImagePrep.ImagePlan.MISSING }
             .map { it.material.materialId }
         writeManifest(
             sessionId = sessionId,
@@ -217,9 +223,7 @@ class SessionExtractionService(
         if (suppressed.isNotEmpty()) {
             notices += "${suppressed.size} 份材料有原图，但遮盖未实现，本轮只送文本（未发图）"
         }
-        val missingImages = prepared.filter {
-            it.plan == ImagePrep.ImagePlan.SEND && it.image == null
-        }
+        val missingImages = prepared.filter { it.plan == ImagePrep.ImagePlan.MISSING }
         if (missingImages.isNotEmpty()) {
             notices += "${missingImages.size} 份材料该带图但没读到图（缺截图或压缩失败），已按纯文本送"
         }

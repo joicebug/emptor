@@ -20,7 +20,7 @@
 抽取阶段不再逐份材料调用：同一会话一次 payload，`materials[]` 按 `seq` 排列，每项带 `view` / `page_kind` / `provenance` / `truncated` / `image_index`；模型一次返回 `{"materials":[{material_id,page_kind,points,unreadable}]}`，D 按 `material_id` 回锚、逐份过 `points.schema.json`，再拆回各自的 `points.json`。实现见 `analyze/SessionExtractionService` 与 `Analyzer.extractBatch`。
 
 - **只送还没出点的材料**：补一页不会把全会话重算一遍；已有点的材料直接复用。这是当前的去抖口径，自动读屏每页触发也不会变成 O(n²) 次模型调用。
-- **截图与多图**：`ImagePrep.plan` 分四种结果——`SEND`（发）、`SUPPRESSED`（有图但遮盖未实现，只送文本）、`MISSING`（允许发但文件不在）、`NONE`（本来没图）。`IMAGE` 与带 `screenshot_path` 的 `A11Y_TREE` 才有图；批量路径统一压到长边 1024（单材料路径仍 1600），`HttpModelClient.extractPointsWithImages` 按 `materials[].image_index` 顺序发多张图。**`sourceOf` 不再返回 `maskedPath`**：那是 `.masked.view.json`，不是图片。
+- **截图与多图**：`ImagePrep` 的准备结果分四种——`SEND`（发）、`SUPPRESSED`（有图但遮盖未实现，只送文本）、`MISSING`（允许发但取不到图，调用方在 `SEND` 失败后补）、`NONE`（本来没图）。`IMAGE` 与带 `screenshot_path` 的 `A11Y_TREE` 才有图；批量路径统一压到长边 1024（单材料路径仍 1600），`HttpModelClient.extractPointsWithImages` 按 `materials[].image_index` 顺序发多张图。**`sourceOf` 不再返回 `maskedPath`**：那是 `.masked.view.json`，不是图片。
 - **预算与切分**：单批 4 份材料 / 4 张图 / 2 MB 图 / 6 万字；超了就切下一批。`token_estimate` 按 `chars/2 + 图片数×1500` 估，不再把图当零。`maxTokens` 默认 24576。某一批失败只丢这一批，其余批照常落盘；失败原因进 `PipelineReport.failures`。
 - **manifest**：每轮写 `materials/<session>/payload-manifest.json`，含 `all_material_ids` / `sent_material_ids` / `failed_material_ids` / `suppressed_material_ids`（遮盖开启主动不发图）/ `missing_image_material_ids`（真缺图）/ 每批 `chars`、`token_estimate`、`images`、`image_bytes` 与降级说明；摘要同时并进 `JobStatus` 的 notices。
 - **truncated / unreadable**：`truncated=true` 随材料进 payload，并提示模型「没看到的部分不要写成 MISSING/NONE」；`unreadable` 出点后随 `VerifyPayload` 一起给 ④，避免把「看不清」当「没写」。

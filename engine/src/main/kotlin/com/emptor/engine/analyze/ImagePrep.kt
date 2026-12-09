@@ -61,8 +61,9 @@ object ImagePrep {
      *
      * - [ImagePlan.SEND]：允许出站，交给 [sourceOf] 找文件；
      * - [ImagePlan.SUPPRESSED]：有图，但遮盖未实现/本轮不允许发原图，只送文本；
-     * - [ImagePlan.MISSING]：允许发，但采集侧没给图（或文件读不到）；
      * - [ImagePlan.NONE]：这份材料本来就没图，不进「缺图」统计。
+     *
+     * [ImagePlan.MISSING] 不由本函数返回：调用方在 SEND 但 [sourceOf] 取不到文件（或解码失败）时补上。
      */
     enum class ImagePlan { SEND, SUPPRESSED, MISSING, NONE }
 
