@@ -315,6 +315,6 @@
 - `actual_*` **只取材料**（`status=PRESENT` 且带 `quote`）；材料没写 → `actual=null`、`verdict=UNKNOWN`；
 - 结论只说「低于参考要求，可能不足以满足该用途」，**不说「别买」「建议买 X」**。
 
-**落盘**：`reports/precautions/<session_id>.json`（一个会话一份，含会话级清单与各组展开）；不进判定链。`check_contracts.py` 当前硬编码读 `used-camera` 既有文件，**未读 `precaution.json`**；交叉校验（`checks` 覆盖 `session_dimensions`、quote 子串、`tier` 与 URL 一致）待补，见《待决问题》P89。
+**落盘**：`reports/precautions/<session_id>.json`（一个会话一份，含会话级清单与各组展开）；不进判定链。`check_contracts.py` 已读 `precaution.json`（2026-12-13，d-engine 分支，待随代码合入 main）：schema 校验、`checks` 覆盖 `session_dimensions`、`PRESENT` 的 quote 子在对应 View、`box` 合法、`MEETS`/`BELOW` 必带 `actual_num`。
 
 **谁受影响**：D 生成与接口；B 的 `insight.md`；A 两处界面；C 不涉及。
