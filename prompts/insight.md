@@ -19,9 +19,10 @@
       "group_key": "grp_0001",
       "product": {"title": "罗技 K380 多设备蓝牙键盘", "model": "K380", "category_guess": "键盘"},
       "covered": [
-        {"dim": "WHAT",  "value_raw": "罗技 K380 多设备蓝牙键盘"},
-        {"dim": "MONEY", "value_raw": "199"},
-        {"dim": "COND",  "value_raw": "包邮"}
+        {"dim": "WHAT",  "value_raw": "罗技 K380 多设备蓝牙键盘", "material_id": "mt_0001", "quote": "罗技 K380 多设备蓝牙键盘"},
+        {"dim": "MONEY", "value_raw": "199", "material_id": "mt_0001", "quote": "¥199"},
+        {"dim": "COND",  "value_raw": "包邮", "material_id": "mt_0001", "quote": "全国包邮"},
+        {"dim": "WHAT",  "value_raw": "蓝牙 5.1，可连三台", "material_id": "mt_0001", "quote": "蓝牙 5.1，可连三台"}
       ],
       "missing_dims": ["UNTIL", "BASIS"]
     }
@@ -33,7 +34,7 @@
 
 - **一个会话可能有好几个商品组**，一次全给你；每组带自己的 `product` 与 `covered`。没商品身份（组里没有 `WHAT` 点）的组跳过，不猜。
 - `use_case` 可空。空时不输出 `requirement`，其余照常。
-- `covered` 是该组已抽到的点，按维度给 `value_raw`。**已经写清楚的事实不必再提。**
+- `covered` 是该组已抽到的点，每条给 `dim`、`value_raw`（归一化值）和 `material_id`＋`quote`（**原文片段，D 从 points 原样带出**）。**已经写清楚的事实不必再提。**
 - `missing_dims` 是该组六维里一个点都没有的维度。
 - `materials` 是全会话材料摘要，所有组共用：判断「是不是只有一张商品页、没有聊天记录/参数页」。
 - `scene` 同 `confirm_points.md`：`INDIVIDUAL` / `MERCHANT` / `UNKNOWN`。
@@ -119,7 +120,7 @@
 - **每个 `dimension` 在每组里必须有一条 `check`**，一个都不能漏；材料完全没提也要给一条 `status: "ABSENT"`。
 - `dim_name` 必须与 `dimensions[].name` **逐字一致**（D 靠它映射 `dim_id`）。
 - `status`：
-  - `PRESENT`：材料里明确写了。必须带 `material_id` + `quote`（逐字连续片段）+ `box`；`actual_value` 可选。
+  - `PRESENT`：材料里明确写了。必须带 `material_id` + `quote`；**`quote` 只能从 `covered[].quote` 原样抄**（挑与这条参数对应的那条），`material_id` 照抄，不得自己拼或改写；`box` 可省略（D 按 quote 回查 points 补坐标）；`actual_value` 可选。
   - `ABSENT`：材料里没写。不写 `quote`；`issue` 里说清「缺了什么、建议怎么补」。
   - `UNVERIFIABLE`：**一般不用你写**，D 核不上 quote 时会自己降级；你只在确实引用了但明显读不出时用。
 - `issue` 可选：这条参数「有什么问题」。只写客观事实与缺口（「无发票，保修凭证可能不完整」「电池容量未标注，无法判断续航」），不写「别买」「这卖家不靠谱」。
@@ -143,7 +144,7 @@
 
 - `metric`：比什么（显卡/续航/气压杆等级……）。
 - `required_value` / `required_num`：该用途的参考要求，**必须来自 `source`**（同一条目的来源）；官方优先，第三方也收。
-- `actual_value` / `actual_num`：**只能从材料里抄**（对应 `check.status` 必须是 `PRESENT` 且带 quote）。材料没写就 `null`。
+- `actual_value` / `actual_num`：**只能从 `covered[].value_raw` 抄**（对应 `check.status` 必须是 `PRESENT` 且带 quote）。材料没写就 `null`。
 - `verdict`：`MEETS` 达到 / `BELOW` 低于 / `UNKNOWN` 材料没写或单位不可比。
 - 措辞边界：**只说「低于参考要求，可能不足以满足该用途」**，不说「别买」「建议买 X」「这台不行」。
 
@@ -237,7 +238,7 @@
 ## 9　D 接线清单（2026-12-13 已定）
 
 1. **输入**：`CompareService.buildPayload()` 现在只传 `findings` + `profile` + `scene`（`CompareService.kt:119`），**没有商品身份**。需要加：
-   - `groups[]`：每组的 `group_key`、`product`（组内首条 `WHAT` 点的 `value_raw`，`extract.md` §5.1 保证有）、`covered`（组内已有点按维度摘要）、`missing_dims`；
+   - `groups[]`：每组的 `group_key`、`product`（组内首条 `WHAT` 点的 `value_raw`，`extract.md` §5.1 保证有，整理成 `{title, model?, category_guess?}`）、`covered`（组内已有点，每条 `dim`/`value_raw`/`material_id`/`quote`，`quote` 必须是原文片段）、`missing_dims`；
    - `materials`：全会话材料摘要（`kind` / `page_kind` / `provenance`）；
    - `use_case`：会话级用途（没填传 null）。
 2. **调用**：新增一次模型调用，`PromptRepository` 加 `insight()`；模型可带服务端联网工具（DeepSeek `web_tools`），也可以只出 `COMMON` 候选。
