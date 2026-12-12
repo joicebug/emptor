@@ -206,13 +206,13 @@ C 的 `7d12aab` 把读屏截图落进 `screenshot_path` 后，D 的出站面多�
 
 **仍未做**：图片遮盖（原图一旦需要保留，得在图上打码）；C 的 `ReadScreenshotStatus` 只进 logcat，D 只能从 manifest 看到「有图/没图」；A11Y 的 `View.width/height` 仍为 0（百分比坐标自包含，`getAnchorImage` 用图片 bounds 兜底）；真机压测 4 图 + 6 万字的实际耗时未跑。
 
-## 2026-12-13 · Precaution 提示层（购前关注点与用途门槛）
+## 2026-12-13 · Precaution 提示层（两级：会话级参数 + 商品级逐项）
 
 **改了什么**：
 
 - 新增 `contracts/schemas/precaution.schema.json` 与 fixture `contracts/fixtures/used-camera/precaution.json`；`contracts/README.md` 加 §12，接口加 `listPrecautions(sessionId, groupKey?)` / `setUseCase(sessionId, raw, tags?)`。
-- 生成链路：`CompareService.buildPayload()` 补 `product` / `use_case` / `covered` / `missing_dims` / `materials` → `PromptRepository.insight()` → 模型（可带 DeepSeek 服务端 `web_tools`，或先 `/v1/tools/search`）→ D 用 `POST /v1/tools/fetch` 抓正文核 `source.quote` → 来源分级（`SEARCHED` / `UNVERIFIED` / `COMMON`）→ `coverage.quote` 核 `View.items[].text`（核不上 `UNVERIFIABLE`）→ 用途门槛数值对比（`actual` 只取材料）→ 落盘 `reports/precautions/<session>/<group_key>.json`。
-- 失败不阻塞主流程：搜索/抓取失败只出 `COMMON`；同类条目按 `use_case` 与模型输出缓存一次，不每页重跑。
+- 生成链路：`CompareService.buildPayload()` 补 `groups[]`（`group_key` / `product` / `covered` / `missing_dims`）、`materials`、`use_case` → `PromptRepository.insight()` → 模型（可带 DeepSeek 服务端 `web_tools`，或先 `/v1/tools/search`）→ 模型出**会话级 `session_dimensions`** ＋ 每组 `checks`（`dim_name` 对应）＋ `extra_checks` → D 发 `dim_id`（`sd_0001`）并映射 `dim_name`，**校验每组覆盖全部 dimensions**，漏项丢弃该组 → 对 `SEARCHED` 来源用 `POST /v1/tools/fetch` 抓正文核 `source.quote` → 来源分级（`SEARCHED` / `UNVERIFIED` / `COMMON`）→ `check.quote` 核 `View.items[].text`（核不上 `UNVERIFIABLE`）→ 用途门槛数值对比（`actual` 只取材料）→ 落盘 `reports/precautions/<session_id>.json`。
+- 失败不阻塞主流程：搜索/抓取失败只出 `COMMON`；同一会话按 `use_case` 缓存一次，不每页重跑。
 
 **为什么**：用户需要的是「这类商品该核什么」和「按我的用途够不够」，不是又一份确认点；与发现层分开才能守住《项目约定》§3.7、§7.2、§8.1/§8.2。
 

@@ -178,18 +178,17 @@ D 侧已改完引擎，A 侧的四处渲染也已补（`ProductDirectoryScreens.
 
 **验收**：`:app:testDebugUnitTest` 通过；商品详情补一条文字后，材料出现在该组、`provenance=USER_NOTE`，同会话 `points` 非空。真机补料入口未走查。
 
-## 2026-12-13 · Precaution 提示层（购前关注点与用途门槛）
+## 2026-12-13 · Precaution 提示层（两级：会话级参数 + 商品级逐项）
 
 契约 §12 已落（`contracts/schemas/precaution.schema.json`），与确认点分开：不进待确认、不计入未确认数、不影响首屏排序。fixture 在 `contracts/fixtures/used-camera/precaution.json`。
 
 **你交什么（两处界面）**：
 
-- 会话页「这类商品该看什么」卡：`listPrecautions(sessionId)` 按组出提示；会话级条目（组名空、物品级）置顶，商品级按组展示；空态不硬凑。
-- 商品页在「逐项核对」下单独一个小节「本品还缺的参数」：`listPrecautions(sessionId, groupKey)`，2–6 条，每条 `why` 一行 ＋ `how` 一行 ＋ 可选 `ask`（一键复制）＋ 来源标签（有据 / 未核验 / 模型常识）。
+- 会话页「这类商品该看什么」卡：`listPrecautions(sessionId)` 出会话级 `session_dimensions`（3–5 条参数），每条 `name` ＋ `why`，可选 `ask`（一键复制）＋ 来源标签；只列清单，不针对具体商品。
+- 商品页「本品参数逐项」小节：`listPrecautions(sessionId, groupKey)` 把会话级参数在本商品上逐项展开——`PRESENT` 显示材料值（可点原文），`ABSENT` 显示「材料没写」＋ 建议补什么，`UNVERIFIABLE` 按「没提」显示；`REQUIREMENT` 显示 `metric` ＋ `actual_value` vs `required_value` ＋ `verdict`（`UNKNOWN` 显示「材料没写，去问卖家」，不显示差距）。
+- 本品特有的 `extra_checks`（0–2 条）接在小节末尾，不与会话级参数混排。
 - 用途输入（自由文本＋标签）调 `setUseCase`，返回 `EngineResult<Precaution>`。
-- `REQUIREMENT` 显示对比：`metric` ＋ `actual_value` vs `required_value` ＋ `verdict`；`UNKNOWN` 显示「材料没写，去问卖家」，不显示差距。
-- 覆盖状态：`COVERED` 标「材料已写」，`ABSENT` 标「没提」，`UNVERIFIABLE` 按「没提」显示。
 
-**不做**：不把这些条目标成「待确认」、不合并进确认点列表、不加「建议买 / 别买」、不自己算 `verdict`（D 给）。分层排版待平板走查后定（见 `docs/plan/待决问题.md` P89）。
+**不做**：不把这些条目标成「待确认」、不合并进确认点列表、不加「建议买 / 别买」、不自己算 `verdict`（D 给）。商品级必须覆盖会话级每个参数（A 不增删覆盖项，只渲染 D 给的 `checks`）。
 
 **待接**：`EngineApi.listPrecautions` / `setUseCase` 目前只有接口说明；D 实现前先用 fixture 画。

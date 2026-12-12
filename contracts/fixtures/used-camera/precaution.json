@@ -1,86 +1,97 @@
 {
   "schema_version": "1.0",
   "session_id": "ses_20261111_a1",
-  "group_key": "grp_0001",
-  "product": {
-    "title": "索尼 A7M3 机身",
-    "category_guess": "微单相机"
-  },
   "use_case": {
     "raw": "旅行拍视频和照片",
     "tags": ["旅行", "视频"]
   },
-  "items": [
+  "session_dimensions": [
     {
-      "item_id": "pr_0001",
-      "kind": "KEY_POINT",
-      "what": "快门数",
-      "why": "快门数决定机身寿命，二手微单最常被虚标",
-      "how": "看机身菜单里的快门计数，或让卖家拍一段菜单视频",
-      "ask": "快门数多少？能拍一下菜单里的计数吗？",
-      "source": { "kind": "COMMON" },
-      "coverage": {
-        "status": "COVERED",
-        "material_id": "mt_0001",
-        "quote": "快门数大概 1.2 万",
-        "box": [50.0, 80.0, 96.0, 83.5]
+      "dim_id": "sd_0001",
+      "name": "快门数",
+      "why": "二手微单的快门数决定机身损耗，是最该先核的参数。",
+      "ask": "快门数多少？能拍一下机身序列号吗？",
+      "source": {
+        "kind": "COMMON"
       }
     },
     {
-      "item_id": "pr_0002",
-      "kind": "PITFALL",
-      "what": "发票与保修",
-      "why": "个人闲置无发票，官方保修可能按出厂日期算，剩多久不明确",
-      "how": "查序列号在官网的保修状态",
-      "ask": "有购买凭证吗？保修到什么时候？",
-      "source": { "kind": "COMMON" },
-      "coverage": {
-        "status": "COVERED",
-        "material_id": "mt_0002",
-        "quote": "个人闲置 无发票",
-        "box": [6.0, 56.0, 50.0, 60.0]
+      "dim_id": "sd_0002",
+      "name": "成色与外观",
+      "why": "成色决定价格是否合理，也影响后续维修成本。",
+      "ask": "有没有磕碰、掉漆或进灰？能拍四角和接口吗？",
+      "source": {
+        "kind": "COMMON"
       }
     },
     {
-      "item_id": "pr_0003",
-      "kind": "MISSING_INPUT",
-      "what": "成色细节",
-      "why": "「99新」是卖家自述，边角磨损和卡口氧化照片上看不出来",
-      "how": "让对方斜着光拍机身四角和卡口",
-      "ask": "能拍一下四个角和卡口吗？斜着光拍",
-      "source": { "kind": "COMMON" },
-      "coverage": {
-        "status": "PARTIAL",
-        "material_id": "mt_0002",
-        "quote": "成色：99新",
-        "box": [6.0, 40.0, 60.0, 44.0]
-      }
-    },
-    {
-      "item_id": "pr_0004",
-      "kind": "REQUIREMENT",
-      "what": "视频规格",
-      "why": "旅行拍视频常见参考是 4K60；本品材料没写视频规格，无法确认是否够用",
-      "how": "问卖家要菜单里的视频规格截图，或查官方规格页",
-      "ask": "这台能拍 4K60 吗？",
+      "dim_id": "sd_0003",
+      "name": "视频规格",
+      "why": "买来拍视频时，4K 与帧率是否满足用途要单独确认。",
       "source": {
         "kind": "SEARCHED",
         "tier": "OFFICIAL",
-        "url": "https://www.sony.com/electronics/support/specifications",
-        "title": "索尼官方规格页（示例）",
+        "url": "https://www.sony.com.cn/ilce-7m3/specifications",
+        "title": "索尼 A7M3 规格页",
         "quote": "4K 30p",
-        "fetched_at": 1765500000000
-      },
-      "coverage": { "status": "ABSENT" },
-      "requirement": {
-        "metric": "视频帧率",
-        "required_value": "4K60",
-        "required_num": 60,
-        "actual_value": null,
-        "actual_num": null,
-        "unit": "fps",
-        "verdict": "UNKNOWN"
+        "fetched_at": "2026-12-13T00:12:00+08:00"
       }
+    }
+  ],
+  "groups": [
+    {
+      "group_key": "grp_0001",
+      "product": {
+        "title": "索尼 A7M3 机身",
+        "model": "A7M3",
+        "category_guess": "相机"
+      },
+      "checks": [
+        {
+          "dim_id": "sd_0001",
+          "status": "PRESENT",
+          "material_id": "mt_0001",
+          "quote": "快门数大概 1.2 万",
+          "box": [6, 72, 44, 80],
+          "actual_value": "1.2 万"
+        },
+        {
+          "dim_id": "sd_0002",
+          "status": "PRESENT",
+          "material_id": "mt_0002",
+          "quote": "成色：99新",
+          "box": [6, 66, 60, 74],
+          "actual_value": "99新"
+        },
+        {
+          "dim_id": "sd_0003",
+          "status": "ABSENT",
+          "issue": "材料没有写视频规格，无法判断能否满足拍视频的需求。",
+          "requirement": {
+            "metric": "视频规格",
+            "required_value": "4K 30p",
+            "required_num": 1,
+            "actual_value": null,
+            "actual_num": null,
+            "verdict": "UNKNOWN",
+            "note": "4K 30p 是官网记录的最低参考，材料未写实际规格。"
+          }
+        }
+      ],
+      "extra_checks": [
+        {
+          "name": "发票与保修",
+          "status": "PRESENT",
+          "material_id": "mt_0002",
+          "quote": "个人闲置 无发票",
+          "box": [6, 88, 94, 92],
+          "issue": "无发票，保修凭证可能不完整。",
+          "why": "二手交易里发票影响官方保修能否受理。",
+          "source": {
+            "kind": "COMMON"
+          }
+        }
+      ]
     }
   ]
 }

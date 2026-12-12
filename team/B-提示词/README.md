@@ -190,18 +190,22 @@ B 已推 `c54d57b`（`advice.md` v2.1 + README/`confirm_points.md`/`six-class.md
 
 **影响**：D 已把 `VerifyPayload` 过滤到 `VALUE`；A 无需改结构；C 不涉及。
 
-## 2026-12-13 · insight.md v0.5 正式接入（提示层）
+## 2026-12-13 · insight.md v0.6 正式接入（两级提示层）
 
-`prompts/insight.md` 从草案升 v0.5：输出改 `items[]`（`KEY_POINT` / `PITFALL` / `MISSING_INPUT` / `TRADE_RISK` ＋ `REQUIREMENT`），每条带 `source`（`COMMON` / `SEARCHED` ＋ `tier` ＋ `url` ＋ `quote`）、`coverage`（`COVERED` / `PARTIAL` / `ABSENT` ＋ `material_id` ＋ `quote`）、`REQUIREMENT`（`metric` / `required_*` / `actual_*` / `verdict`）。
+`prompts/insight.md` 从 v0.4 草案升 v0.6，结构改为**两级**：
+
+- **会话级** `dimensions[]`：3–5 条「这类商品该看哪些参数」，`name` / `why` / 可选 `ask` / `source`；
+- **商品级** `groups[].checks[]`：每个参数在本商品上一条，`dim_name` 与会话级逐字对应，`status`（`PRESENT` / `ABSENT` / `UNVERIFIABLE`），`PRESENT` 必带 `material_id`＋`quote`＋`box`，可带 `actual_value` / `issue` / `requirement`；
+- `groups[].extra_checks[]`：0–2 条本品特有参数（会话级清单没覆盖的），带 `name` / `why` / `source`。
 
 **你要守的**：
 
-- 2–6 条关注点（至少 1 条 `KEY_POINT`，`TRADE_RISK` ≤2），`REQUIREMENT` 0–2 条且只在 `use_case` 非空时出；`item_id` 由 D 发号，不写。
+- 每组 `checks` 必须覆盖全部 `dimensions`，漏一条 D 就丢弃该组；`dim_id` / `item_id` 由 D 发号，不写。
+- 会话级只列参数、不对具体商品下结论；商品级才写「写了什么 / 没写什么 / 有什么问题」（`issue`）。
 - 来源：没有链接就写 `COMMON`；有 URL 必须给得出原文片段，不许编 URL；官方页 `OFFICIAL`，评测/论坛 `THIRD_PARTY`。
-- 覆盖：`coverage.quote` 必须是材料逐字片段，不确定写 `ABSENT`。
-- 门槛：`actual_*` 只从材料抄，材料没写就 `UNKNOWN`；措辞只说「低于参考要求、可能不足以满足该用途」，不说「别买」「建议买哪款」。
+- 门槛：`requirement.actual_*` 只从材料抄，材料没写就 `UNKNOWN`；措辞只说「低于参考要求、可能不足以满足该用途」，不说「别买」「建议买哪款」。
 
-**与确认点的边界**：不进 `findings`、不计入待确认、不指控卖家；`MISSING_INPUT` 说的是「材料不够判断」，不是「材料有矛盾」。
+**与确认点的边界**：不进 `findings`、不计入待确认、不指控卖家；`ABSENT` 说的是「材料没写这个参数」，不是「材料有矛盾」。
 
 **契约**：`contracts/schemas/precaution.schema.json`、`contracts/README.md` §12；fixture 见 `contracts/fixtures/used-camera/precaution.json`；待办见 `docs/plan/待决问题.md` P89。
 
