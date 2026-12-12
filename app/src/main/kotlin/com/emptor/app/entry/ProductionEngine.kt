@@ -108,10 +108,14 @@ internal fun createProductionEngine(context: Context): EngineApi {
     val banned = readLines(assets, "rules/banned_words.txt")
     val allowlist = Allowlist.parseOrDeny(readText(assets, "allowlist.txt").orEmpty())
     val reader = CompareService(root, null, prompts, ConfirmRules(banned))
+    // 提示层实例随运行时模型配置创建；EngineApi 通过 provider 读同一个实例，
+    // 否则生成写盘了、读取还是 null（A 永远拿不到）。与 runtimePipeline 同一个模式。
+    var precautionRef: com.emptor.engine.precaution.PrecautionService? = null
     return EngineApiImpl(
         rootDir = root,
         uriReader = uriReader,
         compare = reader,
+        precautionProvider = { precautionRef },
         materialStore = materials,
         pipeline = Pipeline(viewBuilder, materials::bySession, root, grouper = grouper),
         modelConfigured = { currentModelConfig() != null },
@@ -172,6 +176,7 @@ internal fun createProductionEngine(context: Context): EngineApi {
                     fetcher = HttpPageFetcher(allowlist),
                     banned = banned,
                 )
+                precautionRef = precaution
                 // ⑥ 归组：模型看过 ②③ 的每一页之后，按商品名/型号把页归到一组。
                 // 它挂了（超时、吐坏 JSON）由 Pipeline 退回 grouper 的纯规则。
                 val grouping = com.emptor.engine.group.AiGrouper(

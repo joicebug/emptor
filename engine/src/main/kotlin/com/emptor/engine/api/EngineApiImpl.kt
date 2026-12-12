@@ -61,6 +61,11 @@ class EngineApiImpl(
     private val runtimePipeline: (() -> com.emptor.engine.pipeline.Pipeline?)? = null,
     /** 提示层（Precaution）：材料之外还该看什么。null 时 [listPrecautions] 返回空、[setUseCase] 报未启用。 */
     private val precaution: com.emptor.engine.precaution.PrecautionService? = null,
+    /**
+     * 延迟取提示层实例：生产注入里它随运行时模型配置创建（第一个人工分析任务），
+     * 构造本类时可能还没创建。与 [runtimePipeline] 同一个模式。
+     */
+    private val precautionProvider: (() -> com.emptor.engine.precaution.PrecautionService?)? = null,
     private val modelConfigured: (() -> Boolean)? = null,
     materialStore: MaterialStore? = null,
 ) : EngineApi {
@@ -229,12 +234,16 @@ class EngineApiImpl(
         groupTable.build(sessionId)
     }
 
+    /** 提示层的取用：构造注入优先，其次运行时 provider（两者指向同一实例）。 */
+    private fun precautionService(): com.emptor.engine.precaution.PrecautionService? =
+        precaution ?: precautionProvider?.invoke()
+
     override fun listPrecautions(
         sessionId: String,
         groupKey: String?,
     ): EngineResult<Precaution> = guard {
         requireSession(sessionId)
-        val loaded = precaution?.load(sessionId)
+        val loaded = precautionService()?.load(sessionId)
             ?: return@guard Precaution(
                 sessionId = sessionId,
                 sessionDimensions = emptyList(),
@@ -250,7 +259,7 @@ class EngineApiImpl(
         tags: List<String>,
     ): EngineResult<PrecautionUseCase> = guard {
         requireSession(sessionId)
-        val service = precaution
+        val service = precautionService()
             ?: throw EngineFailure(ErrorCode.INVALID_ACTION, "提示层未启用")
         service.setUseCase(sessionId, raw, tags)
     }

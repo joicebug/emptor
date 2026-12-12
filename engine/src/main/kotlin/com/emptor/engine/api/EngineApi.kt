@@ -351,7 +351,12 @@ interface EngineApi {
     fun listPrecautions(sessionId: String, groupKey: String? = null): EngineResult<Precaution> =
         EngineResult.Ok(Precaution(sessionId = sessionId, sessionDimensions = emptyList(), groups = emptyList()))
 
-    /** 写入用户用途（最多 100 字 / 5 个标签）；只改输入，不触发生成。 */
+    /**
+     * 写入用户用途（最多 100 字 / 5 个标签）；只改输入，不触发生成。
+     *
+     * 默认实现报「不支持」：错误码表里没有 `E_UNSUPPORTED`，用 `E_INVALID_ACTION`（同一语义：
+     * 当前引擎没法执行这个动作）。真正实现了提示层的引擎会覆盖它。
+     */
     fun setUseCase(sessionId: String, raw: String, tags: List<String> = emptyList()): EngineResult<PrecautionUseCase> =
         EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持用途输入")
 

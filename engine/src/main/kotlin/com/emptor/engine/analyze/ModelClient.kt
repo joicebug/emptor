@@ -45,8 +45,8 @@ interface ModelClient {
     /**
      * 提示层（Precaution）：会话级关注维度 + 商品级逐项展开。
      *
-     * 通道与 [extractPoints] 相同（JSON 进、JSON 出、同样要过结构校验），
-     * 单独开方法是为了让提示层能换模型 / 换温度而不影响抽取。
+     * 通道与 [extractPoints] 相同（JSON 进、JSON 出、同样要过结构校验）。
+     * 默认直接复用 [extractPoints]；目前没有单独配模型 / 温度的入口，真要换时再覆盖。
      */
     suspend fun insight(inputJson: String, prompt: String): String =
         extractPoints(inputJson, prompt)

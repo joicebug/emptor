@@ -44,6 +44,10 @@ class PrecautionService(
     private val prompts: PromptRepository,
     private val materials: MaterialStore,
     private val groups: GroupStore,
+    /**
+     * 场景：INDIVIDUAL / MERCHANT / UNKNOWN。目前固定 UNKNOWN（与 ⑤ CompareService 同口径），
+     * 等 A 端会话场景选择或画像接入后从真实来源传值；P89 已登记。
+     */
     private val scene: String = "UNKNOWN",
     private val fetcher: PageFetcher? = null,
     private val banned: List<String> = emptyList(),
@@ -71,7 +75,7 @@ class PrecautionService(
         val byGroup = all.filter { !it.productKey.isNullOrBlank() }.groupBy { it.productKey!! }
 
         val useCase = store.loadUseCase(sessionId)
-        val payload = buildPayload(sessionId, groupRecords, byGroup, all, views, points, useCase)
+        val payload = buildPayload(sessionId, groupRecords, byGroup, all, points, useCase)
         val prompt = prompts.insight()
 
         var lastProblem = ""
@@ -121,7 +125,6 @@ class PrecautionService(
         groupRecords: List<GroupRecord>,
         byGroup: Map<String, List<Material>>,
         all: List<Material>,
-        views: Map<String, ViewDocText?>,
         points: Map<String, PointsText?>,
         useCase: PrecautionUseCase?,
     ): String {
@@ -163,14 +166,11 @@ class PrecautionService(
 
         val materialsJson = JSONArray()
         for (material in all) {
-            val view = views[material.materialId]
             materialsJson.put(
                 JSONObject()
-                    .put("material_id", material.materialId)
-                    .put("title", materials.titleOf(material) ?: JSONObject.NULL)
                     .put("kind", material.sourceKind)
                     .put("page_kind", material.pageKind ?: JSONObject.NULL)
-                    .put("lines", JSONArray(view?.lines.orEmpty().take(MAX_LINES_PER_MATERIAL))),
+                    .put("provenance", material.provenance),
             )
         }
 
@@ -669,7 +669,6 @@ class PrecautionService(
     companion object {
         const val MAX_DIMENSIONS = 5
         const val MAX_EXTRA_CHECKS = 2
-        const val MAX_LINES_PER_MATERIAL = 120
         const val MAX_SEARCHED_FETCHES = 8
     }
 

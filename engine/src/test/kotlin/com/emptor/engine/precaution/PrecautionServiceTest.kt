@@ -196,6 +196,63 @@ class PrecautionServiceTest {
         assertEquals(ErrorCode.INVALID_ACTION, (err as EngineFailure).code)
     }
 
+    @Test
+    fun `模型输出两次都解析不了时报 SCHEMA_INVALID`() = runBlocking {
+        val (sessionId) = prepare()
+        val err = runCatching {
+            service(FakeModelClient { _, _ -> "这不是 JSON" }).generate(sessionId)
+        }.exceptionOrNull()
+        assertTrue(err is EngineFailure)
+        assertEquals(ErrorCode.SCHEMA_INVALID, (err as EngineFailure).code)
+    }
+
+    @Test
+    fun `模型漏掉的组按全 UNVERIFIABLE 补齐`() = runBlocking {
+        val (sessionId, m1, m2) = prepare()
+        val store = MaterialStore(root) { true }
+        val m3 = store.stageText(sessionId, "com.test", "备用机 8 成新", "USER_PASTE")
+        store.setProductGroups(
+            sessionId,
+            mapOf(m1.materialId to "g_0001", m2.materialId to "g_0001", m3.materialId to "g_0002"),
+            SOURCE_MANUAL,
+        )
+        GroupStore(root).save(
+            sessionId,
+            listOf(
+                GroupRecord("g_0001", "索尼 A7M3", 1L, GroupRecord.SOURCE_MANUAL),
+                GroupRecord("g_0002", "备用机", 2L, GroupRecord.SOURCE_MANUAL),
+            ),
+        )
+        writeView(sessionId, m3.materialId, listOf("备用机 8 成新"))
+
+        val p = service(
+            FakeModelClient { _, _ -> modelJson("g_0001", m1.materialId, m2.materialId) },
+        ).generate(sessionId)!!
+
+        val second = p.groups.first { it.groupKey == "g_0002" }
+        assertEquals(p.sessionDimensions.size, second.checks.size)
+        assertTrue(second.checks.all { it.status == "UNVERIFIABLE" })
+    }
+
+    @Test
+    fun `materials 摘要只送 kind page_kind provenance，不送原文与标题`() = runBlocking {
+        val (sessionId, m1, m2) = prepare()
+        var lastInput = ""
+        service(
+            FakeModelClient { input, _ ->
+                lastInput = input
+                modelJson("g_0001", m1.materialId, m2.materialId)
+            },
+        ).generate(sessionId)
+
+        val materials = JSONObject(lastInput).getJSONArray("materials")
+        assertTrue(materials.length() > 0)
+        val first = materials.getJSONObject(0)
+        assertEquals(setOf("kind", "page_kind", "provenance"), first.keys().asSequence().toSet())
+        assertTrue(first.getString("provenance").isNotBlank())
+        assertTrue(!lastInput.contains("\"lines\""))
+    }
+
     private fun writeView(sessionId: String, materialId: String, lines: List<String>) {
         val dir = File(root, "views/$sessionId")
         dir.mkdirs()
