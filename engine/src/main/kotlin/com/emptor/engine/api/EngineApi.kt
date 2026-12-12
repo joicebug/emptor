@@ -343,6 +343,19 @@ interface EngineApi {
     fun listUnverifiedLeads(sessionId: String): EngineResult<List<UnverifiedLead>>
 
     /**
+     * 提示层：会话级关注维度 + 每个商品的逐项展开。`groupKey` 为空时返回整份。
+     *
+     * 还没生成过（没配模型 / 模型失败）时返回空 [Precaution]（`groups` 与 `sessionDimensions` 都为空），
+     * A 据此显示「尚未生成」，不报错——提示层不阻塞主流程（2026-12-13 定）。
+     */
+    fun listPrecautions(sessionId: String, groupKey: String? = null): EngineResult<Precaution> =
+        EngineResult.Ok(Precaution(sessionId = sessionId, sessionDimensions = emptyList(), groups = emptyList()))
+
+    /** 写入用户用途（最多 100 字 / 5 个标签）；只改输入，不触发生成。 */
+    fun setUseCase(sessionId: String, raw: String, tags: List<String> = emptyList()): EngineResult<PrecautionUseCase> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持用途输入")
+
+    /**
      * 材料全文。只有 `TEXT` / `A11Y_TREE` 能取（文本或节点树原文），`IMAGE` 报 `E_NO_TEXT`
      * —— 图片的字来自 OCR，要原文用 [getAnchorImage] 看截图。
      */

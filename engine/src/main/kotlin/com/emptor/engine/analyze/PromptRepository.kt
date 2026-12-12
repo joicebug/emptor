@@ -20,6 +20,19 @@ class PromptRepository(private val source: TextSource) {
     fun confirmPoints(): String = load(CONFIRM_POINTS)
 
     /**
+     * 提示层（Precaution）：会话级关注维度 + 商品级逐项展开。
+     *
+     * 与四接口提示词不同，这份**允许缺失**：没配模型或 B 还没交 insight.md 时，
+     * 提示层生成整段跳过，不能把主链路卡在「提示词缺失」上。
+     */
+    fun insight(): String = cache.getOrPut(INSIGHT) {
+        source.read(INSIGHT) ?: throw EngineFailure(
+            ErrorCode.NOT_FOUND,
+            "提示词缺失：$INSIGHT（应由 B 放在 prompts/ 下并被打进 assets）",
+        )
+    }
+
+    /**
      * 归组提示词（2026-12-03 起）。
      *
      * 与上面三份不同：这份**允许缺失**。分组是「用户先看到结果」的必经一步，
@@ -42,6 +55,7 @@ class PromptRepository(private val source: TextSource) {
         const val VERIFY = "verify.md"
         const val CONFIRM_POINTS = "confirm_points.md"
         const val GROUPING = "grouping.md"
+        const val INSIGHT = "insight.md"
     }
 }
 

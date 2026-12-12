@@ -59,6 +59,8 @@ class EngineApiImpl(
      */
     private val pipeline: com.emptor.engine.pipeline.Pipeline? = null,
     private val runtimePipeline: (() -> com.emptor.engine.pipeline.Pipeline?)? = null,
+    /** 提示层（Precaution）：材料之外还该看什么。null 时 [listPrecautions] 返回空、[setUseCase] 报未启用。 */
+    private val precaution: com.emptor.engine.precaution.PrecautionService? = null,
     private val modelConfigured: (() -> Boolean)? = null,
     materialStore: MaterialStore? = null,
 ) : EngineApi {
@@ -225,6 +227,32 @@ class EngineApiImpl(
     override fun getGroupTable(sessionId: String): EngineResult<GroupTable> = guard {
         requireSession(sessionId)
         groupTable.build(sessionId)
+    }
+
+    override fun listPrecautions(
+        sessionId: String,
+        groupKey: String?,
+    ): EngineResult<Precaution> = guard {
+        requireSession(sessionId)
+        val loaded = precaution?.load(sessionId)
+            ?: return@guard Precaution(
+                sessionId = sessionId,
+                sessionDimensions = emptyList(),
+                groups = emptyList(),
+            )
+        if (groupKey.isNullOrBlank()) loaded
+        else loaded.copy(groups = loaded.groups.filter { it.groupKey == groupKey })
+    }
+
+    override fun setUseCase(
+        sessionId: String,
+        raw: String,
+        tags: List<String>,
+    ): EngineResult<PrecautionUseCase> = guard {
+        requireSession(sessionId)
+        val service = precaution
+            ?: throw EngineFailure(ErrorCode.INVALID_ACTION, "提示层未启用")
+        service.setUseCase(sessionId, raw, tags)
     }
 
     override fun renameGroup(

@@ -162,6 +162,16 @@ internal fun createProductionEngine(context: Context): EngineApi {
                         }.getOrNull()
                     },
                 )
+                // ⑤.5 提示层：会话级关注维度 + 商品级逐项展开；调模型/抓正文失败只在 Pipeline 里记 failures。
+                val precaution = com.emptor.engine.precaution.PrecautionService(
+                    rootDir = root,
+                    client = client,
+                    prompts = prompts,
+                    materials = materials,
+                    groups = groupStore,
+                    fetcher = HttpPageFetcher(allowlist),
+                    banned = banned,
+                )
                 // ⑥ 归组：模型看过 ②③ 的每一页之后，按商品名/型号把页归到一组。
                 // 它挂了（超时、吐坏 JSON）由 Pipeline 退回 grouper 的纯规则。
                 val grouping = com.emptor.engine.group.AiGrouper(
@@ -181,6 +191,7 @@ internal fun createProductionEngine(context: Context): EngineApi {
                 )
                 Pipeline(
                     viewBuilder, materials::bySession, root, analysis, verify, compare,
+                    precaution = precaution,
                     grouper = grouping, fallbackGrouper = grouper, grouperIsModel = true,
                     sessionExtraction = sessionExtraction,
                 )

@@ -43,6 +43,15 @@ interface ModelClient {
     suspend fun verify(pointsJson: String, sourcesJson: String, prompt: String): String
 
     /**
+     * 提示层（Precaution）：会话级关注维度 + 商品级逐项展开。
+     *
+     * 通道与 [extractPoints] 相同（JSON 进、JSON 出、同样要过结构校验），
+     * 单独开方法是为了让提示层能换模型 / 换温度而不影响抽取。
+     */
+    suspend fun insight(inputJson: String, prompt: String): String =
+        extractPoints(inputJson, prompt)
+
+    /**
      * ⑤ 的减法：已校验的 findings + 画像信号 → 确认点候选。
      *
      * 传的东西变了、传法没变，所以默认直接复用 [extractPoints]，免得每个客户端写两遍。

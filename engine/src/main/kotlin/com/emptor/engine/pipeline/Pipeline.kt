@@ -2,6 +2,7 @@ package com.emptor.engine.pipeline
 
 import com.emptor.engine.analyze.AnalysisService
 import com.emptor.engine.compare.CompareService
+import com.emptor.engine.precaution.PrecautionService
 import com.emptor.engine.group.MaterialGrouper
 import com.emptor.engine.store.EngineFailure
 import com.emptor.engine.store.ErrorCode
@@ -79,6 +80,8 @@ class Pipeline(
     private val analysis: AnalysisService? = null,
     private val verify: VerifyService? = null,
     private val compare: CompareService? = null,
+    /** 提示层（Precaution）：⑤ 之后生成，只加法，失败不阻塞。 */
+    private val precaution: PrecautionService? = null,
     /** 归组主路径（配了模型是 [com.emptor.engine.group.AiGrouper]）；null 时只跑 [fallbackGrouper]。 */
     private val grouper: MaterialGrouper? = null,
     /** 主路径失败时的退路：AI 归组挂了退回纯规则，别让整场会话没有组。 */
@@ -271,6 +274,17 @@ class Pipeline(
         }
         if (compare != null && findings == 0 && verifiedComplete) {
             compare.resolveEmptyRound(sessionId)
+        }
+
+        // ⑤.5 提示层（Precaution）：材料之外还该看什么。只加法，失败不阻塞主链路。
+        precaution?.let {
+            try {
+                it.generate(sessionId)
+            } catch (e: EngineFailure) {
+                failures += "precaution: ${e.code} ${e.message}"
+            } catch (e: Exception) {
+                failures += "precaution: ${e.javaClass.simpleName}: ${e.message}"
+            }
         }
 
         // ⑥ 归组已前移到 ④ 之前（见上方），这里不再跑第二遍：同一轮里分组只应发生一次。
