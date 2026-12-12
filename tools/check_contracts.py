@@ -196,6 +196,39 @@ def main() -> int:
                     f"否则「未分析」会被 A 显示成「没写」",
                 )
 
+    # ---- ⑥ Precaution（提示层；B 出、D 校验后落盘） ----
+    prec_path = FIX / "precaution.json"
+    if prec_path.exists():
+        prec = load(prec_path)
+        validate(prec, "precaution.schema.json", "precaution")
+        need(prec["session_id"] == sid, "precaution: session_id 与会话不一致")
+        dims = prec["session_dimensions"]
+        dim_ids = [d["dim_id"] for d in dims]
+        need(len(dim_ids) == len(set(dim_ids)), f"precaution: dim_id 有重复 {dim_ids}")
+        need(3 <= len(dims) <= 5, f"precaution: session_dimensions 应为 3–5 条，实际 {len(dims)}")
+        group_keys = {g["group_key"] for g in prec["groups"]}
+        need("未归类" not in group_keys, "precaution: groups 不应含「未归类」")
+        for g in prec["groups"]:
+            gk = g["group_key"]
+            got = [c["dim_id"] for c in g["checks"]]
+            need(sorted(got) == sorted(dim_ids), f"precaution/{gk}: checks 应一一覆盖 {dim_ids}，实际 {got}")
+            for c in g["checks"] + g.get("extra_checks", []):
+                label = c.get("dim_id") or c.get("name") or "?"
+                if c["status"] != "PRESENT":
+                    need(
+                        c.get("material_id") is None and c.get("quote") is None,
+                        f"precaution/{gk}/{label}: 非 PRESENT 不应带 material_id/quote",
+                    )
+                    continue
+                mid = c["material_id"]
+                need(mid in views, f"precaution/{gk}/{label}: 材料 {mid} 没有 View")
+                if mid in views:
+                    need(in_view(views[mid], c["quote"]), f"precaution/{gk}/{label}: quote 核不上 {c['quote']!r}")
+                need(box_ok(c.get("box")), f"precaution/{gk}/{label}: box 非法 {c.get('box')}")
+                req = c.get("requirement")
+                if req and req["verdict"] in ("MEETS", "BELOW"):
+                    need(req.get("actual_num") is not None, f"precaution/{gk}/{label}: verdict={req['verdict']} 但缺 actual_num")
+
     # ---- finding（D 内部） ----
     for fd in findings:
         validate(fd, "finding.schema.json", fd["finding_id"])
@@ -242,6 +275,12 @@ def main() -> int:
     if BANNED.exists():
         banned = [ln.strip() for ln in BANNED.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
         texts = [fd["statement"] for fd in findings] + [cp["title"] for cp in cps] + [cp["suggestion"] for cp in cps]
+        if prec_path.exists():
+            prec = load(prec_path)
+            texts += [d["why"] for d in prec["session_dimensions"]]
+            for g in prec["groups"]:
+                for c in g["checks"] + g.get("extra_checks", []):
+                    texts += [c.get("issue") or "", c.get("name") or ""]
         for text in texts:
             for word in banned:
                 need(word not in text, f"措辞命中违禁词「{word}」：{text}")
