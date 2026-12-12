@@ -30,6 +30,15 @@ class PromptRepository(private val source: TextSource) {
         source.read(GROUPING) ?: com.emptor.engine.group.GroupingPrompt.DEFAULT
     }
 
+    /**
+     * 购前须知提示词（`prompts/insight.md`，v0.6 起正式接入）。
+     *
+     * 与 grouping 不同：这一份**必须存在**——它没有代码兜底，缺了就直接报错，
+     * 由调用方（[com.emptor.engine.precaution.PrecautionService]）决定「跳过提示层」。
+     * 之所以不在这里吞掉：提示层缺失是 B 侧交付问题，静默降级会让人以为功能已经接上了。
+     */
+    fun insight(): String = load(INSIGHT)
+
     private fun load(name: String): String = cache.getOrPut(name) {
         source.read(name) ?: throw EngineFailure(
             ErrorCode.NOT_FOUND,
@@ -42,6 +51,7 @@ class PromptRepository(private val source: TextSource) {
         const val VERIFY = "verify.md"
         const val CONFIRM_POINTS = "confirm_points.md"
         const val GROUPING = "grouping.md"
+        const val INSIGHT = "insight.md"
     }
 }
 
