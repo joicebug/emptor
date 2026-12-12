@@ -224,6 +224,31 @@
           "then": {
             "required": ["material_id", "quote"]
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "ABSENT"
+              }
+            },
+            "required": ["status"]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": ["material_id"]
+                },
+                {
+                  "required": ["quote"]
+                },
+                {
+                  "required": ["box"]
+                }
+              ]
+            }
+          }
         }
       ]
     },
@@ -273,7 +298,34 @@
         "requirement": {
           "$ref": "#/$defs/requirement"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "ABSENT"
+              }
+            },
+            "required": ["status"]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": ["material_id"]
+                },
+                {
+                  "required": ["quote"]
+                },
+                {
+                  "required": ["box"]
+                }
+              ]
+            }
+          }
+        }
+      ]
     },
     "group": {
       "type": "object",
