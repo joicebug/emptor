@@ -30,6 +30,7 @@
    ① 落盘＋sha256　② 按会话组装全部材料　③ 一次调模型
    ④ 严格子串校验　⑤ 比对出确认点
    ⓖ 归组（一个会话里的材料分成几个商品）
+   ⑥ 提示层：关注点＋用途门槛（不进发现）
                       │
         ┌─────────────┴─────────────┐
    组内核对 ConfirmPoint[]    跨组对照 CrossGroupTable
@@ -42,7 +43,7 @@
 
 **B 不在这条链上**：B 交三份提示词文件，D 加载执行；改提示词不动 D 的代码，换模型不改 B 的文案。如果每次调模型都要经过 B，B 就成了第二个单点。
 
-四个接口的格式只写一遍，在 [contracts/](contracts/README.md)。
+四个接口的格式只写一遍，在 [contracts/](contracts/README.md)。提示层 Precaution（购前关注点＋用途门槛）不走这四个接口：它由 D 在确认点之后按商品组生成，单独落 `reports/precautions/<session>/<group_key>.json`，只作提示、不进 `findings`、不计入待确认；格式见 [contracts/README.md](contracts/README.md) §12。
 
 本阶段（2026-12-08 起）改的是**送模型的数据**：一个会话一次调用，把本会话全部材料的 View（文本全文、读屏条目、图片原图与 OCR 行，读屏材料截图必送）一起送给模型，模型一次返回带 `material_id` 的线索，D 仍逐条回锚校验；超预算按商品组/材料顺序切分并在报告里可见。截图发请求前压到长边 1024 以内，只压尺寸、不改内容。View 字段不变、单份 schema 不升版。测试期出站不遮盖；送什么/模型返回什么/验收五条见 [`docs/plan/分工.docx`](docs/plan/分工.docx) §2，测试期约定与已知未完成见 §8。
 
@@ -52,11 +53,11 @@
 |---|---|---|---|
 | `contracts/` | **D** | 四个接口的 JSON Schema、演示 fixture、契约说明 | 只读 |
 | `contracts-kotlin/` | **D** | 四个接口的 Kotlin 数据类（`:app` / `:collect` / `:engine` 共用的唯一代码区，纯 JVM） | 只读 |
-| `engine/` | **D** | 落盘 / 哈希 / 去重 / View 组装 / 调模型 / 严格子串校验 / 比对 / **商品分组与跨组对照** / A 侧接口 | 只读 |
+| `engine/` | **D** | 落盘 / 哈希 / 去重 / View 组装 / 调模型 / 严格子串校验 / 比对 / **商品分组与跨组对照** / **提示层 Precaution（关注点与用途门槛）** / A 侧接口 | 只读 |
 | `app/` | **A** | Compose 界面：首屏、详情、原文高亮、三个送料入口、**商品对照** | 只读 |
 | `collect/` | **C** | 读屏、截图、剪贴板 → CaptureBundle（库模块，`AccessibilityService` 与清单在库内） | 只读 |
 | `collect/preview/` | **C** | 采集试用版 APK，挂成 `:collect-preview`（工具性质，不算四模块之一） | 只读 |
-| `prompts/` | **B** | 三份提示词、六类判定条件、违禁词、可发送话术 | 只读 |
+| `prompts/` | **B** | 四份提示词（抽取 / 查证 / 确认点生成 / 购前关注点）、六类判定条件、违禁词、可发送话术 | 只读 |
 | `tools/` | **D** | 脱离 App 可跑的校验脚本（标准库即可） | 只读 |
 | `docs/plan/` | 全员可读 | 三份方案文档（分工 v0.6）+ 阅读索引 + 待决问题 | 只读 |
 | `team/<代号>/` | 各自 | 个人工作区说明、首日任务、验收标准 | 只读 |
@@ -72,7 +73,9 @@
 | ③ | point JSON | B → D（模型输出） | `points[{dim, state, value_raw, quote, box}]` | schema 由 D 定，内容由 B 填 |
 | ④ | ConfirmPoint | D → A | 结论 ＋ 锚点 ＋ 风险等级 ＋ 状态 ＋ 所属商品组，配 A 侧接口④全量 | D |
 
-A 只能通过 `EngineApi` 的接口④全量（清单见 [contracts/README.md](contracts/README.md) §3）拿数据、送料、改状态，返回值统一是 `EngineResult`。A 不读数据库、不触发分析、不自己编状态。v1.1 起多三个商品组接口：`listGroups`（组名、材料数、待确认数；未归类以 `UNGROUPED` 行返回）、`setMaterialGroup`（批量改归属，`groupKey` 空 = 移入未归类）、`getGroupTable`（六维对照表，`cells` 与组同序；每格带 `status`，空值分「没写」与「未分析」两种）。**v1.2 起每份材料带 `provenance`**（`USER_NOTE` 用户自己写的 / `OBSERVED` 看到或采集到的 / `SHARED` 分享转发的对方原文；`CaptureBundle` 必填，`View` 随材料带过来），模型据此判断「谁作出的承诺」。
+A 只能通过 `EngineApi` 的接口④全量（清单见 [contracts/README.md](contracts/README.md) §3）拿数据、送料、改状态，返回值统一是 `EngineResult`。A 不读数据库、不触发分析、不自己编状态。
+
+提示层是另一条：`listPrecautions(sessionId, groupKey?)` 出购前关注点与用途门槛，`setUseCase(sessionId, raw, tags?)` 记用途。条目带来源三档（有据 / 未核验 / 模型常识）与覆盖状态（材料已写 / 没提 / 核不上），不进四个接口、不进证据包，详见 [contracts/README.md](contracts/README.md) §12。v1.1 起多三个商品组接口：`listGroups`（组名、材料数、待确认数；未归类以 `UNGROUPED` 行返回）、`setMaterialGroup`（批量改归属，`groupKey` 空 = 移入未归类）、`getGroupTable`（六维对照表，`cells` 与组同序；每格带 `status`，空值分「没写」与「未分析」两种）。**v1.2 起每份材料带 `provenance`**（`USER_NOTE` 用户自己写的 / `OBSERVED` 看到或采集到的 / `SHARED` 分享转发的对方原文；`CaptureBundle` 必填，`View` 随材料带过来），模型据此判断「谁作出的承诺」。
 
 ## 5. 五分钟开工
 

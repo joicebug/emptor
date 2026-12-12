@@ -16,6 +16,8 @@
 
 `finding` 是 D 内部结构（不跨区），放在这里只是为了让校验脚本能一起验。
 
+另有一条 **D → A 的提示层数据 `Precaution`**（购前关注点 + 用途门槛 + 覆盖状态），**不属于上述四个判定接口**：不进 `findings`、不产生 `ABSENCE`、不计入未确认条数，A 单独一栏展示。格式见 §12。
+
 - 接口④（D → A）的全量清单见 §3；《分工》v0.6 起（v0.5 已定，v0.6 沿用）不再写死函数个数，新增或删除函数以本节表格为准。
 - 测试期口径（2026-12-08 起）：出站不遮盖（`ProductionEngine` 构造处 `masker` 置空），字段与 schema 不变；补遮盖时也只改这一处，不动四个接口的格式。见《分工》§8。
 - 接口②自 2026-12-08 起按会话送全量：一次调用是 View 数组（本会话全部材料，按 `seq`），每份仍符合 `view.schema.json`；模型返回的每条线索必须带 `material_id`，D 按它回锚。单份 schema 不升版；读屏材料截图必送、图片材料附原图，图片作为请求附件随行，发请求前压到长边 1024 以内，不改变 JSON 结构；多材料 points 的拆分落盘待契约升版。见《分工》§2。
@@ -30,6 +32,7 @@
 | `schemas/confirm_point.schema.json` | ④ | `anchors` 1–3 条，`quote` 必须逐字可核；`status` 必填 |
 | `schemas/session_summary.schema.json` | ④ | `getSessionSummary` 的返回；`has_more` 表示首屏是否被折叠 |
 | `schemas/finding.schema.json` | D 内部 | 比对结论，`refs` 支持材料与网页两种出处 |
+| `schemas/precaution.schema.json` | 提示层（D → A） | 关注点 + 用途门槛 + 覆盖；**不计入 `has_more`、不进 `findings`**，见 §12；fixture 样例 `fixtures/used-camera/precaution.json` |
 
 ## 3. A 侧接口（`engine/.../api/EngineApi.kt`）
 
@@ -55,6 +58,8 @@
 | `listJobs(sessionId)` | 会话 ID | List<JobStatus> | 从 D 恢复任务和近期记录 |
 | `analyzeCapturedMaterials(sessionId)` / `retryAnalysis(sessionId)` | 会话 ID | jobId | 已入库采集包分析 / 用户主动重新核对 |
 | `getPointDetail(sessionId, pointId)` / `recordAction(sessionId, pointId, action)` | 会话 ID + 确认点 ID | ConfirmPoint | A 必须使用会话限定版本；旧单 ID 版本仅兼容唯一匹配 |
+| `listPrecautions(sessionId, groupKey?)` | 会话 ID ＋ 可选组键 | `List<Precaution>`：关注点/门槛、覆盖状态、来源等级；**不计入未确认条数、不影响首屏排序** | 会话页「这类商品该看什么」、商品页「本品还缺的参数」 |
+| `setUseCase(sessionId, raw, tags?)` | 会话 ID ＋ 用途原文 ＋ 可选标签 | `Unit`；已分析过的组触发一次门槛重算，失败不阻塞 | 会话页用途输入（自由文本 + 快捷标签） |
 
 - 全部返回 `EngineResult<T>`：`Ok(data)` 或 `Err(code, message)`；A 不接异常、不做 try/catch 兜底。
 - `SubmitItem{kind, uri?, text?, trigger, provenance?, groupKey?}`：粘贴走 `text`，选图/分享走 `uri`，两者必居其一；**落盘、sha256、去重全在 D**（D 自己实现，不调 C 的类），A 不写文件。`provenance` 缺省 `USER_NOTE`（用户手输的说明），分享/粘贴对方原文时由 A 显式传 `OBSERVED` / `SHARED`。`groupKey` 非空表示这份材料直接落该商品组（见 §11），空/缺省表示照旧交给分组器。
@@ -95,6 +100,11 @@
 | job `state` | `QUEUED` / `RUNNING` / `DONE` / `FAILED` |
 | 界面状态 | `LOADING` / `EMPTY` / `ERROR` / `READY` |
 | `evidence_ring` | `R1` 谁 / `R2` 买什么 / `R3` 答应什么 / `R4` 付多少 / `R5` 怎么交付 / `R6` 哪里不对 / `R7` 怎么交涉 / `R8` 依据是什么 |
+| `Precaution.kind` | `KEY_POINT` / `PITFALL` / `MISSING_INPUT` / `TRADE_RISK` / `REQUIREMENT`（前四类是关注点，第五类是用途门槛） |
+| `Precaution.source.kind` | `SEARCHED` / `UNVERIFIED` / `COMMON` |
+| `Precaution.source.tier` | `OFFICIAL` / `THIRD_PARTY`（仅 `SEARCHED` 有意义；第三方不得写「官方推荐」） |
+| `Precaution.coverage.status` | `COVERED` / `PARTIAL` / `ABSENT` / `UNVERIFIABLE` |
+| `Precaution.requirement.verdict` | `MEETS` / `BELOW` / `UNKNOWN` |
 
 ## 6. 错误码
 
@@ -258,3 +268,36 @@
 - **D 侧配套**：`VerifyPayload` 只把 `state=VALUE` 的点发给查证模型（`provenance=USER_NOTE` 的转述因此不会冒充对方承诺）；`session_groups.known` 也只由 `state=VALUE` 的格子生成（`CrossGroupTable.build(..., valueOnly=true)`）；`UNVERIFIABLE` / `MISSING` / `NONE` 不进查证输入。
 - **提示词配套**：`prompts/extract.md` v1.11（USER_NOTE 照抽但降级，不整份返回空点）、`prompts/verify.md` v1.9（空 points 不表示「没写」）。
 - **谁受影响**：A 要传 `provenance` 与 `groupKey`；B 只改提示词、无结构变化；C 不涉及。
+
+## 12. Precaution 提示层（2026-12-12，不改四个接口、不动 `schema_version=1.2`）
+
+`schemas/precaution.schema.json` 是 D → A 的提示层，回答「这类商品该看什么、本品有没有写、够不够用」，而不是「材料里哪里对不上」。它**不是第五个判定接口**：
+
+- 不进 `findings`、不产生 `CONTRADICTION`/`ABSENCE`，**不指控材料**（《项目约定》§3.7 补充）；
+- 不计入 `has_more`、不影响首屏排序与「还有 N 件没确认」；
+- A 单独一栏展示，与「待确认」视觉分开。
+
+**生成时机**：分析完成后每组一次（S9.6，见《技术框架》）；会话级用途变更时重算。搜索/抓取失败不阻塞主流程。
+
+**来源分三级**（对齐《项目约定》§8.1）：
+
+| `source.kind` | 条件 | 展示 |
+|---|---|---|
+| `SEARCHED` | D 用 `/v1/tools/fetch` 抓到正文，且模型给的 `quote` 在正文里严格子串命中 | 「有据」+ 链接 + 抓取时间 |
+| `UNVERIFIED` | 有 URL，但正文没抓到 / quote 没命中 | 「未核验」+ 链接 |
+| `COMMON` | 无 URL，模型常识 | 「模型常识」 |
+
+`SEARCHED` 再分 `tier`：`OFFICIAL` 可写「官方要求/官方推荐」；`THIRD_PARTY` 只能写「有第三方资料称」，**不得冒充官方**。
+
+**覆盖判定**：模型给 `coverage.quote`（它认为材料里提到这件事的原文），D 校验是该材料 `View.items[].text` 的严格子串；核不上 → `UNVERIFIABLE`，A 按「没提」显示并计数，不冤枉材料。
+
+**用途门槛**（`kind=REQUIREMENT`）：
+
+- 输入是会话级 `use_case`（自由文本 + ≤3 个标签），空则不判；
+- `required_*` 来自 `source`（官方优先，第三方也收，措辞随 `tier` 变）；
+- `actual_*` **只取材料**（`coverage.status=COVERED/PARTIAL` 且带 quote）；材料没写 → `actual=null`、`verdict=UNKNOWN`；
+- 结论只说「低于参考要求，可能不足以满足该用途」，**不说「别买」「建议买 X」**。
+
+**落盘**：`reports/precautions/<session>/<group_key>.json`；不进判定链。`check_contracts.py` 当前只校验 `fixtures/used-camera/precaution.json` 的形状，交叉校验（quote 子串、覆盖计数）待补，见《待决问题》。
+
+**谁受影响**：D 生成与接口；B 的 `insight.md` 提示词；A 两处界面；C 不涉及。

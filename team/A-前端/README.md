@@ -177,3 +177,19 @@ D 侧已改完引擎，A 侧的四处渲染也已补（`ProductDirectoryScreens.
 **待提交存储**：`PendingMaterials` 升 v2，保存 `provenance` 与 `groupKey`，读 v1 时按 `USER_NOTE` 兜底——应用重启 / flush 不再丢来源。
 
 **验收**：`:app:testDebugUnitTest` 通过；商品详情补一条文字后，材料出现在该组、`provenance=USER_NOTE`，同会话 `points` 非空。真机补料入口未走查。
+
+## 2026-12-13 · Precaution 提示层（购前关注点与用途门槛）
+
+契约 §12 已落（`contracts/schemas/precaution.schema.json`），与确认点分开：不进待确认、不计入未确认数、不影响首屏排序。fixture 在 `contracts/fixtures/used-camera/precaution.json`。
+
+**你交什么（两处界面）**：
+
+- 会话页「这类商品该看什么」卡：`listPrecautions(sessionId)` 按组出提示；会话级条目（组名空、物品级）置顶，商品级按组展示；空态不硬凑。
+- 商品页在「逐项核对」下单独一个小节「本品还缺的参数」：`listPrecautions(sessionId, groupKey)`，2–6 条，每条 `why` 一行 ＋ `how` 一行 ＋ 可选 `ask`（一键复制）＋ 来源标签（有据 / 未核验 / 模型常识）。
+- 用途输入（自由文本＋标签）调 `setUseCase`，返回 `EngineResult<Precaution>`。
+- `REQUIREMENT` 显示对比：`metric` ＋ `actual_value` vs `required_value` ＋ `verdict`；`UNKNOWN` 显示「材料没写，去问卖家」，不显示差距。
+- 覆盖状态：`COVERED` 标「材料已写」，`ABSENT` 标「没提」，`UNVERIFIABLE` 按「没提」显示。
+
+**不做**：不把这些条目标成「待确认」、不合并进确认点列表、不加「建议买 / 别买」、不自己算 `verdict`（D 给）。分层排版待平板走查后定（见 `docs/plan/待决问题.md` P89）。
+
+**待接**：`EngineApi.listPrecautions` / `setUseCase` 目前只有接口说明；D 实现前先用 fixture 画。

@@ -1,0 +1,86 @@
+{
+  "schema_version": "1.0",
+  "session_id": "ses_20261111_a1",
+  "group_key": "grp_0001",
+  "product": {
+    "title": "索尼 A7M3 机身",
+    "category_guess": "微单相机"
+  },
+  "use_case": {
+    "raw": "旅行拍视频和照片",
+    "tags": ["旅行", "视频"]
+  },
+  "items": [
+    {
+      "item_id": "pr_0001",
+      "kind": "KEY_POINT",
+      "what": "快门数",
+      "why": "快门数决定机身寿命，二手微单最常被虚标",
+      "how": "看机身菜单里的快门计数，或让卖家拍一段菜单视频",
+      "ask": "快门数多少？能拍一下菜单里的计数吗？",
+      "source": { "kind": "COMMON" },
+      "coverage": {
+        "status": "COVERED",
+        "material_id": "mt_0001",
+        "quote": "快门数大概 1.2 万",
+        "box": [50.0, 80.0, 96.0, 83.5]
+      }
+    },
+    {
+      "item_id": "pr_0002",
+      "kind": "PITFALL",
+      "what": "发票与保修",
+      "why": "个人闲置无发票，官方保修可能按出厂日期算，剩多久不明确",
+      "how": "查序列号在官网的保修状态",
+      "ask": "有购买凭证吗？保修到什么时候？",
+      "source": { "kind": "COMMON" },
+      "coverage": {
+        "status": "COVERED",
+        "material_id": "mt_0002",
+        "quote": "个人闲置 无发票",
+        "box": [6.0, 56.0, 50.0, 60.0]
+      }
+    },
+    {
+      "item_id": "pr_0003",
+      "kind": "MISSING_INPUT",
+      "what": "成色细节",
+      "why": "「99新」是卖家自述，边角磨损和卡口氧化照片上看不出来",
+      "how": "让对方斜着光拍机身四角和卡口",
+      "ask": "能拍一下四个角和卡口吗？斜着光拍",
+      "source": { "kind": "COMMON" },
+      "coverage": {
+        "status": "PARTIAL",
+        "material_id": "mt_0002",
+        "quote": "成色：99新",
+        "box": [6.0, 40.0, 60.0, 44.0]
+      }
+    },
+    {
+      "item_id": "pr_0004",
+      "kind": "REQUIREMENT",
+      "what": "视频规格",
+      "why": "旅行拍视频常见参考是 4K60；本品材料没写视频规格，无法确认是否够用",
+      "how": "问卖家要菜单里的视频规格截图，或查官方规格页",
+      "ask": "这台能拍 4K60 吗？",
+      "source": {
+        "kind": "SEARCHED",
+        "tier": "OFFICIAL",
+        "url": "https://www.sony.com/electronics/support/specifications",
+        "title": "索尼官方规格页（示例）",
+        "quote": "4K 30p",
+        "fetched_at": 1765500000000
+      },
+      "coverage": { "status": "ABSENT" },
+      "requirement": {
+        "metric": "视频帧率",
+        "required_value": "4K60",
+        "required_num": 60,
+        "actual_value": null,
+        "actual_num": null,
+        "unit": "fps",
+        "verdict": "UNKNOWN"
+      }
+    }
+  ]
+}
