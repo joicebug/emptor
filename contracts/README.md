@@ -282,7 +282,7 @@
 | 层 | 字段 | 内容 |
 |---|---|---|
 | 会话级 | `session_dimensions[]` | 本次交易这类商品该看的 3–5 个参数：`dim_id`（D 发号 `sd_0001`）、`name`、`why`（为什么看）、`ask?`（怎么问）、`source`（三档） |
-| 商品级 | `groups[].checks[]` | 每个参数一条，`dim_id` 与 `session_dimensions` **一一对应**（D 校验器检查，schema 只约束 3–5 条）：`status`（`PRESENT` 材料已写 / `ABSENT` 没写 / `UNVERIFIABLE` 核不上）、`material_id`+`quote`+`box`（`PRESENT` 必填）、`actual_value`、`issue?`（有什么问题）、`requirement?`（用途门槛） |
+| 商品级 | `groups[].checks[]` | 每个参数一条，`dim_id` 与 `session_dimensions` **一一对应**（D 校验器检查，schema 只约束 3–5 条）：`status`（`PRESENT` 材料已写 / `ABSENT` 没写 / `UNVERIFIABLE` 核不上）、`material_id`+`quote`（`PRESENT` 必填）、`box`（可空，D 按 quote 回查 points 补）、`actual_value`、`issue?`（有什么问题）、`requirement?`（用途门槛） |
 | 商品级 | `groups[].extra_checks[]` | 0–2 条本品特有参数（会话级清单里没有的，如接口型号、发票），带 `name`/`why`/`source` |
 
 `groups[]` 与 `listGroups` 的组一一对应；「未归类」组只显示会话级清单、不展开商品级。
@@ -304,7 +304,7 @@
 **逐项展开的规则**：
 
 - `checks` 必须覆盖 `session_dimensions` 的每个 `dim_id`，不能漏；材料完全没提也要给一条 `status=ABSENT`。
-- `PRESENT` 必须带 `material_id` + `quote`（D 核该材料 `View.items[].text` 的严格子串）＋ `box`；核不上降 `UNVERIFIABLE`，A 按「没写」显示，不冤枉材料。
+- `PRESENT` 必须带 `material_id` + `quote`：`quote` **只能从 `covered[].quote` 原样抄**（covered 由 D 从 points 带出，points 的 quote 已对 View 做过严格子串校验），D 再次核该材料 `View.items[].text` 的严格子串；`box` 可空，D 按 quote 回查 points 补坐标；核不上降 `UNVERIFIABLE`，A 按「没写」显示，不冤枉材料。
 - `issue` 只写客观问题（「无发票，保修凭证可能不完整」），不写「别买」「这卖家不靠谱」。
 - `extra_checks` 只在会话级参数没覆盖、但本品确有必看项时出现（如二手相机的接口型号）；条目也要带 `source`。
 
