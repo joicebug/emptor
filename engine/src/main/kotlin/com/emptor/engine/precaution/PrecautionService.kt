@@ -52,7 +52,18 @@ class PrecautionService(
     private val fetcher: PageFetcher? = null,
     private val banned: List<String> = emptyList(),
     private val clock: () -> Long = System::currentTimeMillis,
+    /**
+     * 结构判官（B 交付，见 `PrecautionValidator`）。只判结构/出处，不改内容、不调模型。
+     * 失败**不抛错**：提示层是加分项，结构问题只记 [lastStructureIssues]，交给调用方降级。
+     */
+    private val structureValidator: PrecautionValidator = PrecautionValidator(),
+    /** 结构问题的落点（Pipeline 拿去放进 `skipped` → JobStatus.notices）。默认不做事。 */
+    private val onStructureIssues: (List<String>) -> Unit = {},
 ) {
+
+    /** 最近一次生成的结构校验结果（errors + notices）；没跑过就是空。 */
+    var lastStructureIssues: List<String> = emptyList()
+        private set
 
     private val validator = CitationValidator()
     private val store = PrecautionStore(rootDir)
@@ -96,6 +107,17 @@ class PrecautionService(
                 lastProblem = "第 $attempt 次：没有可用的会话级关注维度"
                 continue
             }
+            // 结构判官：只记问题，不抛错、不重调模型（提示层是加分项，不能拖垮主链路）。
+            // 放在 store.save 之前：结构有错的那一份仍然落盘（用户能看到内容），
+            // 但问题必须被调用方看见——它决定了这份内容能不能当真。
+            val structure = structureValidator.validate(
+                precaution,
+                knownGroupKeys = groupRecords.map { it.groupKey }.toSet(),
+                quotesOf = { materialId -> points[materialId]?.points?.mapNotNull { it.quote }.orEmpty() },
+                kindOf = { materialId -> all.firstOrNull { it.materialId == materialId }?.sourceKind },
+            )
+            lastStructureIssues = structure.errors + structure.notices
+            if (lastStructureIssues.isNotEmpty()) onStructureIssues(lastStructureIssues)
             store.save(precaution)
             return precaution
         }
