@@ -43,11 +43,22 @@ class HttpModelClient(
     override suspend fun verify(pointsJson: String, sourcesJson: String, prompt: String): String =
         complete(system = prompt, user = "【points】\n$pointsJson\n\n【检索正文】\n$sourcesJson")
 
+    /**
+     * 带服务端联网工具（DeepSeek 官方 `tools`）的提示层调用。
+     *
+     * 与普通 [complete] 的区别只有两处：请求体带 `tools`，且**不写 `response_format`**——
+     * 官方文档写明声明联网工具后 `response_format` 只能为 text，带 json_object 会 400。
+     * 模型仍然被提示词要求输出 JSON，[ModelOutput.extractJsonObject] 负责从自然语言里抠出来。
+     */
+    override suspend fun insightWithTools(inputJson: String, prompt: String, toolsJson: String): String =
+        complete(system = prompt, user = inputJson, tools = toolsJson)
+
     private suspend fun complete(
         system: String,
         user: String,
         image: ByteArray? = null,
         images: List<ByteArray> = emptyList(),
+        tools: String? = null,
     ): String = withContext(Dispatchers.IO) {
         // 截断不是「模型不会写」：推理型模型的思考也吃 max_tokens，预算一满就切半句。
         // 先按配置跑，真被截断就翻倍重来一次，最多到 MAX_TOKENS_CAP。
@@ -55,7 +66,7 @@ class HttpModelClient(
         var content: String? = null
         while (content == null) {
             content = try {
-                callOnce(system, user, budget, image, images)
+                callOnce(system, user, budget, image, images, tools)
             } catch (truncated: Truncated) {
                 if (budget >= MAX_TOKENS_CAP) {
                     throw EngineFailure(
@@ -76,6 +87,7 @@ class HttpModelClient(
         maxTokens: Int,
         image: ByteArray?,
         images: List<ByteArray> = emptyList(),
+        tools: String? = null,
     ): String {
         val payload = JSONObject().apply {
             put("model", config.model)
@@ -97,11 +109,17 @@ class HttpModelClient(
             )
             put("temperature", 0)
             put("max_tokens", maxTokens)
-            if (config.jsonMode) {
-                put("response_format", JSONObject().put("type", "json_object"))
+            if (tools.isNullOrBlank()) {
+                if (config.jsonMode) {
+                    put("response_format", JSONObject().put("type", "json_object"))
+                }
+            } else {
+                // 官方文档：声明联网工具后 response_format 只能为 text，否则 400。
+                put("tools", JSONArray(tools))
             }
-            if (config.disableThinking) {
+            if (config.disableThinking && tools.isNullOrBlank()) {
                 // 思考 token 算进 max_tokens：开着它 8192 都不够，关掉后同一次抽取 2 s 内返回、三百来个 token。
+                // 带 tools 时不传厂商私有的思考开关，交给官方默认（关闭思考 = 普通联网搜索）。
                 put("enable_thinking", false)
             }
         }

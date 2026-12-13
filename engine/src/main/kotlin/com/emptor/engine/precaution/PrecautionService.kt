@@ -91,7 +91,9 @@ class PrecautionService(
 
         var lastProblem = ""
         for (attempt in 1..2) {
-            val raw = model.insight(payload, prompt)
+            // 官方网关声明服务端联网工具；非官方网关（千问兼容口等）没有这个扩展，
+            // 客户端默认实现会退回普通调用，模型只凭常识给 note——来源会被降成 COMMON。
+            val raw = model.insightWithTools(payload, prompt, WEB_TOOLS)
             val json = ModelOutput.extractJsonObject(raw)
             if (json == null) {
                 lastProblem = "第 $attempt 次：输出里找不到 JSON 对象"
@@ -693,6 +695,15 @@ class PrecautionService(
         const val MAX_DIMENSIONS = 5
         const val MAX_EXTRA_CHECKS = 2
         const val MAX_SEARCHED_FETCHES = 8
+
+        /**
+         * DeepSeek 官方 Chat Completions 的服务端联网工具声明。
+         *
+         * 官方文档（guides/web_tools）：声明后由模型决定是否搜索，搜索与抓取都在服务端完成；
+         * `tool_choice` 不能强制指定，`response_format` 只能为 text。非官方网关没有这个扩展，
+         * [ModelClient.insightWithTools] 的默认实现会忽略它。
+         */
+        const val WEB_TOOLS = """[{"type":"deepseek_web_search"}]"""
 
         /** `insight.md` §2：`name` ≤ 10 字、`ask` ≤ 40 字；超长截断而不是拒绝，提示层不该为一句长文案整份失败。 */
         const val NAME_MAX = 10

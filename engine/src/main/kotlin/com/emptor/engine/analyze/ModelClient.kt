@@ -52,6 +52,16 @@ interface ModelClient {
         extractPoints(inputJson, prompt)
 
     /**
+     * 带服务端联网工具的一次提示层调用（DeepSeek 官方 Chat Completions 的 `tools` 扩展）。
+     *
+     * `toolsJson` 是请求体里 `tools` 数组的原样 JSON，例如 `[{"type":"deepseek_web_search"}]`；
+     * 搜索抓取都在服务端完成，客户端不执行工具。默认实现忽略工具、退回 [insight]——
+     * 非官方网关没有这个能力，宁可返回常识结果，也不假装搜过。
+     */
+    suspend fun insightWithTools(inputJson: String, prompt: String, toolsJson: String): String =
+        insight(inputJson, prompt)
+
+    /**
      * ⑤ 的减法：已校验的 findings + 画像信号 → 确认点候选。
      *
      * 传的东西变了、传法没变，所以默认直接复用 [extractPoints]，免得每个客户端写两遍。
