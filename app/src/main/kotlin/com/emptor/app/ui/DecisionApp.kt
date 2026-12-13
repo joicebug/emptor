@@ -50,12 +50,13 @@ private data class GroupEditTarget(val materialId: String, val groupKey: String?
 
 /** Two global tabs; intake and review are scoped to a real session. */
 @Composable
-fun DecisionApp(
+internal fun DecisionApp(
     navigator: AppNavigator,
     activeSession: ActiveSession,
     decisions: DecisionViewModel,
     materials: MaterialsViewModel,
     sessions: SessionViewModel,
+    precautionModel: PrecautionViewModel,
 ) {
     BackHandler(enabled = navigator.canGoBack) { navigator.back() }
     EmptorTheme {
@@ -79,6 +80,15 @@ fun DecisionApp(
         val tableData by sessions.groupTable.collectAsState()
         val groupSaving by sessions.groupSaving.collectAsState()
         val groupError by sessions.groupError.collectAsState()
+        val precautionController = precautionModel.controller
+        val precautionState by precautionController.state.collectAsState()
+        val refreshPrecaution: () -> Unit = {
+            when (page) {
+                is AppPage.SessionDetail -> precautionController.refresh(page.id)
+                is AppPage.ProductDetail -> precautionController.refresh(page.sessionId, page.groupKey.takeUnless { it == "UNGROUPED" })
+                else -> Unit
+            }
+        }
         val rows = groupRows(groupData)
         val processing = materialUi.job?.value?.state in listOf(JobState.QUEUED,JobState.RUNNING) ||
             materialUi.analysis.value?.phase?.name == "PROCESSING" || decisionUi.analysis.value?.phase?.name == "PROCESSING"
@@ -130,6 +140,7 @@ fun DecisionApp(
                     sessions.refreshForPull()
                     sessions.refreshGroupData(destination is AppPage.Comparison || destination is AppPage.ProductDetail)
                     materials.refreshForPull(); decisions.refreshForPull()
+                    refreshPrecaution()
                     outcome(sessions.groups.value.status, materials.ui.value.materials.status, decisions.ui.value.analysis.status, if(destination is AppPage.Comparison || destination is AppPage.ProductDetail) sessions.groupTable.value.status else UiStatus.READY)
                 }
                 AppPage.Archive -> outcome(sessions.refreshArchiveForPull())
@@ -159,6 +170,7 @@ fun DecisionApp(
                 else -> Unit
             }
         }
+        LaunchedEffect(page, sessionUi.sessionId, materialUi.analysis.value?.phase, groupSaving) { refreshPrecaution() }
         LaunchedEffect(tab, page) { pullLogoState.reset() }
         val finishedJob = materialUi.job?.value
         LaunchedEffect(finishedJob?.jobId, finishedJob?.state) {
@@ -166,6 +178,7 @@ fun DecisionApp(
                 decisions.refreshSummary()
                 sessions.refreshHistory()
                 sessions.refreshGroups()
+                refreshPrecaution()
                 if(page is AppPage.Comparison || page is AppPage.ProductDetail) sessions.refreshGroupTable()
             }
         }
@@ -246,6 +259,8 @@ fun DecisionApp(
                                     sessionId=page.id,
                                     leads=if(decisionUi.leadSessionId == page.id) decisionUi.leads else DataState(UiStatus.EMPTY),
                                     onLeadAnchor={ anchor -> decisions.loadAnchor(anchor, verified = false); navigator.openEvidence() },
+                                    precaution=precautionState.scoped(page.id), onRetryPrecaution=refreshPrecaution,
+                                    onSaveUseCase={ input -> precautionController.save(page.id, input) },
                                 )
                             }
                             is AppPage.ProductDetail -> {
@@ -295,6 +310,8 @@ fun DecisionApp(
                                         onRename={name -> sessions.renameGroup(page.sessionId,page.groupKey,name){ reloadProducts() }},
                                         onSupplementText={ text -> materials.submitGroupText(page.sessionId,page.groupKey,text) },
                                         onSupplementImages={ uris -> materials.submitGroupImages(page.sessionId,page.groupKey,uris) },
+                                        precaution=precautionState.scoped(page.sessionId, page.groupKey.takeUnless { it == "UNGROUPED" }),
+                                        onRetryPrecaution=refreshPrecaution,
                                     )
                                 }
                             }

@@ -102,6 +102,9 @@ internal fun ProductDirectory(
     leads: DataState<List<com.emptor.engine.api.UnverifiedLead>> = DataState(UiStatus.EMPTY),
     onLeadAnchor: (Anchor) -> Unit = {},
     roundLines: List<String> = emptyList(),
+    precaution: PrecautionState = PrecautionState(),
+    onRetryPrecaution: () -> Unit = {},
+    onSaveUseCase: (PurchaseUseCase) -> Unit = {},
 ) {
     var confirmEnd by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (confirmEnd) androidx.compose.material3.AlertDialog(onDismissRequest={confirmEnd=false}, title={Text("结束本次交易？")}, text={Text("结束后保留材料与记录，不再接收新材料。")}, confirmButton={TextButton(onClick={confirmEnd=false; onEnd()}){Text("结束交易")}}, dismissButton={TextButton(onClick={confirmEnd=false}){Text("取消")}})
@@ -142,6 +145,10 @@ internal fun ProductDirectory(
         items(rows, key = { it.key }) { row ->
             if (row.ungrouped) CalmRow("未归类", "${row.materialCount} 份材料 · ${row.pendingCount} 件待确认 · 不参与同组核对", { onGroup(row.key) }, leading = "▧")
             else CalmRow(row.title, "${row.materialCount} 份材料 · ${row.pendingCount} 件待确认", { onGroup(row.key) }, leading = "▤")
+        }
+        item(key = "session-precaution") {
+            SessionPrecautionSection(sessionId, precaution, historical, processing || changing,
+                onRetryPrecaution, onSaveUseCase)
         }
         item { UnverifiedLeadsSection(sessionId, leads, onLeadAnchor, onRetry) }
         notice?.let { item { CalmMeta(it) } }
@@ -184,6 +191,8 @@ internal fun ProductDetail(
     readImage: suspend (String,String) -> DataState<AnchorImage> = { _,_ -> DataState(UiStatus.EMPTY) },
     onSupplementText: (String) -> Unit = {},
     onSupplementImages: (List<String>) -> Unit = {},
+    precaution: PrecautionState = PrecautionState(),
+    onRetryPrecaution: () -> Unit = {},
 ) {
     var supplementing by remember { mutableStateOf(false) }
     var supplementNote by remember { mutableStateOf("") }
@@ -321,6 +330,10 @@ internal fun ProductDetail(
                     if (point.scope == "UNGROUPED") "未归类 · 跨商品需复核 · $base" else base,
                     { onPoint(point.pointId) })
             }
+        item(key = "product-precaution") {
+            ProductPrecautionSection(precaution, group.key, materials.filter { it.state != "DELETED" }.map { it.materialId }.toSet(),
+                onRetryPrecaution, onAnchor)
+        }
         item { CalmSection("材料", group.materialCount.toString()) }
         if (materialsStatus == UiStatus.ERROR) item { CalmNote("材料读取失败","请重新读取"); TextButton(onClick=onRetry){Text("重试")} }
         else if (materialsStatus == UiStatus.LOADING) item { CalmMeta("正在读取材料…") }
