@@ -65,10 +65,8 @@ class CaptureService : AccessibilityService() {
     private var idleTarget: String? = null
     private var startedAt = 0L
     private var lastInteraction = 0L
-    private var lastSample = 0L
-    private var samplePending = false
+    private val samples = SampleSchedule()
     private var sampleInProgress = false
-    private var resample = false
     private var pendingScreenshotRetry: Long? = null
     private var receiverRegistered = false
 
@@ -91,7 +89,7 @@ class CaptureService : AccessibilityService() {
         // process-wide handle so the UI still finds it after onCreate.
         live = this
         host?.captureService = this
-        android.util.Log.w("EmptorCap", "service connected host=${host != null}")
+        logReadState("connected")
         if (!receiverRegistered) {
             ContextCompat.registerReceiver(
                 this, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED,
@@ -162,6 +160,7 @@ class CaptureService : AccessibilityService() {
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .addAction(Notification.Action.Builder(null, stopLabel, stop).build())
             .build())
+        resetSamples()
         this.target = target
         automatic = auto
         automaticSessionId = if (auto) host?.captureSessionId else null
@@ -170,6 +169,7 @@ class CaptureService : AccessibilityService() {
         refreshOptions()
         restartTimeout()
         host?.onReadStarted(DesiredRead(host?.captureSessionId, target, auto))
+        logReadState("started")
     }
 
     /**
@@ -185,15 +185,11 @@ class CaptureService : AccessibilityService() {
         automaticSessionId = null
         idleTarget = null
         shadeOpen = false
-        samplePending = false
-        sampleInProgress = false
-        resample = false
-        pendingScreenshotRetry = null
-        lastSample = 0L
-        handler.removeCallbacks(sample)
+        resetSamples()
         handler.removeCallbacks(timeout)
         if (wasReading) host?.onCaptureStopped(reason, recover)
         if (!recover) host?.onReadCleared()
+        if (wasReading) logReadState(if (recover) "awaiting_reconnect" else "stopped")
         notifications.cancel(NOTIFICATION_ID)
         refreshOptions()
     }
@@ -301,12 +297,18 @@ class CaptureService : AccessibilityService() {
     }
 
     private fun onTargetPageEvent(event: AccessibilityEvent) {
-        if (eventWindow != event.windowId || event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+        val changed = eventWindow != event.windowId || event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        if (changed) {
             pageRevision++
         }
         eventWindow = event.windowId
         contentRevision++
-        scheduleSample()
+        scheduleSample(when {
+            changed -> SampleTrigger.PAGE
+            event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED -> SampleTrigger.SCROLL
+            event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED -> SampleTrigger.CLICK
+            else -> SampleTrigger.CONTENT
+        })
     }
 
     private fun restartTimeout() {
@@ -314,20 +316,32 @@ class CaptureService : AccessibilityService() {
         handler.postDelayed(timeout, 10 * 60_000L)
     }
 
-    private fun scheduleSample(delay: Long = 350L) {
+    private fun resetSamples() {
+        handler.removeCallbacks(sample)
+        samples.reset()
+        sampleInProgress = false
+        pendingScreenshotRetry = null
+    }
+
+    private fun scheduleSample(trigger: SampleTrigger) {
         if (readToken == null || shadeOpen) return
-        if (samplePending) {
-            if (sampleInProgress) resample = true
-            return
-        }
-        samplePending = true
-        val interval = if (automatic) 2_500L else 1_500L
-        val untilNext = lastSample + interval - SystemClock.uptimeMillis()
-        handler.postDelayed(sample, maxOf(delay, untilNext))
+        val previous = samples.due
+        samples.request(SystemClock.uptimeMillis(), automatic, trigger)
+        if (!sampleInProgress && previous != samples.due) postSample()
+    }
+
+    private fun postSample() {
+        val due = samples.due ?: return
+        handler.removeCallbacks(sample)
+        handler.postAtTime(sample, due)
     }
 
     @Suppress("DEPRECATION")
     private fun sampleWindow() {
+        if (shadeOpen) {
+            resetSamples()
+            return
+        }
         if (!canNotify()) {
             stop("采集通知已关闭，读屏已停止")
             return
@@ -337,8 +351,6 @@ class CaptureService : AccessibilityService() {
         val window = eventWindow
         val revision = pageRevision
         val content = contentRevision
-        val isRetry = pendingScreenshotRetry == revision
-        pendingScreenshotRetry = null
         val auto = automatic
         val session = if (auto) automaticSessionId else null
         val wechatNames = if (auto && pkg == WECHAT) host?.autoCapture?.wechatMiniPrograms.orEmpty() else emptySet()
@@ -349,6 +361,14 @@ class CaptureService : AccessibilityService() {
         val samePage: () -> Boolean = { stillActive() && revision == pageRevision }
         val screen = screenBounds()
         val area = runCatching { pageScreenshot.viewport(window, screen) }.getOrNull()
+        val now = SystemClock.uptimeMillis()
+        if (Build.VERSION.SDK_INT >= 30 && area == null && samples.waitForWindow(now)) {
+            postSample()
+            return
+        }
+        samples.start(now)
+        val isRetry = pendingScreenshotRetry == revision
+        pendingScreenshotRetry = null
         val bounds = area?.bounds ?: screen
         val task = Runnable {
             var relevant = false
@@ -403,15 +423,18 @@ class CaptureService : AccessibilityService() {
                     }.getOrDefault(false)
                     fun publish(screenshot: ReadScreenshot) {
                         if (token != readToken) return
-                        val needsSample = revision != pageRevision || resample
-                        val retryScreenshot = captured != null && screenshot.status.retryable &&
+                        val retryScreenshot = captured != null && area != null && screenshot.status.retryable &&
                             !isRetry && isForegroundPage()
-                        samplePending = false
+                        android.util.Log.d(
+                            "EmptorSample",
+                            "page=$revision current=${samePage()} tree=${captured != null} " +
+                                "viewport=${area != null} shot=${screenshot.status} retry=$retryScreenshot",
+                        )
                         sampleInProgress = false
-                        resample = false
                         if (retryScreenshot) {
                             pendingScreenshotRetry = revision
-                            scheduleSample()
+                            samples.request(SystemClock.uptimeMillis(), auto, SampleTrigger.CONTENT)
+                            postSample()
                             return
                         }
                         if (relevant && samePage() && isUnlocked() && canNotify()) {
@@ -421,7 +444,7 @@ class CaptureService : AccessibilityService() {
                                 host?.onAutomaticFrame(resolved, captured, stamp, stillActive)
                             }
                         }
-                        if (needsSample) scheduleSample()
+                        if (token == readToken) postSample()
                     }
                     when {
                         Build.VERSION.SDK_INT < 30 -> publish(ReadScreenshot(ReadScreenshotStatus.API_UNAVAILABLE))
@@ -445,11 +468,8 @@ class CaptureService : AccessibilityService() {
         try {
             worker.execute(task)
             sampleInProgress = true
-            lastSample = SystemClock.uptimeMillis()
         } catch (_: RejectedExecutionException) {
-            samplePending = false
             sampleInProgress = false
-            resample = false
         }
     }
 
@@ -499,8 +519,23 @@ class CaptureService : AccessibilityService() {
         super.onDestroy()
     }
 
+    // Read only the system setting for this component. A service can be enabled but unbound.
+    private fun logReadState(event: String) {
+        val enabled = runCatching {
+            val value = android.provider.Settings.Secure.getString(
+                contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            )
+            val self = android.content.ComponentName(this, CaptureService::class.java)
+            value.orEmpty().split(':').any { android.content.ComponentName.unflattenFromString(it) == self }
+        }.getOrNull()
+        android.util.Log.i(
+            "EmptorCap",
+            "event=$event enabled=$enabled reading=$isReading desired=${host?.desiredRead != null}",
+        )
+    }
+
     private fun disconnect() {
-        android.util.Log.w("EmptorCap", "disconnect called, live=$live")
+        logReadState("disconnect")
         singleCapture.cancel()
         if (live === this) live = null
         host?.let { owner ->
