@@ -20,6 +20,9 @@ import com.emptor.app.ui.decision.DecisionViewModel
 import com.emptor.app.ui.materials.MaterialsViewModel
 import com.emptor.app.ui.materials.MaterialsSection
 import com.emptor.app.ui.session.SessionViewModel
+import com.emptor.app.ui.products.PrecautionViewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 
 /**
  * Android composition root. Inject one EngineApi and narrow shared contracts
@@ -44,6 +47,10 @@ class MainActivity : ComponentActivity() {
         SessionViewModel.factory(engine, appScope.activeSession, recoveryJournal)
     }
 
+    private val precautionViewModel: PrecautionViewModel by viewModels {
+        viewModelFactory { initializer { PrecautionViewModel(activeSessionId = { appScope.activeSession.id.value }) } }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -60,7 +67,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             DecisionApp(appScope.navigator, appScope.activeSession, decisionViewModel,
-                materialsViewModel, sessionViewModel)
+                materialsViewModel, sessionViewModel, precautionViewModel)
         }
         if (savedInstanceState == null) handleIncoming(intent)
         if (savedInstanceState == null && sessionViewModel.ui.value.sessionId.isNullOrBlank()) {
