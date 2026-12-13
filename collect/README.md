@@ -8,7 +8,7 @@ C 把用户选定或授权采集的商品页面、沟通原文和付款材料交
 
 - 目录为 `materials/<session_id>/`。C 用独立的 `cap_…` 文件名暂存，D 入库时分配 `material_id`。
 - 元数据文件后缀为 `.bundle.json`，在原始文件写完后发布。`raw_path` 和 `screenshot_path` 相对私有根。
-- 新写入的包使用 CaptureBundle 1.2 并携带 `provenance`。读屏和截图为 `OBSERVED`，系统分享和标明为复制原文的文字为 `SHARED`，“我的说明”为 `USER_NOTE`。采集试用版的文字入口可选来源，默认“我的说明”。
+- 新写入的包使用 CaptureBundle 1.2 并携带 `provenance`。采集试用版粘贴文字时可选择“我的说明”（`USER_NOTE`，默认）或“复制的原文”（`SHARED`）。系统分享固定为 `SHARED`，读屏和截图固定为 `OBSERVED`。CaptureBundle 1.0 / 1.1 的读取兼容由 D 负责。
 - `writeImage` 在有 URI 读取授权时复制图片原字节，`writeText` 写 UTF-8 原文。`writeTree` 写节点树，可附上与节点坐标对应的 PNG。
 - 节点保留 `cls`、`vid`、`text`、`desc`、`box`、`click`、`children`。`box` 是相对原始画面的百分比坐标。最多保留 5000 个节点（含根），深度 0 至 60。Android 读取时，根计一次预算，无论是否可读，子节点查询也各计一次。超限时树和元数据都写 `truncated: true`，调用端可提示 `E_TRUNCATED`。
 - 逐文件限制 20 MiB。超限报 `E_TOO_LARGE`。缺少有效的 D 会话 ID 时，写盘前报 `E_SESSION_MISSING`。
@@ -27,11 +27,13 @@ C 把用户选定或授权采集的商品页面、沟通原文和付款材料交
 
 正式 App 加入 `implementation(project(":collect"))` 后，由库清单提供 `CaptureService`、`StopReceiver` 和所需权限。宿主的 `Application` 实现 `CaptureServiceHost`，通过它接收连接、停止、手动预览和自动帧。自动帧来自所选平台，写盘前应检查回调的 `stillActive()`。
 
-2026-12-03 起，读屏在被系统重建后能自己恢复。切页、拉通知栏、系统回收都会让 Android 销毁并重建无障碍服务，以前一重建就等于「监听莫名结束」。现在宿主把「用户想要的那次读屏」用 `CaptureServiceHost.desiredRead` 记着（`DesiredRead(sessionId, target, automatic)`），服务在 `begin()` 成功时回调 `onReadStarted`、真正停止时回调 `onReadCleared`；`CaptureServiceHost.onCaptureStopped(reason, recover)` 的 `recover = true` 表示「服务没了但用户还想要」，界面应显示「正在自动恢复」并轮询 `captureService` 等到 `isReading`，而不是提示「已断开」。宿主在 `start()` 里要先登记 `desiredRead` 再去等服务的 2.5 秒握手，否则握手期间的重建会读到空值而放过恢复。
+无障碍服务在宿主进程仍存活时重建，可以恢复当前读屏。宿主在内存中保留 `CaptureServiceHost.desiredRead`（`DesiredRead(sessionId, target, automatic)`），服务在 `begin()` 成功时回调 `onReadStarted`、真正停止时回调 `onReadCleared`。`CaptureServiceHost.onCaptureStopped(reason, recover)` 的 `recover = true` 表示等待服务重连。宿主在 `start()` 里先登记 `desiredRead`，再等服务的 2.5 秒握手。正式 App 当前等待重连 15 秒。宿主进程退出会清除内存中的读屏意图，用户再次进入会话后需手动开启。
 
 2026-12-01 起，自动采集还要求宿主提供 `CaptureServiceHost.captureSessionId`，返回 D 的当前会话 ID；缺省为 `null`，不允许自动读屏。绑定会话、调整设置后调用 `refreshOptions()`。自动模式可以从空闲状态启动，但不能抢占手动读屏。切换会话应先停采集并关闭当前会话的自动开关；`onAutomaticCapturePaused()` 应关闭该开关，不能只保留空实现。旧宿主仍可使用手动读屏，需由 A 接续绑定此属性和暂停回调才能启用自动采集。
 
 宿主用 `ScreenCaptureService.onSessionChanged` 同步 D 的会话，再调用 `start` 或 `stop` 控制写入。关闭、切换会话或重开读屏后，旧回调的 `ReadWindow` 失效。无操作 10 分钟关闭读屏，会话仍可接收主动提交的材料。可用 C 侧[采集试用版](preview/README.md)验证系统读屏。
+
+正式 App 手动监听在相邻读屏摘要变化时追加页，图片变化但摘要相同的页面可能不会追加。写盘按毫秒级 `capturedAt` 去重，同一毫秒的页只写一次。掉线恢复验收应分别检查掉线前已写盘的材料，以及重连后新浏览的页面能否继续写盘。
 
 ### 正式 App 联调
 
@@ -77,7 +79,10 @@ try {
 }
 ```
 
-停止、切换会话、取消或被新请求替代后，旧请求不能写盘；同一请求最多发布一份。单次请求不会替换持续读屏的 `ReadWindow`。生成的材料为 `IMAGE / USER_CAPTURE / OBSERVED`，PNG 字节直接写盘，`masked: 0`。所有 `writeTree` 默认是 `USER_CAPTURE`；自动读屏必须显式传 `AUTO_OBSERVE`。
+停止、切换会话、取消或被新请求替代后，旧请求不能写盘。同一请求最多发布一份，持续读屏的 `ReadWindow` 继续有效。
+
+- 手动单次抓屏为 `IMAGE / USER_CAPTURE / OBSERVED`，PNG 字节直接写盘，`masked: 0`。
+- 手动保存的读屏树为 `A11Y_TREE / USER_CAPTURE / OBSERVED`，自动读屏为 `A11Y_TREE / AUTO_OBSERVE / OBSERVED`。自动读屏的调用方显式传入 `AUTO_OBSERVE`。
 
 商品定向入库使用引擎私有根下的 `product-capture` 暂存目录。A 把同一个会话、商品组和 C 交付的包名传给 D 的 `saveProductCapture`。D 一次写入材料和手动归属。同组重复返回已有材料，已在其他组或未归类的重复材料保留原归属。
 
