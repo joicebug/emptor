@@ -1,5 +1,6 @@
 # Precaution · 2.0 A 组联调（2026-12-13）
 
+- D 提示层主线：`2.0版本`（当前 `b2b1930`）；`listPrecautions`/`setUseCase` 已接入，`ExtraCheck` 含 `materialId`/`quote`/`box`，A 端无需补字段。
 - 已将两级提示界面接入 2.0 分支实际 EngineApi；仅修改 app/。不读引擎私有报告、不自行核查来源、不计算 verdict、不改待确认计数。
 - listPrecautions(sessionId, groupKey?) 返回空报告时显示尚未生成；商品级只显示 D 给出的 checks/extra_checks。原文定位限本商品材料。
 - setUseCase 返回 PrecautionUseCase 而非新报告。实际实现限制非空 100 字、5 个标签，UI 按该约束校验（schema 仍允许 500 字，待 D 统一）；保存成功与参数生成严格分开。
