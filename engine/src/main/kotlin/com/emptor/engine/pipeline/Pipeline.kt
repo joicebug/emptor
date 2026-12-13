@@ -277,9 +277,14 @@ class Pipeline(
         }
 
         // ⑤.5 提示层（Precaution）：材料之外还该看什么。只加法，失败不阻塞主链路。
-        precaution?.let {
+        precaution?.let { svc ->
             try {
-                it.generate(sessionId)
+                svc.generate(sessionId)
+                // 结构判官（B 交付）只记问题、不抛错；这里转成全局提示（不含材料号 → JobStatus.notices），
+                // 既让人看见「提示层这份内容不能全信」，又不把整条 ⑤ 打成 FAILED。
+                if (svc.lastStructureIssues.isNotEmpty()) {
+                    skipped += "提示层结构校验：${svc.lastStructureIssues.take(3).joinToString("；")}"
+                }
             } catch (e: EngineFailure) {
                 failures += "precaution: ${e.code} ${e.message}"
             } catch (e: Exception) {
