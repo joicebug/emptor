@@ -295,7 +295,8 @@ class PrecautionService(
         for (d in raw.dimensions) {
             if (dimensions.size >= MAX_DIMENSIONS) break
             if (!wordingOk(d.name) || !wordingOk(d.why)) continue
-            val key = normalizeName(d.name)
+            val name = d.name.take(NAME_MAX)
+            val key = normalizeName(name)
             if (key.isEmpty() || nameToId.containsKey(key)) continue
             val id = "sd_%04d".format(dimensions.size + 1)
             val source = resolveSource(d.source)
@@ -303,9 +304,9 @@ class PrecautionService(
             rawById[id] = d
             dimensions += PrecautionDimension(
                 dimId = id,
-                name = d.name,
+                name = name,
                 why = d.why,
-                ask = d.ask?.takeIf { wordingOk(it) },
+                ask = d.ask?.take(ASK_MAX)?.takeIf { wordingOk(it) },
                 source = source,
             )
         }
@@ -331,7 +332,7 @@ class PrecautionService(
             )
             val checks = dimensions.map { dimension ->
                 val rawCheck = modelGroup?.checks?.firstOrNull {
-                    normalizeName(it.dimName) == normalizeName(dimension.name)
+                    normalizeName(it.dimName).take(NAME_MAX) == normalizeName(dimension.name)
                 }
                 buildCheck(dimension, rawCheck, members, views, points)
             }
@@ -670,6 +671,10 @@ class PrecautionService(
         const val MAX_DIMENSIONS = 5
         const val MAX_EXTRA_CHECKS = 2
         const val MAX_SEARCHED_FETCHES = 8
+
+        /** `insight.md` §2：`name` ≤ 10 字、`ask` ≤ 40 字；超长截断而不是拒绝，提示层不该为一句长文案整份失败。 */
+        const val NAME_MAX = 10
+        const val ASK_MAX = 40
     }
 
     private object PointsDims {

@@ -253,6 +253,44 @@ class PrecautionServiceTest {
         assertTrue(!lastInput.contains("\"lines\""))
     }
 
+    @Test
+    fun `模型给的未知组被丢弃，超长维度名截断后仍能映射 check`() = runBlocking {
+        val (sessionId, m1, _) = prepare()
+        val longName = "气压杆等级与安全认证情况"
+        val longAsk = "问卖家气压杆的等级和认证，以及承重测试情况，最好能提供检测报告编号"
+        val json = """
+            {
+              "dimensions": [
+                {"name":"$longName","why":"等级越高承重与安全性越好","ask":"$longAsk","source":{"kind":"COMMON"}},
+                {"name":"价格区间","why":"价格偏离市场太多要警惕","source":{"kind":"COMMON"}},
+                {"name":"发票与保修","why":"保修凭证影响后续维修","source":{"kind":"COMMON"}}
+              ],
+              "groups": [
+                {"group_key":"g_0001","product":{"title":"索尼 A7M3 机身"},"checks":[
+                  {"dim_name":"$longName","status":"PRESENT","material_id":"${m1.materialId}","quote":"快门数大概 1.2 万","actual_value":"1.2 万"},
+                  {"dim_name":"价格区间","status":"ABSENT","issue":"材料没写价格"},
+                  {"dim_name":"发票与保修","status":"ABSENT","issue":"材料没写保修"}
+                ]},
+                {"group_key":"g_9999","product":{"title":"幽灵商品"},"checks":[
+                  {"dim_name":"$longName","status":"ABSENT"},
+                  {"dim_name":"价格区间","status":"ABSENT"},
+                  {"dim_name":"发票与保修","status":"ABSENT"}
+                ]}
+              ]
+            }
+        """.trimIndent()
+
+        val p = service(FakeModelClient { _, _ -> json }).generate(sessionId)!!
+
+        assertEquals(listOf("sd_0001", "sd_0002", "sd_0003"), p.sessionDimensions.map { it.dimId })
+        assertEquals(longName.take(10), p.sessionDimensions[0].name)
+        assertTrue(p.sessionDimensions[0].ask!!.length <= 40)
+        assertEquals(1, p.groups.size)
+        assertTrue(p.groups.none { it.groupKey == "g_9999" })
+        assertEquals("PRESENT", p.groups[0].checks[0].status)
+        assertEquals("快门数大概 1.2 万", p.groups[0].checks[0].quote)
+    }
+
     private fun writeView(sessionId: String, materialId: String, lines: List<String>) {
         val dir = File(root, "views/$sessionId")
         dir.mkdirs()
