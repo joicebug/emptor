@@ -81,8 +81,12 @@ class CaptureBundleWriter(private val privateRoot: File) {
         trigger: Trigger = Trigger.USER_PASTE,
         provenance: Provenance = if (trigger == Trigger.USER_SHARE) Provenance.SHARED else Provenance.USER_NOTE,
     ): CaptureBundle {
-        require(trigger == Trigger.USER_PASTE || trigger == Trigger.USER_SHARE)
-        require(trigger != Trigger.USER_SHARE || provenance == Provenance.SHARED)
+        if (trigger != Trigger.USER_PASTE && trigger != Trigger.USER_SHARE) {
+            throw CaptureException("E_INVALID_ACTION", "文字材料只支持粘贴或系统分享")
+        }
+        if (trigger == Trigger.USER_SHARE && provenance != Provenance.SHARED) {
+            throw CaptureException("E_INVALID_ACTION", "系统分享的文字来源必须为 SHARED")
+        }
         return writeBundle(source, SourceKind.TEXT, trigger, provenance, "txt") { raw ->
             writeUtf8(raw, text)
             false

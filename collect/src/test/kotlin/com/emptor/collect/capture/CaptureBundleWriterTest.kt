@@ -61,6 +61,19 @@ class CaptureBundleWriterTest {
         assertEquals("SHARED", metadata(shared).getString("provenance"))
     }
 
+    @Test fun invalidTextTriggerOrShareProvenanceUsesTheCaptureErrorCode() {
+        val invalidTrigger = assertThrows(CaptureException::class.java) {
+            writer.writeText(source, "文字", Trigger.USER_CAPTURE)
+        }
+        val invalidProvenance = assertThrows(CaptureException::class.java) {
+            writer.writeText(source, "文字", Trigger.USER_SHARE, Provenance.USER_NOTE)
+        }
+
+        assertEquals("E_INVALID_ACTION", invalidTrigger.code)
+        assertEquals("E_INVALID_ACTION", invalidProvenance.code)
+        assertTrue(folder.root.listFiles().orEmpty().isEmpty())
+    }
+
     @Test fun imageKeepsTheSourceBytesAndDoesNotReuseAnExistingPath() {
         val share = writer.writeImage(source, "image/png", Trigger.USER_SHARE) { png.inputStream() }
         val capture = writer.writeImage(source, "image/png", Trigger.USER_CAPTURE) { png.inputStream() }
