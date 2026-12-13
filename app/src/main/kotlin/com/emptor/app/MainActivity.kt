@@ -21,6 +21,7 @@ import com.emptor.app.ui.materials.MaterialsViewModel
 import com.emptor.app.ui.materials.MaterialsSection
 import com.emptor.app.ui.session.SessionViewModel
 import com.emptor.app.ui.products.PrecautionViewModel
+import com.emptor.app.ui.products.EnginePrecautionGateway
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 
@@ -48,7 +49,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val precautionViewModel: PrecautionViewModel by viewModels {
-        viewModelFactory { initializer { PrecautionViewModel(activeSessionId = { appScope.activeSession.id.value }) } }
+        viewModelFactory { initializer { PrecautionViewModel(activeSessionId = { appScope.activeSession.id.value }, gateway = EnginePrecautionGateway(engine)) } }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

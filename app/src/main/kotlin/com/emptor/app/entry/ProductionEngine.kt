@@ -110,7 +110,11 @@ internal fun createProductionEngine(context: Context): EngineApi {
     val reader = CompareService(root, null, prompts, ConfirmRules(banned))
     // 提示层实例随运行时模型配置创建；EngineApi 通过 provider 读同一个实例，
     // 否则生成写盘了、读取还是 null（A 永远拿不到）。与 runtimePipeline 同一个模式。
-    var precautionRef: com.emptor.engine.precaution.PrecautionService? = null
+    // The read/write-only service is available before the first model run; runtime pipeline replaces it with the configured generator.
+    var precautionRef: com.emptor.engine.precaution.PrecautionService? = com.emptor.engine.precaution.PrecautionService(
+        rootDir = root, client = null, prompts = prompts, materials = materials,
+        groups = com.emptor.engine.group.GroupStore(root),
+    )
     return EngineApiImpl(
         rootDir = root,
         uriReader = uriReader,

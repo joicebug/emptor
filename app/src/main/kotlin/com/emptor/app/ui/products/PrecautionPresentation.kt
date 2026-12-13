@@ -7,6 +7,11 @@ import com.emptor.app.ui.UiStatus
 import com.emptor.app.ui.userFacingMessage
 import com.emptor.engine.api.Anchor
 import com.emptor.engine.api.EngineResult
+import com.emptor.engine.api.EngineApi
+import com.emptor.engine.api.Precaution
+import com.emptor.engine.api.PrecautionSource
+import com.emptor.engine.api.PrecautionRequirement
+import java.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,13 +50,48 @@ internal data class PrecautionReport(
     val dimensions: List<ParameterDimension>, val groups: List<ProductParameterChecks>,
 )
 
-/** Narrow A-side presentation port. The concrete EngineApi adapter belongs here once D publishes its signatures.
- * Never read D's report files, call a model, or use demo data as a production fallback. */
+/** Narrow A-side projection of the 2.0 EngineApi. Never read D's files or calculate verdicts. */
 internal interface PrecautionGateway {
     val available: Boolean
     suspend fun list(sessionId: String, groupKey: String?): EngineResult<PrecautionReport?>
-    suspend fun setUseCase(sessionId: String, input: PurchaseUseCase): EngineResult<PrecautionReport>
+    suspend fun setUseCase(sessionId: String, input: PurchaseUseCase): EngineResult<PurchaseUseCase>
 }
+
+internal class EnginePrecautionGateway(private val engine: EngineApi) : PrecautionGateway {
+    override val available = true
+    override suspend fun list(sessionId: String, groupKey: String?): EngineResult<PrecautionReport?> =
+        when (val result = engine.listPrecautions(sessionId, groupKey)) {
+            is EngineResult.Err -> result
+            is EngineResult.Ok -> EngineResult.Ok(result.data.toPresentation())
+        }
+
+    override suspend fun setUseCase(sessionId: String, input: PurchaseUseCase): EngineResult<PurchaseUseCase> =
+        when (val result = engine.setUseCase(sessionId, input.raw, input.tags)) {
+            is EngineResult.Err -> result
+            is EngineResult.Ok -> EngineResult.Ok(PurchaseUseCase(result.data.raw, result.data.tags))
+        }
+}
+
+internal fun Precaution.toPresentation() = PrecautionReport(
+    sessionId, useCase?.let { PurchaseUseCase(it.raw, it.tags) },
+    sessionDimensions.map { ParameterDimension(it.dimId, it.name, it.why, it.ask, it.source.toPresentation()) },
+    groups.map { group ->
+        ProductParameterChecks(group.groupKey, group.checks.map {
+            ParameterCheck(dimensionId = it.dimId, status = it.status, actualValue = it.actualValue,
+                issue = it.issue, anchor = toMaterialAnchor(it.materialId, it.box, it.quote),
+                requirement = it.requirement?.toPresentation())
+        }, group.extraChecks.map {
+            ParameterCheck(name = it.name, status = it.status, actualValue = it.actualValue,
+                issue = it.issue, anchor = toMaterialAnchor(it.materialId, it.box, it.quote),
+                requirement = it.requirement?.toPresentation(), why = it.why, source = it.source?.toPresentation())
+        })
+    },
+)
+private fun PrecautionSource.toPresentation() = ParameterSource(kind, tier, url, title, quote,
+    fetchedAt?.let { Instant.ofEpochMilli(it).toString() })
+private fun PrecautionRequirement.toPresentation() = ParameterRequirement(metric, requiredValue, actualValue, verdict, note)
+private fun toMaterialAnchor(id: String?, box: List<Double>?, quote: String?): Anchor? =
+    if (id.isNullOrBlank() || quote.isNullOrBlank()) null else Anchor(id, box, quote)
 
 internal object UnavailablePrecautionGateway : PrecautionGateway {
     override val available = false
@@ -65,6 +105,8 @@ internal data class PrecautionState(
     val available: Boolean = false,
     val data: DataState<PrecautionReport> = DataState(UiStatus.EMPTY),
     val saving: Boolean = false,
+    val savedUseCase: PurchaseUseCase? = null,
+    val saveError: String? = null,
 ) {
     fun scoped(sessionId: String, groupKey: String? = null): PrecautionState =
         if (scope == PrecautionScope(sessionId, groupKey)) this
@@ -88,6 +130,7 @@ internal class PrecautionController(
     private val mutableState = MutableStateFlow(PrecautionState(available = gateway.available))
     val state = mutableState.asStateFlow()
     private var request: Job? = null
+    private val savedInputs = mutableMapOf<String, PurchaseUseCase>()
 
     fun refresh(sessionId: String, groupKey: String? = null) {
         if (activeSessionId() != sessionId) return
@@ -104,11 +147,13 @@ internal class PrecautionController(
             return
         }
         val previous = current.data.value.takeIf { current.scope == target }
-        mutableState.value = PrecautionState(target, true, DataState(UiStatus.LOADING, previous))
+        mutableState.value = PrecautionState(target, true, DataState(UiStatus.LOADING, previous), savedUseCase = savedInputs[sessionId])
         request = scope.launch {
             val result = withContext(dispatcher) { gateway.list(sessionId, groupKey) }
             if (activeSessionId() == sessionId && mutableState.value.scope == target) {
-                mutableState.value = PrecautionState(target, true, reportState(result, sessionId, previous))
+                val data = reportState(result, sessionId, previous)
+                if (data.status == UiStatus.READY && data.value?.useCase == savedInputs[sessionId]) savedInputs.remove(sessionId)
+                mutableState.value = PrecautionState(target, true, data, savedUseCase = savedInputs[sessionId])
             }
         }
     }
@@ -119,13 +164,22 @@ internal class PrecautionController(
         if (!gateway.available || activeSessionId() != sessionId || current.scope != target || current.saving) return
         if (!validUseCase(input)) return
         request?.cancel()
-        mutableState.value = current.copy(data = DataState(UiStatus.LOADING, current.data.value), saving = true)
+        mutableState.value = current.copy(saving = true, saveError = null)
         request = scope.launch {
             val result = withContext(dispatcher) { gateway.setUseCase(sessionId, input) }
             val visible = mutableState.value.scope
             if (activeSessionId() == sessionId && visible?.sessionId == sessionId) {
-                mutableState.value = PrecautionState(visible, true, reportState(result, sessionId, current.data.value))
-                if (visible.groupKey != null) refresh(sessionId, visible.groupKey)
+                when (result) {
+                    is EngineResult.Ok -> {
+                        savedInputs[sessionId] = result.data
+                        mutableState.value = current.copy(scope = visible, saving = false, savedUseCase = result.data, saveError = null)
+                        refresh(sessionId, visible.groupKey)
+                    }
+                    is EngineResult.Err -> {
+                        mutableState.value = current.copy(scope = visible, saving = false, saveError = result.userFacingMessage())
+                        if (visible.groupKey != null) refresh(sessionId, visible.groupKey)
+                    }
+                }
             }
         }
     }
@@ -141,6 +195,7 @@ internal fun reportState(
             when {
                 report == null -> DataState(UiStatus.EMPTY)
                 report.sessionId != sessionId -> DataState(UiStatus.ERROR, message = "返回的交易不匹配，请重新读取。")
+                report.dimensions.isEmpty() && report.groups.isEmpty() -> DataState(UiStatus.EMPTY)
                 else -> DataState(UiStatus.READY, report)
             }
         }
@@ -149,7 +204,7 @@ internal fun reportState(
 internal fun parseUseCase(raw: String, tags: String): PurchaseUseCase =
     PurchaseUseCase(raw.trim(), tags.split(',', '，', '、', '\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct())
 internal fun validUseCase(input: PurchaseUseCase): Boolean =
-    input.raw.length <= 500 && input.tags.size <= 5 && input.tags.all { it.isNotBlank() && it.length <= 20 }
+    input.raw.isNotBlank() && input.raw.length <= 100 && input.tags.size <= 5 && input.tags.all { it.isNotBlank() && it.length <= 20 }
 
 internal fun sourceLabel(source: ParameterSource): String = when (source.kind) {
     "SEARCHED" -> when (source.tier) {

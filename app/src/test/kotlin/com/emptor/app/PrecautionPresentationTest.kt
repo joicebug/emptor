@@ -20,6 +20,46 @@ class PrecautionPresentationTest {
     private val fixture = File(root, "contracts/fixtures/used-camera/precaution.json").readText()
     private val report = parsePrecautionPreview(fixture)
 
+    @Test fun realEngineAdapterReadsAndSavesWithoutFabricatingGeneratedReport() = runTest {
+        val dir = kotlin.io.path.createTempDirectory("precaution-adapter").toFile()
+        try {
+            val service = com.emptor.engine.precaution.PrecautionService(
+                rootDir = dir, client = null,
+                prompts = com.emptor.engine.analyze.PromptRepository(com.emptor.engine.analyze.TextSource { null }),
+                materials = com.emptor.engine.store.MaterialStore(dir) { true },
+                groups = com.emptor.engine.group.GroupStore(dir),
+            )
+            val engine = com.emptor.engine.api.EngineApiImpl(dir, uriReader = { null }, precaution = service)
+            val sessionId = (engine.createSession("测试") as EngineResult.Ok<String>).data
+            val gateway = EnginePrecautionGateway(engine)
+            val before = gateway.list(sessionId, null) as EngineResult.Ok<PrecautionReport?>
+            assertTrue(before.data!!.dimensions.isEmpty())
+            val saved = gateway.setUseCase(sessionId, PurchaseUseCase("旅行", listOf("视频"))) as EngineResult.Ok<PurchaseUseCase>
+            assertEquals(PurchaseUseCase("旅行", listOf("视频")), saved.data)
+            val after = gateway.list(sessionId, null) as EngineResult.Ok<PrecautionReport?>
+            assertTrue(after.data!!.dimensions.isEmpty())
+            assertNull(after.data!!.useCase)
+            val generated = com.emptor.engine.api.Precaution(
+                sessionId = sessionId, useCase = com.emptor.engine.api.PrecautionUseCase("旅行", listOf("视频")),
+                sessionDimensions = listOf(com.emptor.engine.api.PrecautionDimension("sd_0001", "快门数", "损耗",
+                    source = com.emptor.engine.api.PrecautionSource("SEARCHED", "OFFICIAL", "https://example.com", "规格", "原文", 0L))),
+                groups = listOf(com.emptor.engine.api.PrecautionGroup("grp_0001", com.emptor.engine.api.PrecautionProduct("相机"),
+                    listOf(com.emptor.engine.api.PrecautionCheck("sd_0001", "PRESENT", "mt_0001", "快门数 100", actualValue = "100")))),
+            )
+            // Verify the presentation projection through the public API, not D's internal store.
+            val reportEngine = object : com.emptor.engine.api.EngineApi by engine {
+                override fun listPrecautions(sessionId: String, groupKey: String?) =
+                    EngineResult.Ok(generated.copy(groups = generated.groups.filter { groupKey == null || it.groupKey == groupKey }))
+            }
+            val reportGateway = EnginePrecautionGateway(reportEngine)
+            val read = (reportGateway.list(sessionId, "grp_0001") as EngineResult.Ok<PrecautionReport?>).data!!
+            assertEquals("旅行", read.useCase?.raw)
+            assertEquals("1970-01-01T00:00:00Z", read.dimensions.single().source.fetchedAt)
+            assertEquals("快门数 100", read.groups.single().checks.single().anchor?.quote)
+            assertTrue((reportGateway.list(sessionId, "grp_missing") as EngineResult.Ok<PrecautionReport?>).data!!.groups.isEmpty())
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun fixtureRendersBothLevelsWithoutInventingChecks() {
         assertEquals(fixture.trim(), File(root, "app/src/debug/assets/precaution_preview.json").readText().trim())
         assertEquals("旅行拍视频和照片", report.useCase?.raw)
@@ -56,11 +96,11 @@ class PrecautionPresentationTest {
         assertEquals("个人闲置 无发票", parameterAnchor(report.groups.single().extras.single(), setOf("mt_0002"))?.quote)
     }
 
-    @Test fun inputEnforcesContractLimitsAndAllowsClearingUseCase() {
+    @Test fun inputEnforcesCurrentEngineLimits() {
         assertEquals(PurchaseUseCase("旅行", listOf("照片", "视频")), parseUseCase(" 旅行 ", "照片，视频、照片"))
-        assertTrue(validUseCase(PurchaseUseCase("", emptyList())))
-        assertTrue(validUseCase(PurchaseUseCase("x".repeat(500), List(5) { "a".repeat(20) })))
-        assertFalse(validUseCase(PurchaseUseCase("x".repeat(501), emptyList())))
+        assertFalse(validUseCase(PurchaseUseCase("", emptyList())))
+        assertTrue(validUseCase(PurchaseUseCase("x".repeat(100), List(5) { "a".repeat(20) })))
+        assertFalse(validUseCase(PurchaseUseCase("x".repeat(101), emptyList())))
         assertFalse(validUseCase(parseUseCase("", "1,2,3,4,5,6")))
         assertFalse(validUseCase(PurchaseUseCase("", listOf("a".repeat(21)))))
     }
@@ -79,7 +119,7 @@ class PrecautionPresentationTest {
 
     @Test fun saveRefreshesCurrentProductWithoutCancellingExplicitUserWrite() = runTest {
         val calls = mutableListOf<String?>()
-        val pending = CompletableDeferred<EngineResult<PrecautionReport>>()
+        val pending = CompletableDeferred<EngineResult<PurchaseUseCase>>()
         val gateway = object : PrecautionGateway {
             override val available = true
             override suspend fun list(sessionId: String, groupKey: String?): EngineResult<PrecautionReport?> {
@@ -98,9 +138,11 @@ class PrecautionPresentationTest {
         controller.refresh(report.sessionId, key)
         assertTrue(controller.state.value.saving)
         assertNull(controller.state.value.scoped(report.sessionId).data.value)
-        pending.complete(EngineResult.Ok(report))
+        pending.complete(EngineResult.Ok(PurchaseUseCase("新用途", emptyList())))
         advanceUntilIdle()
         assertEquals(listOf(null, key), calls)
+        assertEquals(PurchaseUseCase("新用途", emptyList()), controller.state.value.savedUseCase)
+        assertEquals(report.useCase, controller.state.value.data.value?.useCase)
         assertEquals(PrecautionScope(report.sessionId, key), controller.state.value.scope)
         assertFalse(controller.state.value.saving)
         assertEquals(UiStatus.READY, controller.state.value.data.status)
@@ -113,7 +155,7 @@ class PrecautionPresentationTest {
             override val available = true
             override suspend fun list(sessionId: String, groupKey: String?) =
                 if (sessionId == report.sessionId) pending.await() else EngineResult.Ok(null)
-            override suspend fun setUseCase(sessionId: String, input: PurchaseUseCase) = EngineResult.Ok(report)
+            override suspend fun setUseCase(sessionId: String, input: PurchaseUseCase) = EngineResult.Ok(input)
         }
         val controller = PrecautionController(this, { current }, gateway, StandardTestDispatcher(testScheduler))
         controller.refresh(current)

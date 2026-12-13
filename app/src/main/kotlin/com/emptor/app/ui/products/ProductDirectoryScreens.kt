@@ -105,6 +105,7 @@ internal fun ProductDirectory(
     precaution: PrecautionState = PrecautionState(),
     onRetryPrecaution: () -> Unit = {},
     onSaveUseCase: (PurchaseUseCase) -> Unit = {},
+    onRecheckPrecaution: (() -> Unit)? = null,
 ) {
     var confirmEnd by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (confirmEnd) androidx.compose.material3.AlertDialog(onDismissRequest={confirmEnd=false}, title={Text("结束本次交易？")}, text={Text("结束后保留材料与记录，不再接收新材料。")}, confirmButton={TextButton(onClick={confirmEnd=false; onEnd()}){Text("结束交易")}}, dismissButton={TextButton(onClick={confirmEnd=false}){Text("取消")}})
@@ -148,7 +149,7 @@ internal fun ProductDirectory(
         }
         item(key = "session-precaution") {
             SessionPrecautionSection(sessionId, precaution, historical, processing || changing,
-                onRetryPrecaution, onSaveUseCase)
+                onRetryPrecaution, onSaveUseCase, onRecheck = onRecheckPrecaution.takeIf { rows.any { it.materialCount > 0 } })
         }
         item { UnverifiedLeadsSection(sessionId, leads, onLeadAnchor, onRetry) }
         notice?.let { item { CalmMeta(it) } }

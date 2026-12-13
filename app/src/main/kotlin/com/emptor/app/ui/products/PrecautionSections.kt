@@ -27,11 +27,14 @@ private fun PrecautionBody(state: PrecautionState, retry: () -> Unit, content: @
             CalmNote("购前参数暂不可用", state.data.message ?: "请稍后重新读取。")
             TextButton(onClick = retry) { Text("重新读取") }
         }
-        state.data.value == null -> {
+        state.data.value == null || state.data.status == UiStatus.EMPTY -> {
             CalmMeta("尚未生成购前参数。添加商品材料并完成核对后，可刷新查看。")
             TextButton(onClick = retry) { Text("重新读取") }
         }
-        else -> content(requireNotNull(state.data.value))
+        else -> {
+            state.data.value?.useCase?.let { CalmMeta("本轮结果对应的用途：${it.raw}") }
+            content(requireNotNull(state.data.value))
+        }
     }
 }
 
@@ -40,17 +43,19 @@ internal fun SessionPrecautionSection(
     sessionId: String?, state: PrecautionState, historical: Boolean, processing: Boolean,
     retry: () -> Unit, onSave: (PurchaseUseCase) -> Unit,
     allowInput: Boolean = true,
+    onRecheck: (() -> Unit)? = null,
 ) {
     val report = state.data.value
-    var raw by rememberSaveable(sessionId) { mutableStateOf(report?.useCase?.raw.orEmpty()) }
-    var tags by rememberSaveable(sessionId) { mutableStateOf(report?.useCase?.tags.orEmpty().joinToString("，")) }
+    val currentUse = state.savedUseCase ?: report?.useCase
+    var raw by rememberSaveable(sessionId) { mutableStateOf(currentUse?.raw.orEmpty()) }
+    var tags by rememberSaveable(sessionId) { mutableStateOf(currentUse?.tags.orEmpty().joinToString("，")) }
     var edited by rememberSaveable(sessionId) { mutableStateOf(false) }
-    LaunchedEffect(sessionId, report?.useCase) {
-        if (!edited && report != null) {
-            raw = report.useCase?.raw.orEmpty()
-            tags = report.useCase?.tags.orEmpty().joinToString("，")
+    LaunchedEffect(sessionId, currentUse) {
+        if (!edited && currentUse != null) {
+            raw = currentUse.raw
+            tags = currentUse.tags.joinToString("，")
         }
-        if (report?.useCase == parseUseCase(raw, tags)) edited = false
+        if (currentUse == parseUseCase(raw, tags)) edited = false
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         CalmSection("这类商品该看什么", "购前提示")
@@ -62,8 +67,8 @@ internal fun SessionPrecautionSection(
                 value = raw, onValueChange = { raw = it; edited = true },
                 label = { Text("购买需求 / 用途") }, placeholder = { Text("例如：旅行拍视频、日常通勤") },
                 minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth(),
-                enabled = editable, isError = input.raw.length > 500,
-                supportingText = { Text("${input.raw.length}/500 字") },
+                enabled = editable, isError = input.raw.length > 100,
+                supportingText = { Text("${input.raw.length}/100 字") },
             )
             OutlinedTextField(
                 value = tags, onValueChange = { tags = it; edited = true },
@@ -72,14 +77,18 @@ internal fun SessionPrecautionSection(
                 isError = input.tags.size > 5 || input.tags.any { it.length > 20 },
                 supportingText = { Text("逗号分隔 · 最多 5 个，每个最多 20 字") },
             )
-            val saved = report?.useCase ?: PurchaseUseCase("", emptyList())
+            val saved = currentUse ?: PurchaseUseCase("", emptyList())
             Button(
                 onClick = { onSave(input) },
                 enabled = state.available && editable && !processing &&
                     state.data.status != UiStatus.LOADING && validUseCase(input) && input != saved,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (state.saving) "正在更新…" else "更新用途与购前参数") }
+            ) { Text(if (state.saving) "正在保存…" else "保存用途") }
             if (!state.available) CalmMeta("当前只能填写草稿，暂不能提交用途。")
+            state.saveError?.let { CalmNote("用途保存失败", it) }
+            if (state.savedUseCase != null) CalmMeta("用途已保存；需重新核对材料后生成新参数。当前结果仍基于上次核对。")
+            if (onRecheck != null) TextButton(onClick = onRecheck,
+                enabled = !processing && !state.saving && input == saved && validUseCase(input)) { Text("重新核对并生成购前参数") }
         } else {
             report?.useCase?.let { use ->
                 if (use.raw.isNotBlank()) CalmMeta("购买用途：${use.raw}")
@@ -113,6 +122,7 @@ internal fun ProductPrecautionSection(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         CalmSection("本品参数逐项", "购前提示")
         CalmMeta("仅展示材料记载及用途参考，不计入待确认。")
+        if (state.savedUseCase != null) CalmMeta("用途已更新，当前参数仍基于上次核对。")
         PrecautionBody(state, retry) { report ->
             val group = report.groups.firstOrNull { it.groupKey == groupKey }
             if (group == null) {

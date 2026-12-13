@@ -261,6 +261,7 @@ internal fun DecisionApp(
                                     onLeadAnchor={ anchor -> decisions.loadAnchor(anchor, verified = false); navigator.openEvidence() },
                                     precaution=precautionState.scoped(page.id), onRetryPrecaution=refreshPrecaution,
                                     onSaveUseCase={ input -> precautionController.save(page.id, input) },
+                                    onRecheckPrecaution=materials::analyzePending,
                                 )
                             }
                             is AppPage.ProductDetail -> {
