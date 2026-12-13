@@ -148,7 +148,7 @@ internal fun ProductDirectory(
             else CalmRow(row.title, "${row.materialCount} 份材料 · ${row.pendingCount} 件待确认", { onGroup(row.key) }, leading = "▤")
         }
         item(key = "session-precaution") {
-            SessionPrecautionSection(sessionId, precaution, historical, processing || changing,
+            SessionPrecautionSection(sessionId, precaution, readOnly = historical, processing || changing,
                 onRetryPrecaution, onSaveUseCase, onRecheck = onRecheckPrecaution.takeIf { rows.any { it.materialCount > 0 } })
         }
         item { UnverifiedLeadsSection(sessionId, leads, onLeadAnchor, onRetry) }

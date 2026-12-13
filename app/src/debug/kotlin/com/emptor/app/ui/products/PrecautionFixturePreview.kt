@@ -67,7 +67,7 @@ private fun SessionPrecautionPreview() {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
             SessionPrecautionSection(report.sessionId,
                 PrecautionState(PrecautionScope(report.sessionId, null), true, DataState(UiStatus.READY, report)),
-                historical = false, processing = false, retry = {}, onSave = {})
+                readOnly = false, processing = false, retry = {}, onSave = {})
         }
     }
 }

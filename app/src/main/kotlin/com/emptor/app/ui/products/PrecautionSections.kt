@@ -40,7 +40,7 @@ private fun PrecautionBody(state: PrecautionState, retry: () -> Unit, content: @
 
 @Composable
 internal fun SessionPrecautionSection(
-    sessionId: String?, state: PrecautionState, historical: Boolean, processing: Boolean,
+    sessionId: String?, state: PrecautionState, readOnly: Boolean, processing: Boolean,
     retry: () -> Unit, onSave: (PurchaseUseCase) -> Unit,
     allowInput: Boolean = true,
     onRecheck: (() -> Unit)? = null,
@@ -60,7 +60,7 @@ internal fun SessionPrecautionSection(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         CalmSection("这类商品该看什么", "购前提示")
         CalmMeta("帮助你关注关键参数，不计入待确认事项，也不代表购买建议。")
-        if (!historical && allowInput) {
+        if (!readOnly && allowInput) {
             val input = parseUseCase(raw, tags)
             val editable = !state.saving
             OutlinedTextField(
@@ -115,7 +115,7 @@ internal fun ProductPrecautionSection(
     retry: () -> Unit, onAnchor: (Anchor) -> Unit,
 ) {
     if (groupKey == "UNGROUPED") {
-        SessionPrecautionSection(state.scope?.sessionId, state, historical = true, processing = false,
+        SessionPrecautionSection(state.scope?.sessionId, state, readOnly = true, processing = false,
             retry = retry, onSave = {}, allowInput = false)
         return
     }
