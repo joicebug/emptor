@@ -102,6 +102,14 @@ Android 11 及以上若截图窗口尚未就绪，150 毫秒后复查一次。�
 
 C 验收可用 `adb logcat -d -s EmptorReadPage:I` 按写盘材料统计 `available`、`missing`、`failed`，通过 `captured_at` 与本轮包清单核对。缺图和失败带原因。该诊断留在本机，CaptureBundle 1.2 继续使用 `screenshot_path` 表示有图，D 可据此统计缺图。
 
+### 购前须知联调（2026-12-13，分工 v0.7）
+
+C 继续通过 CaptureBundle 1.2 交付用户采集的商品材料。商品页上可读的标题、型号和参数随节点树保存。读屏材料标为 `OBSERVED`，可抓屏时随包带上与节点位置对应的同页 PNG。单次抓屏也标为 `OBSERVED`，交付原图。
+
+联调时可选一个同时展示型号和参数的商品页，核对包中的可读文字、来源应用、采集时间以及截图对应关系。对只能在图片里看到的参数，核对原图是否完整保留。参数的提取、材料原话的回查和公开网页来源核验由 D 执行。A 通过 `setUseCase` 向 D 提交用户填写的用途。
+
+分工见[《分工》§7.5](../docs/plan/分工.docx)，输入与核验口径见[契约 §12](../contracts/README.md#12-precaution-提示层2026-12-13不改四个接口不动-schema_version12)。
+
 ## 脱敏与上传
 
 C 的读屏摘要预览会遮盖常见敏感字段，原始材料仍在 App 私有目录按现行 schema 写 `masked: 0`。方案 2 的上传边界见[待决问题 P12](../docs/plan/待决问题.md)。
