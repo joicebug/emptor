@@ -136,9 +136,9 @@
     },
     "external": {
       "type": "object",
-      "description": "按商品名检索到的外部标称参数（只展示，不与材料做矛盾判定）。",
+      "description": "按商品名+型号检索到的外部标称参数（只展示，不与材料做矛盾判定）。match 表示能对应到什么程度：EXACT=同型号，SERIES=同系列但未确认具体版本；对不上具体型号/系列的不进这里。",
       "additionalProperties": false,
-      "required": ["value", "source"],
+      "required": ["value", "source", "match"],
       "properties": {
         "value": {
           "type": "string",
@@ -161,6 +161,15 @@
               }
             }
           ]
+        },
+        "match": {
+          "type": "string",
+          "enum": ["EXACT", "SERIES"]
+        },
+        "matched_title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
         },
         "note": {
           "type": "string",

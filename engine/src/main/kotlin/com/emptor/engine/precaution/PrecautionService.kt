@@ -106,9 +106,9 @@ class PrecautionService(
                 continue
             }
             val assembled = assemble(sessionId, groupRecords, byGroup, views, points, useCase, parsed)
-            // 第二次调用：按已分类的商品名搜这个商品自己的参数，填进对应 check.external。
+            // 第二次调用：按已分类的商品名+型号搜这个商品自己的参数，填进对应 check.external。
             // 某组失败只留空，不影响会话级清单与材料覆盖。
-            val precaution = enrichExternal(model, prompt, assembled)
+            val precaution = enrichExternal(model, prompt, assembled, byGroup, points)
             if (precaution.sessionDimensions.isEmpty()) {
                 lastProblem = "第 $attempt 次：没有可用的会话级关注维度"
                 continue
@@ -550,13 +550,16 @@ class PrecautionService(
     }
 
     /**
-     * 商品级外部参数：每个商品组单独调一次模型，用商品名搜该商品标称参数，
-     * 映射回 `checks[].external`。只展示、不判矛盾、失败留空。
+     * 商品级外部参数：每个商品组单独调一次模型，先让模型从组内材料认商品身份
+     * （品牌/系列/型号），再搜该商品标称参数，映射回 `checks[].external`。
+     * 只展示、不判矛盾；对不上具体型号/系列的条目不生成。
      */
     private suspend fun enrichExternal(
         model: ModelClient,
         prompt: String,
         precaution: Precaution,
+        byGroup: Map<String, List<Material>>,
+        points: Map<String, PointsText?>,
     ): Precaution {
         if (precaution.sessionDimensions.isEmpty() || precaution.groups.isEmpty()) return precaution
         val dimsByKey = LinkedHashMap<String, PrecautionDimension>()
@@ -564,7 +567,15 @@ class PrecautionService(
 
         val updated = ArrayList<PrecautionGroup>(precaution.groups.size)
         for (group in precaution.groups) {
-            val payload = externalPayload(precaution.sessionId, group.product, precaution.sessionDimensions, precaution.useCase)
+            val groupMaterials = byGroup[group.groupKey].orEmpty()
+            val payload = externalPayload(
+                precaution.sessionId,
+                group.product,
+                groupMaterials,
+                points,
+                precaution.sessionDimensions,
+                precaution.useCase,
+            )
             val items = try {
                 val raw = model.insightWithTools(payload, prompt, WEB_TOOLS)
                 val json = ModelOutput.extractJsonObject(raw)
@@ -596,6 +607,8 @@ class PrecautionService(
     private fun externalPayload(
         sessionId: String,
         product: PrecautionProduct,
+        groupMaterials: List<Material>,
+        points: Map<String, PointsText?>,
         dimensions: List<PrecautionDimension>,
         useCase: PrecautionUseCase?,
     ): String = JSONObject()
@@ -609,6 +622,7 @@ class PrecautionService(
                 .put("model", product.model ?: JSONObject.NULL)
                 .put("category_guess", product.categoryGuess ?: JSONObject.NULL),
         )
+        .put("materials", externalMaterials(groupMaterials, points))
         .put(
             "dimensions",
             JSONArray(
@@ -619,6 +633,24 @@ class PrecautionService(
         )
         .put("use_case", useCase?.let { JSONObject().put("raw", it.raw).put("tags", JSONArray(it.tags)) } ?: JSONObject.NULL)
         .toString()
+
+    /** 让模型先认商品身份用的材料摘要：标题 + 每条原文开头，不带图片。 */
+    private fun externalMaterials(
+        groupMaterials: List<Material>,
+        points: Map<String, PointsText?>,
+    ): JSONArray = JSONArray(
+        groupMaterials.take(6).map { material ->
+            val lines = points[material.materialId]?.points.orEmpty()
+                .mapNotNull { it.quote?.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .take(8)
+            JSONObject()
+                .put("material_id", material.materialId)
+                .put("title", (materials.titleOf(material) ?: "").take(60))
+                .put("key_lines", JSONArray(lines))
+        },
+    )
 
     private fun parseExternalItems(json: String): List<RawExternal> {
         val root = JSONObject(json)
@@ -632,19 +664,23 @@ class PrecautionService(
                 dimName = dimName,
                 value = value,
                 source = parseSource(o.optJSONObject("source")),
+                match = o.optString("match").trim().uppercase(),
+                matchedTitle = o.optString("matched_title").trim().takeIf { it.isNotEmpty() },
                 note = o.optString("note").trim().takeIf { it.isNotEmpty() },
             )
         }
     }
 
-    /** 外部标称必须有出处：COMMON 直接丢弃；UNVERIFIED 保留 URL；SEARCHED 走抓取复核。 */
+    /** 外部标称必须有出处，且能对应到同型号/同系列：COMMON、无 match、无 matched_title 都丢弃。 */
     private suspend fun resolveExternal(item: RawExternal): PrecautionExternal? {
         val value = item.value.take(50)
         if (value.isBlank() || !wordingOk(value)) return null
+        val match = item.match.takeIf { it == "EXACT" || it == "SERIES" } ?: return null
+        val matchedTitle = item.matchedTitle?.take(60)?.takeIf { wordingOk(it) } ?: return null
         val source = resolveSource(item.source)
         if (source.kind == "COMMON") return null
         val note = item.note?.take(100)?.takeIf { wordingOk(it) }
-        return PrecautionExternal(value = value, source = source, note = note)
+        return PrecautionExternal(value = value, source = source, match = match, matchedTitle = matchedTitle, note = note)
     }
 
     /** 来源分级：SEARCHED 必须 D 抓正文复核；核不上降 UNVERIFIED，无网址退 COMMON。 */
@@ -763,6 +799,8 @@ class PrecautionService(
         val dimName: String,
         val value: String,
         val source: RawSource,
+        val match: String,
+        val matchedTitle: String?,
         val note: String?,
     )
 
@@ -982,6 +1020,8 @@ internal class PrecautionStore(private val rootDir: File) {
     private fun parseExternal(o: JSONObject): PrecautionExternal = PrecautionExternal(
         value = o.optString("value"),
         source = parseSource(o.optJSONObject("source")),
+        match = o.optString("match", "UNKNOWN"),
+        matchedTitle = o.optString("matched_title").takeIf { it.isNotEmpty() },
         note = o.optString("note").takeIf { it.isNotEmpty() },
     )
 
@@ -1021,6 +1061,8 @@ internal class PrecautionStore(private val rootDir: File) {
     private fun PrecautionExternal.toJson(): JSONObject = JSONObject().apply {
         put("value", value)
         put("source", source.toJson())
+        put("match", match)
+        if (matchedTitle != null) put("matched_title", matchedTitle)
         if (note != null) put("note", note)
     }
 

@@ -51,12 +51,16 @@ data class PrecautionRequirement(
     val note: String? = null,
 )
 
-/** 按商品名检索到的外部标称参数；只展示，不与材料做矛盾判定。 */
+/** 按商品名+型号检索到的外部标称参数；只展示，不与材料做矛盾判定。 */
 data class PrecautionExternal(
     /** 外部标称值，如「三级气压杆」「承重 120kg」。 */
     val value: String,
     /** 只能是 SEARCHED / UNVERIFIED；外部标称必须有出处。 */
     val source: PrecautionSource,
+    /** EXACT=同型号；SERIES=同系列但未确认具体版本。对不上具体型号/系列的不生成。 */
+    val match: String,
+    /** 搜到的商品标题，用来让用户看到「这条对的是哪一款」。 */
+    val matchedTitle: String? = null,
     val note: String? = null,
 )
 

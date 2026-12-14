@@ -283,14 +283,14 @@
 |---|---|---|
 | 会话级 | `session_dimensions[]` | 本次交易这类商品该看的 3–5 个参数：`dim_id`（D 发号 `sd_0001`）、`name`、`why`（为什么看）、`ask?`（怎么问）、`source`（三档） |
 | 商品级 | `groups[].checks[]` | 每个参数一条，`dim_id` 与 `session_dimensions` **一一对应**（D 校验器检查，schema 只约束 3–5 条）：`status`（`PRESENT` 材料已写 / `ABSENT` 没写 / `UNVERIFIABLE` 核不上）、`material_id`+`quote`（`PRESENT` 必填）、`box`（可空，D 按 quote 回查 points 补）、`actual_value`、`issue?`（有什么问题）、`requirement?`（用途门槛）、`external?`（按商品名搜到的外部标称，见下） |
-| 商品级 | `groups[].checks[].external` | D 第二次调用（`task=external_params`，按商品名搜本品参数）得到的一条标称值：`value`（1–50 字）、`source`（只允许 `SEARCHED`/`UNVERIFIED`，**禁 `COMMON`**）、`note?`。只展示「外部标称」，不覆盖材料值、不判矛盾、不进发现 |
+| 商品级 | `groups[].checks[].external` | D 第二次调用（`task=external_params`，按商品名搜本品参数）得到的一条标称值：`value`（1–50 字）、`match`（`EXACT` 同型号 / `SERIES` 同系列）、`matched_title`（搜到的商品标题，1–60 字）、`source`（只允许 `SEARCHED`/`UNVERIFIED`，**禁 `COMMON`**）、`note?`。只展示「外部标称」，不覆盖材料值、不判矛盾、不进发现；对不上型号/系列的条目不生成 |
 | 商品级 | `groups[].extra_checks[]` | 0–2 条本品特有参数（会话级清单里没有的，如接口型号、发票），带 `name`/`why`/`source` |
 
 `groups[]` 与 `listGroups` 的组一一对应；「未归类」组只显示会话级清单、不展开商品级。
 
 **模型输出与发号**：模型只给 `name`（会话级）与 `dim_name`（商品级，逐字等于 `session_dimensions[].name`）；`dim_id` 由 D 映射后发号（`sd_0001` 起），模型不写 `dim_id`。D 同时校验每组 `checks` 覆盖全部 `dim_id`，漏项丢弃该组。
 
-**生成时机**：分析完成后两次调用。第一次全会话（会话级 `session_dimensions` + 各组材料覆盖）；第二次每组一次 `external_params`（按商品名搜本品标称参数，映射回 `checks[].external`）。用途变更时重算。任一次搜索/抓取失败只降级（`source` 降 `COMMON`/`UNVERIFIED`、`external` 留空），不阻塞主流程。
+**生成时机**：分析完成后两次调用。第一次全会话（会话级 `session_dimensions` + 各组材料覆盖）；第二次每组一次 `external_params`（先按组内材料认商品身份——品牌/系列/型号——再搜本品标称参数，映射回 `checks[].external`）。用途变更时重算。任一次搜索/抓取失败只降级（`source` 降 `COMMON`/`UNVERIFIED`、`external` 留空），不阻塞主流程。
 
 **来源分三级**（对齐《项目约定》§8.1）：
 
@@ -311,10 +311,12 @@
 
 **外部标称（`check.external`）**：
 
+- 先判断商品身份：模型从组内材料（`materials`：标题 + 原文开头）认品牌/系列/型号，再搜对应的规格页。
 - 来源只能 `SEARCHED` 或 `UNVERIFIED`：`SEARCHED` 要 D 抓正文命中；核不上降 `UNVERIFIED`；无 URL 的 `COMMON` 一律丢弃（模型常识不能当「外部参数」展示）。
+- 每条必须带 `match` 与 `matched_title`：有具体型号 → `EXACT`；只有系列 → `SERIES` 并在 `note?` 写「系列级，未确认具体版本」；材料里看不出品牌/型号 → **不输出**，宁可空着。
+- 对不上具体型号/系列的条目（如别的品牌也叫 T5、品牌通用描述来自 G22 等其他型号）一律丢弃；空组在界面上提示「没有找到与本品型号/系列对得上的规格页」，不硬凑。
 - `value` 只写搜索到的标称值（如「官方标称寿命 50 万次」），≤50 字；同款不同版本/批量差异写进 `note?`，并要求 `UNVERIFIED`。
-- 展示位置在对应参数下（「外部参数 · …」+ 来源标签），与「材料值」并列；**不替换材料值、不判矛盾、不进发现**。
-- 搜不到或来源不可靠时留空，不硬凑。
+- 展示位置在对应参数下（「外部参数 · …」+「同型号/同系列」标签 + 搜到的标题 + 来源标签），与「材料值」并列；**不替换材料值、不判矛盾、不进发现**。
 
 **用途门槛**（`check.requirement`）：
 

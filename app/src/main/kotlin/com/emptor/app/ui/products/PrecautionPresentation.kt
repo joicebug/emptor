@@ -36,8 +36,15 @@ internal data class ParameterRequirement(
     val metric: String, val requiredValue: String, val actualValue: String?,
     val verdict: String, val note: String? = null,
 )
-/** 按商品名搜到的外部标称；只展示、不覆盖材料值，也不参与待确认计数。 */
-internal data class ParameterExternal(val value: String, val source: ParameterSource, val note: String? = null)
+/** 按商品名+型号搜到的外部标称；只展示、不覆盖材料值，也不参与待确认计数。 */
+internal data class ParameterExternal(
+    val value: String,
+    val source: ParameterSource,
+    /** EXACT=同型号；SERIES=同系列但未确认具体版本。 */
+    val match: String = "UNKNOWN",
+    val matchedTitle: String? = null,
+    val note: String? = null,
+)
 internal data class ParameterCheck(
     val dimensionId: String? = null, val name: String? = null, val status: String,
     val actualValue: String? = null, val issue: String? = null, val anchor: Anchor? = null,
@@ -93,7 +100,7 @@ private fun PrecautionSource.toPresentation() = ParameterSource(kind, tier, url,
     fetchedAt?.let { Instant.ofEpochMilli(it).toString() })
 private fun PrecautionRequirement.toPresentation() = ParameterRequirement(metric, requiredValue, actualValue, verdict, note)
 private fun com.emptor.engine.api.PrecautionExternal.toPresentation() =
-    ParameterExternal(value, source.toPresentation(), note)
+    ParameterExternal(value, source.toPresentation(), match, matchedTitle, note)
 private fun toMaterialAnchor(id: String?, box: List<Double>?, quote: String?): Anchor? =
     if (id.isNullOrBlank() || quote.isNullOrBlank()) null else Anchor(id, box, quote)
 

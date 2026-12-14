@@ -130,6 +130,9 @@ internal fun ProductPrecautionSection(
                 TextButton(onClick = retry) { Text("重新读取") }
             } else {
                 val dimensions = report.dimensions.associateBy { it.id }
+                if (group.checks.none { it.external != null }) {
+                    CalmMeta("这次没有找到与本品型号/系列对得上的规格页，别款参数没有贴进来。")
+                }
                 group.checks.forEach { check ->
                     val dimension = dimensions[check.dimensionId]
                     ParameterCheckCard(check, dimension?.name ?: "参数名称暂不可用", dimension?.source,
@@ -169,6 +172,17 @@ private fun ParameterCheckCard(
         check.external?.let { external ->
             HorizontalDivider()
             Text("外部参数 · ${external.value}")
+            val matchLabel = when (external.match) {
+                "EXACT" -> "同型号"
+                "SERIES" -> "同系列，未确认具体版本"
+                else -> null
+            }
+            val matched = external.matchedTitle?.takeIf { it.isNotBlank() }
+            if (matched != null) {
+                CalmMeta("搜到的是「$matched」" + (matchLabel?.let { "（$it）" } ?: ""))
+            } else {
+                matchLabel?.let { CalmMeta(it) }
+            }
             external.note?.takeIf { it.isNotBlank() }?.let { CalmMeta(it) }
             ParameterSourceDetails(external.source)
         }

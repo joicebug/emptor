@@ -296,10 +296,10 @@ class PrecautionServiceTest {
         val (sessionId, m1, m2) = prepare()
         val external = """
             {"items":[
-              {"dim_name":"快门数","value":"官方标称寿命 50 万次","source":{"kind":"SEARCHED","tier":"OFFICIAL","url":"https://example.com/spec","title":"规格页","quote":"快门寿命 50 万次"}},
-              {"dim_name":"成色与外观","value":"99 新","source":{"kind":"SEARCHED","tier":"THIRD_PARTY","url":"https://example.com/b","quote":"正文里没有这句"}},
-              {"dim_name":"视频规格","value":"4K 30p","source":{"kind":"COMMON"}},
-              {"dim_name":"不存在的维度","value":"x","source":{"kind":"SEARCHED","tier":"OFFICIAL","url":"https://example.com/x","quote":"x"}}
+              {"dim_name":"快门数","value":"官方标称寿命 50 万次","match":"EXACT","matched_title":"索尼 A7M3 规格页","source":{"kind":"SEARCHED","tier":"OFFICIAL","url":"https://example.com/spec","title":"规格页","quote":"快门寿命 50 万次"}},
+              {"dim_name":"成色与外观","value":"99 新","match":"SERIES","matched_title":"索尼 A7M3 系列","source":{"kind":"SEARCHED","tier":"THIRD_PARTY","url":"https://example.com/b","quote":"正文里没有这句"}},
+              {"dim_name":"视频规格","value":"4K 30p","match":"EXACT","matched_title":"索尼 A7M3","source":{"kind":"COMMON"}},
+              {"dim_name":"不存在的维度","value":"x","match":"EXACT","matched_title":"x","source":{"kind":"SEARCHED","tier":"OFFICIAL","url":"https://example.com/x","quote":"x"}}
             ]}
         """.trimIndent()
         val client = FakeModelClient { input, _ ->
@@ -314,20 +314,40 @@ class PrecautionServiceTest {
 
         val checks = p.groups.single().checks.associateBy { it.dimId }
         assertEquals("官方标称寿命 50 万次", checks.getValue("sd_0001").external!!.value)
+        assertEquals("EXACT", checks.getValue("sd_0001").external!!.match)
+        assertEquals("索尼 A7M3 规格页", checks.getValue("sd_0001").external!!.matchedTitle)
         assertEquals("SEARCHED", checks.getValue("sd_0001").external!!.source.kind)
         assertEquals("https://example.com/spec", checks.getValue("sd_0001").external!!.source.url)
         // 抓正文核不上 → UNVERIFIED，保留 URL
+        assertEquals("SERIES", checks.getValue("sd_0002").external!!.match)
         assertEquals("UNVERIFIED", checks.getValue("sd_0002").external!!.source.kind)
         assertEquals("https://example.com/b", checks.getValue("sd_0002").external!!.source.url)
         // 外部标称不允许 COMMON
         assertNull(checks.getValue("sd_0003").external)
 
-        // 落盘读回保持
+        // 落盘读回保持 match / matched_title
         val loaded = service(client, fetcher = fetcher).load(sessionId)!!
-        assertEquals(
-            "官方标称寿命 50 万次",
-            loaded.groups.single().checks.first { it.dimId == "sd_0001" }.external!!.value,
-        )
+        val loadedExternal = loaded.groups.single().checks.first { it.dimId == "sd_0001" }.external!!
+        assertEquals("官方标称寿命 50 万次", loadedExternal.value)
+        assertEquals("EXACT", loadedExternal.match)
+        assertEquals("索尼 A7M3 规格页", loadedExternal.matchedTitle)
+    }
+
+    @Test
+    fun `商品级外部标称：对不上具体型号或系列的条目直接丢弃`() = runBlocking {
+        val (sessionId, m1, m2) = prepare()
+        val external = """
+            {"items":[
+              {"dim_name":"快门数","value":"30 万次","source":{"kind":"SEARCHED","tier":"THIRD_PARTY","url":"https://example.com/c","quote":"30 万次"}},
+              {"dim_name":"成色与外观","value":"95 新","match":"SERIES","source":{"kind":"SEARCHED","tier":"THIRD_PARTY","url":"https://example.com/d","quote":"95 新"}}
+            ]}
+        """.trimIndent()
+        val client = FakeModelClient { input, _ ->
+            if (input.contains("\"external_params\"")) external
+            else modelJson("g_0001", m1.materialId, m2.materialId)
+        }
+        val p = service(client).generate(sessionId)!!
+        assertTrue(p.groups.single().checks.all { it.external == null })
     }
 
     @Test

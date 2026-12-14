@@ -1,6 +1,6 @@
 # 购前须知提示词（会话级参数清单 + 商品级逐项展开）
 
-> 版本 v0.8 · 2026-12-14 · 正式接入运行时；v0.7 补联网搜索规则，v0.8 增加**商品级外部参数**（按已分类的商品名再搜一次该商品自己的参数，填进对应检查项）。用途分两层：**会话级**告诉用户「这次交易这类商品该看哪些参数」；**商品级**再逐个摊开「本商品在这些参数上写了什么、没写什么、有什么问题」，并补上「外部标称值」。
+> 版本 v0.9 · 2026-12-14 · 正式接入运行时；v0.7 补联网搜索规则，v0.8 增加**商品级外部参数**（按已分类的商品名再搜一次该商品自己的参数，填进对应检查项），v0.9 要求先判断商品身份（品牌/系列/型号）再搜，只展示能对应到具体型号或系列的（`match`），对不上就不给。用途分两层：**会话级**告诉用户「这次交易这类商品该看哪些参数」；**商品级**再逐个摊开「本商品在这些参数上写了什么、没写什么、有什么问题」，并补上「外部标称值」。
 >
 > 与「确认点」的分工见 §6；与《项目约定》§3.7 的边界见 §7；契约见 `contracts/README.md` §12 与 `contracts/schemas/precaution.schema.json`。
 
@@ -152,13 +152,17 @@
 
 ### 2.6　商品级外部参数（第二次调用：`task: "external_params"`）
 
-D 在第一次调用生成 `dimensions` + 各组 `checks` 之后，会**按每个商品组再单独调一次**，让你根据**已分类的商品名**搜这个商品自己的参数，填进对应检查项。输入形如：
+D 在第一次调用生成 `dimensions` + 各组 `checks` 之后，会**按每个商品组再单独调一次**，让你先确认这组商品到底是什么，再按**品牌+型号/系列**搜它的参数，填进对应检查项。输入形如：
 
 ```json
 {
   "session_id": "ses_20261212_a1",
   "task": "external_params",
-  "product": {"title": "歌德利 T5 人体工学椅", "model": "T5", "category_guess": "椅子"},
+  "product": {"title": "歌德利 T5 人体工学椅", "model": null, "category_guess": "椅子"},
+  "materials": [
+    {"material_id": "mt_0016", "title": "歌德利工学椅 宝贝页", "key_lines": ["歌德利T5人体工学椅", "高承重五爪"]},
+    {"material_id": "mt_0020", "title": "商品页第 4 屏", "key_lines": ["T5 规格选项"]}
+  ],
   "dimensions": [
     {"name": "气压杆等级与钢印", "why": "带升降的椅子靠气压杆承重……"},
     {"name": "承重与五星脚", "why": "承重和五星脚材质决定耐用度……"}
@@ -166,6 +170,12 @@ D 在第一次调用生成 `dimensions` + 各组 `checks` 之后，会**按每�
   "scene": "MERCHANT"
 }
 ```
+
+**先判断身份，再决定搜不搜**：读 `materials` 里的标题和原文，判断这组商品的品牌、系列、型号。
+
+- 材料里能确定**具体型号/货号/规格**（如「T5」「LS900」）→ 搜「品牌+型号」，每条输出 `match: "EXACT"`。
+- 只能确定到**系列**（如「艺颂 LS 系列」但没有具体款）→ 搜「品牌+系列」，输出 `match: "SERIES"`，并在 `note` 写「系列级，未确认具体版本」。
+- 只有品牌名、或材料里看不出品牌/型号（只有「人体工学椅」「电竞椅」这类品类词）→ **不要输出任何 `external`**；这种情况宁可不给，也不要把别款的参数贴进来。
 
 输出只给这一组的外部标称：
 
@@ -175,11 +185,15 @@ D 在第一次调用生成 `dimensions` + 各组 `checks` 之后，会**按每�
     {
       "dim_name": "气压杆等级与钢印",
       "value": "SGS 认证，三级气压杆",
+      "match": "EXACT",
+      "matched_title": "歌德利 T5 人体工学椅 商品详情",
       "source": {"kind": "SEARCHED", "tier": "OFFICIAL", "url": "https://...", "title": "商品详情页", "quote": "SGS 认证三级气压杆"}
     },
     {
       "dim_name": "承重与五星脚",
       "value": "最大承重 120kg，五星脚为钢制",
+      "match": "SERIES",
+      "matched_title": "歌德利 T 系列人体工学椅规格",
       "source": {"kind": "SEARCHED", "tier": "OFFICIAL", "url": "https://...", "title": "商品参数页", "quote": "承重 120kg"}
     }
   ]
@@ -189,9 +203,11 @@ D 在第一次调用生成 `dimensions` + 各组 `checks` 之后，会**按每�
 规则：
 
 - `dim_name` 必须与输入 `dimensions[].name` **逐字一致**；一个维度最多一条；搜不到就不给这条，不要编。
+- `match` 只能是 `EXACT`（同型号）或 `SERIES`（同系列、版本未确认）；**对不上具体型号/系列的不给这条**。
+- `matched_title` 填你搜到的那款商品的标题（逐字照抄搜索结果），没有标题就不要给这条。
 - `value` 只写该商品**明确标称**的参数值（官方规格页、电商详情页的参数表），≤50 字；不评价、不推荐、不写「这款性价比高」。
 - `source` 只能是 `SEARCHED`（真实 URL + 原文片段）或 `UNVERIFIED`（有 URL、拿不到原文）；**不许写 `COMMON`**——外部标称必须有出处。
-- 搜到的是同款不同配置/不同年份版本时，以商品标题里的型号/年份为准；分不清就标 `UNVERIFIED`，或在 `note` 里写「搜索结果可能对应其他版本」。
+- 搜到的页面只标到品牌/系列、点进去发现是别的款，**不要硬贴**；宁可空着，也不要让用户以为那是本品的参数。
 - 不要用搜索结果替换或否定材料里写的值。这一层只做「外部标称」展示；和材料对不上时由界面并排显示，不判矛盾、不进待确认。
 
 ## 3　参数清单怎么挑
@@ -287,8 +303,8 @@ D 在第一次调用生成 `dimensions` + 各组 `checks` 之后，会**按每�
    - `groups[]`：每组的 `group_key`、`product`（组内首条 `WHAT` 点的 `value_raw`，`extract.md` §5.1 保证有，整理成 `{title, model?, category_guess?}`）、`covered`（组内已有点，每条 `dim`/`value_raw`/`material_id`/`quote`，`quote` 必须是原文片段）、`missing_dims`；
    - `materials`：全会话材料摘要（`kind` / `page_kind` / `provenance`）；
    - `use_case`：会话级用途（没填传 null）。
-2. **调用**：第一次全会话调用生成 `dimensions` + 各组 `checks`（`PromptRepository.insight()`，可带服务端联网工具）；然后**对每个商品组再调一次**（`task: "external_params"`，输入该组 `product` + `dimensions`），输出外部标称 `items[]`。
-3. **映射与核验**：B 只给 `dim_name`；D 发 `dim_id` 并把 `checks`/`external.items` 的 `dim_name` 映射过去；**校验每组 `checks` 覆盖全部 `dimensions`**，漏项丢弃该组。对每条 `SEARCHED` 来源调抓取器核正文，严格子串核 `source.quote`；核不上 → `UNVERIFIED`（保留 URL、清 quote）。对 `check.quote` 核该材料 `View.items[].text`；核不上 → `UNVERIFIABLE`。`external.value` 不参与子串校验，但空值或超 50 字丢弃。
+2. **调用**：第一次全会话调用生成 `dimensions` + 各组 `checks`（`PromptRepository.insight()`，可带服务端联网工具）；然后**对每个商品组再调一次**（`task: "external_params"`，输入该组 `product` + `materials`（该组材料标题与关键行摘要）+ `dimensions`），输出外部标称 `items[]`；`items[]` 带 `match`/`matched_title`，没有 `match` 或对不上型号/系列的条目由 D 丢弃。
+3. **映射与核验**：B 只给 `dim_name`；D 发 `dim_id` 并把 `checks`/`external.items` 的 `dim_name` 映射过去；**校验每组 `checks` 覆盖全部 `dimensions`**，漏项丢弃该组。对每条 `SEARCHED` 来源调抓取器核正文，严格子串核 `source.quote`；核不上 → `UNVERIFIED`（保留 URL、清 quote）。对 `check.quote` 核该材料 `View.items[].text`；核不上 → `UNVERIFIABLE`。`external.value` 不参与子串校验，但空值或超 50 字丢弃；`external.match` 只能是 `EXACT`/`SERIES`，其余丢弃。
 4. **落盘**：`reports/precautions/<session_id>.json`（一个会话一份，含会话级清单与各组展开），形状符合 `precaution.schema.json`；不进 `findings`、不计入未确认。
 5. **接口**：`EngineApi.listPrecautions(sessionId, groupKey?)`、`setUseCase(sessionId, raw, tags?)`；A 在会话页单开「这类商品该看什么」卡，商品页在「逐项核对」的每个检查项下展示「外部标称」。
 6. **失败**：搜索/抓取失败不阻塞主流程；第一次调用失败只出 `COMMON` 条目并标「模型常识」；某个商品组的 `external_params` 调用失败时该组 `external` 留空，其余照常；某组判不出就给空检查、不硬凑。
@@ -303,7 +319,7 @@ D 在第一次调用生成 `dimensions` + 各组 `checks` 之后，会**按每�
 6. 没有指控、没有定性、没有荐购、没有比价；门槛只说「低于参考要求」。
 7. 没有重复 `covered` 里已经写清的事实。
 8. 没有编 URL；带 URL 的必须有原文片段。
-9. `external` 只来自 `SEARCHED`/`UNVERIFIED`，不带 `COMMON`；`dim_name` 逐字一致；`value` 是标称值不是评价。
+9. `external` 只来自 `SEARCHED`/`UNVERIFIED`，不带 `COMMON`；`dim_name` 逐字一致；`value` 是标称值不是评价；`match` 只能是 `EXACT`/`SERIES`，且 `matched_title` 必须是你搜到的那款；对不上就不给这条。
 
 ## 11　版本与待办
 
@@ -315,4 +331,5 @@ D 在第一次调用生成 `dimensions` + 各组 `checks` 之后，会**按每�
 - **v0.6**（2026-12-13）：改为**两级结构**——会话级 `dimensions`（参数清单）＋ 每组 `checks` 逐项展开（写了什么 / 没写什么 / 有什么问题）＋ `extra_checks`；四类合并为「检查项」，`MISSING_INPUT` 落到 `ABSENT` 的 `issue`。
 - **v0.7**（2026-12-14）：接入服务端联网工具；要求通道支持联网时至少搜索一次。
 - **v0.8**（2026-12-14）：增加**商品级外部参数**第二次调用（`task: "external_params"`），按已分类商品名搜索该商品标称参数，填进对应 `check.external`；只展示、不判矛盾。
+- **v0.9**（2026-12-14）：外部参数先判断商品身份（品牌/系列/型号），只给对得上的 `EXACT`/`SERIES` 条目并带 `matched_title`；对不上具体型号/系列就不给，避免把别款参数贴进本品。
 - 待办：真实样本跑一轮，看是否真的「比用户自己想得全」；若只会说「注意质量」，说明品类知识不够，该补 few-shot 而不是加规则。

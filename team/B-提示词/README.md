@@ -190,6 +190,19 @@ B 已推 `c54d57b`（`advice.md` v2.1 + README/`confirm_points.md`/`six-class.md
 
 **影响**：D 已把 `VerifyPayload` 过滤到 `VALUE`；A 无需改结构；C 不涉及。
 
+## 2026-12-14 · insight.md v0.9（外部标称先认身份，对不上就不贴）
+
+外部标称规则收紧（v0.8 → v0.9）：
+
+- 第二次调用（`task: "external_params"`）的输入多了 `materials`（组内材料 `title` + `key_lines` 原文开头），**先判断商品身份**（品牌 / 系列 / 型号）再搜；
+- 每条 `external` 必须带 `match`（`EXACT` 同型号 / `SERIES` 同系列）与 `matched_title`（搜到的商品标题逐字抄）；
+- 有具体型号 → `EXACT`；只有系列 → `SERIES` 并在 `note` 写「系列级，未确认具体版本」；只有品牌名或看不出身份 → **不输出任何 `external`**；
+- 对不上型号/系列的条目（别的品牌也叫 T5、品牌通用描述来自其他型号）一律不给；宁可空着，不贴别款。
+
+商品级 `status` / `quote` / `requirement` 的规则不变；外部标称仍只展示、不判矛盾、不进 `findings`。
+
+**契约**：`contracts/schemas/precaution.schema.json` 的 `$defs.external` 已加 `match` / `matched_title`；`contracts/README.md` §12；fixture 见 `contracts/fixtures/used-camera/precaution.json`；待办见 `docs/plan/待决问题.md` P89。
+
 ## 2026-12-13 · insight.md v0.8 正式接入（两级提示层 + 商品级外部标称）
 
 `prompts/insight.md` 从 v0.4 草案升到 v0.8，结构改为**两级 + 外部标称**：

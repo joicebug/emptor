@@ -56,6 +56,8 @@
           "actual_value": "1.2 万",
           "external": {
             "value": "约 1.2 万次",
+            "match": "EXACT",
+            "matched_title": "索尼 A7M3 机身 规格",
             "source": {
               "kind": "UNVERIFIED",
               "url": "https://www.sony.com.cn/ilce-7m3/specifications"
@@ -76,6 +78,8 @@
           "issue": "材料没有写视频规格，无法判断能否满足拍视频的需求。",
           "external": {
             "value": "4K 30p",
+            "match": "SERIES",
+            "matched_title": "索尼 A7M3 系列规格页",
             "source": {
               "kind": "SEARCHED",
               "tier": "OFFICIAL",
