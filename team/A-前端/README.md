@@ -186,9 +186,10 @@ D 侧已改完引擎，A 侧的四处渲染也已补（`ProductDirectoryScreens.
 
 - 会话页「这类商品该看什么」卡：`listPrecautions(sessionId)` 出会话级 `session_dimensions`（3–5 条参数），每条 `name` ＋ `why`，可选 `ask`（一键复制）＋ 来源标签；只列清单，不针对具体商品。
 - 商品页「本品参数逐项」小节：`listPrecautions(sessionId, groupKey)` 把会话级参数在本商品上逐项展开——`PRESENT` 显示材料值（可点原文），`ABSENT` 显示「材料没写」＋ 建议补什么，`UNVERIFIABLE` 按「没提」显示；`REQUIREMENT` 显示 `metric` ＋ `actual_value` vs `required_value` ＋ `verdict`（`UNKNOWN` 显示「材料没写，去问卖家」，不显示差距）。
+- 按商品名搜到的外部标称（`check.external`）：在对应参数下显示「外部参数 · value」＋ 来源标签（有据/未核验）；只作对照，不替换材料值、不判矛盾、不进待确认。
 - 本品特有的 `extra_checks`（0–2 条）接在小节末尾，不与会话级参数混排。
 - 用途输入（自由文本＋标签）调 `setUseCase`，返回 `EngineResult<Precaution>`。
 
 **不做**：不把这些条目标成「待确认」、不合并进确认点列表、不加「建议买 / 别买」、不自己算 `verdict`（D 给）。商品级必须覆盖会话级每个参数（A 不增删覆盖项，只渲染 D 给的 `checks`）。
 
-**待接**：`EngineApi.listPrecautions` / `setUseCase` 目前只有接口说明；D 实现前先用 fixture 画。
+**待接**：无；`EngineApi.listPrecautions` / `setUseCase` 已由 D 在 2.0 实现，A 按上面的投影渲染。

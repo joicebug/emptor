@@ -7,6 +7,7 @@ import com.emptor.engine.api.Precaution
 import com.emptor.engine.api.PrecautionCheck
 import com.emptor.engine.api.PrecautionDimension
 import com.emptor.engine.api.PrecautionExtraCheck
+import com.emptor.engine.api.PrecautionExternal
 import com.emptor.engine.api.PrecautionGroup
 import com.emptor.engine.api.PrecautionProduct
 import com.emptor.engine.api.PrecautionRequirement
@@ -104,7 +105,10 @@ class PrecautionService(
                 lastProblem = "第 $attempt 次：dimensions / groups 结构无法解析"
                 continue
             }
-            val precaution = assemble(sessionId, groupRecords, byGroup, views, points, useCase, parsed)
+            val assembled = assemble(sessionId, groupRecords, byGroup, views, points, useCase, parsed)
+            // 第二次调用：按已分类的商品名搜这个商品自己的参数，填进对应 check.external。
+            // 某组失败只留空，不影响会话级清单与材料覆盖。
+            val precaution = enrichExternal(model, prompt, assembled)
             if (precaution.sessionDimensions.isEmpty()) {
                 lastProblem = "第 $attempt 次：没有可用的会话级关注维度"
                 continue
@@ -545,6 +549,104 @@ class PrecautionService(
         )
     }
 
+    /**
+     * 商品级外部参数：每个商品组单独调一次模型，用商品名搜该商品标称参数，
+     * 映射回 `checks[].external`。只展示、不判矛盾、失败留空。
+     */
+    private suspend fun enrichExternal(
+        model: ModelClient,
+        prompt: String,
+        precaution: Precaution,
+    ): Precaution {
+        if (precaution.sessionDimensions.isEmpty() || precaution.groups.isEmpty()) return precaution
+        val dimsByKey = LinkedHashMap<String, PrecautionDimension>()
+        for (d in precaution.sessionDimensions) dimsByKey[normalizeName(d.name).take(NAME_MAX)] = d
+
+        val updated = ArrayList<PrecautionGroup>(precaution.groups.size)
+        for (group in precaution.groups) {
+            val payload = externalPayload(precaution.sessionId, group.product, precaution.sessionDimensions, precaution.useCase)
+            val items = try {
+                val raw = model.insightWithTools(payload, prompt, WEB_TOOLS)
+                val json = ModelOutput.extractJsonObject(raw)
+                if (json == null) emptyList() else parseExternalItems(json)
+            } catch (e: Exception) {
+                emptyList()
+            }
+            if (items.isEmpty()) {
+                updated += group
+                continue
+            }
+            val byDim = LinkedHashMap<String, RawExternal>()
+            for (item in items) {
+                val key = normalizeName(item.dimName).take(NAME_MAX)
+                if (!dimsByKey.containsKey(key) || byDim.containsKey(key)) continue
+                if (!wordingOk(item.value)) continue
+                byDim[key] = item
+            }
+            val checks = group.checks.map { check ->
+                val dim = precaution.sessionDimensions.firstOrNull { it.dimId == check.dimId }
+                val item = dim?.let { byDim[normalizeName(it.name).take(NAME_MAX)] }
+                if (item == null) check else resolveExternal(item)?.let { check.copy(external = it) } ?: check
+            }
+            updated += group.copy(checks = checks)
+        }
+        return precaution.copy(groups = updated)
+    }
+
+    private fun externalPayload(
+        sessionId: String,
+        product: PrecautionProduct,
+        dimensions: List<PrecautionDimension>,
+        useCase: PrecautionUseCase?,
+    ): String = JSONObject()
+        .put("session_id", sessionId)
+        .put("task", "external_params")
+        .put("scene", scene)
+        .put(
+            "product",
+            JSONObject()
+                .put("title", product.title)
+                .put("model", product.model ?: JSONObject.NULL)
+                .put("category_guess", product.categoryGuess ?: JSONObject.NULL),
+        )
+        .put(
+            "dimensions",
+            JSONArray(
+                dimensions.map {
+                    JSONObject().put("name", it.name).put("why", it.why)
+                },
+            ),
+        )
+        .put("use_case", useCase?.let { JSONObject().put("raw", it.raw).put("tags", JSONArray(it.tags)) } ?: JSONObject.NULL)
+        .toString()
+
+    private fun parseExternalItems(json: String): List<RawExternal> {
+        val root = JSONObject(json)
+        val arr = root.optJSONArray("items") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val dimName = o.optString("dim_name").trim()
+            val value = o.optString("value").trim()
+            if (dimName.isEmpty() || value.isEmpty()) return@mapNotNull null
+            RawExternal(
+                dimName = dimName,
+                value = value,
+                source = parseSource(o.optJSONObject("source")),
+                note = o.optString("note").trim().takeIf { it.isNotEmpty() },
+            )
+        }
+    }
+
+    /** 外部标称必须有出处：COMMON 直接丢弃；UNVERIFIED 保留 URL；SEARCHED 走抓取复核。 */
+    private suspend fun resolveExternal(item: RawExternal): PrecautionExternal? {
+        val value = item.value.take(50)
+        if (value.isBlank() || !wordingOk(value)) return null
+        val source = resolveSource(item.source)
+        if (source.kind == "COMMON") return null
+        val note = item.note?.take(100)?.takeIf { wordingOk(it) }
+        return PrecautionExternal(value = value, source = source, note = note)
+    }
+
     /** 来源分级：SEARCHED 必须 D 抓正文复核；核不上降 UNVERIFIED，无网址退 COMMON。 */
     private suspend fun resolveSource(raw: RawSource): PrecautionSource {
         val kind = raw.kind.uppercase()
@@ -654,6 +756,13 @@ class PrecautionService(
         val actualNum: Double?,
         val unit: String?,
         val verdict: String,
+        val note: String?,
+    )
+
+    private data class RawExternal(
+        val dimName: String,
+        val value: String,
+        val source: RawSource,
         val note: String?,
     )
 
@@ -867,6 +976,13 @@ internal class PrecautionStore(private val rootDir: File) {
         actualValue = o.takeIf { it.has("actual_value") && !it.isNull("actual_value") }?.optString("actual_value"),
         issue = o.optString("issue").takeIf { it.isNotEmpty() },
         requirement = o.optJSONObject("requirement")?.let { parseRequirement(it) },
+        external = o.optJSONObject("external")?.let { parseExternal(it) },
+    )
+
+    private fun parseExternal(o: JSONObject): PrecautionExternal = PrecautionExternal(
+        value = o.optString("value"),
+        source = parseSource(o.optJSONObject("source")),
+        note = o.optString("note").takeIf { it.isNotEmpty() },
     )
 
     private fun parseExtra(o: JSONObject): PrecautionExtraCheck = PrecautionExtraCheck(
@@ -899,6 +1015,13 @@ internal class PrecautionStore(private val rootDir: File) {
         put("actual_value", actualValue ?: JSONObject.NULL)
         if (issue != null) put("issue", issue)
         if (requirement != null) put("requirement", requirement.toJson())
+        if (external != null) put("external", external.toJson())
+    }
+
+    private fun PrecautionExternal.toJson(): JSONObject = JSONObject().apply {
+        put("value", value)
+        put("source", source.toJson())
+        if (note != null) put("note", note)
     }
 
     private fun PrecautionExtraCheck.toJson(): JSONObject = JSONObject().apply {

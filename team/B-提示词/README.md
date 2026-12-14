@@ -190,12 +190,13 @@ B 已推 `c54d57b`（`advice.md` v2.1 + README/`confirm_points.md`/`six-class.md
 
 **影响**：D 已把 `VerifyPayload` 过滤到 `VALUE`；A 无需改结构；C 不涉及。
 
-## 2026-12-13 · insight.md v0.6 正式接入（两级提示层）
+## 2026-12-13 · insight.md v0.8 正式接入（两级提示层 + 商品级外部标称）
 
-`prompts/insight.md` 从 v0.4 草案升 v0.6，结构改为**两级**：
+`prompts/insight.md` 从 v0.4 草案升到 v0.8，结构改为**两级 + 外部标称**：
 
 - **会话级** `dimensions[]`：3–5 条「这类商品该看哪些参数」，`name` / `why` / 可选 `ask` / `source`；
 - **商品级** `groups[].checks[]`：每个参数在本商品上一条，`dim_name` 与会话级逐字对应，`status`（`PRESENT` / `ABSENT` / `UNVERIFIABLE`），`PRESENT` 必带 `material_id`＋`quote`＋`box`，可带 `actual_value` / `issue` / `requirement`；
+- **外部标称** `groups[].checks[].external`：第二次调用（`task: "external_params"`）按商品名搜本品参数，每条 `dim_name` + `value` + `source`（只 `SEARCHED`/`UNVERIFIED`，禁 `COMMON`）+ 可选 `note`；
 - `groups[].extra_checks[]`：0–2 条本品特有参数（会话级清单没覆盖的），带 `name` / `why` / `source`。
 
 **你要守的**：
@@ -204,6 +205,7 @@ B 已推 `c54d57b`（`advice.md` v2.1 + README/`confirm_points.md`/`six-class.md
 - 会话级只列参数、不对具体商品下结论；商品级才写「写了什么 / 没写什么 / 有什么问题」（`issue`）。
 - 来源：没有链接就写 `COMMON`；有 URL 必须给得出原文片段，不许编 URL；官方页 `OFFICIAL`，评测/论坛 `THIRD_PARTY`。
 - 门槛：`requirement.actual_*` 只从材料抄，材料没写就 `UNKNOWN`；措辞只说「低于参考要求、可能不足以满足该用途」，不说「别买」「建议买哪款」。
+- 外部标称：只写搜到的标称值（≤50 字），不搜到就不写；同款不同版本写进 `note` 并要求 `UNVERIFIED`；不许用搜索结果替换或否定材料。
 
 **与确认点的边界**：不进 `findings`、不计入待确认、不指控卖家；`ABSENT` 说的是「材料没写这个参数」，不是「材料有矛盾」。
 

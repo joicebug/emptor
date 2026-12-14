@@ -178,7 +178,7 @@ class PrecautionServiceTest {
         val (sessionId, m1, m2) = prepare()
         var lastInput = ""
         val client = FakeModelClient { input, _ ->
-            lastInput = input
+            if (!input.contains("\"external_params\"")) lastInput = input
             modelJson("g_0001", m1.materialId, m2.materialId)
         }
         val svc = service(client)
@@ -240,7 +240,7 @@ class PrecautionServiceTest {
         var lastInput = ""
         service(
             FakeModelClient { input, _ ->
-                lastInput = input
+                if (!input.contains("\"external_params\"")) lastInput = input
                 modelJson("g_0001", m1.materialId, m2.materialId)
             },
         ).generate(sessionId)
@@ -289,6 +289,58 @@ class PrecautionServiceTest {
         assertTrue(p.groups.none { it.groupKey == "g_9999" })
         assertEquals("PRESENT", p.groups[0].checks[0].status)
         assertEquals("快门数大概 1.2 万", p.groups[0].checks[0].quote)
+    }
+
+    @Test
+    fun `商品级外部标称：按商品名搜到的值填进对应 check，COMMON 来源丢弃`() = runBlocking {
+        val (sessionId, m1, m2) = prepare()
+        val external = """
+            {"items":[
+              {"dim_name":"快门数","value":"官方标称寿命 50 万次","source":{"kind":"SEARCHED","tier":"OFFICIAL","url":"https://example.com/spec","title":"规格页","quote":"快门寿命 50 万次"}},
+              {"dim_name":"成色与外观","value":"99 新","source":{"kind":"SEARCHED","tier":"THIRD_PARTY","url":"https://example.com/b","quote":"正文里没有这句"}},
+              {"dim_name":"视频规格","value":"4K 30p","source":{"kind":"COMMON"}},
+              {"dim_name":"不存在的维度","value":"x","source":{"kind":"SEARCHED","tier":"OFFICIAL","url":"https://example.com/x","quote":"x"}}
+            ]}
+        """.trimIndent()
+        val client = FakeModelClient { input, _ ->
+            if (input.contains("\"external_params\"")) external
+            else modelJson("g_0001", m1.materialId, m2.materialId)
+        }
+        val fetcher = PageFetcher { url ->
+            FetchedPage(url, url, 200, "规格页。快门寿命 50 万次。", "sha", 0, 1L, null)
+        }
+
+        val p = service(client, fetcher = fetcher).generate(sessionId)!!
+
+        val checks = p.groups.single().checks.associateBy { it.dimId }
+        assertEquals("官方标称寿命 50 万次", checks.getValue("sd_0001").external!!.value)
+        assertEquals("SEARCHED", checks.getValue("sd_0001").external!!.source.kind)
+        assertEquals("https://example.com/spec", checks.getValue("sd_0001").external!!.source.url)
+        // 抓正文核不上 → UNVERIFIED，保留 URL
+        assertEquals("UNVERIFIED", checks.getValue("sd_0002").external!!.source.kind)
+        assertEquals("https://example.com/b", checks.getValue("sd_0002").external!!.source.url)
+        // 外部标称不允许 COMMON
+        assertNull(checks.getValue("sd_0003").external)
+
+        // 落盘读回保持
+        val loaded = service(client, fetcher = fetcher).load(sessionId)!!
+        assertEquals(
+            "官方标称寿命 50 万次",
+            loaded.groups.single().checks.first { it.dimId == "sd_0001" }.external!!.value,
+        )
+    }
+
+    @Test
+    fun `商品级外部搜索失败不影响会话级与材料覆盖`() = runBlocking {
+        val (sessionId, m1, m2) = prepare()
+        val client = FakeModelClient { input, _ ->
+            if (input.contains("\"external_params\"")) throw IllegalStateException("搜索超时")
+            else modelJson("g_0001", m1.materialId, m2.materialId)
+        }
+        val p = service(client).generate(sessionId)!!
+        assertEquals(3, p.sessionDimensions.size)
+        assertTrue(p.groups.single().checks.all { it.external == null })
+        assertEquals("PRESENT", p.groups.single().checks.first { it.dimId == "sd_0001" }.status)
     }
 
     private fun writeView(sessionId: String, materialId: String, lines: List<String>) {

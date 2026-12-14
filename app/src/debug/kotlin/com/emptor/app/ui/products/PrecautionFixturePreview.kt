@@ -30,9 +30,16 @@ internal fun parsePrecautionPreview(text: String): PrecautionReport {
         val quote = string("quote")
         val anchor = if (material != null && quote != null) Anchor(material,
             optJSONArray("box")?.let { box -> (0 until box.length()).map { box.getDouble(it) } }, quote) else null
-        return ParameterCheck(string("dim_id"), string("name"), getString("status"),
-            string("actual_value"), string("issue"), anchor,
-            optJSONObject("requirement")?.requirement(), string("why"), optJSONObject("source")?.source())
+        fun JSONObject.externalParam() = optJSONObject("external")?.let { ext ->
+            ParameterExternal(ext.getString("value"), ext.getJSONObject("source").source(), ext.string("note"))
+        }
+        return ParameterCheck(
+            dimensionId = string("dim_id"), name = string("name"), status = getString("status"),
+            actualValue = string("actual_value"), issue = string("issue"), anchor = anchor,
+            requirement = optJSONObject("requirement")?.requirement(),
+            external = externalParam(),
+            why = string("why"), source = optJSONObject("source")?.source(),
+        )
     }
     return PrecautionReport(
         root.getString("session_id"),

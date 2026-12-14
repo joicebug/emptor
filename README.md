@@ -43,7 +43,7 @@
 
 **B 不在这条链上**：B 交三份提示词文件，D 加载执行；改提示词不动 D 的代码，换模型不改 B 的文案。如果每次调模型都要经过 B，B 就成了第二个单点。
 
-四个接口的格式只写一遍，在 [contracts/](contracts/README.md)。提示层 Precaution（购前须知，分两级：会话级「这类商品该看哪些参数」＋ 商品级按组逐项展开）不走这四个接口：它由 D 在确认点之后生成，按会话落 `reports/precautions/<session_id>.json`，只作提示、不进 `findings`、不计入待确认；格式见 [contracts/README.md](contracts/README.md) §12。
+四个接口的格式只写一遍，在 [contracts/](contracts/README.md)。提示层 Precaution（购前须知，分两级：会话级「这类商品该看哪些参数」＋ 商品级按组逐项展开）不走这四个接口：它由 D 在确认点之后生成，按会话落 `reports/precautions/<session_id>.json`，只作提示、不进 `findings`、不计入待确认；格式见 [contracts/README.md](contracts/README.md) §12。商品级 `checks[].external` 是第二次按商品名搜到的本品标称（来源只留 `SEARCHED`/`UNVERIFIED`），在对应参数下展示，不替换材料值、不判矛盾。
 
 本阶段（2026-12-08 起）改的是**送模型的数据**：一个会话一次调用，把本会话全部材料的 View（文本全文、读屏条目、图片原图与 OCR 行，读屏材料截图必送）一起送给模型，模型一次返回带 `material_id` 的线索，D 仍逐条回锚校验；超预算按商品组/材料顺序切分并在报告里可见。截图发请求前压到长边 1024 以内，只压尺寸、不改内容。View 字段不变、单份 schema 不升版。测试期出站不遮盖；送什么/模型返回什么/验收五条见 [`docs/plan/分工.docx`](docs/plan/分工.docx) §2，测试期约定与已知未完成见 §8。
 
@@ -53,7 +53,7 @@
 |---|---|---|---|
 | `contracts/` | **D** | 四个接口的 JSON Schema、演示 fixture、契约说明 | 只读 |
 | `contracts-kotlin/` | **D** | 四个接口的 Kotlin 数据类（`:app` / `:collect` / `:engine` 共用的唯一代码区，纯 JVM） | 只读 |
-| `engine/` | **D** | 落盘 / 哈希 / 去重 / View 组装 / 调模型 / 严格子串校验 / 比对 / **商品分组与跨组对照** / **提示层 Precaution（会话级参数＋商品级逐项、用途门槛）** / A 侧接口 | 只读 |
+| `engine/` | **D** | 落盘 / 哈希 / 去重 / View 组装 / 调模型 / 严格子串校验 / 比对 / **商品分组与跨组对照** / **提示层 Precaution（会话级参数＋商品级逐项、外部标称、用途门槛）** / A 侧接口 | 只读 |
 | `app/` | **A** | Compose 界面：首屏、详情、原文高亮、三个送料入口、**商品对照** | 只读 |
 | `collect/` | **C** | 读屏、截图、剪贴板 → CaptureBundle（库模块，`AccessibilityService` 与清单在库内） | 只读 |
 | `collect/preview/` | **C** | 采集试用版 APK，挂成 `:collect-preview`（工具性质，不算四模块之一） | 只读 |

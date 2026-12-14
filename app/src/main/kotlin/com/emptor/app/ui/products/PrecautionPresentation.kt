@@ -36,11 +36,13 @@ internal data class ParameterRequirement(
     val metric: String, val requiredValue: String, val actualValue: String?,
     val verdict: String, val note: String? = null,
 )
+/** 按商品名搜到的外部标称；只展示、不覆盖材料值，也不参与待确认计数。 */
+internal data class ParameterExternal(val value: String, val source: ParameterSource, val note: String? = null)
 internal data class ParameterCheck(
     val dimensionId: String? = null, val name: String? = null, val status: String,
     val actualValue: String? = null, val issue: String? = null, val anchor: Anchor? = null,
-    val requirement: ParameterRequirement? = null, val why: String? = null,
-    val source: ParameterSource? = null,
+    val requirement: ParameterRequirement? = null, val external: ParameterExternal? = null,
+    val why: String? = null, val source: ParameterSource? = null,
 )
 internal data class ProductParameterChecks(
     val groupKey: String, val checks: List<ParameterCheck>, val extras: List<ParameterCheck> = emptyList(),
@@ -79,7 +81,7 @@ internal fun Precaution.toPresentation() = PrecautionReport(
         ProductParameterChecks(group.groupKey, group.checks.map {
             ParameterCheck(dimensionId = it.dimId, status = it.status, actualValue = it.actualValue,
                 issue = it.issue, anchor = toMaterialAnchor(it.materialId, it.box, it.quote),
-                requirement = it.requirement?.toPresentation())
+                requirement = it.requirement?.toPresentation(), external = it.external?.toPresentation())
         }, group.extraChecks.map {
             ParameterCheck(name = it.name, status = it.status, actualValue = it.actualValue,
                 issue = it.issue, anchor = toMaterialAnchor(it.materialId, it.box, it.quote),
@@ -90,6 +92,8 @@ internal fun Precaution.toPresentation() = PrecautionReport(
 private fun PrecautionSource.toPresentation() = ParameterSource(kind, tier, url, title, quote,
     fetchedAt?.let { Instant.ofEpochMilli(it).toString() })
 private fun PrecautionRequirement.toPresentation() = ParameterRequirement(metric, requiredValue, actualValue, verdict, note)
+private fun com.emptor.engine.api.PrecautionExternal.toPresentation() =
+    ParameterExternal(value, source.toPresentation(), note)
 private fun toMaterialAnchor(id: String?, box: List<Double>?, quote: String?): Anchor? =
     if (id.isNullOrBlank() || quote.isNullOrBlank()) null else Anchor(id, box, quote)
 

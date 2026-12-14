@@ -51,6 +51,15 @@ data class PrecautionRequirement(
     val note: String? = null,
 )
 
+/** 按商品名检索到的外部标称参数；只展示，不与材料做矛盾判定。 */
+data class PrecautionExternal(
+    /** 外部标称值，如「三级气压杆」「承重 120kg」。 */
+    val value: String,
+    /** 只能是 SEARCHED / UNVERIFIED；外部标称必须有出处。 */
+    val source: PrecautionSource,
+    val note: String? = null,
+)
+
 /** 一个维度在本商品上的落点。 */
 data class PrecautionCheck(
     val dimId: String,
@@ -62,6 +71,8 @@ data class PrecautionCheck(
     val actualValue: String? = null,
     val issue: String? = null,
     val requirement: PrecautionRequirement? = null,
+    /** 按商品名搜到的该商品标称参数；没有就是 null。 */
+    val external: PrecautionExternal? = null,
 )
 
 /** 本品特有、不在会话级维度里的关注点（每组最多 2 条）。 */

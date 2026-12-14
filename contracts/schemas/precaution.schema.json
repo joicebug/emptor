@@ -134,6 +134,40 @@
         }
       }
     },
+    "external": {
+      "type": "object",
+      "description": "按商品名检索到的外部标称参数（只展示，不与材料做矛盾判定）。",
+      "additionalProperties": false,
+      "required": ["value", "source"],
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "source": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/source"
+            },
+            {
+              "not": {
+                "properties": {
+                  "kind": {
+                    "const": "COMMON"
+                  }
+                },
+                "required": ["kind"]
+              }
+            }
+          ]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 100
+        }
+      }
+    },
     "requirement": {
       "type": "object",
       "additionalProperties": false,
@@ -209,6 +243,9 @@
         },
         "requirement": {
           "$ref": "#/$defs/requirement"
+        },
+        "external": {
+          "$ref": "#/$defs/external"
         }
       },
       "allOf": [

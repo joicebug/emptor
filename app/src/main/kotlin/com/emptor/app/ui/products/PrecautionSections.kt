@@ -166,6 +166,12 @@ private fun ParameterCheckCard(
         }
         check.why?.takeIf { it.isNotBlank() }?.let { CalmMeta(it) }
         check.issue?.takeIf { it.isNotBlank() }?.let { Text(it) }
+        check.external?.let { external ->
+            HorizontalDivider()
+            Text("外部参数 · ${external.value}")
+            external.note?.takeIf { it.isNotBlank() }?.let { CalmMeta(it) }
+            ParameterSourceDetails(external.source)
+        }
         check.requirement?.let { requirement ->
             HorizontalDivider()
             Text("用途参考 · ${requirement.metric}")

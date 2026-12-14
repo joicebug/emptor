@@ -211,11 +211,11 @@ C 的 `7d12aab` 把读屏截图落进 `screenshot_path` 后，D 的出站面多�
 **改了什么**：
 
 - 新增 `contracts/schemas/precaution.schema.json` 与 fixture `contracts/fixtures/used-camera/precaution.json`；`contracts/README.md` 加 §12，接口加 `listPrecautions(sessionId, groupKey?)` / `setUseCase(sessionId, raw, tags?)`。
-- 生成链路：`CompareService.buildPayload()` 补 `groups[]`（`group_key` / `product` / `covered`（每条带 `material_id`＋原文 `quote`）/ `missing_dims`）、`materials`、`use_case` → `PromptRepository.insight()` → 模型（可带 DeepSeek 服务端 `web_tools`，或先 `/v1/tools/search`）→ 模型出**会话级 `session_dimensions`** ＋ 每组 `checks`（B 给 `dim_name`）＋ `extra_checks` → D 发 `dim_id`（`sd_0001`）并映射 `dim_name`，**校验每组覆盖全部 dimensions**，漏项丢弃该组 → 对 `SEARCHED` 来源用 `POST /v1/tools/fetch` 抓正文核 `source.quote` → 来源分级（`SEARCHED` / `UNVERIFIED` / `COMMON`）→ `check.quote` 只从 `covered[].quote` 抄，再核 `View.items[].text`（核不上 `UNVERIFIABLE`）→ 用途门槛数值对比（`actual` 只取材料）→ 落盘 `reports/precautions/<session_id>.json`。
+- 生成链路：`CompareService.buildPayload()` 补 `groups[]`（`group_key` / `product` / `covered`（每条带 `material_id`＋原文 `quote`）/ `missing_dims`）、`materials`、`use_case` → `PromptRepository.insight()` → 模型（可带 DeepSeek 服务端 `web_tools`，或先 `/v1/tools/search`）→ 模型出**会话级 `session_dimensions`** ＋ 每组 `checks`（B 给 `dim_name`）＋ `extra_checks` → D 发 `dim_id`（`sd_0001`）并映射 `dim_name`，**校验每组覆盖全部 dimensions**，漏项丢弃该组 → 对 `SEARCHED` 来源用 `POST /v1/tools/fetch` 抓正文核 `source.quote` → 来源分级（`SEARCHED` / `UNVERIFIED` / `COMMON`）→ `check.quote` 只从 `covered[].quote` 抄，再核 `View.items[].text`（核不上 `UNVERIFIABLE`）→ 用途门槛数值对比（`actual` 只取材料）→ **第二次每组一次 `task=external_params`**（按商品名搜本品标称，填 `checks[].external`，来源只 `SEARCHED`/`UNVERIFIED`，`COMMON` 丢弃）→ 落盘 `reports/precautions/<session_id>.json`。
 - 失败不阻塞主流程：搜索/抓取失败只出 `COMMON`；同一会话按 `use_case` 缓存一次，不每页重跑。
 
 **为什么**：用户需要的是「这类商品该核什么」和「按我的用途够不够」，不是又一份确认点；与发现层分开才能守住《项目约定》§3.7、§7.2、§8.1/§8.2。
 
-**兼容**：既有 schema 未动；`check_contracts.py` 已读 `precaution.json`（2026-12-13，530 → 964 项）。
+**兼容**：既有 schema 未动；`check_contracts.py` 已读 `precaution.json`（2026-12-13，530 → 964 项；外部标称 `external` 由 schema 校验，D 侧 `PrecautionServiceTest` 覆盖填报/丢弃/降级）。
 
 **测试**：`precaution.schema.json` 用 fixture 校验通过；`check_contracts.py` 仍 OK（新 fixture 不在其硬编码列表）。
