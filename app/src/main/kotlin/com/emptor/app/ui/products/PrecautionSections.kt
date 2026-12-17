@@ -160,7 +160,7 @@ private fun SessionParameterList(report: PrecautionReport, sectionKey: String) {
                 }
             }
         }
-        ExternalSourceList(sources, open)
+        ExternalSourceList(sources, open, "$sectionKey-sources", showCounts = false)
     }
 }
 
@@ -231,7 +231,7 @@ private fun ProductParameterList(
                 }
             }
         }
-        ExternalSourceList(sources, open)
+        ExternalSourceList(sources, open, "product-precaution-${group.groupKey}-sources", showCounts = true)
     }
 }
 
@@ -252,16 +252,18 @@ private fun ParameterCheckCard(
     }
     // 徽章说的是「这条数值从哪来」：有外部标称时以外部出处为准，没有才回到参数清单来源。
     val referenceSource = external?.source ?: source
+    val matchNote = external?.let { externalMatchShort(it.match) ?: "未确认型号" }
+    val warnLabel = when {
+        below -> "低于参考要求"
+        external?.match == "SERIES" -> externalMatchShort("SERIES")
+        else -> null
+    }
     CollapsibleParameterCard(
         title = name,
-        summary = checkSummary(check),
+        summary = checkSummary(check, matchNote != warnLabel),
         badgeLabel = referenceSource?.let { sourceBadge(it) },
         badgeVerification = referenceSource?.let { verificationOf(it) } ?: SOURCE_NONE,
-        warnLabel = when {
-            below -> "低于参考要求"
-            external?.match == "SERIES" -> externalMatchShort("SERIES")
-            else -> null
-        },
+        warnLabel = warnLabel,
         expanded = expanded,
         onToggle = { expanded = !expanded },
     ) {
@@ -272,7 +274,8 @@ private fun ParameterCheckCard(
                 EditAction("查看材料原文", { onAnchor(anchor) }, Modifier.fillMaxWidth(), secondary = true)
             } else CalmMeta("原文定位暂不可用")
         } else {
-            CalmMeta("可补充包含该参数的商品材料，或向卖家询问。")
+            // 给了现成问法就别再补一句通用提示，两张卡说的是同一件事。
+            if (ask.isNullOrBlank()) CalmMeta("可补充包含该参数的商品材料，或向卖家询问。")
             ask?.takeIf { it.isNotBlank() }?.let {
                 CalmMeta("可以这样问卖家")
                 StrongText(it)
@@ -314,7 +317,7 @@ private fun ExternalValueBlock(external: ParameterExternal, sources: List<Extern
     }
     external.matchedTitle?.takeIf { it.isNotBlank() }?.let { CalmMeta("搜到的是「$it」") }
     external.note?.takeIf { it.isNotBlank() }?.let { CalmMeta(it) }
-    SourceReference(external.source, "出处", sources, open)
+    SourceReference(external.source, null, sources, open)
 }
 
 /** 折叠卡：折叠态只有标题＋徽章＋两行摘要，展开才出原文、参考值与出处细节。 */
@@ -385,23 +388,26 @@ private fun SourceReference(
 
 /** 联网补充信息：摘要先行、来源已按网址归并去重、资料原文与抓取时间折叠在卡内。 */
 @Composable
-private fun ExternalSourceList(sources: List<ExternalSource>, open: OpenSources) {
+private fun ExternalSourceList(
+    sources: List<ExternalSource>, open: OpenSources, rulesKey: String, showCounts: Boolean,
+) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (sources.isEmpty()) {
             CalmMeta("本次没有联网补充的外部资料，上面各项来自材料本身或模型常识。")
             return@Column
         }
-        CalmSection("联网补充信息", "共 ${sources.size} 个来源")
+        CalmSection("联网补充信息")
         val verified = sources.count { it.verification == SOURCE_VERIFIED }
-        MetricStrip(
-            listOf(
-                "来源" to sources.size.toString(),
-                "已核验" to verified.toString(),
-                "未核验" to (sources.size - verified).toString(),
-            )
+        // 顶部摘要已经报过来源计数的页面（会话页）不再报第二遍，商品页顶部只报了参数计数。
+        val counts = if (showCounts) "共 ${sources.size} 个来源 · 已核验 $verified · 未核验 ${sources.size - verified}。" else ""
+        CalmMeta("${counts}已核验＝抓到了资料原文和网址；未核验＝只有网址，内容还没逐字核对。")
+        var rulesOpen by rememberSaveable(rulesKey) { mutableStateOf(false) }
+        TextButton(onClick = { rulesOpen = !rulesOpen }) {
+            Text(if (rulesOpen) "收起说明" else "这些状态怎么来的")
+        }
+        if (rulesOpen) CalmMeta(
+            "这里不联网复抓，网址能否打开以点开为准；来源卡是这条网址的整体状态，每条参数以自己的参数行为准。"
         )
-        CalmMeta("已核验：抓到了资料原文和网址；未核验：只有网址、内容还没逐字核对。" +
-            "这里不联网复抓，网址能否打开以点开为准。来源卡是这条网址的整体状态，每条参数以自己的参数行为准。")
         val allOpen = sources.indices.all { open.isOpen(it) }
         EditAction(
             if (allOpen) "收起全部来源详情" else "展开全部来源详情",
@@ -480,10 +486,14 @@ private fun CopyQuestion(question: String) {
     TextButton(onClick = { copyToClipboard(context, "购前问法", question, "已复制问法") }) { Text("复制问法") }
 }
 
-private fun checkSummary(check: ParameterCheck): String = buildString {
+private fun checkSummary(check: ParameterCheck, showMatchNote: Boolean): String = buildString {
     append(parameterStatus(check.status))
     check.actualValue?.takeIf { it.isNotBlank() }?.let { append(" · 材料值：$it") }
-    check.external?.let { append(" · 外部标称：${it.value}（${externalMatchShort(it.match) ?: "未确认型号"}）") }
+    check.external?.let {
+        append(" · 外部标称：${it.value}")
+        // 徽章上已经写了「同系列待确认」，摘要里不再重复第三遍。
+        if (showMatchNote) append("（${externalMatchShort(it.match) ?: "未确认型号"}）")
+    }
 }
 
 /** 来源详情展开态：只存卡片序号，跨配置变更可保存，总按钮与单卡共用一份。 */

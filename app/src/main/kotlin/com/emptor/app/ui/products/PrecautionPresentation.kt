@@ -393,15 +393,13 @@ internal fun productVerdictSummary(checks: List<ParameterCheck>): String {
     val below = checks.count { it.requirement?.verdict == "BELOW" }
     val unknown = checks.count { it.requirement?.verdict == "UNKNOWN" }
     val unverifiable = checks.count { it.status == "UNVERIFIABLE" }
+    // 顶部数量条已经报了「材料没写 N」「外部标称 N」，这里只补它没说的那一半。
     if (below > 0) parts += "$below 项低于参考要求"
-    if (unknown > 0) parts += "$unknown 项材料没写、需问卖家"
+    if (unknown > 0) parts += "需问卖家 $unknown 项"
     if (unverifiable > 0) parts += "$unverifiable 项材料未见可核实的说明"
-    val externals = checks.mapNotNull { it.external }
-    if (externals.isNotEmpty()) {
-        val unverified = externals.count { verificationOf(it.source) != SOURCE_VERIFIED }
-        parts += if (unverified > 0) "外部标称 ${externals.size} 条 · 其中 $unverified 条未核验"
-        else "外部标称 ${externals.size} 条"
-    }
+    val unverified = checks.mapNotNull { it.external }
+        .count { verificationOf(it.source) != SOURCE_VERIFIED }
+    if (unverified > 0) parts += "外部标称里 $unverified 条未核验"
     return if (parts.isEmpty()) "没有低于参考要求的项，也不代表材料完整。" else parts.joinToString(" · ")
 }
 

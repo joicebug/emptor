@@ -189,11 +189,11 @@ class PrecautionPresentationTest {
     @Test fun productSummaryOnlyMentionsProblemsThatActuallyExist() {
         val group = report.groups.single()
         val summary = productVerdictSummary(group.checks + group.extras)
-        assertTrue(summary, summary.contains("1 项材料没写、需问卖家"))
-        assertTrue(summary, summary.contains("外部标称 2 条 · 其中 1 条未核验"))
+        assertTrue(summary, summary.contains("需问卖家 1 项"))
+        assertTrue(summary, summary.contains("外部标称里 1 条未核验"))
         assertFalse(summary.contains("低于参考要求"))
         assertEquals("没有低于参考要求的项，也不代表材料完整。", productVerdictSummary(listOf(group.checks[1])))
-        assertEquals("外部标称 1 条", productVerdictSummary(
+        assertEquals("没有低于参考要求的项，也不代表材料完整。", productVerdictSummary(
             listOf(group.checks.first().copy(external = group.checks.first().external?.copy(
                 source = group.checks.last().external!!.source)))
         ))
