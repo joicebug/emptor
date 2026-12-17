@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,18 +53,16 @@ fun ExternalSourceLink(url: String, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         StudioGlyph("↗", Modifier.size(18.dp), EditPalette.Forest)
-        SelectionContainer {
-            Text(
-                url,
-                modifier = Modifier.weight(1f),
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                fontWeight = FontWeight.Medium,
-                color = EditPalette.Forest,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            urlDisplayText(url),
+            modifier = Modifier.weight(1f),
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            fontWeight = FontWeight.Medium,
+            color = EditPalette.Forest,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
         TextButton(onClick = { copyToClipboard(context, "出处网址", url, "已复制网址") }) {
             Text("复制网址", fontSize = 13.sp)
         }
@@ -84,6 +81,12 @@ fun VerificationBadge(label: String, verification: String, modifier: Modifier = 
     }
     Box(modifier) { EditChip(label, background, foreground) }
 }
+
+/** 网址没有词边界，不插断点就只能整行省略；显示用零宽空格折行，打开与复制仍用原串。 */
+private fun urlDisplayText(url: String): String = url
+    .replace("/", "/\u200B")
+    .replace("?", "?\u200B")
+    .replace("&", "&\u200B")
 
 /** 只挡协议与主机名，够判断「能不能打开」；内容真伪仍归 D，这里不联网复核。 */
 private fun isOpenableUrl(url: String): Boolean = runCatching {

@@ -334,22 +334,25 @@ private fun CollapsibleParameterCard(
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                 .clickable(role = Role.Button, onClick = onToggle).padding(vertical = 4.dp),
-            verticalAlignment = Alignment.Top,
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(title, color = EditPalette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                if (badgeLabel != null || warnLabel != null) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
+                // 标题占位不拉伸，徽章跟在后面同行；宽度不够时 FlowRow 自己换行，不裁切。
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(title, Modifier.weight(1f, fill = false), color = EditPalette.Ink,
+                        fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         badgeLabel?.let { VerificationBadge(it, badgeVerification) }
                         warnLabel?.let { EditChip(it, EditPalette.Butter, EditPalette.Ink) }
                     }
                 }
                 Text(
-                    "$summary · " + if (expanded) "收起" else "展开",
+                    summary.trimEnd('。', '！', '；') + " · " + if (expanded) "收起" else "展开",
                     color = EditPalette.Subtext, fontSize = 14.sp, lineHeight = 21.sp,
                     maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
                 )
@@ -417,17 +420,25 @@ private fun SourceDetailCard(index: Int, source: ExternalSource, expanded: Boole
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                 .clickable(role = Role.Button, onClick = onToggle).padding(vertical = 4.dp),
-            verticalAlignment = Alignment.Top,
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 CalmMeta("来源 ${index + 1} · 覆盖 ${source.params.size} 项")
-                Text(
-                    source.title ?: sourceHost(source.url) ?: "外部资料",
-                    color = EditPalette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
-                VerificationBadge(externalSourceBadge(source), source.verification)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        source.title ?: sourceHost(source.url) ?: "外部资料",
+                        Modifier.weight(1f, fill = false),
+                        color = EditPalette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        VerificationBadge(externalSourceBadge(source), source.verification)
+                    }
+                }
             }
             StudioGlyph("chevron", Modifier.size(18.dp).rotate(if (expanded) 90f else 0f), EditPalette.Subtext)
         }
