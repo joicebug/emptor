@@ -9,7 +9,7 @@ B 只交文件，不写代码，不参与运行时。D 在调模型前加载这�
 | `extract.md` | 抽取提示词：会话级批量 `materials[]`（或单份补跑）→ point JSON（接口③）；`provenance`、带图判据、营销价不算商品价 | v2.0 |
 | `verify.md` | 查证提示词：points + 分组上下文 + 抓取正文 → 发现候选（S9，D 内部结构）；跨组不比价；「不适用」不等于「缺失」 | v1.10 |
 | `confirm_points.md` | 确认点生成提示词：findings + 画像 → 确认点候选（S12）；锚点必须同组 | v1.7 |
-| `grouping.md` | 归组提示词：页摘要 + 已有组与六维表 → `{"groups":[{title,material_ids}],"ungrouped":[]}`；§2.5 先判这一页是不是商品页 | v1.3 |
+| `grouping.md` | 归组提示词：页摘要 + 已有组与六维表 → `{"groups":[{title,material_ids}],"ungrouped":[]}`；§2.5 先判这一页是不是商品页，含「详情页残缺页」例外与 `layout_container` 旁证 | v1.4 |
 | `rules/six-class.md` | 六维 33 条确认点判定条件（清单 #6）；§0.3 先判维度对这件商品成不成立 | v1.4 |
 | `rules/banned_words.txt` | 违禁词表（拦），38 词 + 灰名单 + 放行词 | v1.0 |
 | `rules/trade-signals.md` | 自动采集增强方案参考（清单 #8）；当前版本没有运行时消费者，现行采集及入库规则见该文件 §7 | v1.2 |
