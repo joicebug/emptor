@@ -1,0 +1,39 @@
+# 联网补充信息的展示改造 · A（2026-12-17）
+
+基线：`origin/2.0版本` @ `8203403`（商品级外部参数 `external`、商品身份 `match` / `matched_title` 都在这条线上）。
+分支：`feat/a-external-source-ui-20261217`。只改 `app/`，`contracts/` 与 `engine/` 一行未动。
+
+## 为什么要改
+
+2.0 把「按商品名二次联网搜索」的外部标称接进来之后，`ParameterCheckCard` 每个参数依次渲染：外部标称块 → `ParameterSourceDetails(external.source)` → 用途参考块 → 又一次 `ParameterSourceDetails(dimension.source)`。3–5 个参数就是 6–10 个来源块，同一个规格页被重复贴三四遍，而**网址本身从头到尾没出现过**（按钮文案只有 `title`），用户无法判断这条外部值到底来自哪里。
+
+## 展示口径
+
+1. **摘要先行**：商品页顶部先给 `MetricStrip`（材料已写 / 材料没写 / 外部标称）和一行偏差摘要，摘要里带「外部标称 N 条 · 其中 M 条未核验」；会话页先给「来源 N 个 · 已核验 V · 未核验 U · 无外部出处 K 项」。
+2. **详情折叠**：参数卡折叠态只有参数名 + 出处徽章 + 两行摘要（材料值、外部标称及其型号匹配），展开才出原文、用途参考与出处细节。默认展开「材料没写」与「低于参考要求」的项，其余折叠。用途输入框收进「修改用途与购前参数」按钮，首次无用途仍直接展开。
+3. **按来源归并去重**：会话级维度来源、每条 `external.source`、特有项来源先按网址归一化（scheme＋host 小写、去 fragment 与末尾斜杠）再合并，同一网址只出现一张来源卡。fixture 里三条来源同网址，归并后只剩 1 张卡，覆盖「快门数、视频规格」。
+4. **出处网址显式可点**：每条外部标称与每个参数卡都带一行 `ExternalSourceLink`——网址原文可见（`SelectionContainer` 可选中）、整行可点、另有「复制网址」。协议或主机名不合法（如 `intent://`）时**不渲染可点行**，退化为纯文本 + 「按未核验处理」。来源卡在折叠态也必须显示网址；展开才出资料原文片段、抓取时间与覆盖参数。
+5. **可信度分两轴，都不许省**：出处是否已核验（`SEARCHED`→已核验 / `UNVERIFIED`→未核验 / 网址不可用→出处网址打不开 / `COMMON`→模型常识·无外部出处）与型号是否对上（`EXACT`→同型号 / `SERIES`→同系列，未确认具体版本）。徽章沿用 `EditPalette` 已有色，不新增色值。
+6. **归并不许洗白**：来源卡顶部徽章取该网址所有引用里**最强**的状态，但每个参数 chip 取自己**最弱**的状态——fixture 的快门数那条外部值是 `UNVERIFIED`，即使与官方页同网址，chip 仍写「快门数 · 该条未核验」。来源区顶部一行写明「来源卡是这条网址的整体状态，每条参数以自己的参数行为准」。
+
+## 代码落点
+
+- `ui/components/ExternalSourceUi.kt`（新增）：`ExternalSourceLink`（含内部协议校验）、`VerificationBadge`、`copyToClipboard`。
+- `ui/products/PrecautionPresentation.kt`：纯函数层 `normalizeSourceUrl` / `sourceHost` / `verificationOf` / `hasExternalSource` / `externalSources` / `productSources` / `externalSourceBadge` / `paramRefLabel` / `sourceSummary` / `productVerdictSummary` / `externalMatchLabel` / `formatFetchedAt`。`sourceLabel` 改名 `sourceBadge` 并改口径。归并结果 `ExternalSource(key, verification, tier, url, title, quotes, fetchedAt, params: List<ParamRef>)`。
+- `ui/products/PrecautionSections.kt`：`SessionParameterList` / `ProductParameterList` / `CollapsibleParameterCard` / `SourceReference` / `ExternalSourceList` / `SourceDetailCard` / `rememberOpenSources`。两个对外函数签名未变，`ProductDirectoryScreens.kt` 与 Debug Preview 无需改。`PrecautionBody` 增加 `showUseCase`，会话页不再重复打印用途。
+- `ui/components/UnverifiedLeadsSection.kt`：原来 `CalmMeta("网页来源：…")` 的纯文本换成同一个可点组件。
+- 不联网、不重抓、不重排 D 的数据、不新增契约字段；`fetchedAt` 只是把 `Instant` 串渲染成本地 `yyyy-MM-dd HH:mm`，解析不了原样显示。
+
+## 请 D 侧确认的事
+
+1. **A 只能判断网址协议与是否可打开，判断不了内容真伪**。D 若能给「抓取时是否取到该 URL 的正文」或复核时间戳，`已核验 / 未核验` 的口径就能收紧；现在 `SEARCHED` + `quote` 是 A 显示「已核验 · 官方资料」的唯一依据。
+2. `SEARCHED` / `UNVERIFIED` 的 `url` 必须是**原样可打开**的 http(s) 绝对地址。若某条只有站内 ID 或搜索词，请标 `UNVERIFIED` 或不带 url，A 会显示成「出处网址打不开」而不是假链接。
+3. `COMMON` 不应带 url；带了也仍按「模型常识 · 无外部出处」处理。
+4. `matched_title` 与 `match` 建议附判定依据（同一页面的型号串还是标题相似）。目前 `SERIES` 在界面上只能提示「同系列，未确认具体版本」，用户看不到依据。
+
+## 验证
+
+`bash gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` → BUILD SUCCESSFUL；`PrecautionPresentationTest` 17 项全过（新增 9 项：同网址归并、VERIFIED 压 UNVERIFIED、同参数取最弱核验、COMMON 不进外部列表、`intent://` 不生成链接与假按钮、排序、fixture 商品级归并、本地时间格式、偏差摘要含未核验条数）。
+`python3 app/scripts/check_feature_boundaries.py` → PASS；`python3 tools/check_contracts.py` → OK（964 项）；`git diff --check` 干净；lint 报告对四个改动文件 0 命中。
+
+**未覆盖**：真机 / Studio Preview 的渲染验收（折叠层级、徽章 `FlowRow` 换行、长网址截断）需要跑 `PrecautionFixturePreview` 两个 `@Preview`；来源卡展开态按序号保存，来源数量刷新后会跟随到新序号，不会跟着内容搬家。

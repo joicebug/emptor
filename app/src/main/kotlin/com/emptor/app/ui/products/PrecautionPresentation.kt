@@ -21,6 +21,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.URI
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 /** Display inputs only: D owns source verification, parameter coverage and verdicts. */
 internal data class PurchaseUseCase(val raw: String, val tags: List<String>)
@@ -217,14 +220,14 @@ internal fun parseUseCase(raw: String, tags: String): PurchaseUseCase =
 internal fun validUseCase(input: PurchaseUseCase): Boolean =
     input.raw.isNotBlank() && input.raw.length <= 100 && input.tags.size <= 5 && input.tags.all { it.isNotBlank() && it.length <= 20 }
 
-internal fun sourceLabel(source: ParameterSource): String = when (source.kind) {
-    "SEARCHED" -> when (source.tier) {
-        "OFFICIAL" -> "有据 · 官方资料"
-        "THIRD_PARTY" -> "有据 · 第三方资料"
-        else -> "有据"
+internal fun sourceBadge(source: ParameterSource): String = when (source.kind) {
+    "SEARCHED" -> if (verificationOf(source) == SOURCE_INVALID) "出处网址打不开" else when (source.tier) {
+        "OFFICIAL" -> "已核验 · 官方资料"
+        "THIRD_PARTY" -> "已核验 · 第三方资料"
+        else -> "已核验"
     }
-    "UNVERIFIED" -> "未核验"
-    "COMMON" -> "模型常识"
+    "UNVERIFIED" -> if (verificationOf(source) == SOURCE_INVALID) "出处网址打不开" else "未核验"
+    "COMMON" -> "模型常识 · 无外部出处"
     else -> "来源不明"
 }
 internal fun sourceLink(source: ParameterSource): String? = source.url?.takeIf { value ->
@@ -249,3 +252,177 @@ internal fun parameterAnchor(check: ParameterCheck, materialIds: Set<String>): A
     check.anchor?.takeIf {
         check.status == "PRESENT" && it.materialId in materialIds && it.quote.isNotBlank()
     }
+
+// —— 联网补充信息的出处归并：同一网址只出现一次，核验口径在此收口。——
+
+/** D 只给 kind；A 端按「有没有可用网址」落成展示用三态，不联网复核内容。 */
+internal const val SOURCE_VERIFIED = "VERIFIED"
+internal const val SOURCE_UNVERIFIED = "UNVERIFIED"
+internal const val SOURCE_INVALID = "INVALID"
+internal const val SOURCE_NONE = "NONE"
+
+internal fun verificationOf(source: ParameterSource): String = when (source.kind) {
+    "SEARCHED" -> if (sourceLink(source) != null) SOURCE_VERIFIED else SOURCE_INVALID
+    "UNVERIFIED" -> if (sourceLink(source) != null) SOURCE_UNVERIFIED else SOURCE_INVALID
+    else -> SOURCE_NONE
+}
+
+internal fun hasExternalSource(source: ParameterSource?): Boolean =
+    source != null && verificationOf(source) != SOURCE_NONE
+
+/** 归一化只服务去重归并（scheme＋host 小写、去 fragment 与末尾斜杠）；展示一律用原样网址。 */
+internal fun normalizeSourceUrl(url: String?): String? {
+    val trimmed = url?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    val uri = runCatching { URI(trimmed.substringBefore('#')) }.getOrNull() ?: return null
+    val scheme = uri.scheme?.lowercase()?.takeIf { it == "https" || it == "http" } ?: return null
+    val host = uri.host?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
+    val path = uri.rawPath.orEmpty().removeSuffix("/")
+    return "$scheme://$host$path${uri.rawQuery?.let { "?$it" }.orEmpty()}"
+}
+
+internal fun sourceHost(url: String?): String? =
+    normalizeSourceUrl(url)?.substringAfter("://")?.substringBefore("/")
+
+/** 来源支撑的单个参数：核验状态按参数自己算，不被来源卡的整体状态洗掉。 */
+internal data class ParamRef(val name: String, val verification: String)
+
+/** 归并后的单个外部出处：覆盖的参数合并成一条，网址保留 D 给的原样字符串。 */
+internal data class ExternalSource(
+    val key: String,
+    val verification: String,
+    val tier: String,
+    val url: String?,
+    val title: String?,
+    val quotes: List<String>,
+    val fetchedAt: String?,
+    val params: List<ParamRef>,
+)
+
+private fun verificationRank(verification: String): Int = when (verification) {
+    SOURCE_VERIFIED -> 0
+    SOURCE_UNVERIFIED -> 1
+    else -> 2
+}
+
+/** 同一参数在同一条来源下既可能是会话级参考又可能是外部标称，取更弱的那个，绝不向上取整。 */
+private fun weakerVerification(first: String, second: String): String =
+    if (verificationRank(first) >= verificationRank(second)) first else second
+
+private fun mergeParamRefs(first: List<ParamRef>, second: List<ParamRef>): List<ParamRef> {
+    val merged = LinkedHashMap<String, ParamRef>()
+    (first + second).filter { it.name.isNotBlank() }.forEach { ref ->
+        val previous = merged[ref.name]
+        merged[ref.name] = if (previous == null) ref
+        else ref.copy(verification = weakerVerification(previous.verification, ref.verification))
+    }
+    return merged.values.toList()
+}
+
+/** 来源卡里的参数徽章：只要该条引用没核过，就写出来，不靠来源卡的整体状态兜底。 */
+internal fun paramRefLabel(ref: ParamRef): String = when (ref.verification) {
+    SOURCE_UNVERIFIED -> "${ref.name} · 该条未核验"
+    SOURCE_INVALID -> "${ref.name} · 该条网址打不开"
+    else -> ref.name
+}
+
+/** 入参是（参数名，来源）；模型常识与来源不明不进外部列表，由调用方单独计数。 */
+internal fun externalSources(items: List<Pair<String, ParameterSource?>>): List<ExternalSource> {
+    val merged = LinkedHashMap<String, ExternalSource>()
+    var unusableIndex = 0
+    items.forEach { (param, source) ->
+        if (!hasExternalSource(source)) return@forEach
+        val checked = requireNotNull(source)
+        val verification = verificationOf(checked)
+        val entry = ExternalSource(
+            key = normalizeSourceUrl(checked.url) ?: "unusable:${unusableIndex++}",
+            verification = verification,
+            tier = checked.tier.orEmpty(),
+            url = checked.url?.trim()?.takeIf { it.isNotBlank() },
+            title = checked.title?.trim()?.takeIf { it.isNotBlank() },
+            quotes = listOfNotNull(checked.quote?.trim()?.takeIf { it.isNotBlank() }),
+            fetchedAt = checked.fetchedAt?.trim()?.takeIf { it.isNotBlank() },
+            params = listOf(ParamRef(param, verification)).filter { it.name.isNotBlank() },
+        )
+        val previous = merged[entry.key]
+        merged[entry.key] = if (previous == null) entry else mergeSources(previous, entry)
+    }
+    return merged.values.sortedBy { verificationRank(it.verification) }
+}
+
+private fun mergeSources(first: ExternalSource, second: ExternalSource): ExternalSource = ExternalSource(
+    key = first.key,
+    verification = if (verificationRank(second.verification) < verificationRank(first.verification))
+        second.verification else first.verification,
+    tier = if (second.tier == "OFFICIAL" && first.tier != "OFFICIAL") second.tier else first.tier.ifBlank { second.tier },
+    url = first.url ?: second.url,
+    title = first.title ?: second.title,
+    quotes = (first.quotes + second.quotes).filter { it.isNotBlank() }.distinct(),
+    fetchedAt = first.fetchedAt ?: second.fetchedAt,
+    params = mergeParamRefs(first.params, second.params),
+)
+
+/** 商品级来源清单：维度来源、外部标称来源与特有项来源一起按网址归并去重。 */
+internal fun productSources(report: PrecautionReport, group: ProductParameterChecks): List<ExternalSource> {
+    val dimensions = report.dimensions.associateBy { it.id }
+    return externalSources(
+        group.checks.flatMap { check ->
+            val name = dimensions[check.dimensionId]?.name ?: "参数名称暂不可用"
+            listOf(name to dimensions[check.dimensionId]?.source, name to check.external?.source)
+        } + group.extras.map { (it.name ?: "参数名称暂不可用") to it.source }
+    )
+}
+
+internal fun externalSourceBadge(source: ExternalSource): String = when {
+    source.verification == SOURCE_INVALID -> "出处网址打不开"
+    source.verification == SOURCE_UNVERIFIED -> "未核验"
+    source.tier == "OFFICIAL" -> "已核验 · 官方资料"
+    source.tier == "THIRD_PARTY" -> "已核验 · 第三方资料"
+    else -> "已核验"
+}
+
+internal fun sourceSummary(sources: List<ExternalSource>, commonCount: Int): String {
+    val verified = sources.count { it.verification == SOURCE_VERIFIED }
+    val parts = mutableListOf("来源 ${sources.size} 个", "已核验 $verified", "未核验 ${sources.size - verified}")
+    if (commonCount > 0) parts += "无外部出处 $commonCount 项"
+    return parts.joinToString(" · ")
+}
+
+/** 商品级摘要：只说已知的偏差，不为整笔交易下结论。 */
+internal fun productVerdictSummary(checks: List<ParameterCheck>): String {
+    val parts = mutableListOf<String>()
+    val below = checks.count { it.requirement?.verdict == "BELOW" }
+    val unknown = checks.count { it.requirement?.verdict == "UNKNOWN" }
+    val unverifiable = checks.count { it.status == "UNVERIFIABLE" }
+    if (below > 0) parts += "$below 项低于参考要求"
+    if (unknown > 0) parts += "$unknown 项材料没写、需问卖家"
+    if (unverifiable > 0) parts += "$unverifiable 项材料未见可核实的说明"
+    val externals = checks.mapNotNull { it.external }
+    if (externals.isNotEmpty()) {
+        val unverified = externals.count { verificationOf(it.source) != SOURCE_VERIFIED }
+        parts += if (unverified > 0) "外部标称 ${externals.size} 条 · 其中 $unverified 条未核验"
+        else "外部标称 ${externals.size} 条"
+    }
+    return if (parts.isEmpty()) "没有低于参考要求的项，也不代表材料完整。" else parts.joinToString(" · ")
+}
+
+/** 商品身份匹配口径：D 判 EXACT/SERIES，A 只把它翻译成人话。 */
+internal fun externalMatchLabel(match: String): String? = when (match) {
+    "EXACT" -> "同型号"
+    "SERIES" -> "同系列，未确认具体版本"
+    else -> null
+}
+
+internal fun externalMatchShort(match: String): String? = when (match) {
+    "EXACT" -> "同型号"
+    "SERIES" -> "同系列待确认"
+    else -> null
+}
+
+/** 抓取时间显示成本地时刻；解析不了就原样给回，不猜时间。 */
+internal fun formatFetchedAt(value: String?): String? {
+    val text = value?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    val pattern = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+    return runCatching { ZonedDateTime.parse(text).withZoneSameInstant(ZoneId.systemDefault()).format(pattern) }
+        .recoverCatching { Instant.parse(text).atZone(ZoneId.systemDefault()).format(pattern) }
+        .getOrNull() ?: text
+}

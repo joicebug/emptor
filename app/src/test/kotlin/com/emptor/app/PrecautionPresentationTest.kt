@@ -74,17 +74,129 @@ class PrecautionPresentationTest {
     }
 
     @Test fun labelsAndUrlsKeepVerifiedAndUnverifiedApart() {
-        assertEquals("模型常识", sourceLabel(report.dimensions.first().source))
+        assertEquals("模型常识 · 无外部出处", sourceBadge(report.dimensions.first().source))
         val official = report.dimensions.last().source
-        assertEquals("有据 · 官方资料", sourceLabel(official))
+        assertEquals("已核验 · 官方资料", sourceBadge(official))
         assertEquals("https://www.sony.com.cn/ilce-7m3/specifications", sourceLink(official))
         val thirdParty = official.copy(tier = "THIRD_PARTY")
-        assertEquals("有据 · 第三方资料", sourceLabel(thirdParty))
-        assertEquals("未核验", sourceLabel(official.copy(kind = "UNVERIFIED")))
+        assertEquals("已核验 · 第三方资料", sourceBadge(thirdParty))
+        assertEquals("未核验", sourceBadge(official.copy(kind = "UNVERIFIED")))
         assertNull(sourceLink(official.copy(url = "intent://example")))
         assertNull(sourceLink(official.copy(kind = "COMMON")))
         assertEquals("材料未见可核实的说明", parameterStatus("UNVERIFIABLE"))
         assertEquals("低于参考要求，可能不足以满足该用途", requirementLabel("BELOW"))
+    }
+
+    @Test fun samePageMergesIntoOneSourceRegardlessOfCaseFragmentOrTrailingSlash() {
+        val base = report.dimensions.last().source
+        val sources = externalSources(
+            listOf(
+                "视频规格" to base,
+                "帧率" to base.copy(url = "https://WWW.SONY.COM.CN/ilce-7m3/specifications/#specs"),
+                "存储卡槽" to base.copy(url = "https://www.sony.com.cn/ilce-7m3/specifications/"),
+            )
+        )
+        assertEquals("https://www.sony.com.cn/ilce-7m3/specifications", normalizeSourceUrl(base.url))
+        assertEquals(1, sources.size)
+        assertEquals(listOf("视频规格", "帧率", "存储卡槽"), sources.single().params.map { it.name })
+        assertEquals(listOf("4K 30p"), sources.single().quotes)
+        assertEquals("2026-12-13T00:12:00+08:00", sources.single().fetchedAt)
+        assertEquals("已核验 · 官方资料", externalSourceBadge(sources.single()))
+        assertEquals("www.sony.com.cn", sourceHost(sources.single().url))
+    }
+
+    @Test fun verifiedEntryOutranksUnverifiedForTheSameUrl() {
+        val unverified = ParameterSource("UNVERIFIED", null, "https://k.sony.com/a", "第三方评测", null, null)
+        val verified = ParameterSource("SEARCHED", "THIRD_PARTY", "https://k.sony.com/a/", "第三方评测", "实测 4K 30p", "2026-12-13")
+        val sources = externalSources(listOf("视频规格" to unverified, "快门寿命" to verified))
+        assertEquals(1, sources.size)
+        assertEquals(SOURCE_VERIFIED, sources.single().verification)
+        assertEquals("已核验 · 第三方资料", externalSourceBadge(sources.single()))
+        assertEquals(listOf("视频规格", "快门寿命"), sources.single().params.map { it.name })
+        assertEquals(listOf("实测 4K 30p"), sources.single().quotes)
+    }
+
+    @Test fun modelCommonKnowledgeStaysOutOfTheExternalSourceList() {
+        val sources = externalSources(
+            listOf("快门数" to ParameterSource("COMMON"), "成色" to ParameterSource("COMMON"), report.dimensions.last().let { it.name to it.source })
+        )
+        assertEquals(1, sources.size)
+        assertEquals(listOf("视频规格"), sources.single().params.map { it.name })
+        assertTrue(hasExternalSource(report.dimensions.last().source))
+        assertFalse(hasExternalSource(report.dimensions.first().source))
+        val summary = sourceSummary(sources, 2)
+        assertTrue(summary, summary.contains("来源 1 个") && summary.contains("已核验 1") &&
+            summary.contains("未核验 0") && summary.contains("无外部出处 2 项"))
+    }
+
+    @Test fun unusableUrlStaysVisibleButNeverBecomesAClickableLink() {
+        val broken = report.dimensions.last().source.copy(url = "intent://example")
+        assertEquals(SOURCE_INVALID, verificationOf(broken))
+        assertNull(sourceLink(broken))
+        assertEquals("出处网址打不开", sourceBadge(broken))
+        val sources = externalSources(listOf("视频规格" to broken))
+        assertEquals(1, sources.size)
+        assertEquals(SOURCE_INVALID, sources.single().verification)
+        assertEquals("intent://example", sources.single().url)
+        assertEquals("出处网址打不开", externalSourceBadge(sources.single()))
+    }
+
+    @Test fun verifiedSourcesSortBeforeUnverifiedAndUnusableOnes() {
+        val sources = externalSources(
+            listOf(
+                "保修" to ParameterSource("SEARCHED", "OFFICIAL", "intent://x", "官方页", "4K", null),
+                "快门" to ParameterSource("UNVERIFIED", null, "https://forum.example/t/1", "论坛", null, null),
+                "视频" to report.dimensions.last().source,
+            )
+        )
+        assertEquals(
+            listOf(SOURCE_VERIFIED, SOURCE_UNVERIFIED, SOURCE_INVALID),
+            sources.map { it.verification }
+        )
+    }
+
+    @Test fun productExternalsMergeWithDimensionSourceOnTheSamePage() {
+        val group = report.groups.single()
+        val sources = productSources(report, group)
+        assertEquals(1, sources.size)
+        assertEquals(SOURCE_VERIFIED, sources.single().verification)
+        assertEquals(listOf("快门数", "视频规格"), sources.single().params.map { it.name })
+        assertEquals(listOf("4K 30p"), sources.single().quotes)
+        assertEquals("已核验 · 官方资料", externalSourceBadge(sources.single()))
+    }
+
+    /** 来源卡的整体徽章是 VERIFIED，也不能把快门数那条 UNVERIFIED 的外部标称说成已核验。 */
+    @Test fun mergedSourceKeepsTheWeakestVerificationPerParameter() {
+        val refs = productSources(report, report.groups.single()).single().params
+        assertEquals(SOURCE_UNVERIFIED, refs.single { it.name == "快门数" }.verification)
+        assertEquals(SOURCE_VERIFIED, refs.single { it.name == "视频规格" }.verification)
+        assertEquals("快门数 · 该条未核验", paramRefLabel(refs.single { it.name == "快门数" }))
+        assertEquals("视频规格", paramRefLabel(refs.single { it.name == "视频规格" }))
+        assertEquals("快门数 · 该条网址打不开",
+            paramRefLabel(ParamRef("快门数", SOURCE_INVALID)))
+    }
+
+    @Test fun fetchTimeShowsALocalClockAndKeepsUnparsableValuesAsIs() {
+        val formatted = formatFetchedAt(report.dimensions.last().source.fetchedAt)
+        assertTrue(formatted, formatted?.matches(Regex("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}")) == true)
+        assertEquals("刚刚", formatFetchedAt("刚刚"))
+        assertNull(formatFetchedAt("  "))
+        assertEquals("同型号", externalMatchLabel("EXACT"))
+        assertEquals("同系列，未确认具体版本", externalMatchLabel("SERIES"))
+        assertNull(externalMatchLabel("UNKNOWN"))
+    }
+
+    @Test fun productSummaryOnlyMentionsProblemsThatActuallyExist() {
+        val group = report.groups.single()
+        val summary = productVerdictSummary(group.checks + group.extras)
+        assertTrue(summary, summary.contains("1 项材料没写、需问卖家"))
+        assertTrue(summary, summary.contains("外部标称 2 条 · 其中 1 条未核验"))
+        assertFalse(summary.contains("低于参考要求"))
+        assertEquals("没有低于参考要求的项，也不代表材料完整。", productVerdictSummary(listOf(group.checks[1])))
+        assertEquals("外部标称 1 条", productVerdictSummary(
+            listOf(group.checks.first().copy(external = group.checks.first().external?.copy(
+                source = group.checks.last().external!!.source)))
+        ))
     }
 
     @Test fun onlyPresentMaterialInCurrentProductCanOpenAnAnchor() {

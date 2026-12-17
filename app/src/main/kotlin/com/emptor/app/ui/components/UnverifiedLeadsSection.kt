@@ -58,7 +58,10 @@ internal fun UnverifiedLeadsSection(
                             if (ref.materialId.isNotBlank()) TextButton(onClick = {
                                 onAnchor(Anchor(ref.materialId, null, ref.quote))
                             }) { Text("查看材料（未核实）") }
-                            else if (ref.url.isNotBlank()) CalmMeta("网页来源：${ref.url}")
+                            else if (ref.url.isNotBlank()) {
+                                CalmMeta("网页来源（未核实）")
+                                ExternalSourceLink(ref.url)
+                            }
                         }
                     }
                 }
