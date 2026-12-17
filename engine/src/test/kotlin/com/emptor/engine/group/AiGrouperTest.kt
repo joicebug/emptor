@@ -268,6 +268,69 @@ class AiGrouperTest {
         // 提示词兜底一定要送到模型，不能让 B 没交 grouping.md 时发送空提示词
         assertEquals(GroupingPrompt.DEFAULT, requireNotNull(client).seenPrompt)
     }
+
+    /**
+     * 2026-12-17：详情页被截成半屏（正文只剩推荐轮播）时，代码要把「本页节点几乎全在那一页里」
+     * 这条旁证送给模型——缺了它，模型只能看见一堆牙膏、电竞椅的名字，把这页判成推荐位。
+     */
+    @Test
+    fun truncatedPageCarriesLayoutContainer() = runBlocking {
+        setUpStore()
+        val full = stageTree("f", 40)
+        val fragment = stageTree("f", 25) // 同一批 vid 的前 25 个：是 full 的真子集
+        setUpGrouper("""{"groups":[],"ungrouped":[]}""")
+
+        runCatching { group().reassign(session) }
+
+        val page = pageOfPayload(fragment)
+        val container = page.getJSONObject("layout_container")
+        assertEquals(full, container.getString("material_id"))
+        assertEquals(1.0, container.getDouble("coverage"), 0.0)
+        // 有正文的那一页自己不需要旁证
+        assertFalse(pageOfPayload(full).has("layout_container"))
+    }
+
+    @Test
+    fun unrelatedSkeletonDoesNotClaimAContainer() = runBlocking {
+        setUpStore()
+        stageTree("f", 40)
+        // 25 个完全不同的 vid：重合度 0，不该硬指一个「同模板」的页
+        val stranger = stageTree("s", 25)
+        setUpGrouper("""{"groups":[],"ungrouped":[]}""")
+
+        runCatching { group().reassign(session) }
+
+        assertFalse(pageOfPayload(stranger).has("layout_container"))
+    }
+
+    /** 只有两三个节点的页（弹窗、图片）不该报旁证：skeleton 太短，包含关系没有信息量。 */
+    @Test
+    fun tinyPageDoesNotGetAContainer() = runBlocking {
+        setUpStore()
+        stageTree("f", 40)
+        val popup = stageTree("p", 3)
+        setUpGrouper("""{"groups":[],"ungrouped":[]}""")
+
+        runCatching { group().reassign(session) }
+
+        assertFalse(pageOfPayload(popup).has("layout_container"))
+    }
+
+    /** 读屏树材料的 vid 前缀 + 数量 → 材料号；anchorsOf 只认 `"vid":"…"` 这些节点 id。 */
+    private fun stageTree(prefix: String, count: Int): String {
+        val nodes = (1..count).joinToString(",", "{\"nodes\":[", "]}") { "{\"vid\":\"$prefix$it\"}" }
+        return store.stageBytes(
+            session, "com.emptor.app", MaterialStore.KIND_A11Y_TREE, "json",
+            nodes.toByteArray(Charsets.UTF_8), "AUTO_CAPTURE",
+        ).materialId
+    }
+
+    private fun pageOfPayload(materialId: String): org.json.JSONObject {
+        val pages = org.json.JSONObject(requireNotNull(client).seenPayload.orEmpty()).getJSONArray("pages")
+        return (0 until pages.length())
+            .map { pages.getJSONObject(it) }
+            .first { it.getString("material_id") == materialId }
+    }
 }
 
 /** 纯解析层的边界：编造 id、重复 id、空组、组名清洗与截断。 */

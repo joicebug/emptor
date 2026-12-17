@@ -114,27 +114,50 @@ class SessionExtractionService(
 
         batches.forEachIndexed { index, batch ->
             val payload = payloadOf(sessionId, batch)
-            try {
-                val docs = analyzer.extractBatch(
-                    payload = payload,
-                    views = batch.views.associateBy { it.materialId },
-                    images = batch.images,
-                )
-                for (doc in docs) {
-                    val material = batch.materials.firstOrNull { it.materialId == doc.materialId }
-                        ?: continue
-                    writePoints(material, doc)
-                    analyzed++
-                    if (doc.unreadable.isNotEmpty()) {
-                        notices += "材料 ${doc.materialId.take(8)} 有 ${doc.unreadable.size} 处看不清，已记在点文件里"
+            // 传输层失败（读超时 / 连接被掐）不该让这 4 份材料白丢：整批重试一次再记账。
+            // 2026-12-17 实测：第 5/10 批 `InterruptedIOException: timeout`，4 份材料没有点，
+            // 归组和核对都拿不到它们的证据。解析不合规的重试在 [Analyzer.extractBatch] 里，这里只管网络。
+            var attempt = 1
+            var docs: List<PointsDoc>? = null
+            var lastError: Exception? = null
+            while (docs == null) {
+                try {
+                    docs = analyzer.extractBatch(
+                        payload = payload,
+                        views = batch.views.associateBy { it.materialId },
+                        images = batch.images,
+                    )
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    // 任务被取消（用户退出会话、切走页面）不是「这批坏了」：不重试、不记账，直接上抛。
+                    throw e
+                } catch (e: Exception) {
+                    if (attempt < MAX_BATCH_ATTEMPTS) {
+                        attempt++
+                        continue
                     }
+                    lastError = e
+                    break
                 }
-            } catch (e: EngineFailure) {
+            }
+            if (docs == null) {
                 failedIds += batch.materials.map { it.materialId }
-                failures += "batch ${index + 1}/${batches.size}: ${e.code} ${e.message}"
-            } catch (e: Exception) {
-                failedIds += batch.materials.map { it.materialId }
-                failures += "batch ${index + 1}/${batches.size}: ${e.javaClass.simpleName}: ${e.message}"
+                val error = requireNotNull(lastError)
+                val reason = if (error is EngineFailure) {
+                    "${error.code} ${error.message}"
+                } else {
+                    "${error.javaClass.simpleName}: ${error.message}"
+                }
+                failures += "batch ${index + 1}/${batches.size}: $reason（已重试 ${attempt - 1} 次）"
+                return@forEachIndexed
+            }
+            for (doc in docs) {
+                val material = batch.materials.firstOrNull { it.materialId == doc.materialId }
+                    ?: continue
+                writePoints(material, doc)
+                analyzed++
+                if (doc.unreadable.isNotEmpty()) {
+                    notices += "材料 ${doc.materialId.take(8)} 有 ${doc.unreadable.size} 处看不清，已记在点文件里"
+                }
             }
         }
 
@@ -300,5 +323,10 @@ class SessionExtractionService(
         val raw = File(materialsDir, material.rawPath)
         val dir = raw.parentFile ?: materialsDir
         return File(dir, "${material.materialId}.points.json")
+    }
+
+    private companion object {
+        /** 一批最多试几次：第一次超时后整批再要一次，仍失败才记 failure。 */
+        const val MAX_BATCH_ATTEMPTS = 2
     }
 }

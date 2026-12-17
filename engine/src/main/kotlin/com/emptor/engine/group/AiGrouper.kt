@@ -12,6 +12,7 @@ import com.emptor.engine.store.Material
 import com.emptor.engine.store.MaterialStore
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.roundToInt
 
 /**
  * 让模型看每份材料的摘要，直接判定「哪几份是同一个商品」（2026-12-03 起的分组主路径）。
@@ -74,7 +75,7 @@ class AiGrouper(
             .getOrNull()
 
         val batch = ArrayList<Material>(minOf(rows.size, maxPages))
-        val pages = JSONArray()
+        val prepared = ArrayList<JSONObject>(minOf(rows.size, maxPages))
         var chars = 0
         for (row in rows) {
             if (batch.size >= maxPages) break
@@ -82,8 +83,19 @@ class AiGrouper(
             val length = page.toString().length
             if (batch.isNotEmpty() && chars + length > maxPayloadChars) break
             chars += length
-            pages.put(page)
             batch += row
+            prepared += page
+        }
+
+        // 骨架旁证（2026-12-17）：同一 App 的详情页被截成半屏时，正文只剩推荐轮播，
+        // 模型认不出这页是谁。这里补一条代码算的证据——「本页 view id 几乎全被某页包含」，
+        // 交模型自己判（红线：规则给证据，模型给结论）。只对整批算一次，不影响选中顺序。
+        val anchors = batch.associate { it.materialId to runCatching { materials.anchorsOf(it) }.getOrDefault(emptySet()) }
+        val pages = JSONArray()
+        batch.forEachIndexed { index, row ->
+            val page = prepared[index]
+            containerOf(row.materialId, anchors)?.let { page.put("layout_container", it) }
+            pages.put(page)
         }
 
         val payload = JSONObject().put("pages", pages)
@@ -172,7 +184,48 @@ class AiGrouper(
             .put("value", if (value.length > lineChars) value.take(lineChars) else value)
     }
 
+    /**
+     * 这一页的读屏骨架是否几乎全被另一页包含（≥ [CONTAINER_COVERAGE]），且那一页节点明显更多。
+     *
+     * 只解决一件事：详情页被截成半屏时（正文只剩推荐轮播、底栏还在），让模型知道
+     * 「本页和那一页是同一个 App 的同一模板，只是那一页有正文」。**它不是归组依据**——
+     * 同一模板可能装着不同商品（2026-12-17 实测：京东跨商品页的锚点重合度最高到 0.96），
+     * 所以只报 `material_id` 与覆盖率，判不判同商品仍由模型定（红线：规则给证据、模型给结论）。
+     *
+     * 同分时取节点更多的、再取 id 更小的，保证同一批输入两次跑出来 payload 一样。
+     */
+    private fun containerOf(id: String, anchors: Map<String, Set<String>>): JSONObject? {
+        val own = anchors[id].orEmpty()
+        if (own.size < MIN_ANCHOR_COUNT) return null
+        val best = anchors.entries
+            .asSequence()
+            .filter { (otherId, other) -> otherId != id && other.size >= own.size * CONTAINER_GROWTH }
+            .map { (otherId, other) ->
+                Triple(otherId, other.size, own.count { it in other }.toDouble() / own.size)
+            }
+            .filter { it.third >= CONTAINER_COVERAGE }
+            .sortedWith(
+                compareByDescending<Triple<String, Int, Double>> { it.third }
+                    .thenByDescending { it.second }
+                    .thenBy { it.first },
+            )
+            .firstOrNull()
+            ?: return null
+        return JSONObject()
+            .put("material_id", best.first)
+            .put("coverage", (best.third * 100).roundToInt() / 100.0)
+    }
+
     private companion object {
         val WHITESPACE = Regex("\\s+")
+
+        /** 少于此节点数的页算「没骨架」，不报旁证（图片、弹窗只有几个 id）。 */
+        const val MIN_ANCHOR_COUNT = 20
+
+        /** 本页 view id 被另一页覆盖到这个比例，才算「同一模板的另一屏」。 */
+        const val CONTAINER_COVERAGE = 0.95
+
+        /** 另一页节点数至少是本页的这么多倍，才说明它「有正文」。 */
+        const val CONTAINER_GROWTH = 1.5
     }
 }

@@ -155,6 +155,35 @@ class SessionExtractionServiceTest {
         assertTrue(!File(root, "materials/ses_batch/${first.first.materialId}.points.json").exists())
     }
 
+    @Test
+    fun `首批超时后自动重试一次，材料不丢`() = runBlocking {
+        // 2026-12-17 实测：第 5/10 批 InterruptedIOException: timeout，4 份材料没有点
+        client.failTimes = 1
+        val first = stage("第一页。\n价格 100")
+        val second = stage("第二页。\n价格 200")
+        val service = SessionExtractionService(root, analyzer)
+
+        val result = service.analyze(listOf(first, second))
+
+        assertEquals(2, client.calls)
+        assertEquals(2, result.analyzed)
+        assertTrue(result.failures.toString(), result.failures.isEmpty())
+    }
+
+    @Test
+    fun `重试后仍然超时才记失败，并写明重试次数`() = runBlocking {
+        client.failTimes = 2
+        val first = stage("第一页。\n价格 100")
+        val service = SessionExtractionService(root, analyzer)
+
+        val result = service.analyze(listOf(first))
+
+        assertEquals(0, result.analyzed)
+        assertEquals(2, client.calls)
+        assertTrue(result.failures.single(), result.failures.single().contains("已重试 1 次"))
+        assertTrue(result.failures.single(), result.failures.single().contains("timeout"))
+    }
+
     private suspend fun stage(text: String): Pair<com.emptor.engine.store.Material, com.emptor.engine.view.ViewDoc> {
         val material = store.stageText("ses_batch", "com.emptor.app", text, "USER_PASTE")
         return material to viewBuilder.build(material)
@@ -176,12 +205,13 @@ class SessionExtractionServiceTest {
         return material to viewBuilder.build(material)
     }
 
-    /** 按 payload 里的 materials[] 逐份回一份点；可模拟「少给一份」。 */
+    /** 按 payload 里的 materials[] 逐份回一份点；可模拟「少给一份」「前几次超时」。 */
     private class BatchClient : ModelClient {
         var calls = 0
         var lastPayload = ""
         var lastImages = 0
         var dropSecond = false
+        var failTimes = 0
 
         override suspend fun extractPoints(viewJson: String, prompt: String): String = error("只走批量入口")
 
@@ -191,6 +221,10 @@ class SessionExtractionServiceTest {
             images: List<ByteArray>,
         ): String {
             calls++
+            if (failTimes > 0) {
+                failTimes--
+                throw java.io.InterruptedIOException("timeout")
+            }
             lastPayload = viewJson
             lastImages = images.size
             val root = JSONObject(ModelOutput.extractJsonObject(viewJson) ?: viewJson)
