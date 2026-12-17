@@ -12,4 +12,9 @@ class ActiveSession(initialId: String? = null) {
         require(sessionId.isNotBlank()) { "会话 ID 不能为空" }
         mutableId.value = sessionId
     }
+
+    /** 当前交易被删除后清空编号，三个功能据此停止为这笔会话取数。 */
+    fun clear() {
+        mutableId.value = null
+    }
 }

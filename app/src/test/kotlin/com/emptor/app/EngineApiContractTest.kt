@@ -16,6 +16,8 @@ import org.junit.Test
  * 冻结集从 9 个变 11 个；`JobStatus` 同时多了 `skipped` / `truncated` 两个带默认值的字段（不改调用）。
  * 2026-11-30：按 contracts/README.md §10 和 main 5add158，增加商品组三接口。
  * 2026-12-04：登记已上线的改组名与逐行读取，以及 B02 的定向抓屏入库。
+ * 2026-12-17：加 `deleteSession`（软删交易：目录不再列出、不再接新材料、材料原文留本机），
+ * 交易目录与会话详情两处需要删除入口。**这条要 A 点头才能留**，不然从冻结集里去掉。
  */
 class EngineApiContractTest {
     @Test
@@ -25,7 +27,8 @@ class EngineApiContractTest {
                 "getPointDetail", "listPoints", "getMaterialText", "getAnchorImage", "getMaterialLines",
                 "submitMaterials", "saveProductCapture", "analyzeCapturedMaterials", "recordAction", "getJobStatus",
                 "listSessions", "endSession", "getAnalysisStatus", "listJobs", "retryAnalysis",
-                "listGroups", "setMaterialGroup", "getGroupTable", "renameGroup", "listUnverifiedLeads"),
+                "listGroups", "setMaterialGroup", "getGroupTable", "renameGroup", "listUnverifiedLeads",
+                "deleteSession"),
             EngineApi::class.java.declaredMethods.map { it.name }.toSet(),
         )
         assertEquals(2, EngineApi::class.java.declaredMethods.count { it.name == "getPointDetail" })

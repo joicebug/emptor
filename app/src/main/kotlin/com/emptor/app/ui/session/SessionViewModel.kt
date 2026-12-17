@@ -321,6 +321,37 @@ class SessionViewModel(
         }
     }
 
+    /**
+     * 删除一笔交易（软删）：目录里不再出现、不再接收新材料，材料原文与核对记录留在本机。
+     * 删的是当前打开的那笔时，顺手把会话上下文清掉，免得后续页面还挂着一个已删的编号。
+     */
+    fun deleteSession(id: String) {
+        if (mutableUi.value.changing) return
+        mutableUi.value = mutableUi.value.copy(changing = true)
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { engine.deleteSession(id) }
+            val notice = when (result) {
+                is EngineResult.Ok -> "交易已删除，材料原文仍在本机"
+                is EngineResult.Err -> result.userFacingMessage()
+            }
+            val removingCurrent = activeSession.id.value == id
+            if (removingCurrent) {
+                // 先把状态里的编号置空，再清 ActiveSession：collector 看到 null == null 就不会
+                // 再覆盖一次状态，刚写好的提示语不会被吞掉
+                mutableUi.value = SessionUiState(
+                    sessionNotice = notice,
+                    history = mutableUi.value.history,
+                    recoverableSessionId = suggestedPreviousSession(null),
+                )
+                resetGroupScope(null)
+                activeSession.clear()
+            } else {
+                mutableUi.value = mutableUi.value.copy(changing = false, sessionNotice = notice)
+            }
+            refreshHistory()
+        }
+    }
+
     fun createSession(title: String) {
         if (mutableUi.value.changing) return
         mutableUi.value = mutableUi.value.copy(changing = true)

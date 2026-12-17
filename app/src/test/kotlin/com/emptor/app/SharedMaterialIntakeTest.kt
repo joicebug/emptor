@@ -76,7 +76,7 @@ class SharedMaterialIntakeTest {
             assertTrue(engine.submitted.isEmpty())
             withTimeout(3000L) { model.ui.first { it.intakeReady && it.taskRecoveryVerified && it.analysis.status == com.emptor.app.ui.UiStatus.READY } }
             model.submitPendingShare()
-            assertEquals(MaterialsSection.TASKS, model.ui.value.selectedSection)
+            assertEquals(MaterialsSection.ADD, model.ui.value.selectedSection)
             withTimeout(3000L) { model.ui.first { it.pendingShare.isEmpty() && it.submission?.value == "job_1" } }
             assertEquals(share, engine.submitted)
         } } finally {

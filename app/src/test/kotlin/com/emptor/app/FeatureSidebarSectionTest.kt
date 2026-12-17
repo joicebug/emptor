@@ -43,22 +43,22 @@ class FeatureSidebarSectionTest {
             assertEquals(DecisionSection.EVIDENCE, decisions.ui.value.selectedSection)
             assertEquals(MaterialsSection.ADD, materials.ui.value.selectedSection)
 
-            withContext(main) { materials.selectSection(MaterialsSection.TEXT) }
-            assertEquals(MaterialsSection.TEXT, materials.ui.value.selectedSection)
+            withContext(main) { materials.selectSection(MaterialsSection.LIST) }
+            assertEquals(MaterialsSection.LIST, materials.ui.value.selectedSection)
             assertEquals(DecisionSection.EVIDENCE, decisions.ui.value.selectedSection)
 
             withContext(main) { active.activate("test-session") }
             withTimeout(3000L) { materials.ui.first { it.taskRecoveryVerified } }
             assertEquals(DecisionSection.EVIDENCE, decisions.ui.value.selectedSection)
-            assertEquals(MaterialsSection.TEXT, materials.ui.value.selectedSection)
+            assertEquals(MaterialsSection.LIST, materials.ui.value.selectedSection)
             assertEquals("test-session", active.id.value)
 
             withContext(main) {
                 decisions.selectSection(DecisionSection.FEEDBACK)
-                materials.selectSection(MaterialsSection.TASKS)
+                materials.selectSection(MaterialsSection.ADD)
             }
             assertEquals(DecisionSection.FEEDBACK, decisions.ui.value.selectedSection)
-            assertEquals(MaterialsSection.TASKS, materials.ui.value.selectedSection)
+            assertEquals(MaterialsSection.ADD, materials.ui.value.selectedSection)
         } finally {
             // Cancel both infinite StateFlow subscriptions before restoring Main.
             models.close()
@@ -70,7 +70,9 @@ class FeatureSidebarSectionTest {
     @Test
     fun eachSidebarHasFourDistinctFunctionalDestinations() {
         assertEquals(4, DecisionSection.entries.size)
-        assertEquals(4, MaterialsSection.entries.size)
+        // 材料页从四格收成两格（添加 / 清单）：处理进度与重新核对并进「添加」页底部，
+        // 文字输入并进「添加」里的输入方式——三格是用户点出来的冗余
+        assertEquals(2, MaterialsSection.entries.size)
         assertEquals(
             DecisionSection.entries.size,
             DecisionSection.entries.map { it.navItem().id }.distinct().size,
