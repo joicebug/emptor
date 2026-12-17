@@ -11,9 +11,10 @@
 
 这是**决策助手**，不是取证工具。用户来是为了「这单要不要下、下单前还得问什么」，不是为了存证。
 
-- 系统按重要性给四样东西：还有哪几件事没确认 → 每件事该怎么问 → 为什么这么判断（每条能指回原文）→ 顺手留下的底稿（证据包）。
+- 系统按重要性给四样东西：还有哪几件事没确认 → 每件事该怎么问 → 为什么这么判断（每条能指回原文）→ 顺手留下的底稿（证据包；当前先做原始材料导出）。
 - 验收一句话：用户看完第一屏，应该能直接去问卖家；如果他只想「先存起来」，说明产品偏了。
 - 证据包是决策可信的底座、决策失败后的兜底，但它是后台能力，不是对外主卖点。
+- 2.0 的“全循环”口径：买前核验与买后原始材料导出已可用；画像仍是冷启动占位，端侧只记录确认 / 跳过 / 误报等维度级行为，未上传、未聚合，也还没有用于下一次购买。对外不把“全循环已实现”当卖点。
 
 ## 2. 一条数据流，四段边界
 
@@ -75,7 +76,7 @@
 
 A 只能通过 `EngineApi` 的接口④全量（清单见 [contracts/README.md](contracts/README.md) §3）拿数据、送料、改状态，返回值统一是 `EngineResult`。A 不读数据库、不触发分析、不自己编状态。
 
-提示层是另一条：`listPrecautions(sessionId, groupKey?)` 出会话级参数清单与按组逐项展开（写了什么 / 没写什么 / 有什么问题）及用途门槛，`setUseCase(sessionId, raw, tags?)` 记用途。条目带来源三档（有据 / 未核验 / 模型常识）与逐项状态（材料已写 / 没提 / 核不上），不进四个接口、不进证据包，详见 [contracts/README.md](contracts/README.md) §12。v1.1 起多三个商品组接口：`listGroups`（组名、材料数、待确认数；未归类以 `UNGROUPED` 行返回）、`setMaterialGroup`（批量改归属，`groupKey` 空 = 移入未归类）、`getGroupTable`（六维对照表，`cells` 与组同序；每格带 `status`，空值分「没写」与「未分析」两种）。**v1.2 起每份材料带 `provenance`**（`USER_NOTE` 用户自己写的 / `OBSERVED` 看到或采集到的 / `SHARED` 分享转发的对方原文；`CaptureBundle` 必填，`View` 随材料带过来），模型据此判断「谁作出的承诺」。
+提示层是另一条：`listPrecautions(sessionId, groupKey?)` 出会话级参数清单与按组逐项展开（写了什么 / 没写什么 / 有什么问题）及用途门槛，`setUseCase(sessionId, raw, tags?)` 记用途。条目带来源三档（已核验 / 未核验 / 模型常识）与逐项状态（材料已写 / 没提 / 核不上），不进四个接口、不进证据包，详见 [contracts/README.md](contracts/README.md) §12。v1.1 起多三个商品组接口：`listGroups`（组名、材料数、待确认数；未归类以 `UNGROUPED` 行返回）、`setMaterialGroup`（批量改归属，`groupKey` 空 = 移入未归类）、`getGroupTable`（六维对照表，`cells` 与组同序；每格带 `status`，空值分「没写」与「未分析」两种）。**v1.2 起每份材料带 `provenance`**（`USER_NOTE` 用户自己写的 / `OBSERVED` 看到或采集到的 / `SHARED` 分享转发的对方原文；`CaptureBundle` 必填，`View` 随材料带过来），模型据此判断「谁作出的承诺」。
 
 ## 5. 五分钟开工
 
