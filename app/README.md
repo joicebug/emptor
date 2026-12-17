@@ -14,7 +14,7 @@
 3. **两轴可信度**：出处核验（已核验 / 未核验 / 出处网址打不开 / 模型常识·无外部出处）与型号匹配（同型号 / 同系列，未确认具体版本）分开显示。归并时来源卡取该网址最强状态，单条参数取自己最弱状态——快门数那条外部值是 `UNVERIFIED`，chip 仍写「快门数 · 该条未核验」，不允许被官方页洗白。
 4. **折叠**：参数卡默认只显示名称＋徽章＋两行摘要（徽章与名称同行，标题最多两行省略，放不下由 `FlowRow` 换行），材料没写或低于参考要求的项才默认展开；用途输入收进「修改用途与购前参数」按钮；来源详情有单卡展开与「展开全部来源详情」。会话页不再重复打印两遍用途。
 
-A 端不联网复抓，只能判断网址协议与能否打开，内容真伪仍归 D；对 D 的四条确认事项见 [PRECAUTION_EXTERNAL_SOURCE_UI_20261217.md](docs/PRECAUTION_EXTERNAL_SOURCE_UI_20261217.md)。验证：`:app:testDebugUnitTest`（17 项）、`:app:assembleDebug`、`:app:lintDebug`、两个 `check_*.py` 全绿；模拟器两态渲染逐张截图核过（折叠展开、徽章换行、长网址折行、复制与整行点击）。
+A 端不联网复抓，只能判断网址协议与能否打开，内容真伪仍归 D；对 D 的四条确认事项见 [PRECAUTION_EXTERNAL_SOURCE_UI_20261217.md](docs/PRECAUTION_EXTERNAL_SOURCE_UI_20261217.md)。验证：`:app:testDebugUnitTest`（17 项）、`:app:assembleDebug`、`:app:lintDebug`、两个 `check_*.py` 全绿；模拟器两态渲染逐张截图核过（折叠展开、徽章换行、长网址折行、复制与整行点击）；整行点击实测起 `ACTION_VIEW`，Chrome 按原串打开真实页面。另：契约 fixture 里那条出处网址实测 404，已作为待确认事项提给 D。
 
 ## 2026-12-03 · 分组改到核对之后，组名由模型判（P72）
 
