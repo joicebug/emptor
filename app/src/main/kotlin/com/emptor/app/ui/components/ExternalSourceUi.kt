@@ -27,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.net.URI
 
 /**
  * 外部出处展示：网址原文可见、可点、可复制。
@@ -38,7 +37,7 @@ fun ExternalSourceLink(url: String, modifier: Modifier = Modifier) {
     val handler = LocalUriHandler.current
     val context = LocalContext.current
     if (!isOpenableUrl(url)) {
-        CalmMeta("出处网址不可打开：$url")
+        CalmMeta("出处网址不可打开：$url（按未核验处理）")
         return
     }
     Row(
@@ -87,12 +86,6 @@ private fun urlDisplayText(url: String): String = url
     .replace("/", "/\u200B")
     .replace("?", "?\u200B")
     .replace("&", "&\u200B")
-
-/** 只挡协议与主机名，够判断「能不能打开」；内容真伪仍归 D，这里不联网复核。 */
-private fun isOpenableUrl(url: String): Boolean = runCatching {
-    val uri = URI(url.trim().substringBefore('#'))
-    uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrBlank()
-}.getOrDefault(false)
 
 private fun openSourceUrl(context: Context, handler: UriHandler, url: String) {
     val opened = runCatching { handler.openUri(url) }.isSuccess

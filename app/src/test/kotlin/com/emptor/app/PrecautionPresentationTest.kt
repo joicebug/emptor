@@ -77,7 +77,7 @@ class PrecautionPresentationTest {
         assertEquals("模型常识 · 无外部出处", sourceBadge(report.dimensions.first().source))
         val official = report.dimensions.last().source
         assertEquals("已核验 · 官方资料", sourceBadge(official))
-        assertEquals("https://www.sony.com.cn/ilce-7m3/specifications", sourceLink(official))
+        assertEquals("https://www.sonystyle.com.cn/products/ilc/ilce_7m3/ilce_7m3.html", sourceLink(official))
         val thirdParty = official.copy(tier = "THIRD_PARTY")
         assertEquals("已核验 · 第三方资料", sourceBadge(thirdParty))
         assertEquals("未核验", sourceBadge(official.copy(kind = "UNVERIFIED")))
@@ -92,17 +92,17 @@ class PrecautionPresentationTest {
         val sources = externalSources(
             listOf(
                 "视频规格" to base,
-                "帧率" to base.copy(url = "https://WWW.SONY.COM.CN/ilce-7m3/specifications/#specs"),
-                "存储卡槽" to base.copy(url = "https://www.sony.com.cn/ilce-7m3/specifications/"),
+                "帧率" to base.copy(url = "https://WWW.SONYSTYLE.COM.CN/products/ilc/ilce_7m3/ilce_7m3.html#specs"),
+                "存储卡槽" to base.copy(url = "https://www.sonystyle.com.cn/products/ilc/ilce_7m3/ilce_7m3.html/"),
             )
         )
-        assertEquals("https://www.sony.com.cn/ilce-7m3/specifications", normalizeSourceUrl(base.url))
+        assertEquals("https://www.sonystyle.com.cn/products/ilc/ilce_7m3/ilce_7m3.html", normalizeSourceUrl(base.url))
         assertEquals(1, sources.size)
         assertEquals(listOf("视频规格", "帧率", "存储卡槽"), sources.single().params.map { it.name })
-        assertEquals(listOf("4K 30p"), sources.single().quotes)
+        assertEquals(listOf("3840x2160(30p"), sources.single().quotes)
         assertEquals("2026-12-13T00:12:00+08:00", sources.single().fetchedAt)
         assertEquals("已核验 · 官方资料", externalSourceBadge(sources.single()))
-        assertEquals("www.sony.com.cn", sourceHost(sources.single().url))
+        assertEquals("www.sonystyle.com.cn", sourceHost(sources.single().url))
     }
 
     @Test fun verifiedEntryOutranksUnverifiedForTheSameUrl() {
@@ -133,12 +133,32 @@ class PrecautionPresentationTest {
         val broken = report.dimensions.last().source.copy(url = "intent://example")
         assertEquals(SOURCE_INVALID, verificationOf(broken))
         assertNull(sourceLink(broken))
-        assertEquals("出处网址打不开", sourceBadge(broken))
+        assertEquals("未核验 · 出处网址打不开", sourceBadge(broken))
         val sources = externalSources(listOf("视频规格" to broken))
         assertEquals(1, sources.size)
         assertEquals(SOURCE_INVALID, sources.single().verification)
         assertEquals("intent://example", sources.single().url)
-        assertEquals("出处网址打不开", externalSourceBadge(sources.single()))
+        assertEquals("未核验 · 出处网址打不开", externalSourceBadge(sources.single()))
+    }
+
+    @Test fun brokenUrlCountsAsUnverifiedInSummaries() {
+        val broken = report.dimensions.last().source.copy(url = "intent://example")
+        val sources = externalSources(listOf("视频规格" to broken))
+        val summary = sourceSummary(sources, 1)
+        assertTrue(summary, summary.contains("来源 1 个") && summary.contains("已核验 0") &&
+            summary.contains("未核验 1") && summary.contains("无外部出处 1 项"))
+        val checks = report.groups.single().checks.map { check ->
+            check.external?.let { check.copy(external = it.copy(source = broken)) } ?: check
+        }
+        assertTrue(productVerdictSummary(checks).contains("外部标称里 2 条未核验"))
+    }
+
+    @Test fun sourceUrlKeepsPortAndIgnoresFragmentAndTrailingSlash() {
+        assertEquals("https://shop.example:8443/a", normalizeSourceUrl("HTTPS://Shop.Example:8443/a/#x"))
+        assertNotEquals(
+            normalizeSourceUrl("https://shop.example:8443/a"),
+            normalizeSourceUrl("https://shop.example/a"),
+        )
     }
 
     @Test fun verifiedSourcesSortBeforeUnverifiedAndUnusableOnes() {
@@ -161,7 +181,7 @@ class PrecautionPresentationTest {
         assertEquals(1, sources.size)
         assertEquals(SOURCE_VERIFIED, sources.single().verification)
         assertEquals(listOf("快门数", "视频规格"), sources.single().params.map { it.name })
-        assertEquals(listOf("4K 30p"), sources.single().quotes)
+        assertEquals(listOf("3840x2160(30p"), sources.single().quotes)
         assertEquals("已核验 · 官方资料", externalSourceBadge(sources.single()))
     }
 
@@ -172,7 +192,7 @@ class PrecautionPresentationTest {
         assertEquals(SOURCE_VERIFIED, refs.single { it.name == "视频规格" }.verification)
         assertEquals("快门数 · 该条未核验", paramRefLabel(refs.single { it.name == "快门数" }))
         assertEquals("视频规格", paramRefLabel(refs.single { it.name == "视频规格" }))
-        assertEquals("快门数 · 该条网址打不开",
+        assertEquals("快门数 · 该条未核验（网址打不开）",
             paramRefLabel(ParamRef("快门数", SOURCE_INVALID)))
     }
 
@@ -184,6 +204,9 @@ class PrecautionPresentationTest {
         assertEquals("同型号", externalMatchLabel("EXACT"))
         assertEquals("同系列，未确认具体版本", externalMatchLabel("SERIES"))
         assertNull(externalMatchLabel("UNKNOWN"))
+        assertEquals("同型号", externalMatchShort("EXACT"))
+        assertEquals("同系列，未确认具体版本", externalMatchShort("SERIES"))
+        assertNull(externalMatchShort("UNKNOWN"))
     }
 
     @Test fun productSummaryOnlyMentionsProblemsThatActuallyExist() {

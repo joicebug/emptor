@@ -208,7 +208,7 @@ private fun ProductParameterList(
             )
         )
         CalmMeta(productVerdictSummary(allChecks))
-        if (group.checks.none { it.external != null }) {
+        if (group.checks.none { it.external != null } && sources.isNotEmpty()) {
             CalmMeta("这次没有找到与本品型号/系列对得上的规格页，别款参数没有贴进来。")
         }
         group.checks.forEachIndexed { index, check ->
@@ -248,7 +248,7 @@ private fun ParameterCheckCard(
     val external = check.external
     // 材料没写或低于参考要求的项默认展开，其余先折叠，避免逐条堆满屏幕。
     var expanded by rememberSaveable(name, check.status, check.dimensionId) {
-        mutableStateOf(!present || below)
+        mutableStateOf(check.status == "ABSENT" || below)
     }
     // 徽章说的是「这条数值从哪来」：有外部标称时以外部出处为准，没有才回到参数清单来源。
     val referenceSource = external?.source ?: source
@@ -304,17 +304,10 @@ private fun ParameterCheckCard(
     }
 }
 
-/** 联网搜到的外部标称：数值、认到的商品、核验状态与出处网址一起给出。 */
+/** 联网搜到的外部标称：认到的商品、备注与出处网址一起给出；数值与匹配口径已在折叠摘要显示。 */
 @Composable
 private fun ExternalValueBlock(external: ParameterExternal, sources: List<ExternalSource>, open: OpenSources) {
     HorizontalDivider()
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        StrongText("外部标称 · ${external.value}", fontWeight = FontWeight.SemiBold)
-        externalMatchLabel(external.match)?.let { label ->
-            EditChip(label, if (external.match == "EXACT") EditPalette.Mint else EditPalette.Butter,
-                if (external.match == "EXACT") EditPalette.Forest else EditPalette.Ink)
-        }
-    }
     external.matchedTitle?.takeIf { it.isNotBlank() }?.let { CalmMeta("搜到的是「$it」") }
     external.note?.takeIf { it.isNotBlank() }?.let { CalmMeta(it) }
     SourceReference(external.source, null, sources, open)
@@ -380,9 +373,9 @@ private fun SourceReference(
         return
     }
     ExternalSourceLink(url)
-    val index = sources.indexOfFirst { it.key == normalizeSourceUrl(url) }
-    if (index >= 0) TextButton(onClick = { open.toggle(index) }) {
-        Text(if (open.isOpen(index)) "收起来源详情" else "查看来源详情")
+    val matched = sources.firstOrNull { it.key == normalizeSourceUrl(url) }
+    if (matched != null) TextButton(onClick = { open.toggle(matched.key) }) {
+        Text(if (open.isOpen(matched.key)) "收起来源详情" else "查看来源详情")
     }
 }
 
@@ -400,21 +393,20 @@ private fun ExternalSourceList(
         val verified = sources.count { it.verification == SOURCE_VERIFIED }
         // 顶部摘要已经报过来源计数的页面（会话页）不再报第二遍，商品页顶部只报了参数计数。
         val counts = if (showCounts) "共 ${sources.size} 个来源 · 已核验 $verified · 未核验 ${sources.size - verified}。" else ""
-        CalmMeta("${counts}已核验＝抓到了资料原文和网址；未核验＝只有网址，内容还没逐字核对。")
+        CalmMeta("${counts}已核验＝抓到了资料原文和网址；未核验＝有网址，但正文没核上（没抓到、引文对不上或网址打不开）。")
+        CalmMeta("来源卡是这条网址的整体状态，每条参数以自己的参数行为准。")
         var rulesOpen by rememberSaveable(rulesKey) { mutableStateOf(false) }
         TextButton(onClick = { rulesOpen = !rulesOpen }) {
             Text(if (rulesOpen) "收起说明" else "这些状态怎么来的")
         }
-        if (rulesOpen) CalmMeta(
-            "这里不联网复抓，网址能否打开以点开为准；来源卡是这条网址的整体状态，每条参数以自己的参数行为准。"
-        )
-        val allOpen = sources.indices.all { open.isOpen(it) }
+        if (rulesOpen) CalmMeta("这里不联网复抓，网址能否打开以点开为准。")
+        val allOpen = sources.all { open.isOpen(it.key) }
         EditAction(
             if (allOpen) "收起全部来源详情" else "展开全部来源详情",
-            { open.setAll(!allOpen, sources.size) }, Modifier.fillMaxWidth(), secondary = true,
+            { open.setAll(!allOpen, sources.map { it.key }) }, Modifier.fillMaxWidth(), secondary = true,
         )
         sources.forEachIndexed { index, source ->
-            key(source.key) { SourceDetailCard(index, source, open.isOpen(index), { open.toggle(index) }) }
+            key(source.key) { SourceDetailCard(index, source, open.isOpen(source.key), { open.toggle(source.key) }) }
         }
     }
 }
@@ -452,7 +444,7 @@ private fun SourceDetailCard(index: Int, source: ExternalSource, expanded: Boole
         val url = source.url
         when {
             url != null && source.verification != SOURCE_INVALID -> ExternalSourceLink(url)
-            url != null -> SoftText("出处网址打不开：$url")
+            url != null -> SoftText("出处网址打不开：$url（按未核验处理）")
             else -> CalmMeta("这条来源没有可用出处网址，按未核验处理。")
         }
         if (expanded) {
@@ -491,21 +483,21 @@ private fun checkSummary(check: ParameterCheck, showMatchNote: Boolean): String 
     check.actualValue?.takeIf { it.isNotBlank() }?.let { append(" · 材料值：$it") }
     check.external?.let {
         append(" · 外部标称：${it.value}")
-        // 徽章上已经写了「同系列待确认」，摘要里不再重复第三遍。
+        // 徽章上已经写了匹配口径，摘要里不再重复第三遍。
         if (showMatchNote) append("（${externalMatchShort(it.match) ?: "未确认型号"}）")
     }
 }
 
-/** 来源详情展开态：只存卡片序号，跨配置变更可保存，总按钮与单卡共用一份。 */
+/** 来源详情展开态：按来源 key 保存，来源刷新后仍跟着内容走，总按钮与单卡共用一份。 */
 private class OpenSources(private val state: MutableState<String>) {
-    private val indexes: Set<Int> get() = state.value.split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
-    fun isOpen(index: Int): Boolean = index in indexes
-    fun toggle(index: Int) {
-        val current = indexes
-        state.value = (if (index in current) current - index else current + index).sorted().joinToString(",")
+    private val keys: Set<String> get() = state.value.split('\n').map { it.trim() }.filter { it.isNotBlank() }.toSet()
+    fun isOpen(key: String): Boolean = key in keys
+    fun toggle(key: String) {
+        val current = keys
+        state.value = (if (key in current) current - key else current + key).joinToString("\n")
     }
-    fun setAll(all: Boolean, size: Int) {
-        state.value = if (all) List(size) { it }.joinToString(",") else ""
+    fun setAll(all: Boolean, keys: List<String>) {
+        state.value = if (all) keys.joinToString("\n") else ""
     }
 }
 

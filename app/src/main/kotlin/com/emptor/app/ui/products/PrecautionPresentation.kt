@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.emptor.app.ui.DataState
 import com.emptor.app.ui.UiStatus
+import com.emptor.app.ui.components.parseWebUrl
 import com.emptor.app.ui.userFacingMessage
 import com.emptor.engine.api.Anchor
 import com.emptor.engine.api.EngineResult
@@ -20,7 +21,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.net.URI
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -220,21 +220,20 @@ internal fun parseUseCase(raw: String, tags: String): PurchaseUseCase =
 internal fun validUseCase(input: PurchaseUseCase): Boolean =
     input.raw.isNotBlank() && input.raw.length <= 100 && input.tags.size <= 5 && input.tags.all { it.isNotBlank() && it.length <= 20 }
 
+internal const val INVALID_SOURCE_BADGE = "未核验 · 出处网址打不开"
+
 internal fun sourceBadge(source: ParameterSource): String = when (source.kind) {
-    "SEARCHED" -> if (verificationOf(source) == SOURCE_INVALID) "出处网址打不开" else when (source.tier) {
+    "SEARCHED" -> if (verificationOf(source) == SOURCE_INVALID) INVALID_SOURCE_BADGE else when (source.tier) {
         "OFFICIAL" -> "已核验 · 官方资料"
         "THIRD_PARTY" -> "已核验 · 第三方资料"
         else -> "已核验"
     }
-    "UNVERIFIED" -> if (verificationOf(source) == SOURCE_INVALID) "出处网址打不开" else "未核验"
+    "UNVERIFIED" -> if (verificationOf(source) == SOURCE_INVALID) INVALID_SOURCE_BADGE else "未核验"
     "COMMON" -> "模型常识 · 无外部出处"
     else -> "来源不明"
 }
-internal fun sourceLink(source: ParameterSource): String? = source.url?.takeIf { value ->
-    source.kind in setOf("SEARCHED", "UNVERIFIED") && runCatching {
-        val uri = URI(value)
-        uri.scheme?.lowercase() in setOf("https", "http") && !uri.host.isNullOrBlank()
-    }.getOrDefault(false)
+internal fun sourceLink(source: ParameterSource): String? = source.url?.trim()?.takeIf { value ->
+    source.kind in setOf("SEARCHED", "UNVERIFIED") && parseWebUrl(value) != null
 }
 internal fun parameterStatus(status: String): String = when (status) {
     "PRESENT" -> "材料已写"
@@ -272,12 +271,12 @@ internal fun hasExternalSource(source: ParameterSource?): Boolean =
 
 /** 归一化只服务去重归并（scheme＋host 小写、去 fragment 与末尾斜杠）；展示一律用原样网址。 */
 internal fun normalizeSourceUrl(url: String?): String? {
-    val trimmed = url?.trim()?.takeIf { it.isNotBlank() } ?: return null
-    val uri = runCatching { URI(trimmed.substringBefore('#')) }.getOrNull() ?: return null
-    val scheme = uri.scheme?.lowercase()?.takeIf { it == "https" || it == "http" } ?: return null
+    val uri = parseWebUrl(url) ?: return null
+    val scheme = uri.scheme?.lowercase() ?: return null
     val host = uri.host?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
+    val port = if (uri.port != -1) ":${uri.port}" else ""
     val path = uri.rawPath.orEmpty().removeSuffix("/")
-    return "$scheme://$host$path${uri.rawQuery?.let { "?$it" }.orEmpty()}"
+    return "$scheme://$host$port$path${uri.rawQuery?.let { "?$it" }.orEmpty()}"
 }
 
 internal fun sourceHost(url: String?): String? =
@@ -321,7 +320,7 @@ private fun mergeParamRefs(first: List<ParamRef>, second: List<ParamRef>): List<
 /** 来源卡里的参数徽章：只要该条引用没核过，就写出来，不靠来源卡的整体状态兜底。 */
 internal fun paramRefLabel(ref: ParamRef): String = when (ref.verification) {
     SOURCE_UNVERIFIED -> "${ref.name} · 该条未核验"
-    SOURCE_INVALID -> "${ref.name} · 该条网址打不开"
+    SOURCE_INVALID -> "${ref.name} · 该条未核验（网址打不开）"
     else -> ref.name
 }
 
@@ -373,7 +372,7 @@ internal fun productSources(report: PrecautionReport, group: ProductParameterChe
 }
 
 internal fun externalSourceBadge(source: ExternalSource): String = when {
-    source.verification == SOURCE_INVALID -> "出处网址打不开"
+    source.verification == SOURCE_INVALID -> INVALID_SOURCE_BADGE
     source.verification == SOURCE_UNVERIFIED -> "未核验"
     source.tier == "OFFICIAL" -> "已核验 · 官方资料"
     source.tier == "THIRD_PARTY" -> "已核验 · 第三方资料"
@@ -412,7 +411,7 @@ internal fun externalMatchLabel(match: String): String? = when (match) {
 
 internal fun externalMatchShort(match: String): String? = when (match) {
     "EXACT" -> "同型号"
-    "SERIES" -> "同系列待确认"
+    "SERIES" -> "同系列，未确认具体版本"
     else -> null
 }
 
