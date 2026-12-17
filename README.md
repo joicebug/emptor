@@ -76,7 +76,7 @@
 
 A 只能通过 `EngineApi` 的接口④全量（清单见 [contracts/README.md](contracts/README.md) §3）拿数据、送料、改状态，返回值统一是 `EngineResult`。A 不读数据库、不触发分析、不自己编状态。
 
-提示层是另一条：`listPrecautions(sessionId, groupKey?)` 出会话级参数清单与按组逐项展开（写了什么 / 没写什么 / 有什么问题）及用途门槛，`setUseCase(sessionId, raw, tags?)` 记用途。条目带来源三档（有据 / 未核验 / 模型常识）与逐项状态（材料已写 / 没提 / 核不上），不进四个接口、不进证据包，详见 [contracts/README.md](contracts/README.md) §12。v1.1 起多三个商品组接口：`listGroups`（组名、材料数、待确认数；未归类以 `UNGROUPED` 行返回）、`setMaterialGroup`（批量改归属，`groupKey` 空 = 移入未归类）、`getGroupTable`（六维对照表，`cells` 与组同序；每格带 `status`，空值分「没写」与「未分析」两种）。**v1.2 起每份材料带 `provenance`**（`USER_NOTE` 用户自己写的 / `OBSERVED` 看到或采集到的 / `SHARED` 分享转发的对方原文；`CaptureBundle` 必填，`View` 随材料带过来），模型据此判断「谁作出的承诺」。
+提示层是另一条：`listPrecautions(sessionId, groupKey?)` 出会话级参数清单与按组逐项展开（写了什么 / 没写什么 / 有什么问题）及用途门槛，`setUseCase(sessionId, raw, tags?)` 记用途。条目带来源三档（已核验 / 未核验 / 模型常识）与逐项状态（材料已写 / 没提 / 核不上），不进四个接口、不进证据包，详见 [contracts/README.md](contracts/README.md) §12。v1.1 起多三个商品组接口：`listGroups`（组名、材料数、待确认数；未归类以 `UNGROUPED` 行返回）、`setMaterialGroup`（批量改归属，`groupKey` 空 = 移入未归类）、`getGroupTable`（六维对照表，`cells` 与组同序；每格带 `status`，空值分「没写」与「未分析」两种）。**v1.2 起每份材料带 `provenance`**（`USER_NOTE` 用户自己写的 / `OBSERVED` 看到或采集到的 / `SHARED` 分享转发的对方原文；`CaptureBundle` 必填，`View` 随材料带过来），模型据此判断「谁作出的承诺」。
 
 ## 5. 五分钟开工
 

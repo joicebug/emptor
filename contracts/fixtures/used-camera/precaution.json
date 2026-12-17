@@ -31,9 +31,9 @@
       "source": {
         "kind": "SEARCHED",
         "tier": "OFFICIAL",
-        "url": "https://www.sony.com.cn/ilce-7m3/specifications",
+        "url": "https://www.sonystyle.com.cn/products/ilc/ilce_7m3/ilce_7m3.html",
         "title": "索尼 A7M3 规格页",
-        "quote": "4K 30p",
+        "quote": "3840x2160(30p",
         "fetched_at": "2026-12-13T00:12:00+08:00"
       }
     }
@@ -60,7 +60,7 @@
             "matched_title": "索尼 A7M3 机身 规格",
             "source": {
               "kind": "UNVERIFIED",
-              "url": "https://www.sony.com.cn/ilce-7m3/specifications"
+              "url": "https://www.sonystyle.com.cn/products/ilc/ilce_7m3/ilce_7m3.html"
             }
           }
         },
@@ -83,9 +83,9 @@
             "source": {
               "kind": "SEARCHED",
               "tier": "OFFICIAL",
-              "url": "https://www.sony.com.cn/ilce-7m3/specifications",
+              "url": "https://www.sonystyle.com.cn/products/ilc/ilce_7m3/ilce_7m3.html",
               "title": "索尼 A7M3 规格页",
-              "quote": "4K 30p",
+              "quote": "3840x2160(30p",
               "fetched_at": "2026-12-13T00:12:00+08:00"
             }
           },
