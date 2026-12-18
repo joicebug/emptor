@@ -6,10 +6,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.emptor.app.ui.DataState
 import com.emptor.app.ui.UiStatus
 import com.emptor.app.ui.components.*
@@ -58,7 +61,27 @@ internal fun SessionDirectoryScreen(
     processingSessionId: String? = null,
     pendingShareCount: Int = 0,
     intakeNotice: String? = null,
+    onDelete: (String) -> Unit = {},
 ) {
+    var pendingDelete by remember { mutableStateOf<SessionInfo?>(null) }
+    pendingDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("删除这笔交易？") },
+            text = {
+                Text(
+                    "「" + target.title.ifBlank { "未命名交易" } + "」会从交易目录消失，不再接收新材料；" +
+                        "材料原文与核对记录仍留在本机，没有自动清理。",
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = !state.changing, onClick = { pendingDelete = null; onDelete(target.sessionId) }) {
+                    Text("删除交易")
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("取消") } },
+        )
+    }
     LazyColumn(
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -101,7 +124,22 @@ internal fun SessionDirectoryScreen(
                             val date = directoryTime(session.createdAt)
                             CalmRow(displayTitles.getValue(session.sessionId),
                                 sessionDirectoryStatus(session, session.sessionId == processingSessionId) + (if (session.endedAt == null) " · " + date else ""),
-                                onClick = { if (!state.changing) onOpen(session.sessionId) }, leading = "▤")
+                                onClick = { if (!state.changing) onOpen(session.sessionId) }, leading = "▤",
+                                trailing = {
+                                    var menuOpen by remember(session.sessionId) { mutableStateOf(false) }
+                                    Box {
+                                        IconButton(onClick = { menuOpen = true }, enabled = !state.changing) {
+                                            Text("⋯", fontSize = 18.sp)
+                                        }
+                                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                            DropdownMenuItem(
+                                                text = { Text("删除交易") },
+                                                onClick = { menuOpen = false; pendingDelete = session },
+                                            )
+                                        }
+                                    }
+                                },
+                            )
                         }
                     }
             }

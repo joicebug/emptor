@@ -93,6 +93,7 @@ internal fun ProductDirectory(
     onRetry: () -> Unit,
     onDialogue: () -> Unit,
     onEnd: () -> Unit,
+    onDelete: () -> Unit = {},
     processing: Boolean = false,
     changing: Boolean = false,
     notice: String? = null,
@@ -108,7 +109,9 @@ internal fun ProductDirectory(
     onRecheckPrecaution: (() -> Unit)? = null,
 ) {
     var confirmEnd by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var confirmDelete by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (confirmEnd) androidx.compose.material3.AlertDialog(onDismissRequest={confirmEnd=false}, title={Text("结束本次交易？")}, text={Text("结束后保留材料与记录，不再接收新材料。")}, confirmButton={TextButton(onClick={confirmEnd=false; onEnd()}){Text("结束交易")}}, dismissButton={TextButton(onClick={confirmEnd=false}){Text("取消")}})
+    if (confirmDelete) androidx.compose.material3.AlertDialog(onDismissRequest={confirmDelete=false}, title={Text("删除这笔交易？")}, text={Text("交易会从目录消失，不再接收新材料；材料原文与核对记录仍留在本机，没有自动清理。")}, confirmButton={TextButton(onClick={confirmDelete=false; onDelete()}){Text("删除交易")}}, dismissButton={TextButton(onClick={confirmDelete=false}){Text("取消")}})
     LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) { Box(Modifier.weight(1f)) { BackRow("交易目录",onBack) }; RefreshIcon(onRetry) } }
         item {
@@ -155,7 +158,12 @@ internal fun ProductDirectory(
         notice?.let { item { CalmMeta(it) } }
         item { ArtActionCard(if(historical) "查看材料与核对记录" else "材料与核对",if(!historical && pendingShareCount>0) "${pendingShareCount} 份待提交 · 请确认后提交" else "添加材料、查看原文与真实核对进度",EvidenceMotif.DIALOG,onDialogue) }
         if (groups.status in listOf(UiStatus.EMPTY,UiStatus.READY) && rows.isEmpty()) item { DirectoryEmpty("暂无商品","添加材料后由系统分组。",EvidenceMotif.PACKAGE) }
-        if (!historical) item { TextButton(onClick={confirmEnd=true},enabled=!changing && !processing){Text("结束交易")} }
+        if (!historical) item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick={confirmEnd=true},enabled=!changing && !processing){Text("结束交易")}
+                TextButton(onClick={confirmDelete=true},enabled=!changing && !processing){Text("删除交易")}
+            }
+        }
     }
 }
 

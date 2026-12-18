@@ -217,7 +217,7 @@ internal fun TradeDialogueScreen(
                         Text(status.orEmpty(),fontWeight=FontWeight.SemiBold,color=EditPalette.Ink,modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
                         intake.submission?.message?.let { CalmMeta(it) }
                         intake.job?.message?.let { CalmMeta(it) }
-                        if (status == "正在核对" || status == "正在提交材料") LinearProgressIndicator(Modifier.fillMaxWidth())
+                        // 进度条只由下文的 AnalysisProgress 画一条，这里不再叠第二条
                         if (!ended) {
                             roundJob?.let { round ->
                                 modelRoundLines(round).forEach { CalmMeta(it) }

@@ -142,6 +142,14 @@ class EngineApiImpl(
         sessions.end(sessionId)
     }
 
+    @Synchronized
+    override fun deleteSession(sessionId: String): EngineResult<Unit> = guard {
+        requireSession(sessionId)
+        if (jobs.hasActive(sessionId)) throw EngineFailure(ErrorCode.JOB_BUSY, "请等待处理任务完成")
+        sessions.delete(sessionId)
+        Unit
+    }
+
     override fun listJobs(sessionId: String): EngineResult<List<JobStatus>> = guard {
         requireSession(sessionId)
         jobs.forSession(sessionId).asReversed().map { it.toStatus() }

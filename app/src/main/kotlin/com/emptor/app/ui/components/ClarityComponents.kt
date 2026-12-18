@@ -58,6 +58,8 @@ fun CalmRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     leading: String = "↗",
+    /** 行尾附加动作（如「⋯」菜单）。默认是右箭头，说明这一行可以跳转。 */
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
@@ -84,7 +86,7 @@ fun CalmRow(
             Text(supporting, fontSize = 14.sp, lineHeight = 20.sp,
                 color = EditPalette.Subtext, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
-        StudioGlyph("chevron", Modifier.size(18.dp), EditPalette.Subtext)
+        if (trailing != null) trailing() else StudioGlyph("chevron", Modifier.size(18.dp), EditPalette.Subtext)
     }
     CalmDivider()
 }

@@ -235,6 +235,7 @@ internal fun DecisionApp(
                                 processingSessionId = sessionUi.sessionId.takeIf { processing },
                                 pendingShareCount=materialUi.pendingShare.size,
                                 intakeNotice=materialUi.intakeError,
+                                onDelete = { id -> sessions.deleteSession(id) },
                             ) else MyScreen(
                                 sessionUi, navigator::openArchive, navigator::openPrivacy,
                                 navigator::openCaptureSettings, navigator::openSessionModel, navigator::openAbout,
@@ -249,6 +250,7 @@ internal fun DecisionApp(
                                     onCapture=navigator::openSessionPermissions, onComparison={navigator.openComparison(page.id)},
                                     onGroup={key -> navigator.openProduct(page.id,key)}, onRetry=pullLogoState::requestRefresh,
                                     onDialogue=navigator::openDialogue, onEnd={app?.manualCapture?.stop();sessions.endCurrentSession()},
+                                    onDelete={ app?.manualCapture?.stop(); sessions.deleteSession(page.id); navigator.back() },
                                     processing=processing, changing=sessionUi.changing || groupSaving, notice=sessionUi.sessionNotice ?: materialUi.recoveryNotice ?: materialUi.intakeError,
                                     pendingShareCount=materialUi.pendingShare.size,
                                     headline=analysisHeadline(materialUi.analysis,materialUi.job),
@@ -360,7 +362,7 @@ internal fun DecisionApp(
                                     onReloadIntake = materials::reloadIntake,
                                     onOpenMaterial = { material -> materials.loadMaterialImage(material); navigator.openMaterial(material.materialId) },
                                     onPoint = { id -> decisions.loadPoint(id); navigator.openPoint(id) },
-                                    onProgress = { materials.selectSection(MaterialsSection.TASKS); navigator.openMaterials() },
+                                    onProgress = { materials.selectSection(MaterialsSection.ADD); navigator.openMaterials() },
                                     onRetryAnalysis = materials::analyzePending,
                                     onCopySuggestion = { suggestion ->
                                         app?.getSystemService(android.content.ClipboardManager::class.java)

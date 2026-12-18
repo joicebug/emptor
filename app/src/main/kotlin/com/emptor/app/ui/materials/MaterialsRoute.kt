@@ -51,7 +51,7 @@ fun MaterialsRoute(
             model.showInputError("剪贴板里还没有文字，请复制内容后重试。")
         } else {
             model.submitText(text)
-            model.selectSection(MaterialsSection.TASKS)
+            model.selectSection(MaterialsSection.ADD)
         }
     }
 
@@ -93,7 +93,7 @@ fun MaterialsRoute(
                 onPaste = paste,
                 onSubmitText = { text ->
                     model.submitText(text)
-                    model.selectSection(MaterialsSection.TASKS)
+                    model.selectSection(MaterialsSection.ADD)
                 },
                 onSelectSection = model::selectSection,
                 onOpenSession = onSession,

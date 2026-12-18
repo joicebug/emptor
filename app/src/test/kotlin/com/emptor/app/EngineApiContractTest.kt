@@ -17,6 +17,8 @@ import org.junit.Test
  * 2026-11-30：按 contracts/README.md §10 和 main 5add158，增加商品组三接口。
  * 2026-12-04：登记已上线的改组名与逐行读取，以及 B02 的定向抓屏入库。
  * 2026-12-13：提示层（Precaution）两接口（contracts/README §12）。
+ * 2026-12-17：加 `deleteSession`（硬删交易：会话连同材料原文、记录、报告一起清理），
+ * 交易目录与会话详情两处需要删除入口。**这条要 A 点头才能留**，不然从冻结集里去掉。
  */
 class EngineApiContractTest {
     @Test
@@ -27,7 +29,7 @@ class EngineApiContractTest {
                 "submitMaterials", "saveProductCapture", "analyzeCapturedMaterials", "recordAction", "getJobStatus",
                 "listSessions", "endSession", "getAnalysisStatus", "listJobs", "retryAnalysis",
                 "listGroups", "setMaterialGroup", "getGroupTable", "renameGroup", "listUnverifiedLeads",
-                "listPrecautions", "setUseCase"),
+                "listPrecautions", "setUseCase", "deleteSession"),
             EngineApi::class.java.declaredMethods.map { it.name }.toSet(),
         )
         assertEquals(2, EngineApi::class.java.declaredMethods.count { it.name == "getPointDetail" })

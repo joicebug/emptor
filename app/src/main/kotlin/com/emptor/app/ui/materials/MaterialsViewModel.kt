@@ -454,12 +454,12 @@ class MaterialsViewModel(
 
     fun analyzeCaptured(sessionId: String) {
         if (activeSession.id.value != sessionId) return
-        mutableUi.value = mutableUi.value.copy(selectedSection = MaterialsSection.TASKS)
+        mutableUi.value = mutableUi.value.copy(selectedSection = MaterialsSection.ADD)
         submitItems(emptyList(), captured = true)
     }
 
     fun analyzePending() {
-        mutableUi.value = mutableUi.value.copy(selectedSection = MaterialsSection.TASKS)
+        mutableUi.value = mutableUi.value.copy(selectedSection = MaterialsSection.ADD)
         submitItems(emptyList(), captured = true, retryAll = true)
     }
 
@@ -568,7 +568,7 @@ class MaterialsViewModel(
         }
         val items = state.visible(sessionId)
         if (items.isEmpty()) return
-        mutableUi.value = mutableUi.value.copy(selectedSection = MaterialsSection.TASKS)
+        mutableUi.value = mutableUi.value.copy(selectedSection = MaterialsSection.ADD)
         submitItems(items)
     }
 

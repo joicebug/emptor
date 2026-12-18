@@ -13,6 +13,11 @@ data class Session(
     /** 读屏是独立开关，默认关；每次进入会话都要显式打开（项目约定 §2.3）。 */
     val screenRead: Boolean = false,
     val endedAt: Long? = null,
+    /**
+     * 用户删除交易的时间。软删除：行留在 `sessions.json` 里、材料与原文不动，
+     * 只是不再出现在列表里，也不再接受新材料；本机没有任何自动清理，误删可手工恢复这一行。
+     */
+    val deletedAt: Long? = null,
 )
 
 /**
@@ -40,15 +45,30 @@ class SessionStore(private val dir: File) {
     }
 
     @Synchronized
-    fun get(sessionId: String): Session? = read().firstOrNull { it.sessionId == sessionId }
+    fun get(sessionId: String): Session? = read().firstOrNull { it.sessionId == sessionId && it.deletedAt == null }
 
+    /** 只返回未删除的会话；已删除的行仍在文件里，等误删恢复或手工清理。 */
     @Synchronized
-    fun all(): List<Session> = read().sortedBy { it.createdAt }
+    fun all(): List<Session> = read().filter { it.deletedAt == null }.sortedBy { it.createdAt }
+
+    /**
+     * 软删除：打上 `deletedAt`，材料与原文不动。重复删除幂等，不覆盖首次时间；
+     * 会话从没存在过才报 E_SESSION_MISSING。
+     */
+    @Synchronized
+    fun delete(sessionId: String, now: Long = System.currentTimeMillis()): Session {
+        val rows = read()
+        val target = rows.firstOrNull { it.sessionId == sessionId }
+            ?: throw EngineFailure(ErrorCode.SESSION_MISSING, "会话不存在：$sessionId")
+        val deleted = target.copy(screenRead = false, deletedAt = target.deletedAt ?: now)
+        if (deleted != target) write(rows.map { if (it.sessionId == sessionId) deleted else it })
+        return deleted
+    }
 
     @Synchronized
     fun end(sessionId: String, now: Long = System.currentTimeMillis()) {
         val rows = read()
-        val target = rows.firstOrNull { it.sessionId == sessionId }
+        val target = rows.firstOrNull { it.sessionId == sessionId && it.deletedAt == null }
             ?: throw EngineFailure(ErrorCode.SESSION_MISSING, "会话不存在")
         write(rows.map { if (it.sessionId == sessionId) target.copy(screenRead = false, endedAt = target.endedAt ?: now) else it })
     }
@@ -57,7 +77,7 @@ class SessionStore(private val dir: File) {
     @Synchronized
     fun setScreenRead(sessionId: String, enabled: Boolean): Session {
         val rows = read()
-        val target = rows.firstOrNull { it.sessionId == sessionId }
+        val target = rows.firstOrNull { it.sessionId == sessionId && it.deletedAt == null }
             ?: throw EngineFailure(ErrorCode.SESSION_MISSING, "会话不存在：$sessionId")
         val updated = target.copy(screenRead = enabled)
         if (enabled && target.endedAt != null) throw EngineFailure(ErrorCode.SESSION_ENDED, "交易已结束")
@@ -66,7 +86,7 @@ class SessionStore(private val dir: File) {
     }
 
     @Synchronized
-    fun exists(sessionId: String): Boolean = read().any { it.sessionId == sessionId }
+    fun exists(sessionId: String): Boolean = read().any { it.sessionId == sessionId && it.deletedAt == null }
 
     /** `ses_<yyyyMMdd>_<6 位 base36>`；契约里 session_id 的正则就是按这个形状写的。 */
     private fun newSessionId(now: Long): String {
@@ -96,6 +116,7 @@ class SessionStore(private val dir: File) {
                         createdAt = row.optLong("created_at"),
                         screenRead = row.optBoolean("screen_read", false),
                         endedAt = row.optLong("ended_at").takeIf { it > 0 },
+                        deletedAt = row.optLong("deleted_at").takeIf { it > 0 },
                     ),
                 )
             }
@@ -111,7 +132,8 @@ class SessionStore(private val dir: File) {
                     .put("title", row.title)
                     .put("created_at", row.createdAt)
                     .put("screen_read", row.screenRead)
-                    .put("ended_at", row.endedAt ?: JSONObject.NULL),
+                    .put("ended_at", row.endedAt ?: JSONObject.NULL)
+                    .put("deleted_at", row.deletedAt ?: JSONObject.NULL),
             )
         }
         dir.mkdirs()

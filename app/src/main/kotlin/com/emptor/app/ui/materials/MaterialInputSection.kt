@@ -111,7 +111,9 @@ fun MaterialInputSection(
     onRemovePending: (SubmitItem) -> Unit = {},
 ) {
     var visibleMaterials by remember(sessionId) { mutableIntStateOf(20) }
-    var showRecentJobs by remember(sessionId) { mutableStateOf(false) }
+    // 文字入口默认收起：三种输入方式平铺在「添加」里，点「输入文字」才展开编辑框
+    var textOpen by remember(sessionId) { mutableStateOf(false) }
+    val showTextEditor = textOpen || draft.isNotBlank()
     val scrollState = rememberScrollState()
     LaunchedEffect(section) { scrollState.scrollTo(0) }
     val hasSession = !sessionId.isNullOrBlank()
@@ -130,9 +132,7 @@ fun MaterialInputSection(
             EditHeadline(
                 when (section) {
                     MaterialsSection.ADD -> "添加材料"
-                    MaterialsSection.TEXT -> "输入文字"
                     MaterialsSection.LIST -> "材料清单"
-                    MaterialsSection.TASKS -> "处理进度"
                 },
             )
         }
@@ -158,7 +158,7 @@ fun MaterialInputSection(
             PendingCards(pendingShares, uncertainItems, !busy && !preparingImages && intakeReady && intakeError == null && (!uncertainSubmission || taskRecoveryVerified),onRemovePending)
             if (uncertainSubmission) {
                 CalmNote("上次提交结果未确认", "请先检查当前交易的材料清单与处理进度。确认需要重试后再提交，不会自动发送。")
-                EditAction("核查处理进度", { onRefresh(); onSelectSection(MaterialsSection.TASKS) },
+                EditAction("核查处理进度", { onRefresh(); onSelectSection(MaterialsSection.ADD) },
                     Modifier.fillMaxWidth(), secondary = true)
             }
             if (hasSession) {
@@ -169,7 +169,7 @@ fun MaterialInputSection(
                 CalmRow("放弃待提交材料", "仅清除当前待提交内容，不删除已入库材料", onDiscardPendingShare, leading = "×")
         }
         if (!hasSession) return@Column
-        if (readOnly && section in listOf(MaterialsSection.ADD, MaterialsSection.TEXT)) {
+        if (readOnly && section == MaterialsSection.ADD) {
             CalmNote("历史交易 · 只读", "已结束的交易保留原始材料与记录，不再添加新材料。")
             EditAction("查看材料清单", { onSelectSection(MaterialsSection.LIST) }, Modifier.fillMaxWidth())
             EditAction("管理交易", onOpenSession, Modifier.fillMaxWidth(), secondary = true)
@@ -179,54 +179,63 @@ fun MaterialInputSection(
             CalmNote("核对状态尚未确认","先重新读取当前交易和任务状态。")
             EditAction("刷新状态",onRefresh,Modifier.fillMaxWidth(),secondary=true)
         }
-        if (busy && section != MaterialsSection.TASKS) {
-            CalmNote("已有任务正在处理", "请等待任务结束后再添加，避免重复提交。")
-            EditAction("查看处理进度", { onSelectSection(MaterialsSection.TASKS) }, Modifier.fillMaxWidth(), secondary = true)
+        if (busy && section == MaterialsSection.LIST) {
+            CalmNote("已有任务正在处理", "处理进度与重新核对都在「添加」页底部。")
+            EditAction("查看处理进度", { onSelectSection(MaterialsSection.ADD) }, Modifier.fillMaxWidth(), secondary = true)
         }
         when (section) {
             MaterialsSection.ADD -> {
                 if (intakeReady && intakeError == null && !preparingImages && pendingShareCount == 0 && !uncertainSubmission) {
-                    VisualBanner("暂无待提交材料", "选择图片或添加文字，准备好后再确认提交。", EvidenceMotif.ARCHIVE)
+                    VisualBanner("暂无待提交材料", "图片、文字或读取页面，准备好后再确认提交。", EvidenceMotif.ARCHIVE)
                 }
-                EditCard(Modifier.fillMaxWidth()) {
-                    CalmSection("添加截图或图片")
-                    CalmMeta("商品页、报价单、聊天截图均可")
-                    EditAction("从相册选择", onChooseImages, Modifier.fillMaxWidth(), enabled = canSubmit)
+                CalmSection("添加截图或图片")
+                CalmMeta("商品页、报价单、聊天截图均可")
+                EditAction("从相册选择", onChooseImages, Modifier.fillMaxWidth(), enabled = canSubmit)
+
+                CalmSection("输入文字")
+                if (showTextEditor) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = onDraftChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("交易文字") },
+                        placeholder = { Text("粘贴商品描述或聊天记录") },
+                        minLines = 4,
+                        maxLines = 10,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        EditAction(
+                            "提交文字材料",
+                            { onSubmitText(draft) },
+                            Modifier.weight(1f),
+                            enabled = draft.isNotBlank() && canSubmit,
+                        )
+                        TextButton(onClick = { onDraftChange(""); textOpen = false }) { Text("收起") }
+                    }
+                } else {
+                    CalmRow("手动输入文字", "直接填写交易内容", { textOpen = true }, leading = "✎")
                 }
-                CalmSection("其他导入方式")
-                CalmRow("读取应用页面", "读取屏幕文字或接收截图",
-                    if (busy) ({ onSelectSection(MaterialsSection.TASKS) }) else onReadScreen, leading = "▧")
                 CalmRow(
                     "粘贴剪贴板", "导入已复制的聊天内容",
-                    if (busy) ({ onSelectSection(MaterialsSection.TASKS) }) else onPaste, leading = "≡",
+                    if (busy) ({ onSelectSection(MaterialsSection.ADD) }) else onPaste, leading = "≡",
                 )
-                CalmRow(
-                    "手动输入文字", "直接填写交易内容",
-                    { onSelectSection(MaterialsSection.TEXT) }, leading = "✎",
-                )
-                CalmMeta("支持从其他应用直接分享图片或文字。")
+
+                CalmSection("读取页面")
+                CalmRow("读取当前页面（无障碍树）", "抓取屏幕上这一页的文字",
+                    if (busy) ({ onSelectSection(MaterialsSection.ADD) }) else onReadScreen, leading = "▧")
+                CalmMeta("也可以从其他应用直接分享图片或文字。")
                 if (submission?.status == UiStatus.ERROR) {
                     CalmNote("提交未成功", submission.message ?: "请稍后再试。")
                 }
-            }
-            MaterialsSection.TEXT -> {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = onDraftChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("交易文字") },
-                    placeholder = { Text("粘贴商品描述或聊天记录") },
-                    minLines = 6,
-                    maxLines = 12,
-                )
-                EditAction(
-                    "提交文字材料",
-                    { onSubmitText(draft) },
-                    Modifier.fillMaxWidth(),
-                    enabled = draft.isNotBlank() && canSubmit,
-                )
-                CalmMeta(
-                    "提交后可在「进度」查看核对状态。",
+                MaterialsStatusPane(
+                    job = job, analysis = analysis, receiptText = receiptText,
+                    recoverableJob = recoverableJob, recoveryNotice = recoveryNotice,
+                    sessionId = sessionId, readOnly = readOnly, busy = busy,
+                    materials = materials.value.orEmpty(), onOpenMaterial = onOpenMaterial,
+                    submissionStatus = submission?.status, submissionMessage = submission?.message,
+                    onResume = onResumePendingJob, onDismiss = onForgetPendingJob,
+                    onAnalyzePending = onAnalyzePending, onModelSettings = onModelSettings,
+                    onRefresh = onRefresh, recentJobs = recentJobs,
                 )
             }
             MaterialsSection.LIST -> {
@@ -267,72 +276,99 @@ fun MaterialInputSection(
                     EditAction("刷新清单", onRefresh, Modifier.fillMaxWidth(), secondary = true)
                 }
             }
-            MaterialsSection.TASKS -> {
-                if (recoveryNotice != null && job == null && recoverableJob == null) CalmMeta(recoveryNotice)
-                if (analysis.status == UiStatus.ERROR) CalmNote("核对状态暂不可用", analysis.message ?: "请刷新后重试")
-                if (submission == null && job == null && recoverableJob == null && analysis.value?.latestJob == null) {
-                    CalmNote(analysisHeadline(analysis,job), "提交材料后，进度会显示在这里。")
-                    AnalysisProgress(analysis,job?.value)
-                    if (analysis.value?.phase == AnalysisPhase.MODEL_REQUIRED) EditAction("配置模型",onModelSettings,Modifier.fillMaxWidth())
-                    EditAction(
-                        "去添加材料",
-                        { onSelectSection(MaterialsSection.ADD) },
-                        Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    submission?.takeIf { job == null || it.status == UiStatus.ERROR }?.let { state ->
-                        CalmNote(
-                            when (state.status) {
-                                UiStatus.LOADING -> "正在提交"
-                                UiStatus.ERROR -> "提交未成功"
-                                UiStatus.EMPTY -> "尚未提交"
-                                UiStatus.READY -> "已接收提交请求"
-                            },
-                            state.message ?: when (state.status) {
-                                UiStatus.READY -> "材料已提交，正在获取核对进度。"
-                                UiStatus.LOADING -> "正在请求服务受理材料。"
-                                else -> "请核对后重试。"
-                            },
-                        )
-                    }
-                    TaskRecoverySection(
-                        job = job ?: analysis.value?.latestJob?.let { DataState(UiStatus.READY,it) },
-                        roundJob = roundJobFor(analysis, job?.value),
-                        analysis = analysis,
-                        receiptText=receiptText,
-                        materials=materials.value.orEmpty(), onOpenMaterial=onOpenMaterial,
-                        recoverableJob = recoverableJob,
-                        sessionId = sessionId,
-                        recoveryNotice = recoveryNotice,
-                        onResume = onResumePendingJob,
-                        onDismiss = onForgetPendingJob,
-                    )
-                    if (analysis.value?.phase == AnalysisPhase.MODEL_REQUIRED) {
-                        EditAction("配置模型", onModelSettings, Modifier.fillMaxWidth())
-                    } else if (!readOnly && !busy && (materials.value.orEmpty().isNotEmpty() || (analysis.value?.needsAnalysisCount ?: 0) > 0)) {
-                        // 只要这轮会话里有材料就允许重跑：换了模型、改了提示词之后，用户需要一条不用
-                        // 「再传一份料」就能重算全链的路
-                        val pending = analysis.value?.needsAnalysisCount ?: 0
-                        EditAction(
-                            if (pending > 0) "重新核对材料（$pending 份待分析）" else "重新核对全部材料",
-                            onAnalyzePending,
-                            Modifier.fillMaxWidth(),
-                        )
-                    }
-                    val currentJobId=(job?.value ?: analysis.value?.latestJob)?.jobId
-                    val otherJobs = recentJobs.filterNot { it.jobId == currentJobId }
-                    if (otherJobs.isNotEmpty()) {
-                        TextButton(onClick={showRecentJobs=!showRecentJobs}) { Text(if(showRecentJobs) "收起近期任务" else "展开近期任务 · ${otherJobs.size} 项") }
-                        if(showRecentJobs) otherJobs.take(8).forEach { row ->
-                            TaskRecoverySection(DataState(UiStatus.READY, row), null, sessionId, null, {}, {}, materials=materials.value.orEmpty(),onOpenMaterial=onOpenMaterial,historical=true)
-                        }
-                        if(showRecentJobs && otherJobs.size>8) CalmMeta("显示最近 8 项，共 ${otherJobs.size} 项")
-                    }
-                }
-                EditAction("刷新处理进度", onRefresh, Modifier.fillMaxWidth(), secondary = true)
-            }
         }
     }
+}
+
+/**
+ * 处理状态区：原「进度」整页缩进到「添加」页底部（用户 2026-12-17 反馈进度页多余）。
+ * 只读 D 确认过的状态；进度条只由 [AnalysisProgress] 画一条，这里不再叠加。
+ */
+@Composable
+private fun MaterialsStatusPane(
+    job: DataState<JobStatus>?,
+    analysis: DataState<AnalysisStatus>,
+    receiptText: String?,
+    recoverableJob: PendingJobRef?,
+    recoveryNotice: String?,
+    sessionId: String?,
+    readOnly: Boolean,
+    busy: Boolean,
+    materials: List<MaterialInfo>,
+    onOpenMaterial: (MaterialInfo) -> Unit,
+    submissionStatus: UiStatus?,
+    submissionMessage: String?,
+    onResume: () -> Unit,
+    onDismiss: () -> Unit,
+    onAnalyzePending: () -> Unit,
+    onModelSettings: () -> Unit,
+    onRefresh: () -> Unit,
+    recentJobs: List<JobStatus>,
+) {
+    var showRecentJobs by remember(sessionId) { mutableStateOf(false) }
+    if (recoveryNotice != null && job == null && recoverableJob == null) CalmMeta(recoveryNotice)
+    if (analysis.status == UiStatus.ERROR) CalmNote("核对状态暂不可用", analysis.message ?: "请刷新后重试")
+    CalmSection("处理状态")
+    if (job == null && recoverableJob == null && analysis.value?.latestJob == null) {
+        CalmNote(analysisHeadline(analysis, job), "提交材料后，进度会显示在这里。")
+        AnalysisProgress(analysis, null)
+        if (analysis.value?.phase == AnalysisPhase.MODEL_REQUIRED) {
+            EditAction("配置模型", onModelSettings, Modifier.fillMaxWidth())
+        }
+    } else {
+        if (submissionStatus != null && (job == null || submissionStatus == UiStatus.ERROR)) {
+            CalmNote(
+                when (submissionStatus) {
+                    UiStatus.LOADING -> "正在提交"
+                    UiStatus.ERROR -> "提交未成功"
+                    UiStatus.EMPTY -> "尚未提交"
+                    UiStatus.READY -> "已接收提交请求"
+                },
+                submissionMessage ?: when (submissionStatus) {
+                    UiStatus.READY -> "材料已提交，正在获取核对进度。"
+                    UiStatus.LOADING -> "正在请求服务受理材料。"
+                    else -> "请核对后重试。"
+                },
+            )
+        }
+        TaskRecoverySection(
+            job = job ?: analysis.value?.latestJob?.let { DataState(UiStatus.READY, it) },
+            roundJob = roundJobFor(analysis, job?.value),
+            analysis = analysis,
+            receiptText = receiptText,
+            materials = materials, onOpenMaterial = onOpenMaterial,
+            recoverableJob = recoverableJob,
+            sessionId = sessionId,
+            recoveryNotice = recoveryNotice,
+            onResume = onResume,
+            onDismiss = onDismiss,
+        )
+        if (analysis.value?.phase == AnalysisPhase.MODEL_REQUIRED) {
+            EditAction("配置模型", onModelSettings, Modifier.fillMaxWidth())
+        } else if (!readOnly && !busy && (materials.isNotEmpty() || (analysis.value?.needsAnalysisCount ?: 0) > 0)) {
+            // 只要这轮会话里有材料就允许重跑：换了模型、改了提示词之后，用户需要一条不用
+            // 「再传一份料」就能重算全链的路
+            val pending = analysis.value?.needsAnalysisCount ?: 0
+            EditAction(
+                if (pending > 0) "重新核对材料（$pending 份待分析）" else "重新核对全部材料",
+                onAnalyzePending,
+                Modifier.fillMaxWidth(),
+            )
+        }
+        val currentJobId = (job?.value ?: analysis.value?.latestJob)?.jobId
+        val otherJobs = recentJobs.filterNot { it.jobId == currentJobId }
+        if (otherJobs.isNotEmpty()) {
+            TextButton(onClick = { showRecentJobs = !showRecentJobs }) {
+                Text(if (showRecentJobs) "收起近期任务" else "展开近期任务 · ${otherJobs.size} 项")
+            }
+            if (showRecentJobs) otherJobs.take(8).forEach { row ->
+                TaskRecoverySection(DataState(UiStatus.READY, row), null, sessionId, null, {}, {},
+                    materials = materials, onOpenMaterial = onOpenMaterial, historical = true)
+            }
+            if (showRecentJobs && otherJobs.size > 8) CalmMeta("显示最近 8 项，共 ${otherJobs.size} 项")
+        }
+    }
+    EditAction("刷新处理进度", onRefresh, Modifier.fillMaxWidth(), secondary = true)
 }
 
 /**

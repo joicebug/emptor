@@ -291,6 +291,13 @@ interface EngineApi {
 
     fun listSessions(): EngineResult<List<SessionInfo>> = EngineResult.Ok(emptyList())
     fun endSession(sessionId: String): EngineResult<Unit> = EngineResult.Err("E_INVALID_ACTION", "不支持结束会话")
+
+    /**
+     * 删除交易（软删）。会话不再出现在 [listSessions] 里，也不再接受新材料；
+     * 材料与原文留在本机不动，没有自动清理，误删只能从 `sessions.json` 手工恢复那一行。
+     */
+    fun deleteSession(sessionId: String): EngineResult<Unit> =
+        EngineResult.Err("E_INVALID_ACTION", "不支持删除会话")
     fun getAnalysisStatus(sessionId: String): EngineResult<AnalysisStatus> =
         EngineResult.Ok(AnalysisStatus(AnalysisPhase.NO_MATERIALS, 0, 0))
     fun listJobs(sessionId: String): EngineResult<List<JobStatus>> = EngineResult.Ok(emptyList())

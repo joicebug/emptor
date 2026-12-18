@@ -3,7 +3,6 @@ package com.emptor.app.ui.materials
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -17,7 +16,6 @@ import com.emptor.app.ui.components.CalmNote
 import com.emptor.app.ui.components.CalmRow
 import com.emptor.app.ui.components.CalmSection
 import com.emptor.app.ui.components.EditAction
-import com.emptor.app.ui.components.EditPalette
 import com.emptor.engine.api.JobState
 import com.emptor.engine.api.JobStatus
 import com.emptor.engine.api.MaterialInfo
@@ -56,15 +54,11 @@ fun TaskRecoverySection(
                 state == JobState.DONE -> "任务已结束；分析是否完整以当前核对状态为准。"
                 else -> "正在等待引擎返回结果。"
             }
+            // 进度条由下面的 AnalysisProgress 统一画，这里只给状态文字，避免一屏两条
             CalmNote(
                 headline,
                 description,
-            ) {
-                if (result.status == UiStatus.LOADING || state in listOf(JobState.QUEUED, JobState.RUNNING)) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth(), color = EditPalette.Forest,
-                        trackColor = EditPalette.Outline)
-                }
-            }
+            )
             if(!historical && analysis.status==UiStatus.READY) AnalysisProgress(analysis,result.value)
             val receipt=result.value?.takeIf { result.status == UiStatus.READY }
             if (!historical && analysis.status == UiStatus.READY) {
