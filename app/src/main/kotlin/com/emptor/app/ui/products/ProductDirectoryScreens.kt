@@ -111,7 +111,7 @@ internal fun ProductDirectory(
     var confirmEnd by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var confirmDelete by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (confirmEnd) androidx.compose.material3.AlertDialog(onDismissRequest={confirmEnd=false}, title={Text("结束本次交易？")}, text={Text("结束后保留材料与记录，不再接收新材料。")}, confirmButton={TextButton(onClick={confirmEnd=false; onEnd()}){Text("结束交易")}}, dismissButton={TextButton(onClick={confirmEnd=false}){Text("取消")}})
-    if (confirmDelete) androidx.compose.material3.AlertDialog(onDismissRequest={confirmDelete=false}, title={Text("删除这笔交易？")}, text={Text("交易会从目录消失，不再接收新材料；材料原文与核对记录仍留在本机，没有自动清理。")}, confirmButton={TextButton(onClick={confirmDelete=false; onDelete()}){Text("删除交易")}}, dismissButton={TextButton(onClick={confirmDelete=false}){Text("取消")}})
+    if (confirmDelete) androidx.compose.material3.AlertDialog(onDismissRequest={confirmDelete=false}, title={Text("删除这笔交易？")}, text={Text("交易会从目录消失；材料原文、核对记录与报告会一起从本机删除，无法恢复。")}, confirmButton={TextButton(onClick={confirmDelete=false; onDelete()}){Text("删除交易")}}, dismissButton={TextButton(onClick={confirmDelete=false}){Text("取消")}})
     LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) { Box(Modifier.weight(1f)) { BackRow("交易目录",onBack) }; RefreshIcon(onRetry) } }
         item {

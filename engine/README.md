@@ -147,6 +147,7 @@ engine/src/test/kotlin/com/emptor/engine/api/                        接口④�
 
 ```kotlin
 createSession(title): String                                  // 用户点「新建会话」才调
+deleteSession(sessionId): Unit                                // 硬删整笔交易（不可恢复）
 setScreenRead(sessionId, enabled)                             // 读屏开关，默认关
 getMaterials(sessionId): List<MaterialInfo>                   // 按 seq 升序
 getSessionSummary(sessionId): SessionSummary                  // 未确认条数 + 前几条
@@ -167,7 +168,7 @@ getJobStatus(jobId): JobStatus                                // QUEUED / RUNNIN
 
 ## 落盘与哈希（照《技术框架》S1 / S3）
 
-- 路径：`filesDir/materials/<session_id>/<material_id>.<ext>`，元数据是同目录的 `<material_id>.bundle.json`；按会话分目录，删除与导出以会话为单位。
+- 路径：`filesDir/materials/<session_id>/<material_id>.<ext>`，元数据是同目录的 `<material_id>.bundle.json`；按会话分目录，删除与导出以会话为单位。用户主动删除整笔交易为硬删：先拒绝有处理中任务的会话（`E_JOB_BUSY`），再清 `jobs.json` 行、`index.json` 行与 `materials/<session_id>/`、`views/<session_id>/`、`reports/materials/<session_id>/`、`product-capture/materials/<session_id>/`、`reports/precautions/<session_id>.json` 与 `<session_id>.use_case.json`，最后删 `sessions.json` 行；不可恢复、不留计数（见 `docs/plan/待决问题.md` P90）。
 - 哈希：`InputStream` 8 KB 缓冲 + `MessageDigest("SHA-256")` 同步喂，一遍读完成两件事（算哈希 + 拷字节）；不许 `readAllBytes()`。
 - 去重：同会话 `sha256` 命中即丢——`ingest` **不报错**，返回已存在的那条 `Material`，字节不落第二份；pHash 汉明距离 ≤ 8 标 `near_dup_of`（第二步）；**跨会话不判重**，索引不加 UNIQUE。
 - 单文件 20 MB 以上拒绝（`E_TOO_LARGE`）；`content://` 必须复制字节，绝不存 URI。
@@ -175,6 +176,7 @@ getJobStatus(jobId): JobStatus                                // QUEUED / RUNNIN
 - 会话：材料只能挂在 `SessionStore.create` 建出来的会话下，`session_id` 不认识就报 `E_SESSION_MISSING`，材料侧**不许顺手建会话**。
 - `raw_path` 解析两条都支持：先当私有根相对路径找（入库后的状态），找不到再当 bundle 文件所在目录的相对路径（C 还没入库时）。入库后统一改写成 `materials/<session_id>/<material_id>.<ext>`。
 - 索引：`filesDir/index.json`（材料）与 `filesDir/sessions.json`（会话）先当 JSON 快照用，第二步原位换 Room，`MaterialStore` / `SessionStore` 的公开签名不变。
+- 删除：用户主动删除会话（`deleteSession`）按硬删处理；不存在回 `E_SESSION_MISSING`，活跃任务回 `E_JOB_BUSY`；`EngineApiSessionTest` 覆盖全量清理与他人会话保留。
 
 ## 校验器（verify/，不允许出现模型）
 

@@ -293,8 +293,8 @@ interface EngineApi {
     fun endSession(sessionId: String): EngineResult<Unit> = EngineResult.Err("E_INVALID_ACTION", "不支持结束会话")
 
     /**
-     * 删除交易（软删）。会话不再出现在 [listSessions] 里，也不再接受新材料；
-     * 材料与原文留在本机不动，没有自动清理，误删只能从 `sessions.json` 手工恢复那一行。
+     * 删除交易（硬删）。会话连同材料原文、索引行、任务记录、视图与报告一起从本机清理，不可恢复；
+     * 有处理中任务时拒绝（`E_JOB_BUSY`），会话不存在或已删除报 `E_SESSION_MISSING`。
      */
     fun deleteSession(sessionId: String): EngineResult<Unit> =
         EngineResult.Err("E_INVALID_ACTION", "不支持删除会话")

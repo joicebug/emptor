@@ -146,6 +146,9 @@ class EngineApiImpl(
     override fun deleteSession(sessionId: String): EngineResult<Unit> = guard {
         requireSession(sessionId)
         if (jobs.hasActive(sessionId)) throw EngineFailure(ErrorCode.JOB_BUSY, "请等待处理任务完成")
+        jobs.deleteSession(sessionId)
+        materials.deleteSession(sessionId)
+        deleteSessionArtifacts(sessionId)
         sessions.delete(sessionId)
         Unit
     }
@@ -784,6 +787,33 @@ class EngineApiImpl(
     private fun requireSession(sessionId: String) {
         if (sessionId.isBlank() || !sessions.exists(sessionId)) {
             throw EngineFailure(ErrorCode.SESSION_MISSING, "会话不存在：$sessionId；会话只能由 createSession 建立")
+        }
+    }
+
+    /**
+     * 删除会话时清理不在 `materials/<session_id>` 目录里的会话级文件：
+     * 视图、流水线报告、提示层报告，以及 C 的生产抓屏交接包。
+     * 材料原文、索引、任务与元数据由 `materials.deleteSession` / `jobs.deleteSession` 负责。
+     */
+    private fun deleteSessionArtifacts(sessionId: String) {
+        listOf(
+            "views/$sessionId",
+            "reports/materials/$sessionId",
+            "$PRODUCT_CAPTURE_HANDOFF/materials/$sessionId",
+        ).forEach { relative ->
+            val dir = File(rootDir, relative)
+            if (dir.exists() && !dir.deleteRecursively()) {
+                throw EngineFailure(ErrorCode.INVALID_ACTION, "会话文件清理失败：$relative")
+            }
+        }
+        listOf(
+            "reports/precautions/$sessionId.json",
+            "reports/precautions/$sessionId.use_case.json",
+        ).forEach { relative ->
+            val file = File(rootDir, relative)
+            if (file.exists() && !file.delete()) {
+                throw EngineFailure(ErrorCode.INVALID_ACTION, "会话文件清理失败：$relative")
+            }
         }
     }
 

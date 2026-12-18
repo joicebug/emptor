@@ -65,6 +65,16 @@ class JobStore(private val dir: File) {
     @Synchronized
     fun hasActive(): Boolean = read().any { it.state in listOf(STATE_QUEUED, STATE_RUNNING) }
 
+    /** 删除会话时一并去掉它的任务行，避免留下孤儿任务；返回删掉的条数。 */
+    @Synchronized
+    fun deleteSession(sessionId: String): Int {
+        val rows = read()
+        val remaining = rows.filterNot { it.sessionId == sessionId }
+        val removed = rows.size - remaining.size
+        if (removed > 0) write(remaining)
+        return removed
+    }
+
     @Synchronized
     fun running(jobId: String, now: Long = System.currentTimeMillis()): Job =
         update(jobId) { it.copy(state = STATE_RUNNING, updatedAt = now) }

@@ -193,3 +193,11 @@ D 侧已改完引擎，A 侧的四处渲染也已补（`ProductDirectoryScreens.
 **不做**：不把这些条目标成「待确认」、不合并进确认点列表、不加「建议买 / 别买」、不自己算 `verdict`（D 给）。商品级必须覆盖会话级每个参数（A 不增删覆盖项，只渲染 D 给的 `checks`）。
 
 **待接**：无；`EngineApi.listPrecautions` / `setUseCase` 已由 D 在 2.0 实现，A 按上面的投影渲染。
+
+## 2026-12-18 · 删除交易（硬删）
+
+**改了什么**：会话目录每行尾「⋯」菜单新增「删除交易」，确认框写明材料原文、核对记录与报告一起从本机删除、无法恢复；`SessionViewModel.deleteSession` 调 `EngineApi.deleteSession(sessionId)`；删除当前会话时清空 `SessionUiState`、`activeSession` 与组范围，恢复提示指向上一笔未删会话；`DecisionApp` 删除当前会话前先停 `manualCapture`；商品目录删除确认文案同步为硬删口径。
+
+**为什么**：2.0 需要用户能删除整笔交易；与原先未合入的软删方案不同，本轮用户明确选择硬删（材料与记录不保留）。
+
+**验收**：`SessionDirectoryTest` 新增删除当前会话后清空状态与提示；`EngineApiSessionTest` 3 项硬删；`:app:testDebugUnitTest`、`:app:assembleDebug` 通过。平板（设备 0302105046581540）已安装本次 APK，实测行尾「⋯」→「删除交易」→ 确认框显示与取消正常。

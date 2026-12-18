@@ -72,4 +72,33 @@ class SessionDirectoryTest {
             Dispatchers.resetMain()
         }
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun deletingCurrentSessionClearsActiveSessionAndShowsNotice() = runBlocking {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val models = TestViewModels()
+        try {
+            val active = ActiveSession().apply { activate("ses_gone") }
+            var deleted: String? = null
+            val engine = object : EngineApi by AwaitingEngineApi() {
+                override fun deleteSession(sessionId: String): EngineResult<Unit> {
+                    deleted = sessionId
+                    return EngineResult.Ok(Unit)
+                }
+
+                override fun listSessions(): EngineResult<List<SessionInfo>> = EngineResult.Ok(emptyList())
+            }
+            val model = models.track(SessionViewModel(engine, active))
+            model.deleteSession("ses_gone")
+            val state = withTimeout(5000) { model.ui.first { it.sessionNotice != null && !it.changing } }
+            assertEquals("ses_gone", deleted)
+            assertNull(state.sessionId)
+            assertEquals("交易已删除，材料原文、核对记录与报告已从本机清除", state.sessionNotice)
+            assertNull(active.id.value)
+        } finally {
+            models.close()
+            Dispatchers.resetMain()
+        }
+    }
 }

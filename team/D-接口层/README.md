@@ -11,7 +11,7 @@
 ## 你交什么
 
 1. **material 表与 View**：三份 fixture 能进能出；sha256、去重、seq、状态机。
-2. **A 侧接口**：`createSession` / `setScreenRead` / `getMaterials` / `getSessionSummary` / `getPointDetail` / `getAnchorImage` / `submitMaterials` / `recordAction` / `getJobStatus`，一律返回 `EngineResult<T>`。
+2. **A 侧接口**：`createSession` / `setScreenRead` / `getMaterials` / `getSessionSummary` / `getPointDetail` / `getAnchorImage` / `submitMaterials` / `recordAction` / `getJobStatus` / `deleteSession`，一律返回 `EngineResult<T>`。
 3. **ConfirmPoint[]**：由 findings 做减法得到，每条至少一个锚点。
 4. **四个接口的格式**：`contracts/schemas/` + fixture；改一次通知下游一次。
 5. **校验脚本**：`tools/check_contracts.py`，任何人改契约都能自检。
@@ -219,3 +219,13 @@ C 的 `7d12aab` 把读屏截图落进 `screenshot_path` 后，D 的出站面多�
 **兼容**：既有 schema 未动；`check_contracts.py` 已读 `precaution.json`（2026-12-13，530 → 964 项；外部标称 `external` 由 schema 校验，D 侧 `PrecautionServiceTest` 覆盖填报/丢弃/降级）。
 
 **测试**：`precaution.schema.json` 用 fixture 校验通过；`check_contracts.py` 仍 OK（新 fixture 不在其硬编码列表）。
+
+## 2026-12-18 · 删除会话：硬删（不走软删）
+
+**改了什么**：
+
+- `EngineApi.deleteSession(sessionId)` / `EngineApiImpl.deleteSession`：`@Synchronized`；会话不存在回 `E_SESSION_MISSING`；有处理中任务回 `E_JOB_BUSY`；先删 job 行，再删材料索引与 `materials/<session_id>/`，然后清理 `views/<session_id>/`、`reports/materials/<session_id>/`、`product-capture/materials/<session_id>/`、`reports/precautions/<session_id>.json` 与 `<session_id>.use_case.json`，最后删会话行。其他会话及其材料/任务不受影响。
+- 与《项目约定》§3.4 的单材料删除留痕不同：用户主动删整笔交易是硬删，不留计数、不可恢复；`PROMOTED` 永久保留不适用于整会话删除。口径见 `docs/plan/待决问题.md` P90。
+- 文档同步：`contracts/README.md` §3、`engine/README.md`、`app/README.md`、`team/A-前端/README.md`、分工 v0.9、技术框架 v1.6、项目约定 v1.12。
+
+**测试**：`EngineApiSessionTest` 3 项（全量清理且他人保留、重复删 `E_SESSION_MISSING`、活跃任务 `E_JOB_BUSY`）；`:engine:testDebugUnitTest`、`:app:testDebugUnitTest`、`:app:assembleDebug` 通过；`python tools/check_contracts.py` 964 项 OK。平板（设备 0302105046581540）已安装并走查删除菜单/确认框（取消）。

@@ -52,6 +52,7 @@
 | `recordAction(pointId, action)` | 确认点 ID ＋ 动作 | 更新后的 `ConfirmPoint` | 确认 / 跳过 / 误报 / 补充 |
 | `getJobStatus(jobId)` | job ID | `JobStatus{state, error?, skipped[], notices[], truncated[], duplicates[], problemMaterials, problemReasons}`；`duplicates` 是「字节已存在、没重复入库」（≠ skipped）；`notices[]` 是全局提示（如「查证丢弃 1 条候选」），**不属于任何材料**，不能算成「材料未分析」；`problemMaterials` / `problemReasons` 是抬头口径（N 份材料、M 条原因） | 送料进度 |
 | `listSessions()` / `endSession(sessionId)` | 无 / 会话 ID | 历史会话及结束时间 / Unit | 交易历史与只读归档；`SessionInfo` 带 `groupCount` / `pendingCount` 供首页目录直接显示 |
+| `deleteSession(sessionId)` | 会话 ID | `Unit` | 用户主动删除整笔交易：硬删会话行、材料索引与原文、任务行、视图、核对报告与抓屏交接包；有处理中任务回 `E_JOB_BUSY`，不存在回 `E_SESSION_MISSING`，不可恢复 |
 | `listGroups(sessionId)` / `setMaterialGroup(sessionId, materialIds, groupKey?)` | 会话 ID（＋材料列表与目标组；`groupKey` 空 = 未归类） | `List<ProductGroup>`（含 `materialCount` / `pendingCount`，未归类以 `UNGROUPED` 行返回）/ 更新后的 `List<ProductGroup>` | 商品目录、改归属 |
 | `getGroupTable(sessionId)` | 会话 ID | `GroupTable`：`groupKeys` / `titles` / `rows`（六行，`cells` 与 `groupKeys` 同序；每格带 `status`，空值分 `ABSENT`「没写」与 `UNANALYZED`「未分析」两种） | 横向对照页 |
 | `getAnalysisStatus(sessionId)` | 会话 ID | AnalysisStatus（材料数、待分析数、状态、最近任务、是否结束） | 区分未添加、未配置、处理中、不完整、已完成 |
@@ -69,7 +70,7 @@
 - `has_more=true`：首屏被折叠（>10 条只给前 3 条），A 显示「查看全部 N 条」，点进去调 `listPoints`。
 - **重跑不重号**：用户补一份材料重跑 ⑤ 时，同一个问题（`dim` ＋ 首个锚点引用相同）沿用原来的 `cp_` 号，A 打开着的详情页不会突然 404；已经处理过（非 `PENDING`）的点原样保留，重跑不会把它变回未答。`cp_` 号只在出现**新问题**时往后发。
 - `JobStatus.state=DONE` **只代表没失败**：`skipped[]`（`{materialId, reason}`）是没分析到的材料，`truncated[]` 是读屏树被截断、结论可能漏看的材料；两者都空才是「全都分析到且没漏看」。
-- A 不直接读数据库、不改结论字段；材料和重跑通过 D 任务接口，会话结束保留原始材料和历史记录。任务串行受理，忙时明确拒绝，不静默取消。
+- A 不直接读数据库、不改结论字段；材料和重跑通过 D 任务接口，会话结束保留原始材料和历史记录；用户主动删除整笔交易除外（`deleteSession` 硬删、不可恢复）。任务串行受理，忙时明确拒绝，不静默取消。
 - 模型未配置时只做本地入库与 View 构建，材料留在待分析状态；任务状态附 skipped，配置保存后下一任务取运行期快照，可主动重新核对。确认点与材料的 JSON Schema 不变。
 
 ## 4. 四条共用格式约定

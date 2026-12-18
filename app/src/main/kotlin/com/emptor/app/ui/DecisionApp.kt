@@ -235,7 +235,10 @@ internal fun DecisionApp(
                                 processingSessionId = sessionUi.sessionId.takeIf { processing },
                                 pendingShareCount=materialUi.pendingShare.size,
                                 intakeNotice=materialUi.intakeError,
-                                onDelete = { id -> sessions.deleteSession(id) },
+                                onDelete = { id ->
+                                    if (sessionUi.sessionId == id) app?.manualCapture?.stop()
+                                    sessions.deleteSession(id)
+                                },
                             ) else MyScreen(
                                 sessionUi, navigator::openArchive, navigator::openPrivacy,
                                 navigator::openCaptureSettings, navigator::openSessionModel, navigator::openAbout,

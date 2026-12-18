@@ -70,8 +70,8 @@ internal fun SessionDirectoryScreen(
             title = { Text("删除这笔交易？") },
             text = {
                 Text(
-                    "「" + target.title.ifBlank { "未命名交易" } + "」会从交易目录消失，不再接收新材料；" +
-                        "材料原文与核对记录仍留在本机，没有自动清理。",
+                    "「" + target.title.ifBlank { "未命名交易" } + "」会从交易目录消失；" +
+                        "材料原文、核对记录与报告会一起从本机删除，无法恢复。",
                 )
             },
             confirmButton = {

@@ -322,7 +322,7 @@ class SessionViewModel(
     }
 
     /**
-     * 删除一笔交易（软删）：目录里不再出现、不再接收新材料，材料原文与核对记录留在本机。
+     * 删除一笔交易（硬删）：目录里不再出现，材料原文、核对记录与报告一起从本机清理，不可恢复。
      * 删的是当前打开的那笔时，顺手把会话上下文清掉，免得后续页面还挂着一个已删的编号。
      */
     fun deleteSession(id: String) {
@@ -331,7 +331,7 @@ class SessionViewModel(
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { engine.deleteSession(id) }
             val notice = when (result) {
-                is EngineResult.Ok -> "交易已删除，材料原文仍在本机"
+                is EngineResult.Ok -> "交易已删除，材料原文、核对记录与报告已从本机清除"
                 is EngineResult.Err -> result.userFacingMessage()
             }
             val removingCurrent = activeSession.id.value == id
@@ -341,7 +341,7 @@ class SessionViewModel(
                 mutableUi.value = SessionUiState(
                     sessionNotice = notice,
                     history = mutableUi.value.history,
-                    recoverableSessionId = suggestedPreviousSession(null),
+                    recoverableSessionId = suggestedPreviousSession(null)?.takeUnless { it == id },
                 )
                 resetGroupScope(null)
                 activeSession.clear()

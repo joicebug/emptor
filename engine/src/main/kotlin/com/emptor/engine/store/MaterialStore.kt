@@ -386,6 +386,24 @@ class MaterialStore(
     fun bySession(sessionId: String): List<Material> =
         readIndex().filter { it.sessionId == sessionId && it.state != STATE_DELETED }.sortedBy { it.seq }
 
+    /**
+     * 硬删除一个会话的全部材料：移除索引行并删掉 `materials/<sessionId>` 目录（原文、bundle、
+     * maskmap、points、findings、confirm_points、leads、groups、payload-manifest 都在这个目录里）。
+     * 返回移除的索引行数；目录清理失败抛 `E_INVALID_ACTION`。
+     */
+    @Synchronized
+    fun deleteSession(sessionId: String): Int {
+        val rows = readIndex()
+        val remaining = rows.filterNot { it.sessionId == sessionId }
+        val removed = rows.size - remaining.size
+        if (removed > 0) writeIndex(remaining)
+        val dir = sessionDir(sessionId)
+        if (dir.exists() && !dir.deleteRecursively()) {
+            throw EngineFailure(ErrorCode.INVALID_ACTION, "材料原文清理失败：$sessionId")
+        }
+        return removed
+    }
+
     /** 补全元数据里的 `screenshot_path`：把截图拷进私有目录并回写 bundle。 */
     /**
      * 材料从 `STAGING` 提到 `PROMOTED`：② 建出 View、③ 出了点，结论可以引用它了。
