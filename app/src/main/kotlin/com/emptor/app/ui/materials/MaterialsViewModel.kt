@@ -755,7 +755,9 @@ class MaterialsViewModel(
             recoveryNotice = null,
         )
         pollingJob = viewModelScope.launch {
-            repeat(90) {
+            // 任务可能跑十几分钟（多批模型调用 + 提示层外部搜索），
+            // 不能在 3 分钟后自行放弃、把仍在跑的任务显示成失败。
+            while (true) {
                 if (activeSession.id.value != sessionId) return@launch
                 when (val result = withContext(Dispatchers.IO) { engine.getJobStatus(jobId) }) {
                     is EngineResult.Err -> {
@@ -807,9 +809,6 @@ class MaterialsViewModel(
                 }
                 delay(2_000)
             }
-            mutableUi.value = mutableUi.value.copy(
-                job = DataState(UiStatus.ERROR, message = "任务查询超时，请稍后刷新"),
-            )
         }
     }
 
