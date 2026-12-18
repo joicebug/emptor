@@ -60,6 +60,8 @@ class HttpModelClientTest {
         assertEquals("test-model", body.getString("model"))
         assertEquals(0.0, body.getDouble("temperature"), 0.0)
         assertEquals("json_object", body.getJSONObject("response_format").getString("type"))
+        assertEquals(false, body.getBoolean("enable_thinking"))
+        assertEquals("disabled", body.getJSONObject("thinking").getString("type"))
 
         val messages = body.getJSONArray("messages")
         assertEquals("system", messages.getJSONObject(0).getString("role"))
@@ -78,6 +80,24 @@ class HttpModelClientTest {
 
         val body = JSONObject(server.takeRequest().body.readUtf8())
         assertTrue(!body.has("response_format"))
+    }
+
+    @Test
+    fun `带联网工具时也关闭思考且不写 response_format`() {
+        server.enqueue(
+            MockResponse().setBody("""{"choices":[{"finish_reason":"stop","message":{"content":"{\"ok\":true}"}}]}"""),
+        )
+
+        val answer = runBlocking {
+            client().insightWithTools("{}", "p", """[{"type":"deepseek_web_search"}]""")
+        }
+
+        assertEquals("""{"ok":true}""", answer)
+        val body = JSONObject(server.takeRequest().body.readUtf8())
+        assertTrue(body.has("tools"))
+        assertTrue(!body.has("response_format"))
+        assertEquals(false, body.getBoolean("enable_thinking"))
+        assertEquals("disabled", body.getJSONObject("thinking").getString("type"))
     }
 
     @Test

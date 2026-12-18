@@ -117,10 +117,12 @@ class HttpModelClient(
                 // 官方文档：声明联网工具后 response_format 只能为 text，否则 400。
                 put("tools", JSONArray(tools))
             }
-            if (config.disableThinking && tools.isNullOrBlank()) {
+            if (config.disableThinking) {
                 // 思考 token 算进 max_tokens：开着它 8192 都不够，关掉后同一次抽取 2 s 内返回、三百来个 token。
-                // 带 tools 时不传厂商私有的思考开关，交给官方默认（关闭思考 = 普通联网搜索）。
+                // 旧 MaaS 认 enable_thinking；DeepSeek 官方（含带 tools 的调用）认 thinking.type=disabled。
+                // 两套都带上：2026-12-18 实测两个端点同时接受，且都能真的关掉思考。
                 put("enable_thinking", false)
+                put("thinking", JSONObject().put("type", "disabled"))
             }
         }
         val encoded = payload.toString()
