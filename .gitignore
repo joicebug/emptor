@@ -30,3 +30,8 @@ desktop.ini
 
 # 本地临时探查（截图 / 会话 / 一次性脚本，不入库）
 _tmp/
+# 本机索引、文档渲染与课程演示输出
+/.memsearch/.index-state.json
+/.dsh-office-*/
+/tools/ppt/dump.txt
+/output/交易有据-密码学课程汇报-网安重点-8分钟.pptx
