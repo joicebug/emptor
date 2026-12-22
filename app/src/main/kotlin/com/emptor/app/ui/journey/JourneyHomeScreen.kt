@@ -32,13 +32,10 @@ import com.emptor.app.ui.components.CalmNote
 import com.emptor.app.ui.components.CalmSection
 import com.emptor.app.ui.components.EditAction
 import com.emptor.app.ui.components.EditCard
-import com.emptor.app.ui.components.EditChip
 import com.emptor.app.ui.components.EditHeadline
 import com.emptor.app.ui.components.EditPalette
 import com.emptor.engine.api.Anchor
-import com.emptor.engine.api.Offer
 import com.emptor.engine.api.PriceComparison
-import com.emptor.engine.api.Purchase
 
 /** Home of the purchase journey inside one trade: intent → tier → decision → checkout → history. */
 @Composable
@@ -56,6 +53,7 @@ internal fun JourneyHomeScreen(
 ) {
     val state by model.decision.collectAsState()
     val offersState by model.decisionOffers.collectAsState()
+    val purchaseState by model.purchases.collectAsState()
     val intent = model.knownIntent(sessionId)
 
     LaunchedEffect(sessionId) {
@@ -63,9 +61,8 @@ internal fun JourneyHomeScreen(
         model.loadPurchases(sessionId)
     }
 
-    val sessionPurchases = (model.purchases.collectAsState().value.purchases.value.orEmpty())
+    val sessionPurchases = purchaseState.purchases.value.orEmpty()
         .filter { it.sessionId == sessionId }
-    val purchaseListState = model.purchases.collectAsState().value
 
     LazyColumn(
         contentPadding = PaddingValues(20.dp),
@@ -86,24 +83,20 @@ internal fun JourneyHomeScreen(
 
         item {
             EditCard {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("① 本次需求", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                        if (intent == null) {
-                            CalmMeta("还没写用途、预算和必需条件。")
-                        } else {
-                            intentSummary(intent).take(3).forEach { (label, value) ->
-                                CalmMeta("$label：$value")
-                            }
-                            if (intent.requiredConditions.size > 2) {
-                                CalmMeta("必需条件共 ${intent.requiredConditions.size} 条，进入需求页看全部。")
-                            }
-                            CalmMeta(
-                                if (intent.usePersonalHistory) "本次参考个人历史已开。"
-                                else "本次已关闭个人历史，不带入长期提醒。",
-                            )
-                        }
+                CalmSection("① 本次需求", if (intent == null) "未填" else "已填")
+                if (intent == null) {
+                    CalmMeta("还没写用途、预算和必需条件。")
+                } else {
+                    intentSummary(intent).take(3).forEach { (label, value) ->
+                        CalmMeta("$label：$value")
                     }
+                    if (intent.requiredConditions.size > 2) {
+                        CalmMeta("必需条件共 ${intent.requiredConditions.size} 条，进入需求页看全部。")
+                    }
+                    CalmMeta(
+                        if (intent.usePersonalHistory) "本次参考个人历史已开。"
+                        else "本次已关闭个人历史，不带入长期提醒。",
+                    )
                 }
                 EditAction(
                     if (intent == null) "填写本次需求" else "修改本次需求",
@@ -116,11 +109,12 @@ internal fun JourneyHomeScreen(
 
         item {
             EditCard {
-                Text("② 商品组与档位", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                CalmSection("② 商品组与档位", "${state.offers.size} 档已确认")
                 when {
                     state.loading && !state.offersLoaded -> JourneyLoading("正在读取商品组与档位…")
-                    state.error != null && !state.offersLoaded ->
-                        JourneyErrorCard(state.error!!, onRetry = { model.loadDecision(sessionId) })
+                    state.error != null && !state.offersLoaded -> state.error?.let {
+                        JourneyErrorCard(it, onRetry = { model.loadDecision(sessionId) })
+                    }
                     offersState.status == UiStatus.READY && offersState.value.orEmpty().isEmpty() ->
                         CalmMeta("还没有确认任何档位。到商品目录把材料归好组后，回来确认所选档位。")
                     else -> {
@@ -153,7 +147,7 @@ internal fun JourneyHomeScreen(
 
         item {
             EditCard {
-                Text("③ 对照与提醒", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                CalmSection("③ 对照与提醒", if (state.selectedOfferId == null) "未选档位" else "已选")
                 CalmMeta("选一个已确认档位，看本次条件冲突、已授权偏好、关键差异和缺项。")
                 if (state.offers.isEmpty()) {
                     CalmMeta("确认至少一个档位后，这里会列出该档位的对照。")
@@ -164,6 +158,9 @@ internal fun JourneyHomeScreen(
                         onSelect = model::selectDecisionOffer,
                         enabled = !state.loading,
                     )
+                    state.decision?.let { decision ->
+                        CalmMeta("本次共 ${decision.items.size} 条提醒" + if (decision.hasMore) "（只列前 3 条）" else "。")
+                    }
                     EditAction(
                         "查看完整对照",
                         onClick = { onOpenDecision(state.groupKey.orEmpty(), state.selectedOfferId) },
@@ -176,7 +173,7 @@ internal fun JourneyHomeScreen(
 
         item {
             EditCard {
-                Text("④ 确认已购", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                CalmSection("④ 确认已购", "需用户明说已付款")
                 CalmMeta("只有用户明确说已付款才登记订单；登记后用于履约核对与同口径历史对照。")
                 if (state.offers.isEmpty()) {
                     CalmMeta("先确认档位，再在这里登记实际付款。")
@@ -192,15 +189,12 @@ internal fun JourneyHomeScreen(
 
         item {
             EditCard {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("⑤ 本交易已购", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    TextButton(onClick = { model.loadPurchases(sessionId) }) { Text("刷新") }
-                }
+                CalmSection("⑤ 本交易已购", "共 ${sessionPurchases.size} 笔")
                 when {
-                    purchaseListState.loading -> JourneyLoading("正在读取已购…")
-                    purchaseListState.error != null -> JourneyErrorCard(
-                        purchaseListState.error!!, onRetry = { model.loadPurchases(sessionId) },
-                    )
+                    purchaseState.loading -> JourneyLoading("正在读取已购…")
+                    purchaseState.error != null -> purchaseState.error?.let {
+                        JourneyErrorCard(it, onRetry = { model.loadPurchases(sessionId) })
+                    }
                     sessionPurchases.isEmpty() -> CalmMeta("这个交易还没有登记已购。")
                     else -> sessionPurchases.forEach { purchase ->
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -210,7 +204,7 @@ internal fun JourneyHomeScreen(
                                 fontWeight = FontWeight.Medium,
                             )
                             CalmMeta(purchaseSnapshotSummary(purchase))
-                            CalmMeta("购买时间 ${journeyTime(purchase.purchasedAt)}")
+                            CalmMeta("实付 ${formatMoney(purchase.paidMinor, purchase.currency)} · 购买时间 ${journeyTime(purchase.purchasedAt)}")
                             EditAction(
                                 "履约与提醒",
                                 onClick = { onOpenPurchase(purchase.purchaseId) },
@@ -225,60 +219,7 @@ internal fun JourneyHomeScreen(
     }
 }
 
-@Composable
-internal fun OfferPickerSection(
-    offers: List<Offer>,
-    selectedOfferId: String?,
-    purchases: List<Purchase>,
-    comparison: DataState<PriceComparison>,
-    onSelectOffer: (String) -> Unit,
-    onSelectPurchase: (String?) -> Unit,
-    onCheckout: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        CalmSection("对照哪个档位", "点一下切换")
-        offers.forEach { offer ->
-            val active = offer.offerId == selectedOfferId
-            EditCard(
-                background = if (active) EditPalette.Mint else EditPalette.Cream,
-                onClick = { onSelectOffer(offer.offerId) },
-            ) {
-                Text(offerDisplayTitle(offer), fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
-                CalmMeta(
-                    listOfNotNull(
-                        "v${offer.version}",
-                        offer.payableMinor?.let { formatMoney(it, offer.currency) },
-                        offer.merchant,
-                        offer.validity,
-                    ).joinToString(" · "),
-                )
-            }
-        }
-        CalmSection("对照哪笔历史实付", "可关闭")
-        TextButton(onClick = { onSelectPurchase(null) }) {
-            Text(if (selectedOfferId == null) "自动挑同口径" else "不用历史订单对照")
-        }
-        purchases.forEach { purchase ->
-            val active = purchase.purchaseId == selectedOfferId
-            EditCard(
-                background = if (active) EditPalette.Mint else EditPalette.Cream,
-                onClick = { onSelectPurchase(purchase.purchaseId) },
-            ) {
-                Text(purchaseDisplayTitle(purchase))
-                CalmMeta(purchaseSnapshotSummary(purchase))
-                CalmMeta("来源订单 ${purchase.sourceOrderNo ?: "未填"} · ${journeyTime(purchase.purchasedAt)}")
-            }
-        }
-        PriceComparisonCard(comparison)
-        EditAction(
-            "去登记这笔已购",
-            onClick = { selectedOfferId?.let(onCheckout) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}
-
+/** 同口径单位价对照：可比时只读引擎算好的单位价与差额，不可比时只列原因，不显示零差价。 */
 @Composable
 internal fun PriceComparisonCard(state: DataState<PriceComparison>) {
     when (state.status) {
@@ -291,24 +232,30 @@ internal fun PriceComparisonCard(state: DataState<PriceComparison>) {
                 CalmNote("不能算单位价差", "下面只列引擎给出的原因，不显示零差价。")
                 data.reasons.forEach { CalmMeta("· $it") }
             } else {
-                CalmNote(
-                    "同口径单位价对照",
-                    buildString {
-                        append("本次 ")
-                        append(data.currentUnitPrice ?: "?")
-                        append(" / 上次 ")
-                        append(data.previousUnitPrice ?: "?")
-                        append(" · ")
-                        append(data.unitLabel.orEmpty())
-                        data.deltaPercent?.let { append(" · 涨跌 $it") }
-                    },
-                ) {
-                    data.formula?.let { CalmMeta(it) }
-                    if (data.previousAnchors.isNotEmpty() || data.currentAnchors.isNotEmpty()) {
-                        CalmMeta("依据见档位与订单原文；此处不替代支付。")
-                    }
-                }
+                CalmNote("同口径单位价对照", data.unitLabel?.let { "单位：$it" } ?: "单位由引擎给出。")
+                ComparisonReadout("本次单位价", data.currentUnitPrice)
+                ComparisonReadout("上次单位价", data.previousUnitPrice)
+                ComparisonReadout("单位价差", data.deltaUnitPrice)
+                ComparisonReadout("总价差", data.totalDeltaMinor?.let { formatMoney(it, data.currency) })
+                data.deltaPercent?.let { CalmMeta("涨跌 $it") }
+                data.formula?.let { CalmMeta(it) }
+                CalmMeta("依据见档位与订单原文；此处不替代支付。")
             }
         }
+    }
+}
+
+/** 一行对照读数：引擎没给值就写“未给出”，不自己算、不写 0。 */
+@Composable
+private fun ComparisonReadout(label: String, value: String?) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        CalmMeta(label)
+        Text(
+            value ?: "未给出",
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
+            fontWeight = if (value == null) FontWeight.Normal else FontWeight.SemiBold,
+            color = if (value == null) EditPalette.Subtext else EditPalette.Ink,
+        )
     }
 }

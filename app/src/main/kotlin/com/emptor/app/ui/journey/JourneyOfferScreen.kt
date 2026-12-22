@@ -114,7 +114,7 @@ internal fun JourneyOfferScreen(
         if (!scopeMatch || state.loading) {
             JourneyLoading("正在读取该商品组的档位…")
         } else if (state.error != null && state.existing == null && state.saved == null) {
-            JourneyErrorCard(state.error!!, onRetry = { model.loadOfferEditor(sessionId, groupKey) })
+            state.error?.let { JourneyErrorCard(it, onRetry = { model.loadOfferEditor(sessionId, groupKey) }) }
         } else {
             state.existing?.let { existing ->
                 CalmNote(

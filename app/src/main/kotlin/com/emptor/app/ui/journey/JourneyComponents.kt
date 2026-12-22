@@ -1,13 +1,15 @@
 package com.emptor.app.ui.journey
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
@@ -20,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
@@ -38,8 +41,8 @@ import com.emptor.engine.api.MaterialInfo
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ChoiceChips(
-    options: List<Pair<String, String>>,
-    selected: String,
+    options: List<Pair<String?, String>>,
+    selected: String?,
     onSelect: (String) -> Unit,
     enabled: Boolean = true,
 ) {
@@ -48,22 +51,51 @@ internal fun ChoiceChips(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         options.forEach { (value, label) ->
-            val active = value == selected
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (active) EditPalette.Mint else EditPalette.Cream)
-                    .clickable(enabled = enabled, role = Role.Button) { onSelect(value) }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Text(
-                    label,
-                    fontSize = 13.sp,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    color = EditPalette.Ink,
-                )
-            }
+            JourneyChoiceChip(
+                label = label,
+                selected = value != null && value == selected,
+                enabled = enabled,
+                onClick = { value?.let(onSelect) },
+            )
         }
+    }
+}
+
+/**
+ * 单个可选项：选中用深松绿描边 + 薄荷底，未选只用中性描边——
+ * 只靠底色深浅区分在强光下和色觉差异下都读不出来，所以同时给描边与字重。
+ * 高度不小于 48dp，达到触控下限。
+ */
+@Composable
+internal fun JourneyChoiceChip(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier
+            .heightIn(min = 48.dp)
+            .clip(shape)
+            .background(if (selected) EditPalette.Mint else EditPalette.Cream)
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) EditPalette.Forest else EditPalette.Outline,
+                shape = shape,
+            )
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            fontSize = 14.sp,
+            lineHeight = 19.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (enabled) EditPalette.Ink else EditPalette.Subtext,
+        )
     }
 }
 
@@ -134,29 +166,14 @@ internal fun AnchorEditor(
                 if (list.isEmpty()) {
                     CalmMeta("本会话还没有可引用的材料，可先不附原文依据。")
                 } else {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        list.forEach { material ->
-                            val selected = material.materialId == selectedMaterialId
-                            Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (selected) EditPalette.Mint else EditPalette.Cream)
-                                    .clickable(enabled = enabled, role = Role.Button) {
-                                        selectedMaterialId = material.materialId
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                            ) {
-                                Text(
-                                    "${material.seq}. ${material.title?.takeIf { it.isNotBlank() } ?: material.kind}",
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = EditPalette.Ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
+                    ChoiceChips(
+                        options = list.map {
+                            it.materialId to "${it.seq}. ${it.title?.takeIf { t -> t.isNotBlank() } ?: it.kind}"
+                        },
+                        selected = selectedMaterialId.orEmpty(),
+                        onSelect = { selectedMaterialId = it },
+                        enabled = enabled,
+                    )
                     OutlinedTextField(
                         value = quote,
                         onValueChange = { quote = it },

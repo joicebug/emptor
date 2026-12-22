@@ -315,9 +315,9 @@ internal fun JourneyPurchasesScreen(
             CalmSection("已购记录", "共 ${scoped.size} 笔")
             when {
                 state.loading && scoped.isEmpty() -> JourneyLoading("正在读取已购…")
-                state.error != null && scoped.isEmpty() -> JourneyErrorCard(
-                    state.error!!, onRetry = { model.loadPurchases(state.sessionFilter) },
-                )
+                state.error != null && scoped.isEmpty() -> state.error?.let {
+                    JourneyErrorCard(it, onRetry = { model.loadPurchases(state.sessionFilter) })
+                }
                 scoped.isEmpty() -> CalmMeta("还没有登记已购。在选档页确认档位后，回到这里登记实付。")
                 else -> scoped.forEach { purchase ->
                     CalmRow(
@@ -354,9 +354,9 @@ internal fun JourneyPreferencesScreen(
             CalmSection("下次提醒", "由你授权，可随时撤销")
             when {
                 state.loading && rows.isEmpty() -> JourneyLoading("正在读取提醒…")
-                state.error != null && rows.isEmpty() -> JourneyErrorCard(
-                    state.error!!, onRetry = { model.loadPreferences() },
-                )
+                state.error != null && rows.isEmpty() -> state.error?.let {
+                    JourneyErrorCard(it, onRetry = { model.loadPreferences() })
+                }
                 rows.isEmpty() -> CalmMeta("还没有授权的提醒。在购买详情的履约记录旁，明确选择「以后提醒」才会保存。")
                 else -> rows.forEach { preference ->
                     PreferenceRow(

@@ -473,17 +473,10 @@ internal fun DecisionApp(
                                 onBack = { navigator.back() },
                                 onSaved = { navigator.openJourneyDecision(page.sessionId, page.groupKey) },
                             )
-                            is AppPage.JourneyDecision -> JourneyHomeScreen(
-                                page.sessionId, session?.title ?: page.sessionId, journey,
+                            is AppPage.JourneyDecision -> JourneyDecisionScreen(
+                                page.sessionId, journey,
                                 onBack = { navigator.back() },
-                                onOpenIntent = { navigator.openJourneyIntent(page.sessionId) },
-                                onOpenOffer = { groupKey, groupTitle ->
-                                    navigator.openJourneyOffer(page.sessionId, groupKey, groupTitle)
-                                },
-                                onOpenDecision = { groupKey, offerId ->
-                                    navigator.openJourneyDecision(page.sessionId, groupKey, offerId)
-                                },
-                                onOpenCheckout = { offerId -> navigator.openJourneyCheckout(page.sessionId, offerId) },
+                                onCheckout = { offerId -> navigator.openJourneyCheckout(page.sessionId, offerId) },
                                 onOpenPurchase = { purchaseId -> navigator.openJourneyPurchase(purchaseId) },
                                 onAnchor = { anchor ->
                                     decisions.loadAnchor(anchor, verified = false)
