@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://emptor.dev/schemas/province/outcome.schema.json",
   "title": "省赛 OutcomeEvent 履约事件（M4）",
-  "description": "订单保存后的核对与更正一律追加事件，不改原承诺快照。status: PENDING=待核对；FULFILLED=已兑现；DIFFERENT=有差异；SUPPLEMENTED=补交付。refund_minor 是备注中的退款金额，不代表自动售后。provenance 区分用户自述与材料事实。",
+  "description": "订单保存后的核对与更正一律追加事件，不改原承诺快照。status: PENDING=待核对；FULFILLED=已兑现；DIFFERENT=有差异；SUPPLEMENTED=补交付。refund_minor 是备注中的退款金额，不代表自动售后；首版只要该订单有 refund_minor>0 的事件，comparePaid 就拒算（还没有独立的退款已结清状态）。provenance 区分用户自述与材料事实。",
   "type": "object",
   "additionalProperties": false,
   "required": [

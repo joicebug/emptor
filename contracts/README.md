@@ -349,6 +349,11 @@ schema 与版本。合成样例：
 `fixtures/provincial/t1-course.json`（T1 网课闭环）、`fixtures/provincial/t2-unit-price.json`（T2 同口径比价）；
 `tools/check_contracts.py` 会验证 schema 与 T1/T2 的数字/引用关系。
 
+**同款多档先拆组。** `confirmOffer` 的版本链按 `(sessionId, groupKey)` 维护：同一个 `groupKey` 再选别的档位
+只是同一 `offerId` 的新 `version`（旧版 `current=false`，不再参与并列差异）。所以要让 `getDecision` 里出现
+「基础班 vs 进阶班」的 `DIFFERENCE`，两档必须分别是两个 `groupKey`（如 T1 样例的 `g_0001`/`g_0002`），
+不能把同一商品组的两个档位当成两个候选。A 选档时先决定 group 归属，再调 `confirmOffer`。
+
 ### 方法与返回
 
 | 方法 | 入参 → 返回 | 关键语义 |
@@ -356,8 +361,8 @@ schema 与版本。合成样例：
 | `saveIntent(sessionId, IntentDraft)` | → `Intent` | 一个会话一份本次需求（用途/预算/必需条件/是否用个人历史）。只属于本次，不生成偏好。空用途或空预算可保存（用户跳过）。 |
 | `confirmOffer(sessionId, groupKey, OfferDraft)` | → `Offer` | 没选 `selectedSpec` 报 `E_OFFER_TIER_REQUIRED`；同内容重叫返回原 `offer_id + version`；内容变了 version+1，旧版 `current=false` 仍保留。`sources[].quote` 必须是本会话材料原文的严格子串（`E_QUOTE_MISS`）。 |
 | `listOffers(sessionId)` | → `List<Offer>` | 只列每个 `offer_id` 的 current 版本。 |
-| `getDecision(sessionId, offerId?, offerVersion?, purchaseId?)` | → `Decision` | 不给 `offerId` 用该会话最近修改的 current 报价；没有报价报 `E_OFFER_TIER_REQUIRED`。`purchaseId` 有值时把 `comparePaid` 的结果或拒算原因放进 `comparison`。 |
-| `comparePaid(sessionId, offerId, offerVersion, purchaseId?)` | → `PriceComparison` | 只比本人授权历史实付与本次应付。`purchaseId` 为空时自动找最近一条同 `comparisonKey` 的订单。金额用分；同币种、同可换算单位维度、同 `comparisonKey` 才计算，否则 `comparable=false` 且 `reasons` 非空、单位价字段全 null。 |
+| `getDecision(sessionId, offerId?, offerVersion?, purchaseId?)` | → `Decision` | 不给 `offerId` 用该会话最近修改的 current 报价；没有报价报 `E_OFFER_TIER_REQUIRED`。`purchaseId` 有值时把 `comparePaid` 的结果或拒算原因放进 `comparison`。差异只拿**不同 `groupKey`** 的 current 报价比。 |
+| `comparePaid(sessionId, offerId, offerVersion, purchaseId?)` | → `PriceComparison` | 只比本人授权历史实付与本次应付。`purchaseId` 为空时只自动找最近一条同 `comparisonKey` 的订单；找不到返回 `暂无同口径历史订单`，不会拿无关品类订单兜底。金额用分；同币种、同可换算单位维度、同 `comparisonKey` 才计算，否则 `comparable=false` 且 `reasons` 非空、单位价字段全 null。订单有 `refundMinor>0` 的履约事件时也拒算。 |
 | `savePurchase(sessionId, PurchaseDraft)` | → `Purchase` | 只有用户明确确认已购才调用。必须引用 **current** 的 `offerId + offerVersion`（过期报 `E_OFFER_CHANGED`）。`requestId` 必填，同请求重试返回原 `purchase_id`；同 ID 改实付/报价版本报 `E_INVALID_ACTION`。 |
 | `listPurchases(sessionId? = null)` / `getPurchase(purchaseId)` | → `List<Purchase>` / `Purchase` | `sessionId=null` 列全部本人历史；默认按 `purchasedAt` 降序。 |
 | `appendOutcome(purchaseId, OutcomeDraft)` | → `OutcomeEvent` | 追加履约事件，不改订单报价快照。`status`: PENDING / FULFILLED / DIFFERENT / SUPPLEMENTED；`provenance`: USER_NOTE / OBSERVED / SHARED；`requestId` 相同重试返回原事件。退款金额、补交付只是备注，不自动售后。 |
@@ -381,11 +386,18 @@ schema 与版本。合成样例：
 - **价格复算。** 输入金额是分，数量是非负十进制字符串 × `quantityCount`；`UnitSpec` 只在同一单位维度
   换算（g/克/kg/千克 等质量、ml/毫升/l/升 体积；其余单位按原文精确同单位），不跨维度换算。
   单位价 = 金额 ÷ 总数量并按展示单位（千克/升/原单位）比较；展示两位小数、末步 `HALF_UP`；
-  涨跌幅 = 单位价差 ÷ 上次单位价。上次单位价为 0、缺数量/单位/同口径键/币种、币种或口径不同、
-  `usePersonalHistory=false` 一律拒算，不编一个 `0.00%`。
+  涨跌幅 = 单位价差 ÷ 上次单位价，差值与百分比都用未舍入的原值计算。`PriceCalculator` 把 `toBase` 与
+  `displayFactor` 分开：g/克 = 1g，kg/千克/公斤 = 1000g，mg/毫克 = 0.001g（统一展示元/千克）；
+  ml/毫升 = 1ml，l/升 = 1000ml（统一展示元/升）；其余单位只按原文精确同单位，不跨维度换算。
+  上次单位价为 0、缺数量/单位/同口径键/币种、币种或口径不同、`usePersonalHistory=false` 一律拒算，
+  不编一个 `0.00%`。订单有 `OutcomeEvent.refundMinor>0` 的退款记录时同样拒算（首版没有独立的「退款已结清」状态）。
+  `IntentDraft.requiredConditions` 的硬冲突来自 `Precaution`；离线/无 `Precaution` 时只回传 `intent` 原文给 A 展示，
+  不把条件当作已满足，也不凭空报冲突。
 - **版本与删除。** `offer_id` 稳定、`version` 递增；`Purchase.offerSnapshot` 是选中时的报价副本，
   后续报价出新版不改它。`deleteSession` 会删本次需求与报价，把该会话订单的 `sourceAvailable=false`、
   清掉 `offerSnapshot.sources` 与 `evidence`、保留自填的快照字段，并删除其事件凭据与依赖来源的偏好；
   `deletePurchase` 还会删事件与派生偏好。`journey/state.json` 采用同目录临时文件 + `sync()` +
   `ATOMIC_MOVE` 替换；读到坏 JSON / 更高 `schema_version` 抛 `E_SCHEMA_INVALID` 并停止写入，不覆盖旧文件；
-  写失败抛 `E_STORAGE_FAILED`，旧快照保留。首版所有写为同一把 JVM 锁串行（单写者），不迁移旧会话为订单。
+  写失败抛 `E_STORAGE_FAILED`，旧快照保留。`deleteSession` 先写省赛快照：失败时会话、材料和其他索引都还没动，
+  可重试，不会留下悬空引用。首版所有写为同一把 JVM 锁串行（单写者），不迁移旧会话为订单。
+  跨存储「待清理标记」在首版单快照原子写下不适用；T4 次卡周频次估算未实现（D2 待做）。

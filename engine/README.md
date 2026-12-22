@@ -12,6 +12,8 @@
   读坏或版本更高抛 `E_SCHEMA_INVALID` 且不覆盖，写失败抛 `E_STORAGE_FAILED`。
 - `JourneyService.kt` — 意图、报价版本、订单快照、履约事件、偏好、决策排序与价格复算；
   所有写方法串行（`@Synchronized` 单写者）。
+- `PriceCalculator.kt` — 同口径单位价纯计算：`toBase` / `displayFactor` 两步换算（g/kg/mg、ml/l），
+  中间值不舍入、最后展示两位小数，差值与涨跌幅用原值算。
 - `api/JourneyModels.kt` — A 可见的 `Intent` / `Offer` / `Purchase` / `OutcomeEvent` / `Preference` /
   `Decision` / `PriceComparison` 及 `*Draft` 入参。
 

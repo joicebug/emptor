@@ -25,7 +25,6 @@ import org.json.JSONObject
 import java.io.File
 import java.math.BigDecimal
 import java.math.RoundingMode
-import java.text.Normalizer
 import java.util.Locale
 
 /**
@@ -287,7 +286,8 @@ internal class JourneyService(
         if (snapshot.purchases.none { it.purchaseId == purchaseId }) {
             throw EngineFailure(ErrorCode.NOT_FOUND, "订单不存在：$purchaseId")
         }
-        return snapshot.outcomes.filter { it.purchaseId == purchaseId }.sortedBy { it.createdAt }
+        return snapshot.outcomes.filter { it.purchaseId == purchaseId }
+            .sortedWith(compareBy<OutcomeEvent> { it.createdAt }.thenBy { it.outcomeId })
     }
 
     @Synchronized
@@ -437,14 +437,19 @@ internal class JourneyService(
         val offer = pickOffer(snapshot, sessionId, offerId, offerVersion)
         val intent = snapshot.intents.firstOrNull { it.sessionId == sessionId }
         val items = mutableListOf<DecisionItem>()
+        val seenItemKeys = mutableSetOf<String>()
+        fun addOnce(key: String, item: DecisionItem) {
+            if (seenItemKeys.add(key)) items += item
+        }
 
         // 1) 本次硬条件：超预算 / 用途门槛低于参考要求 / 本次必需条件没写。
         if (intent != null && intent.budgetMinor != null && offer.payableMinor != null &&
+            offer.currency == intent.currency &&
             offer.payableMinor > intent.budgetMinor
         ) {
             items += DecisionItem(
                 itemId = "", kind = "INTENT_CONFLICT", priority = 1, title = "超出本次预算",
-                detail = "本次预算 ${money(intent.budgetMinor, intent.currency)}，所选档位 ${money(offer.payableMinor, offer.currency ?: intent.currency)}",
+                detail = "本次预算 ${money(intent.budgetMinor, intent.currency)}，所选档位 ${money(offer.payableMinor, offer.currency)}",
                 anchors = offer.sources, suggestion = "换一个档位或调整预算", groupKey = offer.groupKey,
             )
         }
@@ -458,7 +463,7 @@ internal class JourneyService(
                 val anchors = anchorsOf(check.materialId, check.quote, check.box)
                 if (check.requirement?.verdict == "BELOW") {
                     val r = check.requirement
-                    addOnce(items, DecisionItem(
+                    addOnce("INTENT_CONFLICT|REQ|${check.dimId}", DecisionItem(
                         itemId = "", kind = "INTENT_CONFLICT", priority = 1, title = dim.name,
                         detail = "本次用途的参考要求：${r.metric} ${r.requiredValue}；所选档位材料里是 ${r.actualValue ?: "未提供"}，可能不足",
                         anchors = anchors, suggestion = dim.ask ?: "向商家确认 ${dim.name}",
@@ -466,14 +471,14 @@ internal class JourneyService(
                     ))
                 }
                 if (!check.issue.isNullOrBlank()) {
-                    addOnce(items, DecisionItem(
+                    addOnce("ISSUE|${check.dimId}", DecisionItem(
                         itemId = "", kind = "ISSUE", priority = 4, title = dim.name,
                         detail = check.issue!!.trim(), anchors = anchors,
                         suggestion = dim.ask, groupKey = offer.groupKey,
                     ))
                 }
                 if (check.status == "ABSENT" || check.status == "UNVERIFIABLE") {
-                    addOnce(items, DecisionItem(
+                    addOnce("MISSING|${check.dimId}", DecisionItem(
                         itemId = "", kind = "MISSING", priority = 4, title = dim.name,
                         detail = if (check.status == "ABSENT") "所选档位的材料没写这一项" else "所选材料无法核对这一项",
                         anchors = anchors, suggestion = dim.ask, groupKey = offer.groupKey,
@@ -483,14 +488,14 @@ internal class JourneyService(
             for (extra in pg.extraChecks) {
                 val anchors = anchorsOf(extra.materialId, extra.quote, extra.box)
                 if (!extra.issue.isNullOrBlank()) {
-                    addOnce(items, DecisionItem(
+                    addOnce("ISSUE|EXTRA|${extra.name}", DecisionItem(
                         itemId = "", kind = "ISSUE", priority = 4, title = extra.name,
                         detail = extra.issue!!.trim(), anchors = anchors, suggestion = extra.why,
                         groupKey = offer.groupKey,
                     ))
                 }
                 if (extra.status == "ABSENT" || extra.status == "UNVERIFIABLE") {
-                    addOnce(items, DecisionItem(
+                    addOnce("MISSING|EXTRA|${extra.name}", DecisionItem(
                         itemId = "", kind = "MISSING", priority = 4, title = extra.name,
                         detail = if (extra.status == "ABSENT") "所选档位的材料没写这一项" else "所选材料无法核对这一项",
                         anchors = anchors, suggestion = extra.why, groupKey = offer.groupKey,
@@ -501,7 +506,7 @@ internal class JourneyService(
                 val dim = precaution.sessionDimensions.firstOrNull { matchesName(it.name, condition) } ?: continue
                 val check = pg.checks.firstOrNull { it.dimId == dim.dimId } ?: continue
                 if (check.status != "PRESENT") {
-                    addOnce(items, DecisionItem(
+                    addOnce("INTENT_CONFLICT|COND|${dim.dimId}", DecisionItem(
                         itemId = "", kind = "INTENT_CONFLICT", priority = 1, title = dim.name,
                         detail = "本次必需条件「$condition」在所选档位" +
                             (if (check.status == "ABSENT") "的材料里没写" else "的材料里无法核对"),
@@ -518,7 +523,7 @@ internal class JourneyService(
                 .filter { it.active && it.authorized && (it.scope == "ANY" || it.scope == offer.deliveryKind) }
                 .sortedWith(compareBy<Preference> { it.createdAt }.thenBy { it.preferenceId })
                 .forEach { p ->
-                    addOnce(items, DecisionItem(
+                    addOnce("PREFERENCE|${p.preferenceId}", DecisionItem(
                         itemId = "", kind = "PREFERENCE", priority = 2,
                         title = p.condition, detail = p.reminder,
                         suggestion = p.reminder, preferenceId = p.preferenceId, groupKey = offer.groupKey,
@@ -536,7 +541,7 @@ internal class JourneyService(
                 val otherValue = offerField(other, field)
                 if (selectedValue == otherValue) continue
                 val anchors = (offer.sources + other.sources).distinct()
-                addOnce(items, DecisionItem(
+                addOnce("DIFFERENCE|${other.groupKey}|${field.name}", DecisionItem(
                     itemId = "", kind = "DIFFERENCE", priority = 3, title = field.title,
                     detail = "所选：${selectedValue ?: "未写"}；${other.selectedSpec}：${otherValue ?: "未写"}",
                     anchors = anchors, groupKey = offer.groupKey,
@@ -573,8 +578,9 @@ internal class JourneyService(
             snapshot.purchases.firstOrNull { it.purchaseId == purchaseId }
                 ?: throw EngineFailure(ErrorCode.NOT_FOUND, "订单不存在：$purchaseId")
         } else {
-            val sameKey = snapshot.purchases.filter { it.comparisonKey != null && it.comparisonKey == offer.comparisonKey }
-            (sameKey.ifEmpty { snapshot.purchases })
+            // 自动匹配只认同 comparisonKey 的订单；没有就如实说没有，不拿别的品类的订单来制造一个「不可比」。
+            snapshot.purchases
+                .filter { it.comparisonKey != null && it.comparisonKey == offer.comparisonKey }
                 .maxWithOrNull(compareBy<Purchase> { it.purchasedAt }.thenBy { it.purchaseId })
         }
 
@@ -587,8 +593,12 @@ internal class JourneyService(
         )
 
         if (intent?.usePersonalHistory == false) return refuse("已关闭个人历史对照")
-        if (chosen == null) return refuse("没有可比较的本人历史订单")
+        if (chosen == null) return refuse(if (purchaseId == null) "暂无同口径历史订单" else "没有可比较的本人历史订单")
         val reasons = mutableListOf<String>()
+        if (snapshot.outcomes.any { it.purchaseId == chosen.purchaseId && (it.refundMinor ?: 0L) > 0L }) {
+            // 首版没有独立的「退款已结清」状态：只要这笔订单有退款记录，就保守地不做单位价结论。
+            reasons += "该订单有退款记录，退款未结清前暂不比较单位价"
+        }
         val curKey = offer.comparisonKey?.trim()
         val prevKey = chosen.comparisonKey?.trim()
         when {
@@ -602,8 +612,8 @@ internal class JourneyService(
             curCurrency != prevCurrency -> reasons += "币种不同（$curCurrency / $prevCurrency），不能比较"
         }
         if (offer.payableMinor == null) reasons += "本次应付金额未知，不能比较"
-        val curQty = quantityOf(offer.quantityValue, offer.quantityUnit, offer.quantityCount, "本次")
-        val prevQty = quantityOf(chosen.quantityValue, chosen.quantityUnit, chosen.quantityCount, "上次")
+        val curQty = PriceCalculator.quantityOf(offer.quantityValue, offer.quantityUnit, offer.quantityCount, "本次")
+        val prevQty = PriceCalculator.quantityOf(chosen.quantityValue, chosen.quantityUnit, chosen.quantityCount, "上次")
         curQty.problem?.let { reasons += it }
         prevQty.problem?.let { reasons += it }
         if (curQty.spec != null && prevQty.spec != null && curQty.spec.dimension != prevQty.spec.dimension) {
@@ -621,34 +631,24 @@ internal class JourneyService(
 
         // 到这里 curQty / prevQty 都有效，且同币种同口径同单位维度。
         val curSpec = curQty.spec!!
-        val prevSpec = prevQty.spec!!
         val currentAmount = offer.payableMinor!!
-        val currentUnit = (BigDecimal.valueOf(currentAmount)
-            .divide(BigDecimal(100), 12, RoundingMode.HALF_UP)
-            .divide(curQty.amount!!, 12, RoundingMode.HALF_UP)
-            .multiply(curSpec.displayFactor)).setScale(2, RoundingMode.HALF_UP)
-        val previousUnit = (BigDecimal.valueOf(chosen.paidMinor)
-            .divide(BigDecimal(100), 12, RoundingMode.HALF_UP)
-            .divide(prevQty.amount!!, 12, RoundingMode.HALF_UP)
-            .multiply(prevSpec.displayFactor)).setScale(2, RoundingMode.HALF_UP)
-        if (previousUnit.signum() == 0) {
-            return refuse("上次单位价为 0，不能计算涨跌幅")
-        }
-        val deltaUnit = currentUnit.subtract(previousUnit).setScale(2, RoundingMode.HALF_UP)
-        val pct = deltaUnit.divide(previousUnit, 10, RoundingMode.HALF_UP)
-            .multiply(BigDecimal(100)).setScale(2, RoundingMode.HALF_UP)
-        val unitLabel = "${currencyText(curCurrency!!)}/${curSpec.displayName}"
+        val calc = PriceCalculator.compare(currentAmount, curQty, chosen.paidMinor, prevQty)
+            ?: return refuse("上次单位价为 0，不能计算涨跌幅")
+        val moneyWord = currencyText(curCurrency!!)
+        val unitLabel = "$moneyWord/${curSpec.displayName}"
         val curQtyText = quantityText(offer.quantityValue!!, offer.quantityUnit!!, offer.quantityCount)
         val prevQtyText = quantityText(chosen.quantityValue!!, chosen.quantityUnit!!, chosen.quantityCount)
         val curText = yuan(currentAmount)
         val prevText = yuan(chosen.paidMinor)
+        val deltaAbs = calc.deltaRaw.abs().setScale(2, RoundingMode.HALF_UP).toPlainString()
+        val pctAbs = calc.percentRaw.abs().setScale(2, RoundingMode.HALF_UP).toPlainString()
         val move = when {
-            deltaUnit.signum() > 0 -> "单位价多 ${deltaUnit.abs().toPlainString()} 元，上升 ${pct.abs().toPlainString()}%。"
-            deltaUnit.signum() < 0 -> "单位价少 ${deltaUnit.abs().toPlainString()} 元，下降 ${pct.abs().toPlainString()}%。"
+            calc.deltaRaw.signum() > 0 -> "单位价多 $deltaAbs $moneyWord，上升 $pctAbs%。"
+            calc.deltaRaw.signum() < 0 -> "单位价少 $deltaAbs $moneyWord，下降 $pctAbs%。"
             else -> "单位价持平。"
         }
-        val formula = "本次 ${curText} 元 ÷ ${curQtyText} = ${currentUnit.toPlainString()} ${unitLabel}；" +
-            "上次 ${prevText} 元 ÷ (${prevQtyText}) = ${previousUnit.toPlainString()} ${unitLabel}；$move"
+        val formula = "本次 ${curText} ${moneyWord} ÷ ${curQtyText} = ${calc.currentText} ${unitLabel}；" +
+            "上次 ${prevText} ${moneyWord} ÷ (${prevQtyText}) = ${calc.previousText} ${unitLabel}；$move"
         return PriceComparison(
             comparable = true,
             reasons = emptyList(),
@@ -660,10 +660,10 @@ internal class JourneyService(
             currentTotalMinor = currentAmount,
             previousTotalMinor = chosen.paidMinor,
             totalDeltaMinor = currentAmount - chosen.paidMinor,
-            currentUnitPrice = currentUnit.toPlainString(),
-            previousUnitPrice = previousUnit.toPlainString(),
-            deltaUnitPrice = deltaUnit.toPlainString(),
-            deltaPercent = "${pct.abs().toPlainString()}%",
+            currentUnitPrice = calc.currentText,
+            previousUnitPrice = calc.previousText,
+            deltaUnitPrice = calc.deltaText,
+            deltaPercent = "$pctAbs%",
             unitLabel = unitLabel,
             formula = formula,
             currentQuantity = curQtyText,
@@ -766,10 +766,6 @@ internal class JourneyService(
     private fun anchorsOf(materialId: String?, quote: String?, box: List<Double>?): List<Anchor> =
         if (materialId != null && !quote.isNullOrBlank()) listOf(Anchor(materialId, box, quote)) else emptyList()
 
-    private fun addOnce(items: MutableList<DecisionItem>, item: DecisionItem) {
-        if (items.none { it.kind == item.kind && it.title == item.title }) items += item
-    }
-
     private fun matchesName(dimName: String, condition: String): Boolean {
         val a = citations.normalize(dimName)
         val b = citations.normalize(condition)
@@ -808,35 +804,6 @@ internal class JourneyService(
 
     private fun quantityText(value: String, unit: String, count: Int): String =
         "$value $unit" + if (count == 1) "" else " × $count"
-
-    private data class QuantityCheck(
-        val amount: BigDecimal? = null,
-        val spec: UnitSpec? = null,
-        val problem: String? = null,
-    )
-
-    private fun quantityOf(value: String?, unit: String?, count: Int, who: String): QuantityCheck {
-        if (value.isNullOrBlank() || unit.isNullOrBlank()) return QuantityCheck(problem = "$who 缺少数量或单位，不能比较")
-        if (!QUANTITY.matches(value.trim())) return QuantityCheck(problem = "$who 的数量不是有效十进制数，不能比较")
-        val amount = value.trim().toBigDecimalOrNull()
-        if (amount == null || amount.signum() <= 0) return QuantityCheck(problem = "$who 的数量必须大于 0，不能比较")
-        if (count < 1) return QuantityCheck(problem = "$who 的数量份数无效，不能比较")
-        return QuantityCheck(amount = amount.multiply(BigDecimal(count)), spec = unitSpec(unit))
-    }
-
-    private data class UnitSpec(val dimension: String, val displayName: String, val displayFactor: BigDecimal)
-
-    private fun unitSpec(raw: String): UnitSpec {
-        val u = Normalizer.normalize(raw.trim(), Normalizer.Form.NFKC).lowercase(Locale.ROOT)
-        return when (u) {
-            "g", "克" -> UnitSpec("mass", "千克", BigDecimal(1000))
-            "kg", "千克", "公斤" -> UnitSpec("mass", "千克", BigDecimal(1000))
-            "mg", "毫克" -> UnitSpec("mass", "千克", BigDecimal(1000))
-            "l", "升" -> UnitSpec("volume", "升", BigDecimal(1000))
-            "ml", "毫升" -> UnitSpec("volume", "升", BigDecimal(1000))
-            else -> UnitSpec("unit:$u", raw.trim(), BigDecimal.ONE)
-        }
-    }
 
     private fun nextId(prefix: String, existing: Collection<String>): String {
         val max = existing.mapNotNull { it.removePrefix(prefix).toIntOrNull() }.maxOrNull() ?: 0

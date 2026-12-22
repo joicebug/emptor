@@ -25,3 +25,8 @@
   与 `t2-unit-price.json`；待决问题 P91 记录字段、错误码和影响方。
 - **尚待 A**：按 `EngineApi` 新方法接界面（意图、选档、已购、履约、偏好）。D 没有改 `app/`；
   真机/端到端验收未做，不能把单元测试与合成 fixture 当作完成证明。
+
+**2026-12-22 晚评审修复**：单位换算改用 `toBase`/`displayFactor` 两步（kg、mg、L/mL 不再错）；
+比价中间值不再提前舍入并使用实际币种；预算只在同币种比较；getDecision 的差异/偏好按来源细粒度去重；
+自动比价只取同 comparisonKey 的订单；有退款记录的订单拒算；`deleteSession` 先写快照。
+`PriceCalculator.kt` 已从 `JourneyService.kt` 拆出，详见 `docs/plan/待决问题.md` P92。

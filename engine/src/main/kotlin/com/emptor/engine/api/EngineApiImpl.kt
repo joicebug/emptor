@@ -152,11 +152,12 @@ class EngineApiImpl(
     override fun deleteSession(sessionId: String): EngineResult<Unit> = guard {
         requireSession(sessionId)
         if (jobs.hasActive(sessionId)) throw EngineFailure(ErrorCode.JOB_BUSY, "请等待处理任务完成")
+        // 省赛快照先写：失败时材料、会话和其它索引还原样在，重试即可，不留下悬空引用。
+        // 成功后再删既有材料/索引；已购订单的过期出处与依赖它们的偏好由 onSessionDeleted 清掉。
+        journey.onSessionDeleted(sessionId)
         jobs.deleteSession(sessionId)
         materials.deleteSession(sessionId)
         deleteSessionArtifacts(sessionId)
-        // 省赛新增数据：删会话时保留已购订单的自填快照，但清掉失效原文出处与依赖来源的偏好。
-        journey.onSessionDeleted(sessionId)
         sessions.delete(sessionId)
         Unit
     }

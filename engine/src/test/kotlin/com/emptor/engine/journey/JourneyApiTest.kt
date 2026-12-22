@@ -469,6 +469,217 @@ class JourneyApiTest {
         assertTrue(ok(api.listPreferences(includeRevoked = true)).none { it.preferenceId == pref.preferenceId })
     }
 
+    @Test
+    fun `comparePaid 单位换算按 toBase 与展示单位拆分：kg↔g、L↔ml、mg↔g`() {
+        data class UnitCase(
+            val name: String,
+            val curValue: String,
+            val curUnit: String,
+            val prevValue: String,
+            val prevUnit: String,
+            val amountMinor: Long,
+            val expected: String,
+        )
+        val cases = listOf(
+            UnitCase("kg↔g", "0.8", "kg", "800", "g", 3400L, "42.50"),
+            UnitCase("L↔ml", "1.5", "L", "1500", "ml", 3000L, "20.00"),
+            UnitCase("mg↔g", "500", "mg", "0.5", "g", 2000L, "40000.00"),
+        )
+        cases.forEachIndexed { i, c ->
+            val key = "unit-${c.name}"
+            val curSid = createSession("单位换算-${c.name}-当前")
+            val curGroup = "g_uc_${i}_c"
+            val cm = stageText(curSid, "单位测试商品 ${c.name}", curGroup)
+            val cur = ok(api.confirmOffer(curSid, curGroup, OfferDraft(
+                selectedSpec = "测试规格", deliveryKind = "PHYSICAL", payableMinor = c.amountMinor,
+                currency = "CNY", quantityValue = c.curValue, quantityUnit = c.curUnit,
+                quantityCount = 1, comparisonKey = key,
+                sources = listOf(Anchor(cm, null, "单位测试商品 ${c.name}")),
+            )))
+            val prevSid = createSession("单位换算-${c.name}-上次")
+            val prevGroup = "g_uc_${i}_p"
+            val pm = stageText(prevSid, "单位测试商品 ${c.name}", prevGroup)
+            val prev = ok(api.confirmOffer(prevSid, prevGroup, OfferDraft(
+                selectedSpec = "测试规格", deliveryKind = "PHYSICAL", payableMinor = c.amountMinor,
+                currency = "CNY", quantityValue = c.prevValue, quantityUnit = c.prevUnit,
+                quantityCount = 1, comparisonKey = key,
+                sources = listOf(Anchor(pm, null, "单位测试商品 ${c.name}")),
+            )))
+            val prevPurchase = ok(api.savePurchase(prevSid, PurchaseDraft(
+                requestId = "unit-$i", offerId = prev.offerId, offerVersion = prev.version,
+                paidMinor = c.amountMinor, purchasedAt = 10L,
+            )))
+            val cmp = ok(api.comparePaid(curSid, cur.offerId, cur.version, prevPurchase.purchaseId))
+            assertTrue(c.name, cmp.comparable)
+            assertEquals(c.name, c.expected, cmp.currentUnitPrice)
+            assertEquals(c.name, c.expected, cmp.previousUnitPrice)
+            assertEquals(c.name, "0.00%", cmp.deltaPercent)
+        }
+    }
+
+    @Test
+    fun `预算超支只比较同币种，跨币种不误报`() {
+        val a = T1Fixture()
+        val sid = a.sessionId
+        ok(api.saveIntent(sid, IntentDraft(purpose = "预算币种", budgetMinor = 20000)))
+        val usd = ok(api.confirmOffer(sid, a.groupAdvanced,
+            offering("进阶班", 30000, "回放 90 天", "COURSE").copy(currency = "USD")))
+        val noConflict = ok(api.getDecision(sid, offerId = usd.offerId))
+        assertTrue(noConflict.items.none { it.kind == "INTENT_CONFLICT" && it.title == "超出本次预算" })
+
+        val cny = ok(api.confirmOffer(sid, a.groupAdvanced,
+            offering("进阶班", 25000, "回放 90 天", "COURSE")))
+        val conflict = ok(api.getDecision(sid, offerId = cny.offerId))
+        assertTrue(conflict.items.any { it.kind == "INTENT_CONFLICT" && it.title == "超出本次预算" })
+    }
+
+    @Test
+    fun `comparePaid 使用未舍入值算百分比，公式复用币种而不是硬写元`() {
+        val curSid = createSession("精度-当前")
+        val cm = stageText(curSid, "精度测试商品", "g_prec_cur")
+        val cur = ok(api.confirmOffer(curSid, "g_prec_cur", OfferDraft(
+            selectedSpec = "测试", deliveryKind = "PHYSICAL", payableMinor = 101,
+            currency = "USD", quantityValue = "1", quantityUnit = "件", quantityCount = 3,
+            comparisonKey = "precision", sources = listOf(Anchor(cm, null, "精度测试商品")),
+        )))
+        val prevSid = createSession("精度-上次")
+        val pm = stageText(prevSid, "精度测试商品", "g_prec_prev")
+        val prev = ok(api.confirmOffer(prevSid, "g_prec_prev", OfferDraft(
+            selectedSpec = "测试", deliveryKind = "PHYSICAL", payableMinor = 100,
+            currency = "USD", quantityValue = "1", quantityUnit = "件", quantityCount = 3,
+            comparisonKey = "precision", sources = listOf(Anchor(pm, null, "精度测试商品")),
+        )))
+        val p = ok(api.savePurchase(prevSid, PurchaseDraft(
+            requestId = "precision-p", offerId = prev.offerId, offerVersion = prev.version,
+            paidMinor = 100, purchasedAt = 1L,
+        )))
+        val cmp = ok(api.comparePaid(curSid, cur.offerId, cur.version, p.purchaseId))
+        assertTrue(cmp.comparable)
+        assertEquals("0.34", cmp.currentUnitPrice)
+        assertEquals("0.33", cmp.previousUnitPrice)
+        assertEquals("0.00", cmp.deltaUnitPrice)
+        // 旧算法先四舍五入成 0.34/0.33 再算，会得到 3.03%；原值相除是 1.00%。
+        assertEquals("1.00%", cmp.deltaPercent)
+        assertEquals("USD/件", cmp.unitLabel)
+        assertTrue(cmp.formula!!.contains("USD"))
+        assertFalse(cmp.formula!!.contains("元"))
+    }
+
+    @Test
+    fun `getDecision 保留对多个报价的价格差异与多条同条件偏好`() {
+        val sid = createSession("多档对照")
+        val groups = listOf("g_0301" to 19900L, "g_0302" to 21900L, "g_0303" to 25900L, "g_0304" to 29900L)
+        val offers = groups.map { (g, price) ->
+            stageText(sid, "同一门课 $g $price", g)
+            ok(api.confirmOffer(sid, g, OfferDraft(
+                selectedSpec = "统考班", deliveryKind = "COURSE", validity = "回放 90 天",
+                payableMinor = price, currency = "CNY", quantityValue = "1", quantityUnit = "门",
+                comparisonKey = "course|same",
+            )))
+        }
+        val selected = offers.single { it.payableMinor == 25900L }
+        val decision0 = ok(api.getDecision(sid, offerId = selected.offerId))
+        assertEquals(3, decision0.items.count { it.kind == "DIFFERENCE" && it.title == "价格" })
+
+        val p = ok(api.savePurchase(sid, PurchaseDraft(
+            requestId = "multi-prefs", offerId = selected.offerId, offerVersion = selected.version,
+            paidMinor = 25900, purchasedAt = 10L,
+        )))
+        val pr1 = ok(api.savePreference(sid, PreferenceDraft(
+            condition = "回放期限", reminder = "先看回放期限 A", scope = "COURSE",
+            sourcePurchaseId = p.purchaseId,
+        )))
+        val pr2 = ok(api.savePreference(sid, PreferenceDraft(
+            condition = "回放期限", reminder = "先看回放期限 B", scope = "COURSE",
+            sourcePurchaseId = p.purchaseId,
+        )))
+        val decision = ok(api.getDecision(sid, offerId = selected.offerId))
+        val prefs = decision.items.filter { it.kind == "PREFERENCE" }
+        assertEquals(2, prefs.size)
+        assertEquals(setOf(pr1.preferenceId, pr2.preferenceId), prefs.mapNotNull { it.preferenceId }.toSet())
+        assertEquals(2, prefs.count { it.title == "回放期限" })
+    }
+
+    @Test
+    fun `comparePaid 自动匹配不抓无关品类订单，明确手选才报口径不同`() {
+        val curSid = createSession("新口径当前")
+        val cm = stageText(curSid, "新口径商品", "g_auto_cur")
+        val cur = ok(api.confirmOffer(curSid, "g_auto_cur", OfferDraft(
+            selectedSpec = "新口径", deliveryKind = "PHYSICAL", payableMinor = 3400,
+            currency = "CNY", quantityValue = "800", quantityUnit = "克",
+            comparisonKey = "新口径", sources = listOf(Anchor(cm, null, "新口径商品")),
+        )))
+        val oldSid = createSession("旧口径")
+        val om = stageText(oldSid, "旧口径商品", "g_auto_old")
+        val old = ok(api.confirmOffer(oldSid, "g_auto_old", OfferDraft(
+            selectedSpec = "旧口径", deliveryKind = "PHYSICAL", payableMinor = 3400,
+            currency = "CNY", quantityValue = "800", quantityUnit = "克",
+            comparisonKey = "旧口径", sources = listOf(Anchor(om, null, "旧口径商品")),
+        )))
+        val p = ok(api.savePurchase(oldSid, PurchaseDraft(
+            requestId = "auto-unrelated", offerId = old.offerId, offerVersion = old.version,
+            paidMinor = 3400, purchasedAt = 1L,
+        )))
+        val auto = ok(api.comparePaid(curSid, cur.offerId, cur.version))
+        assertFalse(auto.comparable)
+        assertTrue(auto.reasons.any { it.contains("暂无同口径历史订单") })
+        assertNull(auto.purchaseId)
+
+        val explicit = ok(api.comparePaid(curSid, cur.offerId, cur.version, p.purchaseId))
+        assertFalse(explicit.comparable)
+        assertTrue(explicit.reasons.any { it.contains("同口径条件不同") })
+    }
+
+    @Test
+    fun `comparePaid 对存在退款记录的订单拒算`() {
+        val curSid = createSession("退款-当前")
+        val cm = stageText(curSid, "退款测试商品", "g_refund_cur")
+        val cur = ok(api.confirmOffer(curSid, "g_refund_cur", OfferDraft(
+            selectedSpec = "800 克", deliveryKind = "PHYSICAL", payableMinor = 3400,
+            currency = "CNY", quantityValue = "800", quantityUnit = "克",
+            comparisonKey = "退款测试", sources = listOf(Anchor(cm, null, "退款测试商品")),
+        )))
+        val prevSid = createSession("退款-上次")
+        val pm = stageText(prevSid, "退款测试商品", "g_refund_prev")
+        val prev = ok(api.confirmOffer(prevSid, "g_refund_prev", OfferDraft(
+            selectedSpec = "500 克", deliveryKind = "PHYSICAL", payableMinor = 3900,
+            currency = "CNY", quantityValue = "500", quantityUnit = "克", quantityCount = 2,
+            comparisonKey = "退款测试", sources = listOf(Anchor(pm, null, "退款测试商品")),
+        )))
+        val p = ok(api.savePurchase(prevSid, PurchaseDraft(
+            requestId = "refund-purchase", offerId = prev.offerId, offerVersion = prev.version,
+            paidMinor = 3900, purchasedAt = 1L,
+        )))
+        assertTrue(ok(api.comparePaid(curSid, cur.offerId, cur.version, p.purchaseId)).comparable)
+        ok(api.appendOutcome(p.purchaseId, OutcomeDraft(
+            commitment = "退款", status = "PENDING", refundMinor = 500, requestId = "refund-event",
+        )))
+        val after = ok(api.comparePaid(curSid, cur.offerId, cur.version, p.purchaseId))
+        assertFalse(after.comparable)
+        assertTrue(after.reasons.any { it.contains("退款") })
+        assertNull(after.deltaPercent)
+    }
+
+    @Test
+    fun `删会话先写省赛快照：快照损坏时原会话与材料仍在，可重试`() {
+        val a = T1Fixture()
+        val sid = a.sessionId
+        ok(api.saveIntent(sid, IntentDraft(purpose = "删会话故障测试")))
+        ok(api.confirmOffer(sid, a.groupAdvanced, offering("进阶班", 25900, "回放 90 天", "COURSE")))
+        val file = File(root, "journey/state.json")
+        val original = file.readText(Charsets.UTF_8)
+        file.writeText("{broken json", Charsets.UTF_8)
+
+        val failed = api.deleteSession(sid)
+        assertEquals("E_SCHEMA_INVALID", (failed as EngineResult.Err).code)
+        assertTrue(ok(api.listSessions()).any { it.sessionId == sid })
+        assertTrue(ok(api.getMaterials(sid)).isNotEmpty())
+
+        file.writeText(original, Charsets.UTF_8)
+        ok(api.deleteSession(sid))
+        assertTrue(ok(api.listSessions()).none { it.sessionId == sid })
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private fun createSession(title: String): String = ok(api.createSession(title))
