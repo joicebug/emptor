@@ -54,6 +54,7 @@ class JourneyViewModelTest {
         var failPurchases = false
         var failPreferences = false
         var failGroups = false
+        val historyReads = AtomicInteger()
 
         private var seq = 0
         val offers = mutableListOf(
@@ -139,6 +140,10 @@ class JourneyViewModelTest {
             val items = listOf(
                 DecisionItem("di_1", "MISSING", 4, "回放期限未写明", "材料没有写回放期限。"),
             )
+            val reminders = preferences.filter {
+                intent?.usePersonalHistory != false && it.active && it.authorized &&
+                    (it.scope == "ANY" || it.scope == selected.deliveryKind)
+            }.map { DecisionItem(it.preferenceId, "PREFERENCE", 2, it.condition, it.reminder, preferenceId = it.preferenceId) }
             val comparison = purchaseId?.let { id ->
                 when (val cmp = comparePaid(sessionId, selected.offerId, selected.version, id)) {
                     is EngineResult.Ok -> cmp.data
@@ -148,7 +153,7 @@ class JourneyViewModelTest {
             return EngineResult.Ok(
                 Decision(
                     sessionId = sessionId, offerId = selected.offerId, offerVersion = selected.version,
-                    groupKey = selected.groupKey, intent = intent, items = items,
+                    groupKey = selected.groupKey, intent = intent, items = items + reminders,
                     hasMore = false, comparison = comparison,
                 ),
             )
@@ -208,6 +213,7 @@ class JourneyViewModelTest {
         }
 
         override fun listPurchases(sessionId: String?): EngineResult<List<Purchase>> {
+            historyReads.incrementAndGet()
             if (failPurchases) return EngineResult.Err("E_NOT_CONNECTED", "读取失败")
             return EngineResult.Ok(purchases.filter { sessionId == null || it.sessionId == sessionId })
         }
@@ -502,6 +508,7 @@ class JourneyViewModelTest {
         awaitUntil { model.decision.value.decision != null && !model.decision.value.loading }
         val state = model.decision.value
 
+        assertEquals(0, engine.historyReads.get())
         assertEquals(false, state.decision?.intent?.usePersonalHistory)
         assertTrue(state.purchases.isEmpty())
         assertTrue(state.preferences.isEmpty())
@@ -513,6 +520,21 @@ class JourneyViewModelTest {
         model.loadPreferences()
         awaitUntil { !model.preferences.value.loading }
         assertTrue(model.preferences.value.preferences.value.orEmpty().any { it.preferenceId == "pf_active" })
+    }
+
+    @Test
+    fun decisionShowsOnlyRemindersMatchedByEngineAfterOfferSwitch() {
+        val purchase = seedPurchase()
+        val course = seedPreference("course", purchase.purchaseId)
+        engine.preferences += course.copy(preferenceId = "all", scope = "ANY")
+        engine.offers[0] = engine.offers[0].copy(deliveryKind = "RECHARGE")
+        val model = model()
+        model.loadDecision(FakeJourneyEngine.SES)
+        awaitUntil { !model.decision.value.loading }
+        assertEquals(listOf("course", "all"), model.decision.value.preferences.map { it.preferenceId })
+        model.selectDecisionOffer(engine.offers[0].offerId)
+        awaitUntil { !model.decision.value.loading }
+        assertEquals(listOf("all"), model.decision.value.preferences.map { it.preferenceId })
     }
 
     @Test

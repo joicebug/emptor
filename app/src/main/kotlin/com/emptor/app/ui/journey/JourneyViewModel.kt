@@ -214,7 +214,6 @@ internal class JourneyViewModel(
         val token = decisionToken
         decisionJob?.cancel()
         val previous = mutableDecision.value
-        val cachedHistoryAllowed = knownIntents[sessionId]?.usePersonalHistory != false
         mutableDecisionOffers.value = DataState(UiStatus.LOADING)
         mutableDecision.value = DecisionUiState(
             sessionId = sessionId,
@@ -223,24 +222,11 @@ internal class JourneyViewModel(
             groups = previous.groups.takeIf { previous.sessionId == sessionId }.orEmpty(),
             offers = previous.offers.takeIf { previous.sessionId == sessionId }.orEmpty(),
             offersLoaded = false,
-            purchases = if (cachedHistoryAllowed) {
-                previous.purchases.takeIf { previous.sessionId == sessionId }.orEmpty()
-            } else {
-                emptyList()
-            },
-            preferences = if (cachedHistoryAllowed) {
-                previous.preferences.takeIf { previous.sessionId == sessionId }.orEmpty()
-            } else {
-                emptyList()
-            },
             selectedOfferId = offerId,
-            selectedPurchaseId = purchaseId,
-            expanded = false,
-            loading = false,
+            loading = true,
         )
         decisionJob = viewModelScope.launch {
             val warnings = mutableListOf<String>()
-            val historyWarnings = mutableListOf<String>()
             val sessionResult = withContext(Dispatchers.IO) { engine.listSessions() }
             val groupsResult = withContext(Dispatchers.IO) { engine.listGroups(sessionId) }
             val offersResult = withContext(Dispatchers.IO) { engine.listOffers(sessionId) }
@@ -279,94 +265,71 @@ internal class JourneyViewModel(
                 return@launch
             }
             val offers: List<Offer> = (offersResult as? EngineResult.Ok)?.data.orEmpty()
+            val preferredGroup = groupKey ?: previous.groupKey.takeIf { previous.sessionId == sessionId }
+            val selected = if (offerId != null) offers.firstOrNull { it.offerId == offerId }
+                else offers.firstOrNull { it.groupKey == preferredGroup } ?: offers.maxByOrNull { it.updatedAt }
+            val base = mutableDecision.value.copy(
+                offers = offers, offersLoaded = true, loading = false,
+                selectedOfferId = selected?.offerId, groupKey = selected?.groupKey ?: preferredGroup,
+            )
+            if (selected == null) {
+                mutableDecision.value = base
+                return@launch
+            }
+            // 先让引擎确认本次授权和适用提醒，再读取历史。失败时不沿用旧决策。
+            val result = withContext(Dispatchers.IO) {
+                engine.getDecision(sessionId, selected.offerId, selected.version)
+            }
+            if (token != decisionToken) return@launch
+            val decision = when (result) {
+                is EngineResult.Err -> {
+                    mutableDecision.value = base.copy(error = result.userFacingMessage(), errorCode = result.code)
+                    return@launch
+                }
+                is EngineResult.Ok -> result.data
+            }
+            decision.intent?.let { knownIntents[sessionId] = it }
+            if (decision.intent?.usePersonalHistory == false) {
+                mutableDecision.value = base.copy(decision = decision.copy(comparison = null))
+                return@launch
+            }
             val purchasesResult = withContext(Dispatchers.IO) { engine.listPurchases(null) }
-            // 决策页只接已生效的授权偏好；已撤销留给“我的 → 下次提醒”管理页。
             val preferencesResult = withContext(Dispatchers.IO) { engine.listPreferences(false) }
             if (token != decisionToken) return@launch
             val purchases = when (purchasesResult) {
                 is EngineResult.Ok -> purchasesResult.data
                 is EngineResult.Err -> {
-                    historyWarnings += "历史订单读取失败：${purchasesResult.userFacingMessage()}"
+                    warnings += "历史订单读取失败：${purchasesResult.userFacingMessage()}"
                     emptyList()
                 }
             }
             val allPreferences = when (preferencesResult) {
                 is EngineResult.Ok -> preferencesResult.data
                 is EngineResult.Err -> {
-                    historyWarnings += "下次提醒读取失败：${preferencesResult.userFacingMessage()}"
+                    warnings += "下次提醒读取失败：${preferencesResult.userFacingMessage()}"
                     emptyList()
                 }
             }
-            val resolvedOfferId = when {
-                offerId != null -> offerId
-                else -> previous.groupKey
-                    ?.let { key -> offers.firstOrNull { it.groupKey == key }?.offerId }
-                    ?: offers.maxByOrNull { it.updatedAt }?.offerId
-            }
-            val selected = offers.firstOrNull { it.offerId == resolvedOfferId }
-            val nextPurchaseId = selected?.let { offer ->
-                purchaseId?.takeIf { id -> purchases.any { it.purchaseId == id } } ?: purchases.firstOrNull {
-                    it.offerSnapshot.offerId == offer.offerId ||
-                        (it.comparisonKey != null && it.comparisonKey == offer.comparisonKey)
+            val applicable = decision.items.mapNotNull { it.preferenceId }.toSet()
+            val nextPurchaseId = purchaseId?.takeIf { id -> purchases.any { it.purchaseId == id } }
+                ?: purchases.firstOrNull {
+                    it.offerSnapshot.offerId == selected.offerId ||
+                        (it.comparisonKey != null && it.comparisonKey == selected.comparisonKey)
                 }?.purchaseId
-            }
-            mutableDecision.value = mutableDecision.value.copy(
-                offers = offers, offersLoaded = true, purchases = purchases, preferences = allPreferences,
-                selectedOfferId = selected?.offerId,
-                selectedPurchaseId = nextPurchaseId,
-                loadWarning = (warnings + historyWarnings).takeIf { it.isNotEmpty() }?.joinToString("；"),
-            )
-            if (selected == null) {
-                mutableDecision.value = mutableDecision.value.copy(
-                    loading = false, decision = null,
-                    comparison = DataState(UiStatus.EMPTY), error = null, errorCode = null,
-                    purchases = emptyList(), preferences = emptyList(),
-                    loadWarning = warnings.takeIf { it.isNotEmpty() }?.joinToString("；"),
-                )
-                return@launch
-            }
-            val decisionResult = withContext(Dispatchers.IO) {
-                engine.getDecision(sessionId, selected.offerId, selected.version, purchaseId = nextPurchaseId)
+            val comparison = if (nextPurchaseId == null) DataState<PriceComparison>(UiStatus.EMPTY)
+            else when (val paid = withContext(Dispatchers.IO) {
+                engine.comparePaid(sessionId, selected.offerId, selected.version, nextPurchaseId)
+            }) {
+                is EngineResult.Ok -> DataState(UiStatus.READY, paid.data)
+                is EngineResult.Err -> DataState<PriceComparison>(UiStatus.ERROR, message = paid.userFacingMessage())
             }
             if (token != decisionToken) return@launch
-            when (decisionResult) {
-                is EngineResult.Err -> mutableDecision.value = mutableDecision.value.copy(
-                    loading = false, offersLoaded = true, offers = offers, purchases = purchases,
-                    preferences = allPreferences.filter { it.active && it.authorized },
-                    selectedOfferId = selected.offerId, decision = null,
-                    comparison = DataState(UiStatus.EMPTY),
-                    error = decisionResult.userFacingMessage(), errorCode = decisionResult.code,
-                    loadWarning = (warnings + historyWarnings).takeIf { it.isNotEmpty() }?.joinToString("；"),
-                )
-                is EngineResult.Ok -> {
-                    val decision = decisionResult.data
-                    decision.intent?.let { knownIntents[sessionId] = it }
-                    val historyAllowed = decision.intent?.usePersonalHistory != false
-                    val visiblePurchases = if (historyAllowed) purchases else emptyList()
-                    val visiblePreferences = if (historyAllowed) {
-                        allPreferences.filter { it.active && it.authorized }
-                    } else {
-                        emptyList()
-                    }
-                    val visiblePurchaseId = if (historyAllowed) nextPurchaseId else null
-                    val visibleDecision = if (historyAllowed) decision else decision.copy(comparison = null)
-                    // getDecision already embeds comparePaid when purchaseId != null.
-                    val comparison = when {
-                        !historyAllowed -> DataState(UiStatus.EMPTY)
-                        visiblePurchaseId == null -> DataState<PriceComparison>(UiStatus.EMPTY)
-                        else -> DataState(UiStatus.READY, decision.comparison)
-                    }
-                    val visibleWarnings = (warnings + if (historyAllowed) historyWarnings else emptyList())
-                        .takeIf { it.isNotEmpty() }?.joinToString("；")
-                    mutableDecision.value = mutableDecision.value.copy(
-                        loading = false, offers = offers, offersLoaded = true,
-                        purchases = visiblePurchases, preferences = visiblePreferences,
-                        selectedPurchaseId = visiblePurchaseId, decision = visibleDecision,
-                        selectedOfferId = selected.offerId, comparison = comparison,
-                        error = null, errorCode = null, loadWarning = visibleWarnings,
-                    )
-                }
-            }
+            mutableDecision.value = base.copy(
+                purchases = purchases, selectedPurchaseId = nextPurchaseId,
+                preferences = allPreferences.filter { it.active && it.authorized && it.preferenceId in applicable },
+                decision = decision.copy(comparison = comparison.value), comparison = comparison,
+                loadWarning = warnings.takeIf { it.isNotEmpty() }?.joinToString("；"),
+            )
         }
     }
 
