@@ -17,3 +17,7 @@
 
 2026-12-22：D 侧 M1—M5 最小接口已在 `d-engine` 落地，给 A 的接入顺序、返回形状与 B/C 字段缺口见
 [省赛 D 接口交接](省赛D接口交接_20261222.md)；不是 A 的界面验收或真机完成证明。
+
+D 对 B 交接 §2 第 2、3 条的拍板（Precaution 输入接 `state`/`required_conditions`/`delivery_kind`，
+以及 `PRESENT` 否定按原始 point `NONE` 判硬冲突）见
+[省赛 D 对 B 交接裁决](省赛D对B交接裁决_20261222.md)。

@@ -378,7 +378,8 @@ schema 与版本。合成样例：
 ### 三个规则点
 
 - **本次优先 / 偏好回流。** `getDecision.items` 已排好：`INTENT_CONFLICT`（超预算、用途门槛 BELOW、
-  必需条件没写）→ `PREFERENCE`（只收 active、authorized 且 scope 匹配当前 `deliveryKind`；`ANY` 通吃）→
+  必需条件 ABSENT/UNVERIFIABLE，或原始 point 为 `NONE` 的明确否定）→
+  `PREFERENCE`（只收 active、authorized 且 scope 匹配当前 `deliveryKind`；`ANY` 通吃）→
   `DIFFERENCE`（只拿本次会话其他 current 报价比较，按 `selectedSpec` 标明归属，不继承同款别的档位期限）→
   `MISSING` / `ISSUE`（precaution 中材料未写/核不上/有问题）。`priority` 1–4 同序稳定；`items` 不截断，
   `hasMore=true` 表示超过默认首屏 3 条。`IntentDraft.usePersonalHistory=false` 时不展示偏好、不做历史对照，
@@ -391,8 +392,8 @@ schema 与版本。合成样例：
   ml/毫升 = 1ml，l/升 = 1000ml（统一展示元/升）；其余单位只按原文精确同单位，不跨维度换算。
   上次单位价为 0、缺数量/单位/同口径键/币种、币种或口径不同、`usePersonalHistory=false` 一律拒算，
   不编一个 `0.00%`。订单有 `OutcomeEvent.refundMinor>0` 的退款记录时同样拒算（首版没有独立的「退款已结清」状态）。
-  `IntentDraft.requiredConditions` 的硬冲突来自 `Precaution`；离线/无 `Precaution` 时只回传 `intent` 原文给 A 展示，
-  不把条件当作已满足，也不凭空报冲突。
+  `IntentDraft.requiredConditions` 的硬冲突与 `PRESENT` 否定的判定见下节；离线/无 `Precaution` 时只回传
+  `intent` 原文给 A 展示，不把条件当作已满足，也不凭空报冲突。
 - **版本与删除。** `offer_id` 稳定、`version` 递增；`Purchase.offerSnapshot` 是选中时的报价副本，
   后续报价出新版不改它。`deleteSession` 会删本次需求与报价，把该会话订单的 `sourceAvailable=false`、
   清掉 `offerSnapshot.sources` 与 `evidence`、保留自填的快照字段，并删除其事件凭据与依赖来源的偏好；
@@ -401,3 +402,23 @@ schema 与版本。合成样例：
   写失败抛 `E_STORAGE_FAILED`，旧快照保留。`deleteSession` 先写省赛快照：失败时会话、材料和其他索引都还没动，
   可重试，不会留下悬空引用。首版所有写为同一把 JVM 锁串行（单写者），不迁移旧会话为订单。
   跨存储「待清理标记」在首版单快照原子写下不适用；T4 次卡周频次估算未实现（D2 待做）。
+
+### Precaution 输入接线与 `PRESENT` 否定（2026-12-22 裁决，D → B）
+
+依据 B 的 `省赛B提示词交接_20261222.md` §2 第 2、3 条。只加提示层输入字段，不改 `Precaution`
+输出 schema、`status` 枚举、points schema 或 `journey` schema。D 的提示层输入 `buildPayload` 现在带：
+
+- `groups[].covered[].state`：原始 point `state`（`VALUE` / `NONE` / `UNVERIFIABLE`；`MISSING` 仍不进 covered）。
+- 顶层 `required_conditions`：该会话 `Intent.requiredConditions`；没有 Intent 时为 `[]`。
+- `groups[].delivery_kind`：该组 current `Offer.deliveryKind`；没有 current 报价时为 `"UNKNOWN"`。
+
+前两项读 `journey/state.json` 只读快照；读不到或损坏时退回 `[]` / `UNKNOWN`，不阻断提示层生成。
+不改 Prompt 文件（归 B）；B 需在自己的 `insight.md` 输入说明中接入并升版本。
+`required_conditions` 只用于让 B 挑维度、定优先级，不是事实；`delivery_kind` 的权威是 current 报价，
+`state` 的权威是抽取层 point，B 不能另改。
+
+`getDecision` 的必需条件判定：`ABSENT` / `UNVERIFIABLE` 仍加 `INTENT_CONFLICT`；
+`PRESENT` 只有在 check 的 `(material_id, quote)` 能于同一会话同一材料的原始 points 中找到
+`state == "NONE"` 的同引文点时，才加 `INTENT_CONFLICT`（detail 写“材料明确否定”）。`PRESENT` + `VALUE`
+或找不到对应 point 不判冲突；**不按 `actual_value` / `quote` 的“不/无/仅”等字面猜**。
+无 Precaution / 无命中维度不编冲突，只回传 intent 原文。仍不加 `N/A` 等新状态。

@@ -15,6 +15,7 @@ import com.emptor.engine.api.PreferenceDraft
 import com.emptor.engine.api.PriceComparison
 import com.emptor.engine.api.Purchase
 import com.emptor.engine.api.PurchaseDraft
+import com.emptor.engine.analyze.PointsDoc
 import com.emptor.engine.group.GroupStore
 import com.emptor.engine.store.EngineFailure
 import com.emptor.engine.store.ErrorCode
@@ -463,7 +464,7 @@ internal class JourneyService(
                 val anchors = anchorsOf(check.materialId, check.quote, check.box)
                 if (check.requirement?.verdict == "BELOW") {
                     val r = check.requirement
-                    addOnce("INTENT_CONFLICT|REQ|${check.dimId}", DecisionItem(
+                    addOnce("INTENT_CONFLICT|DIM|${check.dimId}", DecisionItem(
                         itemId = "", kind = "INTENT_CONFLICT", priority = 1, title = dim.name,
                         detail = "本次用途的参考要求：${r.metric} ${r.requiredValue}；所选档位材料里是 ${r.actualValue ?: "未提供"}，可能不足",
                         anchors = anchors, suggestion = dim.ask ?: "向商家确认 ${dim.name}",
@@ -506,12 +507,21 @@ internal class JourneyService(
                 val dim = precaution.sessionDimensions.firstOrNull { matchesName(it.name, condition) } ?: continue
                 val check = pg.checks.firstOrNull { it.dimId == dim.dimId } ?: continue
                 if (check.status != "PRESENT") {
-                    addOnce("INTENT_CONFLICT|COND|${dim.dimId}", DecisionItem(
+                    addOnce("INTENT_CONFLICT|DIM|${dim.dimId}", DecisionItem(
                         itemId = "", kind = "INTENT_CONFLICT", priority = 1, title = dim.name,
                         detail = "本次必需条件「$condition」在所选档位" +
                             (if (check.status == "ABSENT") "的材料里没写" else "的材料里无法核对"),
                         anchors = anchorsOf(check.materialId, check.quote, check.box),
                         suggestion = dim.ask ?: "先问清「$condition」", groupKey = offer.groupKey,
+                    ))
+                } else if (isExplicitNonePoint(sessionId, check.materialId, check.quote)) {
+                    // 事实来自原始 point（state=NONE），不是对 actual_value 做“不/无”字面猜测。
+                    val negativeFact = check.actualValue ?: check.quote.orEmpty()
+                    addOnce("INTENT_CONFLICT|DIM|${dim.dimId}", DecisionItem(
+                        itemId = "", kind = "INTENT_CONFLICT", priority = 1, title = dim.name,
+                        detail = "本次必需条件「$condition」被所选档位材料明确否定：$negativeFact",
+                        anchors = anchorsOf(check.materialId, check.quote, check.box),
+                        suggestion = dim.ask ?: "换一个满足「$condition」的档位", groupKey = offer.groupKey,
                     ))
                 }
             }
@@ -761,6 +771,23 @@ internal class JourneyService(
             if (raw.isFile) return raw.readText(Charsets.UTF_8).lines().filter { it.isNotBlank() }
         }
         return emptyList()
+    }
+
+    /**
+     * 这条 check 的引文是否来自一个 `state=NONE` 的原始 point。
+     *
+     * 明确否定（「仅直播，不支持回放」）在抽取层记 NONE，经 B 的 Precaution 仍是 PRESENT；
+     * 只有原始 point 明确为 NONE 才升为本次必需条件的硬冲突。VALUE / 找不到 points / 引文对不上都不猜。
+     */
+    private fun isExplicitNonePoint(sessionId: String, materialId: String?, quote: String?): Boolean {
+        if (materialId.isNullOrBlank() || quote.isNullOrBlank()) return false
+        val material = materials.material(materialId) ?: return false
+        if (material.sessionId != sessionId) return false
+        val file = File(File(rootDir, material.rawPath).parentFile, "${material.materialId}.points.json")
+        if (!file.isFile) return false
+        val doc = runCatching { PointsDoc.parse(file.readText(Charsets.UTF_8)) }.getOrNull() ?: return false
+        val target = citations.normalize(quote)
+        return doc.points.any { it.state == "NONE" && it.quote?.let { q -> citations.normalize(q) } == target }
     }
 
     private fun anchorsOf(materialId: String?, quote: String?, box: List<Double>?): List<Anchor> =
