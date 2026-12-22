@@ -419,6 +419,7 @@ schema 与版本。合成样例：
 
 `getDecision` 的必需条件判定：`ABSENT` / `UNVERIFIABLE` 仍加 `INTENT_CONFLICT`；
 `PRESENT` 只有在 check 的 `(material_id, quote)` 能于同一会话同一材料的原始 points 中找到
-`state == "NONE"` 的同引文点时，才加 `INTENT_CONFLICT`（detail 写“材料明确否定”）。`PRESENT` + `VALUE`
+同引文点且匹配点全部为 `NONE` 时，才加 `INTENT_CONFLICT`（detail 写“材料明确否定”）。
+同一句如“支持回放，不提供讲义”同时对应 `VALUE` 和 `NONE` 时，仅凭引文无法确定否定对象，不据此判冲突。`PRESENT` + `VALUE`
 或找不到对应 point 不判冲突；**不按 `actual_value` / `quote` 的“不/无/仅”等字面猜**。
 无 Precaution / 无命中维度不编冲突，只回传 intent 原文。仍不加 `N/A` 等新状态。

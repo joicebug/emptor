@@ -787,7 +787,9 @@ internal class JourneyService(
         if (!file.isFile) return false
         val doc = runCatching { PointsDoc.parse(file.readText(Charsets.UTF_8)) }.getOrNull() ?: return false
         val target = citations.normalize(quote)
-        return doc.points.any { it.state == "NONE" && it.quote?.let { q -> citations.normalize(q) } == target }
+        // 同一句可能同时说明两个条件。仅靠引文无法区分时，不把其中一项的否定套给另一项。
+        val matches = doc.points.filter { it.quote?.let(citations::normalize) == target }
+        return matches.isNotEmpty() && matches.all { it.state == "NONE" }
     }
 
     private fun anchorsOf(materialId: String?, quote: String?, box: List<Double>?): List<Anchor> =

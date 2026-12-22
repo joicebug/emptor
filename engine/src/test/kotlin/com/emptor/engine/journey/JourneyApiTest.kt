@@ -693,7 +693,8 @@ class JourneyApiTest {
     fun `PRESENT 否定仅在原始 point 为 NONE 时升为必需条件硬冲突`() {
         val sid = createSession("否定硬冲突")
         val group = "g_neg_01"
-        val mid = stageText(sid, "基础班 199 元，仅直播，不支持回放", group)
+        val mixed = "支持回放，不提供讲义"
+        val mid = stageText(sid, "基础班 199 元，仅直播，不支持回放。进阶班：$mixed", group)
         ok(api.saveIntent(sid, IntentDraft(purpose = "学完能回看", requiredConditions = listOf("回放期限"))))
         val offer = ok(api.confirmOffer(sid, group, OfferDraft(
             selectedSpec = "基础班", deliveryKind = "COURSE", payableMinor = 19900,
@@ -726,6 +727,14 @@ class JourneyApiTest {
         writePointsJson(mid, "VALUE", "不支持回放", "仅直播，不支持回放")
         val notConflict = svc.getDecision(sid, offer.offerId, offer.version, null)
         assertTrue(notConflict.items.none { it.kind == "INTENT_CONFLICT" && it.title == "回放期限" })
+
+        // 同一句话包含两项事实，讲义的 NONE 不能把回放的 VALUE 变成硬冲突。
+        val mixedCheck = pg.checks.single().copy(quote = mixed, actualValue = "支持回放")
+        val mixedFacts = fake.copy(groups = listOf(pg.copy(checks = listOf(mixedCheck))))
+        val mixedService = JourneyService(root, MaterialStore(root) { true }, GroupStore(root), { mixedFacts })
+        writePointsJson(mid, "NONE", "不提供讲义", mixed, alsoValue = "支持回放")
+        val result = mixedService.getDecision(sid, offer.offerId, offer.version, null)
+        assertTrue(result.items.none { it.kind == "INTENT_CONFLICT" && it.title == "回放期限" })
     }
 
     // ------------------------------------------------------------------ helpers
@@ -740,10 +749,13 @@ class JourneyApiTest {
         ).first.materialId
     }
 
-    private fun writePointsJson(materialId: String, state: String, value: String, quote: String) {
+    private fun writePointsJson(materialId: String, state: String, value: String, quote: String, alsoValue: String? = null) {
         val material = MaterialStore(root) { true }.material(materialId) ?: error("material missing")
         val points = JSONArray().put(JSONObject()
             .put("dim", "COND").put("state", state).put("value_raw", value)
+            .put("quote", quote).put("box", JSONObject.NULL))
+        if (alsoValue != null) points.put(JSONObject()
+            .put("dim", "COND").put("state", "VALUE").put("value_raw", alsoValue)
             .put("quote", quote).put("box", JSONObject.NULL))
         val doc = JSONObject()
             .put("schema_version", "1.0").put("material_id", materialId)
