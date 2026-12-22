@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emptor.dev/schemas/province/outcome.schema.json",
+  "title": "省赛 OutcomeEvent 履约事件（M4）",
+  "description": "订单保存后的核对与更正一律追加事件，不改原承诺快照。status: PENDING=待核对；FULFILLED=已兑现；DIFFERENT=有差异；SUPPLEMENTED=补交付。refund_minor 是备注中的退款金额，不代表自动售后。provenance 区分用户自述与材料事实。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "outcome_id",
+    "purchase_id",
+    "request_id",
+    "commitment",
+    "actual_result",
+    "status",
+    "occurred_at",
+    "provenance",
+    "created_at"
+  ],
+  "properties": {
+    "outcome_id": { "type": "string", "pattern": "^oe_[0-9]{4}$" },
+    "purchase_id": { "type": "string", "pattern": "^pu_[0-9]{4}$" },
+    "request_id": { "type": ["string", "null"], "maxLength": 120 },
+    "commitment": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "actual_result": { "type": "string", "maxLength": 500 },
+    "status": {
+      "enum": ["PENDING", "FULFILLED", "DIFFERENT", "SUPPLEMENTED"]
+    },
+    "occurred_at": { "type": "integer", "minimum": 0 },
+    "refund_minor": {
+      "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }]
+    },
+    "provenance": { "enum": ["USER_NOTE", "OBSERVED", "SHARED"] },
+    "note": { "type": ["string", "null"], "maxLength": 500 },
+    "evidence": { "type": "array", "items": { "type": "object" } },
+    "created_at": { "type": "integer", "minimum": 0 },
+    "corrects_outcome_id": {
+      "anyOf": [
+        { "type": "string", "pattern": "^oe_[0-9]{4}$" },
+        { "type": "null" }
+      ]
+    }
+  }
+}

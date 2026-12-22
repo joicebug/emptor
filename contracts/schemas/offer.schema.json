@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emptor.dev/schemas/province/offer.schema.json",
+  "title": "省赛 Offer 报价（M2）",
+  "description": "同一 offer_id 的内容变化生成新 version；旧版本保留且 current=false。sources 里的每个 quote 必须是会话内某份材料原文的严格子串（只允许去空白和全半角统一）。comparison_key 是用户确认的同口径键（同属性、同权益/费用范围），不是系统推断的标签。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "offer_id",
+    "session_id",
+    "group_key",
+    "version",
+    "selected_spec",
+    "delivery_kind",
+    "current",
+    "created_at",
+    "updated_at"
+  ],
+  "properties": {
+    "offer_id": { "type": "string", "pattern": "^of_[0-9]{4}$" },
+    "session_id": { "type": "string", "minLength": 1 },
+    "group_key": { "type": "string", "pattern": "^g_[0-9]{4}$" },
+    "version": { "type": "integer", "minimum": 1 },
+    "selected_spec": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "delivery_kind": {
+      "enum": ["PHYSICAL", "COURSE", "SUBSCRIPTION", "RECHARGE", "SERVICE", "COMBO", "UNKNOWN"]
+    },
+    "title": { "type": ["string", "null"], "maxLength": 120 },
+    "merchant": { "type": ["string", "null"], "maxLength": 120 },
+    "channel": { "type": ["string", "null"], "maxLength": 120 },
+    "region": { "type": ["string", "null"], "maxLength": 120 },
+    "validity": {
+      "type": ["string", "null"],
+      "maxLength": 200,
+      "description": "所选档位的期限/有效期原文，如「回放 90 天」；没有写明时必须为 null，不得从同款其他档位继承。"
+    },
+    "payable_minor": {
+      "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }],
+      "description": "本次应付，最小货币单位（分）；未知时 null。"
+    },
+    "currency": {
+      "anyOf": [{ "type": "string", "pattern": "^[A-Z]{3}$" }, { "type": "null" }]
+    },
+    "quantity_value": {
+      "anyOf": [
+        { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$" },
+        { "type": "null" }
+      ]
+    },
+    "quantity_unit": { "type": ["string", "null"], "maxLength": 20 },
+    "quantity_count": { "type": "integer", "minimum": 1 },
+    "comparison_key": { "type": ["string", "null"], "maxLength": 200 },
+    "sources": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/anchor" }
+    },
+    "captured_at": {
+      "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }]
+    },
+    "created_at": { "type": "integer", "minimum": 0 },
+    "updated_at": { "type": "integer", "minimum": 0 },
+    "current": {
+      "type": "boolean",
+      "description": "同一 offer_id 只有最新 version 为 true。"
+    }
+  },
+  "$defs": {
+    "anchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["material_id", "quote"],
+      "properties": {
+        "material_id": { "type": "string", "pattern": "^mt_[0-9]{4}$" },
+        "box": {
+          "anyOf": [
+            {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": { "type": "number" }
+            },
+            { "type": "null" }
+          ]
+        },
+        "quote": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

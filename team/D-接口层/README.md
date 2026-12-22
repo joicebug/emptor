@@ -13,3 +13,15 @@
 ## 开发与验收
 
 优先保障订单去重、重启恢复、跨店隔离、删除联动、退款、单位换算和不可比拒算。偏好明确授权后本机生效，撤销和清理来源后重建。核查测试期外发配置。新增接口先更新样例，升版本、跑契约检查并记录影响。D 的代码按根目录规则走 d-engine。
+
+## 交付状态（2026-12-22）
+
+- M1—M5 的 D 侧契约与接口已落 `d-engine`：`JourneyModels.kt` + `journey/{JourneyStore,JourneyService}.kt`，
+  `EngineApiImpl` 接入 14 个新方法。T1 的 D 侧最小闭环（需求→报价版本→已购→履约→偏好→下次提醒→撤销）
+  由 `JourneyApiTest` 覆盖。
+- `savePurchase` / `savePreference` / `appendOutcome` 的幂等、`offerId+version` 隔离、损坏快照拒写、
+  `deletePurchase` / `deleteSession` 的清理联动已实现；`comparePaid` 已实现同口径单位价、涨跌幅与拒算。
+- 契约在 `contracts/README.md` §13，schema 7 份，fixture 为 `contracts/fixtures/provincial/t1-course.json`
+  与 `t2-unit-price.json`；待决问题 P91 记录字段、错误码和影响方。
+- **尚待 A**：按 `EngineApi` 新方法接界面（意图、选档、已购、履约、偏好）。D 没有改 `app/`；
+  真机/端到端验收未做，不能把单元测试与合成 fixture 当作完成证明。

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emptor.dev/schemas/province/intent.schema.json",
+  "title": "省赛 Intent 本次需求（M1）",
+  "description": "一次会话里的本次用途、预算、必需条件和是否使用个人记录。只属于当前会话，不生成长期偏好。空用途/空预算可保存，表示用户跳过。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "session_id",
+    "purpose",
+    "budget_minor",
+    "currency",
+    "required_conditions",
+    "use_personal_history",
+    "updated_at"
+  ],
+  "properties": {
+    "session_id": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "purpose": { "type": "string", "maxLength": 200 },
+    "budget_minor": {
+      "anyOf": [
+        { "type": "integer", "minimum": 0 },
+        { "type": "null" }
+      ],
+      "description": "预算，最小货币单位（分）；null = 用户未填。"
+    },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+    "required_conditions": {
+      "type": "array",
+      "maxItems": 8,
+      "items": { "type": "string", "minLength": 1, "maxLength": 60 }
+    },
+    "use_personal_history": {
+      "type": "boolean",
+      "description": "false 时代购可停用个人历史；本次不展示偏好提醒，也不做个人历史对照。"
+    },
+    "updated_at": { "type": "integer", "minimum": 0 }
+  }
+}

@@ -408,6 +408,87 @@ interface EngineApi {
     fun recordAction(pointId: String, action: String): EngineResult<ConfirmPoint>
     fun recordAction(sessionId: String, pointId: String, action: String): EngineResult<ConfirmPoint> = recordAction(pointId, action)
 
+    // ---- 省赛：购买旅程（M1—M5；旧实现默认显式“不支持”，不返回空结果伪装成功） ----
+
+    /** 保存本次用途、预算、必需条件和是否使用个人历史。只属于本会话，不生成长期偏好。 */
+    fun saveIntent(sessionId: String, draft: IntentDraft): EngineResult<Intent> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛需求接口")
+
+    /**
+     * 确认某个商品组的所选档位，生成或复用报价版本。
+     *
+     * 缺 selectedSpec 报 `E_OFFER_TIER_REQUIRED`；选择内容没变返回原版本，变了生成下一个 version。
+     * 每个 source quote 必须是本会话材料原文的严格子串，核不到报 `E_QUOTE_MISS`。
+     */
+    fun confirmOffer(sessionId: String, groupKey: String, draft: OfferDraft): EngineResult<Offer> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛报价接口")
+
+    /** 列出该会话每个 offerId 的当前版本（按 groupKey、offerId 排）。 */
+    fun listOffers(sessionId: String): EngineResult<List<Offer>> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛报价接口")
+
+    /**
+     * 当前所选报价（以及可选的本人历史订单行）的决策提醒。
+     *
+     * 排序：本次硬条件冲突 → 已授权偏好 → 关键差异 → 通用缺项；不截断，hasMore 表示超过默认三条。
+     * 收不到 offerId 时用该会话最近修改的 current 报价；没有报价报 `E_OFFER_TIER_REQUIRED`。
+     * `purchaseId` 为空也可以调用；有则顺带给出该订单的 comparePaid 结果或拒算原因。
+     */
+    fun getDecision(
+        sessionId: String,
+        offerId: String? = null,
+        offerVersion: Int? = null,
+        purchaseId: String? = null,
+    ): EngineResult<Decision> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛决策接口")
+
+    /**
+     * 只拿本人授权的历史实付与本次应付做同口径对照；不涉及市场行情、排名或砍价目标。
+     * `purchaseId` 为空时，在本机历史订单里自动挑最近一条同 comparisonKey 的订单。
+     */
+    fun comparePaid(
+        sessionId: String,
+        offerId: String,
+        offerVersion: Int,
+        purchaseId: String? = null,
+    ): EngineResult<PriceComparison> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛价格对照接口")
+
+    /** 用户明确确认实际付款后保存订单；必须引用当前报价版本。相同 requestId 重试返回原 ID。 */
+    fun savePurchase(sessionId: String, draft: PurchaseDraft): EngineResult<Purchase> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛订单接口")
+
+    /** 列出全部购买历史（`sessionId` 为空）或某个会话的购买历史。 */
+    fun listPurchases(sessionId: String? = null): EngineResult<List<Purchase>> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛订单接口")
+
+    fun getPurchase(purchaseId: String): EngineResult<Purchase> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛订单接口")
+
+    /** 追加一条交付核对 / 补交付 / 退款备注事件，原事件与订单快照都保留。 */
+    fun appendOutcome(purchaseId: String, draft: OutcomeDraft): EngineResult<OutcomeEvent> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛履约接口")
+
+    /** 按时间顺序列出某个订单的履约事件。 */
+    fun listOutcomes(purchaseId: String): EngineResult<List<OutcomeEvent>> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛履约接口")
+
+    /** 删除订单，并同步清除它的事件和派生偏好；关联的原会话不删。 */
+    fun deletePurchase(purchaseId: String): EngineResult<Unit> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛订单接口")
+
+    /** 列出本机偏好；默认只给生效中的，includeRevoked=true 可查看已撤销记录。 */
+    fun listPreferences(includeRevoked: Boolean = false): EngineResult<List<Preference>> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛偏好接口")
+
+    /** 保存用户明确授权的长期条件。authorized=false 不落盘；没有来源事件或没有授权都会报错。 */
+    fun savePreference(sessionId: String, draft: PreferenceDraft): EngineResult<Preference> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛偏好接口")
+
+    /** 撤销偏好：只改 active=false / revokedAt，不改原事实；撤销后 getDecision 重算提醒。 */
+    fun revokePreference(preferenceId: String): EngineResult<Preference> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛偏好接口")
+
     // ---- job ----
 
     fun getJobStatus(jobId: String): EngineResult<JobStatus>

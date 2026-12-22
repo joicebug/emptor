@@ -33,6 +33,13 @@
 | `schemas/session_summary.schema.json` | ④ | `getSessionSummary` 的返回；`has_more` 表示首屏是否被折叠 |
 | `schemas/finding.schema.json` | D 内部 | 比对结论，`refs` 支持材料与网页两种出处 |
 | `schemas/precaution.schema.json` | 提示层（D → A） | 会话级参数清单 + 各组逐项展开；**不计入 `has_more`、不进 `findings`**，见 §12；fixture 样例 `fixtures/used-camera/precaution.json` |
+| `schemas/intent.schema.json` | 省赛 M1（D → A） | 本次用途、预算、必需条件、是否使用个人历史，见 §13 |
+| `schemas/offer.schema.json` | 省赛 M2（D → A） | 按 `offer_id + version` 保留的报价；`current` 只标最新，见 §13 |
+| `schemas/purchase.schema.json` | 省赛 M4（D → A） | 用户确认已购后的订单与报价快照，见 §13 |
+| `schemas/outcome.schema.json` | 省赛 M4（D → A） | 履约事件（待核对 / 已兑现 / 有差异 / 补交付），见 §13 |
+| `schemas/preference.schema.json` | 省赛 M5（D → A） | 用户明确授权的长期条件，见 §13 |
+| `schemas/decision.schema.json` | 省赛 M3（D → A） | 排序后的决策提醒，带来源或 `preference_id`，见 §13 |
+| `schemas/price_comparison.schema.json` | 省赛 M3（D → A） | 本人同口径单位价比对照；拒算时只给 `reasons`，见 §13 |
 
 ## 3. A 侧接口（`engine/.../api/EngineApi.kt`）
 
@@ -126,6 +133,10 @@
 | `E_INVALID_ACTION` | 动作不在枚举内，或该点已关闭（已 `SKIPPED`/`CONFIRMED` 的点不能直接改别的状态，要改先撤销） | `recordAction` |
 | `E_JOB_BUSY` | 当前已有核对任务，不能重复提交或结束正在核对的会话 | 提交、重跑、反馈、结束会话 |
 | `E_SESSION_ENDED` | 会话已结束，历史仅可读 | 提交、读屏、反馈 |
+| `E_OFFER_TIER_REQUIRED` | 还没有选具体档位，或会话没有可用的 current 报价 | `confirmOffer` / `getDecision` |
+| `E_OFFER_CHANGED` | 所选 `offer_id + version` 已是旧版：不能拿旧价下单或继续对照 | `savePurchase` / `getDecision` / `comparePaid` |
+| `E_PREFERENCE_UNAUTHORIZED` | 用户没有明确选择「以后提醒」，不能保存长期偏好 | `savePreference` |
+| `E_STORAGE_FAILED` | 省赛快照写入失败；旧快照仍在，可重试 | `JourneyStore` 写盘 |
 
 ## 7. fixture（并行的前提）
 
@@ -329,3 +340,52 @@
 **落盘**：`reports/precautions/<session_id>.json`（一个会话一份，含会话级清单与各组展开）；不进判定链。`check_contracts.py` 已读 `precaution.json`（2026-12-13，d-engine 分支，待随代码合入 main）：schema 校验、`checks` 覆盖 `session_dimensions`、`PRESENT` 的 quote 子在对应 View、`box` 合法、`MEETS`/`BELOW` 必带 `actual_num`。
 
 **谁受影响**：D 生成与接口；B 的 `insight.md`；A 两处界面；C 不涉及。
+
+## 13. 省赛购买旅程 M1—M5（2026-12-22 落地，d-engine）
+
+新数据只经 `EngineApi` 的 `JourneyModels.kt` 数据类交给 A；落盘在应用私有的
+`journey/state.json`（`schema_version=1`），不把文件路径或 JSON 交给 A。不改既有接口①②③④的
+schema 与版本。合成样例：
+`fixtures/provincial/t1-course.json`（T1 网课闭环）、`fixtures/provincial/t2-unit-price.json`（T2 同口径比价）；
+`tools/check_contracts.py` 会验证 schema 与 T1/T2 的数字/引用关系。
+
+### 方法与返回
+
+| 方法 | 入参 → 返回 | 关键语义 |
+| --- | --- | --- |
+| `saveIntent(sessionId, IntentDraft)` | → `Intent` | 一个会话一份本次需求（用途/预算/必需条件/是否用个人历史）。只属于本次，不生成偏好。空用途或空预算可保存（用户跳过）。 |
+| `confirmOffer(sessionId, groupKey, OfferDraft)` | → `Offer` | 没选 `selectedSpec` 报 `E_OFFER_TIER_REQUIRED`；同内容重叫返回原 `offer_id + version`；内容变了 version+1，旧版 `current=false` 仍保留。`sources[].quote` 必须是本会话材料原文的严格子串（`E_QUOTE_MISS`）。 |
+| `listOffers(sessionId)` | → `List<Offer>` | 只列每个 `offer_id` 的 current 版本。 |
+| `getDecision(sessionId, offerId?, offerVersion?, purchaseId?)` | → `Decision` | 不给 `offerId` 用该会话最近修改的 current 报价；没有报价报 `E_OFFER_TIER_REQUIRED`。`purchaseId` 有值时把 `comparePaid` 的结果或拒算原因放进 `comparison`。 |
+| `comparePaid(sessionId, offerId, offerVersion, purchaseId?)` | → `PriceComparison` | 只比本人授权历史实付与本次应付。`purchaseId` 为空时自动找最近一条同 `comparisonKey` 的订单。金额用分；同币种、同可换算单位维度、同 `comparisonKey` 才计算，否则 `comparable=false` 且 `reasons` 非空、单位价字段全 null。 |
+| `savePurchase(sessionId, PurchaseDraft)` | → `Purchase` | 只有用户明确确认已购才调用。必须引用 **current** 的 `offerId + offerVersion`（过期报 `E_OFFER_CHANGED`）。`requestId` 必填，同请求重试返回原 `purchase_id`；同 ID 改实付/报价版本报 `E_INVALID_ACTION`。 |
+| `listPurchases(sessionId? = null)` / `getPurchase(purchaseId)` | → `List<Purchase>` / `Purchase` | `sessionId=null` 列全部本人历史；默认按 `purchasedAt` 降序。 |
+| `appendOutcome(purchaseId, OutcomeDraft)` | → `OutcomeEvent` | 追加履约事件，不改订单报价快照。`status`: PENDING / FULFILLED / DIFFERENT / SUPPLEMENTED；`provenance`: USER_NOTE / OBSERVED / SHARED；`requestId` 相同重试返回原事件。退款金额、补交付只是备注，不自动售后。 |
+| `listOutcomes(purchaseId)` | → `List<OutcomeEvent>` | 按写入顺序列出该订单的事件。 |
+| `deletePurchase(purchaseId)` | → `Unit` | 删订单及其全部履约事件，并删除 `sourcePurchaseId` / `sourceOutcomeId` 指向它们的长久偏好。 |
+| `listPreferences(includeRevoked = false)` | → `List<Preference>` | 默认只给 `active && authorized`；`includeRevoked=true` 可看到已撤销。长期偏好跨会话生效。 |
+| `savePreference(sessionId, PreferenceDraft)` | → `Preference` | 必须 `authorized=true`，否则 `E_PREFERENCE_UNAUTHORIZED`；必须能指回来源订单/事件；同一来源、条件、scope、提醒内容重复保存返回原偏好。`scope=ANY` 或某个交付方式（COURSE / PHYSICAL / ...）。 |
+| `revokePreference(preferenceId)` | → `Preference` | 只置 `active=false`、`revokedAt`/`updatedAt`，原始材料与订单事实不改；`getDecision` 每次从有效偏好重算。 |
+
+旧 `EngineApi` 实现未覆盖这些方法时，默认返回 `E_INVALID_ACTION` 的「当前引擎不支持…」，
+**不得用空列表伪装成功**。`EngineApiImpl` 已全部接入 `journey/JourneyService.kt`。
+
+### 三个规则点
+
+- **本次优先 / 偏好回流。** `getDecision.items` 已排好：`INTENT_CONFLICT`（超预算、用途门槛 BELOW、
+  必需条件没写）→ `PREFERENCE`（只收 active、authorized 且 scope 匹配当前 `deliveryKind`；`ANY` 通吃）→
+  `DIFFERENCE`（只拿本次会话其他 current 报价比较，按 `selectedSpec` 标明归属，不继承同款别的档位期限）→
+  `MISSING` / `ISSUE`（precaution 中材料未写/核不上/有问题）。`priority` 1–4 同序稳定；`items` 不截断，
+  `hasMore=true` 表示超过默认首屏 3 条。`IntentDraft.usePersonalHistory=false` 时不展示偏好、不做历史对照，
+  但不删除原始偏好。偏好是可解释的提醒，不改商品排名和事实。
+- **价格复算。** 输入金额是分，数量是非负十进制字符串 × `quantityCount`；`UnitSpec` 只在同一单位维度
+  换算（g/克/kg/千克 等质量、ml/毫升/l/升 体积；其余单位按原文精确同单位），不跨维度换算。
+  单位价 = 金额 ÷ 总数量并按展示单位（千克/升/原单位）比较；展示两位小数、末步 `HALF_UP`；
+  涨跌幅 = 单位价差 ÷ 上次单位价。上次单位价为 0、缺数量/单位/同口径键/币种、币种或口径不同、
+  `usePersonalHistory=false` 一律拒算，不编一个 `0.00%`。
+- **版本与删除。** `offer_id` 稳定、`version` 递增；`Purchase.offerSnapshot` 是选中时的报价副本，
+  后续报价出新版不改它。`deleteSession` 会删本次需求与报价，把该会话订单的 `sourceAvailable=false`、
+  清掉 `offerSnapshot.sources` 与 `evidence`、保留自填的快照字段，并删除其事件凭据与依赖来源的偏好；
+  `deletePurchase` 还会删事件与派生偏好。`journey/state.json` 采用同目录临时文件 + `sync()` +
+  `ATOMIC_MOVE` 替换；读到坏 JSON / 更高 `schema_version` 抛 `E_SCHEMA_INVALID` 并停止写入，不覆盖旧文件；
+  写失败抛 `E_STORAGE_FAILED`，旧快照保留。首版所有写为同一把 JVM 锁串行（单写者），不迁移旧会话为订单。

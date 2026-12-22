@@ -42,4 +42,18 @@ object ErrorCode {
     const val INVALID_ACTION = "E_INVALID_ACTION"
     const val JOB_BUSY = "E_JOB_BUSY"
     const val SESSION_ENDED = "E_SESSION_ENDED"
+
+    // ---- 省赛（2026-12-22）：报价 / 偏好 / 存储 ----
+
+    /** 还没有选档（或没有可用的报价版本），必须先回选档页。 */
+    const val OFFER_TIER_REQUIRED = "E_OFFER_TIER_REQUIRED"
+
+    /** 所选报价版本已被新版本替代：不能拿旧版付款，回选档页确认。 */
+    const val OFFER_CHANGED = "E_OFFER_CHANGED"
+
+    /** 没有用户明确的「以后提醒」授权，不能写长期偏好。 */
+    const val PREFERENCE_UNAUTHORIZED = "E_PREFERENCE_UNAUTHORIZED"
+
+    /** 省赛快照写入失败（旧快照仍在盘上，可以重试）。 */
+    const val STORAGE_FAILED = "E_STORAGE_FAILED"
 }

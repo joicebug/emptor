@@ -1,0 +1,883 @@
+package com.emptor.engine.journey
+
+import com.emptor.engine.api.Anchor
+import com.emptor.engine.api.Decision
+import com.emptor.engine.api.DecisionItem
+import com.emptor.engine.api.Intent
+import com.emptor.engine.api.IntentDraft
+import com.emptor.engine.api.Offer
+import com.emptor.engine.api.OfferDraft
+import com.emptor.engine.api.OutcomeDraft
+import com.emptor.engine.api.OutcomeEvent
+import com.emptor.engine.api.Precaution
+import com.emptor.engine.api.Preference
+import com.emptor.engine.api.PreferenceDraft
+import com.emptor.engine.api.PriceComparison
+import com.emptor.engine.api.Purchase
+import com.emptor.engine.api.PurchaseDraft
+import com.emptor.engine.group.GroupStore
+import com.emptor.engine.store.EngineFailure
+import com.emptor.engine.store.ErrorCode
+import com.emptor.engine.store.Material
+import com.emptor.engine.store.MaterialStore
+import com.emptor.engine.verify.CitationValidator
+import org.json.JSONObject
+import java.io.File
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.text.Normalizer
+import java.util.Locale
+
+/**
+ * D 侧省赛 M1—M5 的规则与持久化入口。
+ *
+ * 不调用模型、不写材料、不依赖 A 的文件：只收 EngineApi 的 DTO，走 [JourneyStore] 的单快照。
+ * 金额用分、数量用十进制除以单位；引用校验复用 [CitationValidator] 的严格子串规则。
+ * 所有公开方法 `@Synchronized`，省赛规模小，先以单写者保证幂等与顺序。
+ */
+internal class JourneyService(
+    private val rootDir: File,
+    private val materials: MaterialStore,
+    private val groups: GroupStore,
+    private val loadPrecaution: (String) -> Precaution? = { null },
+    private val clock: () -> Long = { System.currentTimeMillis() },
+) {
+    private val store = JourneyStore(rootDir)
+    private val citations = CitationValidator()
+
+    // ------------------------------------------------------------------ M1
+
+    @Synchronized
+    fun saveIntent(sessionId: String, draft: IntentDraft): Intent {
+        val purpose = draft.purpose.trim()
+        if (purpose.length > MAX_PURPOSE) invalid("本次用途最多 $MAX_PURPOSE 字")
+        val currency = draft.currency.trim().uppercase(Locale.ROOT)
+        if (!CURRENCY.matches(currency)) invalid("币种要是 3 位大写字母，例如 CNY")
+        val budget = draft.budgetMinor
+        if (budget != null && budget < 0) invalid("预算不能为负")
+        val conditions = draft.requiredConditions.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (conditions.size > MAX_CONDITIONS) invalid("必需条件最多 $MAX_CONDITIONS 条")
+        if (conditions.any { it.length > MAX_CONDITION_LEN }) invalid("一条必需条件最多 $MAX_CONDITION_LEN 字")
+
+        val snapshot = store.load()
+        val now = clock()
+        val intent = Intent(
+            sessionId = sessionId,
+            purpose = purpose,
+            budgetMinor = budget,
+            currency = currency,
+            requiredConditions = conditions,
+            usePersonalHistory = draft.usePersonalHistory,
+            updatedAt = now,
+        )
+        store.save(snapshot.copy(intents = snapshot.intents.filterNot { it.sessionId == sessionId } + intent))
+        return intent
+    }
+
+    // ------------------------------------------------------------------ M2
+
+    @Synchronized
+    fun confirmOffer(sessionId: String, groupKey: String, draft: OfferDraft): Offer {
+        val spec = clean(draft.selectedSpec, "所选档位", 120)
+            ?: throw EngineFailure(ErrorCode.OFFER_TIER_REQUIRED, "请先选择具体档位")
+        if (groupKey.isBlank() || groupKey == GroupStore.UNGROUPED || !groupExists(sessionId, groupKey)) {
+            throw EngineFailure(ErrorCode.NOT_FOUND, "商品组不存在：$groupKey")
+        }
+        val deliveryKind = draft.deliveryKind.trim().uppercase(Locale.ROOT).ifEmpty { "UNKNOWN" }
+        if (deliveryKind !in DELIVERY_KINDS) invalid("不认识的交付方式：$deliveryKind")
+        val currency = draft.currency?.trim()?.uppercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+        if (currency != null && !CURRENCY.matches(currency)) invalid("币种要是 3 位大写字母，例如 CNY")
+        val payable = draft.payableMinor
+        if (payable != null && payable < 0) invalid("应付金额不能为负")
+        val qtyValue = cleanOptional(draft.quantityValue, "数量", 40)
+        if (qtyValue != null && !QUANTITY.matches(qtyValue)) invalid("数量格式必须是非负十进制数，例如 800 或 0.5")
+        val count = draft.quantityCount
+        if (count < 1) invalid("数量份数必须大于 0")
+        if (draft.capturedAt != null && draft.capturedAt < 0) invalid("报价时间不能为负")
+        val anchors = validatedAnchors(sessionId, draft.sources, "报价来源")
+
+        val snapshot = store.load()
+        val now = clock()
+        val earlier = snapshot.offers
+            .filter { it.sessionId == sessionId && it.groupKey == groupKey }
+            .sortedBy { it.version }
+            .lastOrNull()
+        val candidate = Offer(
+            offerId = earlier?.offerId ?: nextId("of_", snapshot.offers.map { it.offerId }),
+            sessionId = sessionId,
+            groupKey = groupKey,
+            version = (earlier?.version ?: 0) + 1,
+            selectedSpec = spec,
+            deliveryKind = deliveryKind,
+            title = cleanOptional(draft.title, "商品标题", 120),
+            merchant = cleanOptional(draft.merchant, "商家", 120),
+            channel = cleanOptional(draft.channel, "渠道", 120),
+            region = cleanOptional(draft.region, "地区", 120),
+            validity = cleanOptional(draft.validity, "期限", 200),
+            payableMinor = payable,
+            currency = currency,
+            quantityValue = qtyValue,
+            quantityUnit = cleanOptional(draft.quantityUnit, "数量单位", 20),
+            quantityCount = count,
+            comparisonKey = cleanOptional(draft.comparisonKey, "同口径条件", 200),
+            sources = anchors,
+            capturedAt = draft.capturedAt ?: earlier?.capturedAt ?: now,
+            createdAt = now,
+            updatedAt = now,
+            current = true,
+        )
+        if (earlier != null) {
+            val unchanged = candidate.copy(
+                offerId = earlier.offerId, version = earlier.version,
+                createdAt = earlier.createdAt, updatedAt = earlier.updatedAt, current = earlier.current,
+            ) == earlier
+            if (unchanged) return earlier
+        }
+        val updated = if (earlier == null) {
+            snapshot.offers + candidate
+        } else {
+            snapshot.offers.map { if (it.offerId == earlier.offerId) it.copy(current = false) else it } + candidate
+        }
+        store.save(snapshot.copy(offers = updated))
+        return candidate
+    }
+
+    @Synchronized
+    fun listOffers(sessionId: String): List<Offer> =
+        store.load().offers
+            .filter { it.sessionId == sessionId && it.current }
+            .sortedWith(compareBy<Offer> { it.groupKey }.thenBy { it.offerId })
+
+    // ------------------------------------------------------------------ M4
+
+    @Synchronized
+    fun savePurchase(sessionId: String, draft: PurchaseDraft): Purchase {
+        val requestId = draft.requestId.trim()
+        if (requestId.isEmpty() || requestId.length > MAX_REQUEST_ID) invalid("requestId 不能为空且最多 $MAX_REQUEST_ID 字")
+        val snapshot = store.load()
+        val existing = snapshot.purchases.firstOrNull { it.requestId == requestId }
+        if (existing != null) {
+            if (existing.sessionId != sessionId ||
+                existing.paidMinor != draft.paidMinor ||
+                existing.offerSnapshot.offerId != draft.offerId ||
+                existing.offerSnapshot.version != draft.offerVersion
+            ) {
+                invalid("同一 requestId 已用于不同的订单内容")
+            }
+            return existing
+        }
+        val offer = snapshot.offers.firstOrNull {
+            it.sessionId == sessionId && it.offerId == draft.offerId && it.version == draft.offerVersion
+        } ?: throw EngineFailure(ErrorCode.NOT_FOUND, "所选报价版本不存在，请回到选档页")
+        if (!offer.current) throw EngineFailure(ErrorCode.OFFER_CHANGED, "所选报价已有新版本，请回到选档页确认")
+        if (draft.paidMinor < 0) invalid("实付不能为负")
+        val currency = draft.currency?.trim()?.uppercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+            ?: offer.currency ?: invalid("报价没有币种，不能保存订单")
+        if (!CURRENCY.matches(currency)) invalid("币种要是 3 位大写字母，例如 CNY")
+        val purchasedAt = draft.purchasedAt ?: clock()
+        if (purchasedAt < 0) invalid("购买时间不能为负")
+
+        val qtyValue = cleanOptional(draft.quantityValue, "数量", 40) ?: offer.quantityValue
+        val qtyUnit = cleanOptional(draft.quantityUnit, "数量单位", 20) ?: offer.quantityUnit
+        val qtyCount = draft.quantityCount ?: offer.quantityCount
+        if (qtyCount < 1) invalid("实际数量份数必须大于 0")
+        if (qtyValue != null && !QUANTITY.matches(qtyValue)) invalid("实际数量格式无效")
+        val key = cleanOptional(draft.comparisonKey, "同口径条件", 200) ?: offer.comparisonKey
+        val evidence = validatedAnchors(sessionId, draft.evidence, "实付凭据")
+        val orderNo = cleanOptional(draft.sourceOrderNo, "来源订单号", 120)
+        val lineNo = cleanOptional(draft.sourceLineNo, "来源订单行号", 60)
+
+        val duplicate = possibleDuplicate(
+            snapshot, offer, purchasedAt, draft.paidMinor, qtyValue, qtyUnit, qtyCount, orderNo, lineNo,
+        )
+        val now = clock()
+        val purchase = Purchase(
+            purchaseId = nextId("pu_", snapshot.purchases.map { it.purchaseId }),
+            sessionId = sessionId,
+            requestId = requestId,
+            offerSnapshot = offer,
+            paidMinor = draft.paidMinor,
+            currency = currency,
+            quantityValue = qtyValue,
+            quantityUnit = qtyUnit,
+            quantityCount = qtyCount,
+            comparisonKey = key,
+            feeScope = cleanOptional(draft.feeScope, "费用范围", 120),
+            purchasedAt = purchasedAt,
+            sourceOrderNo = orderNo,
+            sourceLineNo = lineNo,
+            evidence = evidence,
+            note = cleanOptional(draft.note, "订单备注", 500),
+            createdAt = now,
+            duplicateOf = duplicate?.purchaseId,
+            sourceAvailable = true,
+        )
+        store.save(snapshot.copy(purchases = snapshot.purchases + purchase))
+        return purchase
+    }
+
+    @Synchronized
+    fun listPurchases(sessionId: String?): List<Purchase> {
+        val purchases = store.load().purchases
+        return (if (sessionId == null) purchases else purchases.filter { it.sessionId == sessionId })
+            .sortedWith(compareByDescending<Purchase> { it.purchasedAt }.thenByDescending { it.purchaseId })
+    }
+
+    @Synchronized
+    fun getPurchase(purchaseId: String): Purchase =
+        store.load().purchases.firstOrNull { it.purchaseId == purchaseId }
+            ?: throw EngineFailure(ErrorCode.NOT_FOUND, "订单不存在：$purchaseId")
+
+    @Synchronized
+    fun appendOutcome(purchaseId: String, draft: OutcomeDraft): OutcomeEvent {
+        val snapshot = store.load()
+        if (snapshot.purchases.none { it.purchaseId == purchaseId }) {
+            throw EngineFailure(ErrorCode.NOT_FOUND, "订单不存在：$purchaseId")
+        }
+        val requestId = draft.requestId?.trim()?.takeIf { it.isNotEmpty() }
+        if (requestId != null) {
+            val existing = snapshot.outcomes.firstOrNull { it.requestId == requestId }
+            if (existing != null) {
+                if (existing.purchaseId != purchaseId) invalid("requestId 已用于其他订单的履约事件")
+                return existing
+            }
+        }
+        val commitment = clean(draft.commitment, "承诺项", 200) ?: invalid("必须写明承诺项")
+        val actual = draft.actualResult.trim()
+        if (actual.length > 500) invalid("实际结果最多 500 字")
+        val status = draft.status.trim().uppercase(Locale.ROOT).ifEmpty { "PENDING" }
+        if (status !in OUTCOME_STATUSES) invalid("不认识的履约状态：$status")
+        if (status != "PENDING" && actual.isEmpty()) invalid("非待核对状态必须填写实际结果")
+        val provenance = draft.provenance.trim().uppercase(Locale.ROOT).ifEmpty { "USER_NOTE" }
+        if (provenance !in PROVENANCES) invalid("不认识的来源标记：$provenance")
+        val occurredAt = draft.occurredAt ?: clock()
+        if (occurredAt < 0) invalid("履约时间不能为负")
+        if (draft.refundMinor != null && draft.refundMinor < 0) invalid("退款金额不能为负")
+        val corrected = draft.correctsOutcomeId?.trim()?.takeIf { it.isNotEmpty() }
+        if (corrected != null &&
+            snapshot.outcomes.none { it.outcomeId == corrected && it.purchaseId == purchaseId }
+        ) {
+            throw EngineFailure(ErrorCode.NOT_FOUND, "被纠正的履约事件不存在：$corrected")
+        }
+        val evidence = validatedAnchors(snapshot.purchases.first { it.purchaseId == purchaseId }.sessionId,
+            draft.evidence, "履约凭据")
+        val now = clock()
+        val event = OutcomeEvent(
+            outcomeId = nextId("oe_", snapshot.outcomes.map { it.outcomeId }),
+            purchaseId = purchaseId,
+            requestId = requestId,
+            commitment = commitment,
+            actualResult = actual,
+            status = status,
+            occurredAt = occurredAt,
+            refundMinor = draft.refundMinor,
+            provenance = provenance,
+            note = cleanOptional(draft.note, "履约备注", 500),
+            evidence = evidence,
+            createdAt = now,
+            correctsOutcomeId = corrected,
+        )
+        store.save(snapshot.copy(outcomes = snapshot.outcomes + event))
+        return event
+    }
+
+    @Synchronized
+    fun listOutcomes(purchaseId: String): List<OutcomeEvent> {
+        val snapshot = store.load()
+        if (snapshot.purchases.none { it.purchaseId == purchaseId }) {
+            throw EngineFailure(ErrorCode.NOT_FOUND, "订单不存在：$purchaseId")
+        }
+        return snapshot.outcomes.filter { it.purchaseId == purchaseId }.sortedBy { it.createdAt }
+    }
+
+    @Synchronized
+    fun deletePurchase(purchaseId: String) {
+        val snapshot = store.load()
+        if (snapshot.purchases.none { it.purchaseId == purchaseId }) {
+            throw EngineFailure(ErrorCode.NOT_FOUND, "订单不存在：$purchaseId")
+        }
+        val removedOutcomes = snapshot.outcomes.filter { it.purchaseId == purchaseId }.map { it.outcomeId }.toSet()
+        store.save(
+            snapshot.copy(
+                purchases = snapshot.purchases.filterNot { it.purchaseId == purchaseId },
+                outcomes = snapshot.outcomes.filterNot { it.purchaseId == purchaseId },
+                preferences = snapshot.preferences.filterNot {
+                    it.sourcePurchaseId == purchaseId ||
+                        (it.sourceOutcomeId != null && it.sourceOutcomeId in removedOutcomes)
+                },
+            ),
+        )
+    }
+
+    /**
+     * 删除会话时：本次需求与报价删除；订单的报价快照保留必要自填事实，但清掉失效原文出处并标记
+     * sourceAvailable=false；其履约事件保留，凭据清空；依赖这些来源事件的偏好删除。
+     */
+    @Synchronized
+    fun onSessionDeleted(sessionId: String) {
+        val snapshot = store.load()
+        val affected = snapshot.purchases.filter { it.sessionId == sessionId }
+        if (affected.isEmpty() && snapshot.intents.none { it.sessionId == sessionId } &&
+            snapshot.offers.none { it.sessionId == sessionId }
+        ) return
+        val purchaseIds = affected.map { it.purchaseId }.toSet()
+        val outcomeIds = snapshot.outcomes.filter { it.purchaseId in purchaseIds }.map { it.outcomeId }.toSet()
+        store.save(
+            snapshot.copy(
+                intents = snapshot.intents.filterNot { it.sessionId == sessionId },
+                offers = snapshot.offers.filterNot { it.sessionId == sessionId },
+                purchases = snapshot.purchases.map {
+                    if (it.sessionId == sessionId) {
+                        it.copy(
+                            offerSnapshot = it.offerSnapshot.copy(sources = emptyList()),
+                            evidence = emptyList(),
+                            sourceAvailable = false,
+                        )
+                    } else it
+                },
+                outcomes = snapshot.outcomes.map {
+                    if (it.purchaseId in purchaseIds) it.copy(evidence = emptyList()) else it
+                },
+                preferences = snapshot.preferences.filterNot {
+                    (it.sourcePurchaseId != null && it.sourcePurchaseId in purchaseIds) ||
+                        (it.sourceOutcomeId != null && it.sourceOutcomeId in outcomeIds)
+                },
+            ),
+        )
+    }
+
+    // ------------------------------------------------------------------ M5
+
+    @Synchronized
+    fun listPreferences(includeRevoked: Boolean): List<Preference> {
+        val all = store.load().preferences
+        return (if (includeRevoked) all else all.filter { it.active && it.authorized })
+            .sortedWith(compareBy<Preference> { it.createdAt }.thenBy { it.preferenceId })
+    }
+
+    @Synchronized
+    fun savePreference(sessionId: String, draft: PreferenceDraft): Preference {
+        if (!draft.authorized) {
+            throw EngineFailure(ErrorCode.PREFERENCE_UNAUTHORIZED, "用户没有选择「以后提醒」，不能保存长期偏好")
+        }
+        val condition = clean(draft.condition, "关注条件", 60)
+            ?: invalid("必须写明关注条件")
+        val reminder = clean(draft.reminder, "提醒话术", 200)
+            ?: invalid("必须写明提醒话术")
+        val scope = draft.scope.trim().uppercase(Locale.ROOT).ifEmpty { "ANY" }
+        if (scope !in PREFERENCE_SCOPES) invalid("不认识的偏好适用范围：$scope")
+        val snapshot = store.load()
+        val requestId = draft.requestId?.trim()?.takeIf { it.isNotEmpty() }
+        if (requestId != null) {
+            val existing = snapshot.preferences.firstOrNull { it.requestId == requestId }
+            if (existing != null) return existing
+        }
+        var sourcePurchase = draft.sourcePurchaseId?.trim()?.takeIf { it.isNotEmpty() }
+        val sourceOutcome = draft.sourceOutcomeId?.trim()?.takeIf { it.isNotEmpty() }
+        if (sourceOutcome != null) {
+            val outcome = snapshot.outcomes.firstOrNull { it.outcomeId == sourceOutcome }
+                ?: throw EngineFailure(ErrorCode.NOT_FOUND, "来源履约事件不存在：$sourceOutcome")
+            if (sourcePurchase != null && sourcePurchase != outcome.purchaseId) {
+                invalid("来源订单与来源履约事件不匹配")
+            }
+            sourcePurchase = outcome.purchaseId
+        }
+        if (sourcePurchase == null) invalid("长期偏好必须能指回来源事件")
+        if (snapshot.purchases.none { it.purchaseId == sourcePurchase }) {
+            throw EngineFailure(ErrorCode.NOT_FOUND, "来源订单不存在：$sourcePurchase")
+        }
+        val natural = snapshot.preferences.firstOrNull {
+            it.active && it.authorized && it.sessionId == sessionId &&
+                it.condition == condition && it.reminder == reminder && it.scope == scope &&
+                it.sourcePurchaseId == sourcePurchase && it.sourceOutcomeId == sourceOutcome
+        }
+        if (natural != null) return natural
+        val now = clock()
+        val preference = Preference(
+            preferenceId = nextId("pf_", snapshot.preferences.map { it.preferenceId }),
+            sessionId = sessionId,
+            condition = condition,
+            reminder = reminder,
+            scope = scope,
+            sourcePurchaseId = sourcePurchase,
+            sourceOutcomeId = sourceOutcome,
+            authorized = true,
+            active = true,
+            requestId = requestId,
+            createdAt = now,
+            updatedAt = now,
+            revokedAt = null,
+        )
+        store.save(snapshot.copy(preferences = snapshot.preferences + preference))
+        return preference
+    }
+
+    @Synchronized
+    fun revokePreference(preferenceId: String): Preference {
+        val snapshot = store.load()
+        val target = snapshot.preferences.firstOrNull { it.preferenceId == preferenceId }
+            ?: throw EngineFailure(ErrorCode.NOT_FOUND, "偏好不存在：$preferenceId")
+        if (!target.active) return target
+        val now = clock()
+        val updated = target.copy(active = false, revokedAt = now, updatedAt = now)
+        store.save(snapshot.copy(preferences = snapshot.preferences.map { if (it.preferenceId == preferenceId) updated else it }))
+        return updated
+    }
+
+    // ------------------------------------------------------------------ M3
+
+    @Synchronized
+    fun getDecision(
+        sessionId: String,
+        offerId: String?,
+        offerVersion: Int?,
+        purchaseId: String?,
+    ): Decision {
+        val snapshot = store.load()
+        val offer = pickOffer(snapshot, sessionId, offerId, offerVersion)
+        val intent = snapshot.intents.firstOrNull { it.sessionId == sessionId }
+        val items = mutableListOf<DecisionItem>()
+
+        // 1) 本次硬条件：超预算 / 用途门槛低于参考要求 / 本次必需条件没写。
+        if (intent != null && intent.budgetMinor != null && offer.payableMinor != null &&
+            offer.payableMinor > intent.budgetMinor
+        ) {
+            items += DecisionItem(
+                itemId = "", kind = "INTENT_CONFLICT", priority = 1, title = "超出本次预算",
+                detail = "本次预算 ${money(intent.budgetMinor, intent.currency)}，所选档位 ${money(offer.payableMinor, offer.currency ?: intent.currency)}",
+                anchors = offer.sources, suggestion = "换一个档位或调整预算", groupKey = offer.groupKey,
+            )
+        }
+
+        val precaution = runCatching { loadPrecaution(sessionId) }.getOrNull()
+        val pg = precaution?.groups?.firstOrNull { it.groupKey == offer.groupKey }
+        if (precaution != null && pg != null) {
+            val dims = precaution.sessionDimensions.associateBy { it.dimId }
+            for (check in pg.checks) {
+                val dim = dims[check.dimId] ?: continue
+                val anchors = anchorsOf(check.materialId, check.quote, check.box)
+                if (check.requirement?.verdict == "BELOW") {
+                    val r = check.requirement
+                    addOnce(items, DecisionItem(
+                        itemId = "", kind = "INTENT_CONFLICT", priority = 1, title = dim.name,
+                        detail = "本次用途的参考要求：${r.metric} ${r.requiredValue}；所选档位材料里是 ${r.actualValue ?: "未提供"}，可能不足",
+                        anchors = anchors, suggestion = dim.ask ?: "向商家确认 ${dim.name}",
+                        groupKey = offer.groupKey,
+                    ))
+                }
+                if (!check.issue.isNullOrBlank()) {
+                    addOnce(items, DecisionItem(
+                        itemId = "", kind = "ISSUE", priority = 4, title = dim.name,
+                        detail = check.issue!!.trim(), anchors = anchors,
+                        suggestion = dim.ask, groupKey = offer.groupKey,
+                    ))
+                }
+                if (check.status == "ABSENT" || check.status == "UNVERIFIABLE") {
+                    addOnce(items, DecisionItem(
+                        itemId = "", kind = "MISSING", priority = 4, title = dim.name,
+                        detail = if (check.status == "ABSENT") "所选档位的材料没写这一项" else "所选材料无法核对这一项",
+                        anchors = anchors, suggestion = dim.ask, groupKey = offer.groupKey,
+                    ))
+                }
+            }
+            for (extra in pg.extraChecks) {
+                val anchors = anchorsOf(extra.materialId, extra.quote, extra.box)
+                if (!extra.issue.isNullOrBlank()) {
+                    addOnce(items, DecisionItem(
+                        itemId = "", kind = "ISSUE", priority = 4, title = extra.name,
+                        detail = extra.issue!!.trim(), anchors = anchors, suggestion = extra.why,
+                        groupKey = offer.groupKey,
+                    ))
+                }
+                if (extra.status == "ABSENT" || extra.status == "UNVERIFIABLE") {
+                    addOnce(items, DecisionItem(
+                        itemId = "", kind = "MISSING", priority = 4, title = extra.name,
+                        detail = if (extra.status == "ABSENT") "所选档位的材料没写这一项" else "所选材料无法核对这一项",
+                        anchors = anchors, suggestion = extra.why, groupKey = offer.groupKey,
+                    ))
+                }
+            }
+            for (condition in intent?.requiredConditions.orEmpty()) {
+                val dim = precaution.sessionDimensions.firstOrNull { matchesName(it.name, condition) } ?: continue
+                val check = pg.checks.firstOrNull { it.dimId == dim.dimId } ?: continue
+                if (check.status != "PRESENT") {
+                    addOnce(items, DecisionItem(
+                        itemId = "", kind = "INTENT_CONFLICT", priority = 1, title = dim.name,
+                        detail = "本次必需条件「$condition」在所选档位" +
+                            (if (check.status == "ABSENT") "的材料里没写" else "的材料里无法核对"),
+                        anchors = anchorsOf(check.materialId, check.quote, check.box),
+                        suggestion = dim.ask ?: "先问清「$condition」", groupKey = offer.groupKey,
+                    ))
+                }
+            }
+        }
+
+        // 2) 适用且已授权的偏好（授权关闭时一条都不给）。
+        if (intent?.usePersonalHistory != false) {
+            snapshot.preferences
+                .filter { it.active && it.authorized && (it.scope == "ANY" || it.scope == offer.deliveryKind) }
+                .sortedWith(compareBy<Preference> { it.createdAt }.thenBy { it.preferenceId })
+                .forEach { p ->
+                    addOnce(items, DecisionItem(
+                        itemId = "", kind = "PREFERENCE", priority = 2,
+                        title = p.condition, detail = p.reminder,
+                        suggestion = p.reminder, preferenceId = p.preferenceId, groupKey = offer.groupKey,
+                    ))
+                }
+        }
+
+        // 3) 关键差异：只拿本次会话的 other current 报价比，不跨会话串承诺。
+        val others = snapshot.offers
+            .filter { it.sessionId == sessionId && it.current && it.groupKey != offer.groupKey }
+            .sortedBy { it.offerId }
+        for (other in others) {
+            for (field in DIFF_FIELDS) {
+                val selectedValue = offerField(offer, field)
+                val otherValue = offerField(other, field)
+                if (selectedValue == otherValue) continue
+                val anchors = (offer.sources + other.sources).distinct()
+                addOnce(items, DecisionItem(
+                    itemId = "", kind = "DIFFERENCE", priority = 3, title = field.title,
+                    detail = "所选：${selectedValue ?: "未写"}；${other.selectedSpec}：${otherValue ?: "未写"}",
+                    anchors = anchors, groupKey = offer.groupKey,
+                ))
+            }
+        }
+
+        val sorted = items.sortedBy { it.priority }
+        val finalItems = sorted.mapIndexed { i, item -> item.copy(itemId = "di_${(i + 1).toString().padStart(4, '0')}") }
+        val comparison = if (purchaseId != null) {
+            comparePaid(sessionId, offer.offerId, offer.version, purchaseId)
+        } else null
+        return Decision(
+            sessionId = sessionId,
+            offerId = offer.offerId,
+            offerVersion = offer.version,
+            groupKey = offer.groupKey,
+            intent = intent,
+            items = finalItems,
+            hasMore = finalItems.size > 3,
+            comparison = comparison,
+        )
+    }
+
+    @Synchronized
+    fun comparePaid(sessionId: String, offerId: String, offerVersion: Int, purchaseId: String?): PriceComparison {
+        val snapshot = store.load()
+        val offer = snapshot.offers.firstOrNull {
+            it.sessionId == sessionId && it.offerId == offerId && it.version == offerVersion
+        } ?: throw EngineFailure(ErrorCode.NOT_FOUND, "所选报价版本不存在：$offerId@$offerVersion")
+        if (!offer.current) throw EngineFailure(ErrorCode.OFFER_CHANGED, "所选报价已有新版本，请回到选档页确认")
+        val intent = snapshot.intents.firstOrNull { it.sessionId == sessionId }
+        val chosen = if (purchaseId != null) {
+            snapshot.purchases.firstOrNull { it.purchaseId == purchaseId }
+                ?: throw EngineFailure(ErrorCode.NOT_FOUND, "订单不存在：$purchaseId")
+        } else {
+            val sameKey = snapshot.purchases.filter { it.comparisonKey != null && it.comparisonKey == offer.comparisonKey }
+            (sameKey.ifEmpty { snapshot.purchases })
+                .maxWithOrNull(compareBy<Purchase> { it.purchasedAt }.thenBy { it.purchaseId })
+        }
+
+        fun refuse(reason: String): PriceComparison = PriceComparison(
+            comparable = false, reasons = listOf(reason),
+            sessionId = sessionId, offerId = offer.offerId, offerVersion = offer.version,
+            purchaseId = chosen?.purchaseId, currency = offer.currency ?: chosen?.currency,
+            currentTotalMinor = offer.payableMinor, previousTotalMinor = chosen?.paidMinor,
+            currentAnchors = offer.sources, previousAnchors = chosen?.evidence.orEmpty(),
+        )
+
+        if (intent?.usePersonalHistory == false) return refuse("已关闭个人历史对照")
+        if (chosen == null) return refuse("没有可比较的本人历史订单")
+        val reasons = mutableListOf<String>()
+        val curKey = offer.comparisonKey?.trim()
+        val prevKey = chosen.comparisonKey?.trim()
+        when {
+            curKey.isNullOrEmpty() || prevKey.isNullOrEmpty() -> reasons += "缺少同口径条件（属性/权益范围），不能比较"
+            curKey != prevKey -> reasons += "同口径条件不同，不能比较（本次「$curKey」/ 上次「$prevKey」）"
+        }
+        val curCurrency = offer.currency?.trim()
+        val prevCurrency = chosen.currency.trim()
+        when {
+            curCurrency.isNullOrEmpty() || prevCurrency.isEmpty() -> reasons += "缺少币种，不能比较"
+            curCurrency != prevCurrency -> reasons += "币种不同（$curCurrency / $prevCurrency），不能比较"
+        }
+        if (offer.payableMinor == null) reasons += "本次应付金额未知，不能比较"
+        val curQty = quantityOf(offer.quantityValue, offer.quantityUnit, offer.quantityCount, "本次")
+        val prevQty = quantityOf(chosen.quantityValue, chosen.quantityUnit, chosen.quantityCount, "上次")
+        curQty.problem?.let { reasons += it }
+        prevQty.problem?.let { reasons += it }
+        if (curQty.spec != null && prevQty.spec != null && curQty.spec.dimension != prevQty.spec.dimension) {
+            reasons += "单位不可换算（${offer.quantityUnit} / ${chosen.quantityUnit}），不能比较"
+        }
+        if (reasons.isNotEmpty()) {
+            return PriceComparison(
+                comparable = false, reasons = reasons,
+                sessionId = sessionId, offerId = offer.offerId, offerVersion = offer.version,
+                purchaseId = chosen.purchaseId, currency = curCurrency ?: prevCurrency,
+                currentTotalMinor = offer.payableMinor, previousTotalMinor = chosen.paidMinor,
+                currentAnchors = offer.sources, previousAnchors = chosen.evidence,
+            )
+        }
+
+        // 到这里 curQty / prevQty 都有效，且同币种同口径同单位维度。
+        val curSpec = curQty.spec!!
+        val prevSpec = prevQty.spec!!
+        val currentAmount = offer.payableMinor!!
+        val currentUnit = (BigDecimal.valueOf(currentAmount)
+            .divide(BigDecimal(100), 12, RoundingMode.HALF_UP)
+            .divide(curQty.amount!!, 12, RoundingMode.HALF_UP)
+            .multiply(curSpec.displayFactor)).setScale(2, RoundingMode.HALF_UP)
+        val previousUnit = (BigDecimal.valueOf(chosen.paidMinor)
+            .divide(BigDecimal(100), 12, RoundingMode.HALF_UP)
+            .divide(prevQty.amount!!, 12, RoundingMode.HALF_UP)
+            .multiply(prevSpec.displayFactor)).setScale(2, RoundingMode.HALF_UP)
+        if (previousUnit.signum() == 0) {
+            return refuse("上次单位价为 0，不能计算涨跌幅")
+        }
+        val deltaUnit = currentUnit.subtract(previousUnit).setScale(2, RoundingMode.HALF_UP)
+        val pct = deltaUnit.divide(previousUnit, 10, RoundingMode.HALF_UP)
+            .multiply(BigDecimal(100)).setScale(2, RoundingMode.HALF_UP)
+        val unitLabel = "${currencyText(curCurrency!!)}/${curSpec.displayName}"
+        val curQtyText = quantityText(offer.quantityValue!!, offer.quantityUnit!!, offer.quantityCount)
+        val prevQtyText = quantityText(chosen.quantityValue!!, chosen.quantityUnit!!, chosen.quantityCount)
+        val curText = yuan(currentAmount)
+        val prevText = yuan(chosen.paidMinor)
+        val move = when {
+            deltaUnit.signum() > 0 -> "单位价多 ${deltaUnit.abs().toPlainString()} 元，上升 ${pct.abs().toPlainString()}%。"
+            deltaUnit.signum() < 0 -> "单位价少 ${deltaUnit.abs().toPlainString()} 元，下降 ${pct.abs().toPlainString()}%。"
+            else -> "单位价持平。"
+        }
+        val formula = "本次 ${curText} 元 ÷ ${curQtyText} = ${currentUnit.toPlainString()} ${unitLabel}；" +
+            "上次 ${prevText} 元 ÷ (${prevQtyText}) = ${previousUnit.toPlainString()} ${unitLabel}；$move"
+        return PriceComparison(
+            comparable = true,
+            reasons = emptyList(),
+            sessionId = sessionId,
+            offerId = offer.offerId,
+            offerVersion = offer.version,
+            purchaseId = chosen.purchaseId,
+            currency = curCurrency,
+            currentTotalMinor = currentAmount,
+            previousTotalMinor = chosen.paidMinor,
+            totalDeltaMinor = currentAmount - chosen.paidMinor,
+            currentUnitPrice = currentUnit.toPlainString(),
+            previousUnitPrice = previousUnit.toPlainString(),
+            deltaUnitPrice = deltaUnit.toPlainString(),
+            deltaPercent = "${pct.abs().toPlainString()}%",
+            unitLabel = unitLabel,
+            formula = formula,
+            currentQuantity = curQtyText,
+            previousQuantity = prevQtyText,
+            currentAnchors = offer.sources,
+            previousAnchors = chosen.evidence,
+        )
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private fun pickOffer(snapshot: JourneySnapshot, sessionId: String, offerId: String?, version: Int?): Offer {
+        if (offerId == null) {
+            return snapshot.offers
+                .filter { it.sessionId == sessionId && it.current }
+                .maxWithOrNull(compareBy<Offer> { it.updatedAt }.thenBy { it.offerId })
+                ?: throw EngineFailure(ErrorCode.OFFER_TIER_REQUIRED, "请先选择档位并确认报价")
+        }
+        val versions = snapshot.offers.filter { it.sessionId == sessionId && it.offerId == offerId }
+        if (versions.isEmpty()) throw EngineFailure(ErrorCode.NOT_FOUND, "报价不存在：$offerId")
+        val offer = if (version == null) versions.maxByOrNull { it.version }!!
+        else versions.firstOrNull { it.version == version }
+            ?: throw EngineFailure(ErrorCode.NOT_FOUND, "报价版本不存在：$offerId@$version")
+        if (!offer.current) throw EngineFailure(ErrorCode.OFFER_CHANGED, "所选报价已有新版本，请重新选择档位")
+        return offer
+    }
+
+    private fun possibleDuplicate(
+        snapshot: JourneySnapshot,
+        offer: Offer,
+        purchasedAt: Long,
+        paidMinor: Long,
+        qtyValue: String?,
+        qtyUnit: String?,
+        qtyCount: Int,
+        orderNo: String?,
+        lineNo: String?,
+    ): Purchase? {
+        if (!orderNo.isNullOrBlank() && !lineNo.isNullOrBlank()) {
+            snapshot.purchases.firstOrNull {
+                it.sourceOrderNo == orderNo && it.sourceLineNo == lineNo
+            }?.let { return it }
+        }
+        val merchant = offer.merchant ?: return null
+        return snapshot.purchases.firstOrNull {
+            it.paidMinor == paidMinor &&
+                it.purchasedAt == purchasedAt &&
+                it.quantityValue == qtyValue &&
+                it.quantityUnit == qtyUnit &&
+                it.quantityCount == qtyCount &&
+                it.offerSnapshot.merchant == merchant &&
+                it.offerSnapshot.selectedSpec == offer.selectedSpec
+        }
+    }
+
+    private fun groupExists(sessionId: String, groupKey: String): Boolean {
+        if (groups.load(sessionId).any { it.groupKey == groupKey }) return true
+        return materials.bySession(sessionId).any { it.productKey == groupKey && it.state != MaterialStore.STATE_DELETED }
+    }
+
+    private fun validatedAnchors(sessionId: String, anchors: List<Anchor>, field: String): List<Anchor> {
+        return anchors.map { anchor ->
+            val quote = anchor.quote.trim()
+            if (quote.isEmpty()) throw EngineFailure(ErrorCode.QUOTE_MISS, "$field 的引文为空")
+            if (!citations.boxValid(anchor.box)) invalid("$field 的坐标无效")
+            val material = materials.material(anchor.materialId)
+                ?: throw EngineFailure(ErrorCode.QUOTE_MISS, "$field 引用了不存在的材料：${anchor.materialId}")
+            if (material.sessionId != sessionId || material.state == MaterialStore.STATE_DELETED) {
+                throw EngineFailure(ErrorCode.QUOTE_MISS, "$field 的材料不属于本会话：${anchor.materialId}")
+            }
+            if (!citations.quoteExists(quote, materialTexts(material))) {
+                throw EngineFailure(ErrorCode.QUOTE_MISS, "$field 的 quote 在该材料原文里找不到：${anchor.quote}")
+            }
+            anchor.copy(quote = quote)
+        }
+    }
+
+    /** 先读 D 的 View；还没有 View 的 TEXT 材料退回它的原始行（同一行一条的建 View 口径）。 */
+    private fun materialTexts(material: Material): List<String> {
+        val view = File(rootDir, "views/${material.sessionId}/${material.materialId}.view.json")
+        if (view.isFile) {
+            runCatching {
+                val root = JSONObject(view.readText(Charsets.UTF_8))
+                val items = root.optJSONArray("items")
+                if (items != null) {
+                    val texts = (0 until items.length()).mapNotNull { i ->
+                        items.optJSONObject(i)?.optString("text")?.takeIf { it.isNotEmpty() }
+                    }
+                    if (texts.isNotEmpty()) return texts
+                }
+            }
+        }
+        if (material.sourceKind == MaterialStore.KIND_TEXT) {
+            val raw = File(rootDir, material.rawPath)
+            if (raw.isFile) return raw.readText(Charsets.UTF_8).lines().filter { it.isNotBlank() }
+        }
+        return emptyList()
+    }
+
+    private fun anchorsOf(materialId: String?, quote: String?, box: List<Double>?): List<Anchor> =
+        if (materialId != null && !quote.isNullOrBlank()) listOf(Anchor(materialId, box, quote)) else emptyList()
+
+    private fun addOnce(items: MutableList<DecisionItem>, item: DecisionItem) {
+        if (items.none { it.kind == item.kind && it.title == item.title }) items += item
+    }
+
+    private fun matchesName(dimName: String, condition: String): Boolean {
+        val a = citations.normalize(dimName)
+        val b = citations.normalize(condition)
+        return a.isNotEmpty() && b.isNotEmpty() && (a.contains(b) || b.contains(a))
+    }
+
+    private fun offerField(offer: Offer, field: DiffField): String? = when (field) {
+        DiffField.VALIDITY -> offer.validity?.takeIf { it.isNotBlank() }
+        DiffField.PRICE -> offer.payableMinor?.let { money(it, offer.currency) }
+        DiffField.SPEC -> offer.selectedSpec.takeIf { it.isNotBlank() }
+        DiffField.QUANTITY -> if (offer.quantityValue != null && offer.quantityUnit != null)
+            quantityText(offer.quantityValue, offer.quantityUnit, offer.quantityCount) else null
+        DiffField.DELIVERY -> deliveryText(offer.deliveryKind)
+        DiffField.REGION -> offer.region?.takeIf { it.isNotBlank() }
+        DiffField.MERCHANT -> offer.merchant?.takeIf { it.isNotBlank() }
+        DiffField.CHANNEL -> offer.channel?.takeIf { it.isNotBlank() }
+    }
+
+    private fun deliveryText(kind: String): String = when (kind) {
+        "PHYSICAL" -> "实物"
+        "COURSE" -> "网课"
+        "SUBSCRIPTION" -> "订阅"
+        "RECHARGE" -> "充值"
+        "SERVICE" -> "到店/服务"
+        "COMBO" -> "组合单"
+        else -> "未分类"
+    }
+
+    private fun money(minor: Long, currency: String?): String =
+        "${BigDecimal.valueOf(minor).divide(BigDecimal(100), 2, RoundingMode.HALF_UP).toPlainString()} ${currencyText(currency)}"
+
+    private fun yuan(minor: Long): String =
+        BigDecimal.valueOf(minor).divide(BigDecimal(100), 2, RoundingMode.HALF_UP).toPlainString()
+
+    private fun currencyText(currency: String?): String = if (currency == "CNY" || currency.isNullOrBlank()) "元" else currency
+
+    private fun quantityText(value: String, unit: String, count: Int): String =
+        "$value $unit" + if (count == 1) "" else " × $count"
+
+    private data class QuantityCheck(
+        val amount: BigDecimal? = null,
+        val spec: UnitSpec? = null,
+        val problem: String? = null,
+    )
+
+    private fun quantityOf(value: String?, unit: String?, count: Int, who: String): QuantityCheck {
+        if (value.isNullOrBlank() || unit.isNullOrBlank()) return QuantityCheck(problem = "$who 缺少数量或单位，不能比较")
+        if (!QUANTITY.matches(value.trim())) return QuantityCheck(problem = "$who 的数量不是有效十进制数，不能比较")
+        val amount = value.trim().toBigDecimalOrNull()
+        if (amount == null || amount.signum() <= 0) return QuantityCheck(problem = "$who 的数量必须大于 0，不能比较")
+        if (count < 1) return QuantityCheck(problem = "$who 的数量份数无效，不能比较")
+        return QuantityCheck(amount = amount.multiply(BigDecimal(count)), spec = unitSpec(unit))
+    }
+
+    private data class UnitSpec(val dimension: String, val displayName: String, val displayFactor: BigDecimal)
+
+    private fun unitSpec(raw: String): UnitSpec {
+        val u = Normalizer.normalize(raw.trim(), Normalizer.Form.NFKC).lowercase(Locale.ROOT)
+        return when (u) {
+            "g", "克" -> UnitSpec("mass", "千克", BigDecimal(1000))
+            "kg", "千克", "公斤" -> UnitSpec("mass", "千克", BigDecimal(1000))
+            "mg", "毫克" -> UnitSpec("mass", "千克", BigDecimal(1000))
+            "l", "升" -> UnitSpec("volume", "升", BigDecimal(1000))
+            "ml", "毫升" -> UnitSpec("volume", "升", BigDecimal(1000))
+            else -> UnitSpec("unit:$u", raw.trim(), BigDecimal.ONE)
+        }
+    }
+
+    private fun nextId(prefix: String, existing: Collection<String>): String {
+        val max = existing.mapNotNull { it.removePrefix(prefix).toIntOrNull() }.maxOrNull() ?: 0
+        return "$prefix${(max + 1).toString().padStart(4, '0')}"
+    }
+
+    private fun cleanOptional(value: String?, field: String, max: Int): String? {
+        val v = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (v.length > max) invalid("$field 超过 $max 字")
+        return v
+    }
+
+    private fun clean(value: String?, field: String, max: Int): String? = cleanOptional(value, field, max)
+
+    private fun invalid(message: String): Nothing = throw EngineFailure(ErrorCode.INVALID_ACTION, message)
+
+    private enum class DiffField(val title: String) {
+        VALIDITY("期限"),
+        PRICE("价格"),
+        SPEC("档位"),
+        QUANTITY("数量"),
+        DELIVERY("交付方式"),
+        REGION("地区"),
+        MERCHANT("商家"),
+        CHANNEL("渠道"),
+    }
+
+    private companion object {
+        val CURRENCY = Regex("^[A-Z]{3}$")
+        val QUANTITY = Regex("^[0-9]+(\\.[0-9]+)?$")
+        const val MAX_PURPOSE = 200
+        const val MAX_CONDITIONS = 8
+        const val MAX_CONDITION_LEN = 60
+        const val MAX_REQUEST_ID = 120
+        val DELIVERY_KINDS = setOf("PHYSICAL", "COURSE", "SUBSCRIPTION", "RECHARGE", "SERVICE", "COMBO", "UNKNOWN")
+        val PREFERENCE_SCOPES = DELIVERY_KINDS + "ANY"
+        val OUTCOME_STATUSES = setOf("PENDING", "FULFILLED", "DIFFERENT", "SUPPLEMENTED")
+        val PROVENANCES = setOf("USER_NOTE", "OBSERVED", "SHARED")
+        val DIFF_FIELDS = listOf(
+            DiffField.VALIDITY, DiffField.PRICE, DiffField.SPEC, DiffField.QUANTITY,
+            DiffField.DELIVERY, DiffField.REGION, DiffField.MERCHANT, DiffField.CHANNEL,
+        )
+    }
+}

@@ -1,0 +1,140 @@
+{
+  "fixture": "T2 同口径本人历史比价（合成样例，不是实测）",
+  "intent": {
+    "session_id": "ses_20261222_t2demo",
+    "purpose": "补货",
+    "budget_minor": 5000,
+    "currency": "CNY",
+    "required_conditions": ["同配方"],
+    "use_personal_history": true,
+    "updated_at": 1797919200000
+  },
+  "offers": [
+    {
+      "offer_id": "of_0101",
+      "session_id": "ses_20261222_t2demo",
+      "group_key": "g_0101",
+      "version": 1,
+      "selected_spec": "原味 800 克",
+      "delivery_kind": "PHYSICAL",
+      "title": "原味蛋白粉 800 克",
+      "merchant": "清溪营养",
+      "channel": "商品页",
+      "region": "全国",
+      "validity": null,
+      "payable_minor": 3400,
+      "currency": "CNY",
+      "quantity_value": "800",
+      "quantity_unit": "克",
+      "quantity_count": 1,
+      "comparison_key": "原味配方|含运费",
+      "sources": [
+        {
+          "material_id": "mt_9101",
+          "box": null,
+          "quote": "原味蛋白粉 800 克，应付 34 元"
+        }
+      ],
+      "captured_at": 1797919200000,
+      "created_at": 1797919200000,
+      "updated_at": 1797919200000,
+      "current": true
+    }
+  ],
+  "purchases": [
+    {
+      "purchase_id": "pu_0101",
+      "session_id": "ses_20261215_t2prev",
+      "request_id": "req_t2_purchase_prev_0001",
+      "offer_snapshot": {
+        "offer_id": "of_0100",
+        "session_id": "ses_20261215_t2prev",
+        "group_key": "g_0100",
+        "version": 1,
+        "selected_spec": "原味 500 克",
+        "delivery_kind": "PHYSICAL",
+        "title": "原味蛋白粉 500 克",
+        "merchant": "清溪营养",
+        "channel": "商品页",
+        "region": "全国",
+        "validity": null,
+        "payable_minor": 3900,
+        "currency": "CNY",
+        "quantity_value": "500",
+        "quantity_unit": "克",
+        "quantity_count": 2,
+        "comparison_key": "原味配方|含运费",
+        "sources": [],
+        "captured_at": 1797300000000,
+        "created_at": 1797300000000,
+        "updated_at": 1797300000000,
+        "current": true
+      },
+      "paid_minor": 3900,
+      "currency": "CNY",
+      "quantity_value": "500",
+      "quantity_unit": "克",
+      "quantity_count": 2,
+      "comparison_key": "原味配方|含运费",
+      "fee_scope": "实付含运费",
+      "purchased_at": 1797370000000,
+      "source_order_no": null,
+      "source_line_no": null,
+      "evidence": [],
+      "note": null,
+      "created_at": 1797370000000,
+      "duplicate_of": null,
+      "source_available": true
+    }
+  ],
+  "comparison": {
+    "comparable": true,
+    "reasons": [],
+    "session_id": "ses_20261222_t2demo",
+    "offer_id": "of_0101",
+    "offer_version": 1,
+    "purchase_id": "pu_0101",
+    "currency": "CNY",
+    "current_total_minor": 3400,
+    "previous_total_minor": 3900,
+    "total_delta_minor": -500,
+    "current_unit_price": "42.50",
+    "previous_unit_price": "39.00",
+    "delta_unit_price": "3.50",
+    "delta_percent": "8.97%",
+    "unit_label": "元/千克",
+    "formula": "本次 34.00 元 ÷ 800 克 = 42.50 元/千克；上次 39.00 元 ÷ (500 克 × 2) = 39.00 元/千克；单位价多 3.50 元，上升 8.97%。",
+    "current_quantity": "800 克",
+    "previous_quantity": "500 克 × 2",
+    "current_anchors": [
+      {
+        "material_id": "mt_9101",
+        "box": null,
+        "quote": "原味蛋白粉 800 克，应付 34 元"
+      }
+    ],
+    "previous_anchors": []
+  },
+  "comparison_after_recipe_change": {
+    "comparable": false,
+    "reasons": ["同口径条件不同，不能比较"],
+    "session_id": "ses_20261222_t2demo",
+    "offer_id": "of_0101",
+    "offer_version": 1,
+    "purchase_id": "pu_0101",
+    "currency": "CNY",
+    "current_total_minor": 3400,
+    "previous_total_minor": 3900,
+    "total_delta_minor": null,
+    "current_unit_price": null,
+    "previous_unit_price": null,
+    "delta_unit_price": null,
+    "delta_percent": null,
+    "unit_label": null,
+    "formula": null,
+    "current_quantity": null,
+    "previous_quantity": null,
+    "current_anchors": [],
+    "previous_anchors": []
+  }
+}

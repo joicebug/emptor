@@ -4,6 +4,23 @@
 
 **只传数据，不传行为。** D 不调 C 的方法，A 不读 D 的文件。
 
+## 省赛 M1—M5：购买旅程（2026-12-22 已落地，d-engine）
+
+新代码在 `engine/src/main/kotlin/com/emptor/engine/journey/`：
+
+- `JourneyStore.kt` — `journey/state.json`（schema_version=1）的读取、原子替换写；
+  读坏或版本更高抛 `E_SCHEMA_INVALID` 且不覆盖，写失败抛 `E_STORAGE_FAILED`。
+- `JourneyService.kt` — 意图、报价版本、订单快照、履约事件、偏好、决策排序与价格复算；
+  所有写方法串行（`@Synchronized` 单写者）。
+- `api/JourneyModels.kt` — A 可见的 `Intent` / `Offer` / `Purchase` / `OutcomeEvent` / `Preference` /
+  `Decision` / `PriceComparison` 及 `*Draft` 入参。
+
+`EngineApiImpl` 新增：`saveIntent`、`confirmOffer`、`listOffers`、`getDecision`、`comparePaid`、
+`savePurchase`、`listPurchases`、`getPurchase`、`appendOutcome`、`listOutcomes`、`deletePurchase`、
+`listPreferences`、`savePreference`、`revokePreference`。语义、错误码与样例见
+[contracts/README.md](../contracts/README.md) §13，样例在 `contracts/fixtures/provincial/`。
+`JourneyApiTest` 覆盖 T1 全流程、跨重启偏好、版本/幂等/删除、T2 单位价与拒算。
+
 ## 从材料到确认点：六步（③ 起是会话级）
 
 | 步 | 输入 | 产出 | 关键约束 |

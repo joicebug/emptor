@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emptor.dev/schemas/province/preference.schema.json",
+  "title": "省赛 Preference 长期条件（M5）",
+  "description": "用户明确选择「以后提醒」后才保存；确认/跳过/误报不等于授权长期偏好。scope 是适用交付方式，ANY 表示所有交付方式。撤销只改 active=false 与 revoked_at，不改原始事实；删除来源采购后删除派生偏好。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "preference_id",
+    "session_id",
+    "condition",
+    "reminder",
+    "scope",
+    "authorized",
+    "active",
+    "created_at",
+    "updated_at"
+  ],
+  "properties": {
+    "preference_id": { "type": "string", "pattern": "^pf_[0-9]{4}$" },
+    "session_id": { "type": "string", "minLength": 1 },
+    "condition": { "type": "string", "minLength": 1, "maxLength": 60 },
+    "reminder": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "scope": {
+      "enum": ["ANY", "PHYSICAL", "COURSE", "SUBSCRIPTION", "RECHARGE", "SERVICE", "COMBO", "UNKNOWN"]
+    },
+    "source_purchase_id": {
+      "anyOf": [{ "type": "string", "pattern": "^pu_[0-9]{4}$" }, { "type": "null" }]
+    },
+    "source_outcome_id": {
+      "anyOf": [{ "type": "string", "pattern": "^oe_[0-9]{4}$" }, { "type": "null" }]
+    },
+    "authorized": { "type": "boolean" },
+    "active": { "type": "boolean" },
+    "request_id": { "type": ["string", "null"], "maxLength": 120 },
+    "created_at": { "type": "integer", "minimum": 0 },
+    "updated_at": { "type": "integer", "minimum": 0 },
+    "revoked_at": {
+      "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }]
+    }
+  }
+}

@@ -1,0 +1,249 @@
+{
+  "fixture": "T1 网课选档与消费经验闭环（合成样例，不是实测）",
+  "intent": {
+    "session_id": "ses_20261222_t1demo",
+    "purpose": "周末学习，补基础",
+    "budget_minor": 30000,
+    "currency": "CNY",
+    "required_conditions": ["回放期限"],
+    "use_personal_history": true,
+    "updated_at": 1797919200000
+  },
+  "offers": [
+    {
+      "offer_id": "of_0001",
+      "session_id": "ses_20261222_t1demo",
+      "group_key": "g_0001",
+      "version": 1,
+      "selected_spec": "基础班",
+      "delivery_kind": "COURSE",
+      "title": "周末写作基础班",
+      "merchant": "清溪学堂",
+      "channel": "课程页",
+      "region": "全国",
+      "validity": null,
+      "payable_minor": 19900,
+      "currency": "CNY",
+      "quantity_value": "1",
+      "quantity_unit": "门",
+      "quantity_count": 1,
+      "comparison_key": null,
+      "sources": [
+        {
+          "material_id": "mt_9001",
+          "box": null,
+          "quote": "基础班 199 元，未写回放期限"
+        }
+      ],
+      "captured_at": 1797919300000,
+      "created_at": 1797919300000,
+      "updated_at": 1797919300000,
+      "current": true
+    },
+    {
+      "offer_id": "of_0002",
+      "session_id": "ses_20261222_t1demo",
+      "group_key": "g_0002",
+      "version": 1,
+      "selected_spec": "进阶班",
+      "delivery_kind": "COURSE",
+      "title": "周末写作进阶班",
+      "merchant": "清溪学堂",
+      "channel": "课程页",
+      "region": "全国",
+      "validity": "回放 90 天",
+      "payable_minor": 25900,
+      "currency": "CNY",
+      "quantity_value": "1",
+      "quantity_unit": "门",
+      "quantity_count": 1,
+      "comparison_key": null,
+      "sources": [
+        {
+          "material_id": "mt_9002",
+          "box": null,
+          "quote": "进阶班 259 元，回放 90 天"
+        }
+      ],
+      "captured_at": 1797919400000,
+      "created_at": 1797919400000,
+      "updated_at": 1797919400000,
+      "current": true
+    }
+  ],
+  "selected_offer": { "offer_id": "of_0002", "version": 1 },
+  "purchase": {
+    "purchase_id": "pu_0001",
+    "session_id": "ses_20261222_t1demo",
+    "request_id": "req_t1_purchase_0001",
+    "offer_snapshot": {
+      "offer_id": "of_0002",
+      "session_id": "ses_20261222_t1demo",
+      "group_key": "g_0002",
+      "version": 1,
+      "selected_spec": "进阶班",
+      "delivery_kind": "COURSE",
+      "title": "周末写作进阶班",
+      "merchant": "清溪学堂",
+      "channel": "课程页",
+      "region": "全国",
+      "validity": "回放 90 天",
+      "payable_minor": 25900,
+      "currency": "CNY",
+      "quantity_value": "1",
+      "quantity_unit": "门",
+      "quantity_count": 1,
+      "comparison_key": null,
+      "sources": [],
+      "captured_at": 1797919400000,
+      "created_at": 1797919400000,
+      "updated_at": 1797919400000,
+      "current": true
+    },
+    "paid_minor": 25900,
+    "currency": "CNY",
+    "quantity_value": "1",
+    "quantity_unit": "门",
+    "quantity_count": 1,
+    "comparison_key": null,
+    "fee_scope": "实付含课程价",
+    "purchased_at": 1797933600000,
+    "source_order_no": null,
+    "source_line_no": null,
+    "evidence": [],
+    "note": null,
+    "created_at": 1797933600000,
+    "duplicate_of": null,
+    "source_available": true
+  },
+  "outcomes": [
+    {
+      "outcome_id": "oe_0001",
+      "purchase_id": "pu_0001",
+      "request_id": "req_t1_outcome_0001",
+      "commitment": "回放 90 天",
+      "actual_result": "实际开通回放 30 天",
+      "status": "DIFFERENT",
+      "occurred_at": 1797987600000,
+      "refund_minor": null,
+      "provenance": "USER_NOTE",
+      "note": null,
+      "evidence": [],
+      "created_at": 1797987600000,
+      "corrects_outcome_id": null
+    }
+  ],
+  "preferences": [
+    {
+      "preference_id": "pf_0001",
+      "session_id": "ses_20261222_t1demo",
+      "condition": "回放期限",
+      "reminder": "以后买网课先看回放期限",
+      "scope": "COURSE",
+      "source_purchase_id": "pu_0001",
+      "source_outcome_id": "oe_0001",
+      "authorized": true,
+      "active": true,
+      "request_id": "req_t1_pref_0001",
+      "created_at": 1797987700000,
+      "updated_at": 1797987700000,
+      "revoked_at": null
+    }
+  ],
+  "decision": {
+    "session_id": "ses_20261222_t1demo",
+    "offer_id": "of_0002",
+    "offer_version": 1,
+    "group_key": "g_0002",
+    "intent": {
+      "session_id": "ses_20261222_t1demo",
+      "purpose": "周末学习，补基础",
+      "budget_minor": 30000,
+      "currency": "CNY",
+      "required_conditions": ["回放期限"],
+      "use_personal_history": true,
+      "updated_at": 1797919200000
+    },
+    "items": [
+      {
+        "item_id": "di_0001",
+        "kind": "PREFERENCE",
+        "priority": 2,
+        "title": "回放期限",
+        "detail": "以后买网课先看回放期限",
+        "anchors": [],
+        "suggestion": "以后买网课先看回放期限",
+        "preference_id": "pf_0001",
+        "group_key": "g_0002"
+      },
+      {
+        "item_id": "di_0002",
+        "kind": "DIFFERENCE",
+        "priority": 3,
+        "title": "期限",
+        "detail": "所选：回放 90 天；基础班：未写",
+        "anchors": [
+          {
+            "material_id": "mt_9001",
+            "box": null,
+            "quote": "基础班 199 元，未写回放期限"
+          },
+          {
+            "material_id": "mt_9002",
+            "box": null,
+            "quote": "进阶班 259 元，回放 90 天"
+          }
+        ],
+        "suggestion": null,
+        "preference_id": null,
+        "group_key": "g_0002"
+      },
+      {
+        "item_id": "di_0003",
+        "kind": "DIFFERENCE",
+        "priority": 3,
+        "title": "价格",
+        "detail": "所选：259.00 元；基础班：199.00 元",
+        "anchors": [
+          {
+            "material_id": "mt_9001",
+            "box": null,
+            "quote": "基础班 199 元，未写回放期限"
+          },
+          {
+            "material_id": "mt_9002",
+            "box": null,
+            "quote": "进阶班 259 元，回放 90 天"
+          }
+        ],
+        "suggestion": null,
+        "preference_id": null,
+        "group_key": "g_0002"
+      },
+      {
+        "item_id": "di_0004",
+        "kind": "DIFFERENCE",
+        "priority": 3,
+        "title": "档位",
+        "detail": "所选：进阶班；基础班：基础班",
+        "anchors": [
+          {
+            "material_id": "mt_9001",
+            "box": null,
+            "quote": "基础班 199 元，未写回放期限"
+          },
+          {
+            "material_id": "mt_9002",
+            "box": null,
+            "quote": "进阶班 259 元，回放 90 天"
+          }
+        ],
+        "suggestion": null,
+        "preference_id": null,
+        "group_key": "g_0002"
+      }
+    ],
+    "has_more": true,
+    "comparison": null
+  }
+}

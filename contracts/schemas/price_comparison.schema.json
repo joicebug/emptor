@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emptor.dev/schemas/province/price_comparison.schema.json",
+  "title": "省赛 PriceComparison 本人同口径比价（M3）",
+  "description": "只在同币种、可换算同单位、同 comparison_key 时计算。金额用分存入；单位价与变化率由程序用十进制计算，末步舍入。comparable=false 时 reasons 必须非空，且所有计算字段为 null；零价基准、退款未结、缺数量/单位/同口径键、已关闭个人历史都拒算。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "comparable",
+    "reasons",
+    "session_id",
+    "offer_id",
+    "offer_version"
+  ],
+  "properties": {
+    "comparable": { "type": "boolean" },
+    "reasons": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "session_id": { "type": "string", "minLength": 1 },
+    "offer_id": { "type": "string", "pattern": "^of_[0-9]{4}$" },
+    "offer_version": { "type": "integer", "minimum": 1 },
+    "purchase_id": {
+      "anyOf": [{ "type": "string", "pattern": "^pu_[0-9]{4}$" }, { "type": "null" }]
+    },
+    "currency": { "type": ["string", "null"], "pattern": "^[A-Z]{3}$" },
+    "current_total_minor": { "type": ["integer", "null"], "minimum": 0 },
+    "previous_total_minor": { "type": ["integer", "null"], "minimum": 0 },
+    "total_delta_minor": { "type": ["integer", "null"] },
+    "current_unit_price": { "type": ["string", "null"] },
+    "previous_unit_price": { "type": ["string", "null"] },
+    "delta_unit_price": { "type": ["string", "null"] },
+    "delta_percent": { "type": ["string", "null"] },
+    "unit_label": { "type": ["string", "null"] },
+    "formula": { "type": ["string", "null"] },
+    "current_quantity": { "type": ["string", "null"] },
+    "previous_quantity": { "type": ["string", "null"] },
+    "current_anchors": { "type": "array", "items": { "$ref": "#/$defs/anchor" } },
+    "previous_anchors": { "type": "array", "items": { "$ref": "#/$defs/anchor" } }
+  },
+  "$defs": {
+    "anchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["material_id", "quote"],
+      "properties": {
+        "material_id": { "type": "string", "pattern": "^mt_[0-9]{4}$" },
+        "box": {
+          "anyOf": [
+            { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number" } },
+            { "type": "null" }
+          ]
+        },
+        "quote": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

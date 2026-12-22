@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import sys
 import unicodedata
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
@@ -284,6 +285,97 @@ def main() -> int:
         for text in texts:
             for word in banned:
                 need(word not in text, f"措辞命中违禁词「{word}」：{text}")
+
+    # ---- 省赛（2026-12-22）：M1—M5 对象与 T1/T2 样例 ----
+    provincial = CONTRACTS / "fixtures" / "provincial"
+    t1_path = provincial / "t1-course.json"
+    if t1_path.exists():
+        t1 = load(t1_path)
+        intent, offers, purchase = t1["intent"], t1["offers"], t1["purchase"]
+        outcomes, prefs, decision = t1["outcomes"], t1["preferences"], t1["decision"]
+        sid = intent["session_id"]
+        validate(intent, "intent.schema.json", f"{t1_path.name}/intent")
+        for o in offers:
+            validate(o, "offer.schema.json", f"t1/{o['offer_id']}@{o['version']}")
+            need(o["session_id"] == sid, f"t1/{o['offer_id']}: session_id 与本次需求不一致")
+        need(len({(o["offer_id"], o["version"]) for o in offers}) == len(offers),
+             "t1: (offer_id, version) 有重复")
+        current_by_offer = {}
+        for o in offers:
+            current_by_offer.setdefault(o["offer_id"], []).append(o["current"])
+        need(all(v.count(True) == 1 for v in current_by_offer.values()),
+             "t1: 同一 offer_id 应恰有一个 current 版本")
+        chosen_key = (t1["selected_offer"]["offer_id"], t1["selected_offer"]["version"])
+        chosen = [o for o in offers if (o["offer_id"], o["version"]) == chosen_key]
+        need(len(chosen) == 1 and chosen[0]["current"], "t1: selected_offer 必须是存在的 current 版本")
+        validate(purchase, "purchase.schema.json", "t1/purchase")
+        need(purchase["session_id"] == sid, "t1/purchase: session_id 不一致")
+        snap = purchase["offer_snapshot"]
+        need((snap["offer_id"], snap["version"]) == chosen_key,
+             "t1/purchase: offer_snapshot 不是选中的报价版本")
+        need(purchase["paid_minor"] == 25900, "t1/purchase: 实付应为我们合成的 25900 分")
+        for o in outcomes:
+            validate(o, "outcome.schema.json", f"t1/{o['outcome_id']}")
+            need(o["purchase_id"] == purchase["purchase_id"], f"t1/{o['outcome_id']}: 订单不存在")
+        for p in prefs:
+            validate(p, "preference.schema.json", f"t1/{p['preference_id']}")
+            need(p["source_purchase_id"] == purchase["purchase_id"],
+                 f"t1/{p['preference_id']}: 来源 purchase 不存在")
+            need(p["source_outcome_id"] in {o["outcome_id"] for o in outcomes},
+                 f"t1/{p['preference_id']}: 来源 outcome 不存在")
+            need(p["scope"] in (chosen[0]["delivery_kind"], "ANY") if chosen else False,
+                 f"t1/{p['preference_id']}: scope 不适用于所选交付方式")
+            need(p["authorized"] and p["active"] and p["revoked_at"] is None,
+                 f"t1/{p['preference_id']}: 示例应为用户已授权、生效中")
+        validate(decision, "decision.schema.json", "t1/decision")
+        need(decision["session_id"] == sid, "t1/decision: session_id 不一致")
+        need(decision["has_more"] == (len(decision["items"]) > 3),
+             "t1/decision: has_more 应等于 items 超过首屏 3 条")
+        pids = {p["preference_id"] for p in prefs}
+        for it in decision["items"]:
+            if it["kind"] == "PREFERENCE":
+                need(it.get("preference_id") in pids, f"t1/decision/{it['item_id']}: 偏好不存在")
+        # 样例里「跨档不继承」必须真的按组给：基础班缺少期限，进阶班是 90 天。
+        by_group = {o["group_key"]: o for o in offers if o["current"]}
+        need(by_group["g_0001"]["validity"] is None, "t1: 基础班不得继承 90 天期限")
+        need(by_group["g_0002"]["validity"] == "回放 90 天", "t1: 进阶班应写 90 天期限")
+
+    t2_path = provincial / "t2-unit-price.json"
+    if t2_path.exists():
+        t2 = load(t2_path)
+        validate(t2["intent"], "intent.schema.json", "t2/intent")
+        for o in t2["offers"]:
+            validate(o, "offer.schema.json", f"t2/{o['offer_id']}@{o['version']}")
+        for p in t2["purchases"]:
+            validate(p, "purchase.schema.json", f"t2/{p['purchase_id']}")
+        cur, prev = t2["offers"][0], t2["purchases"][0]
+        cmp = t2["comparison"]
+        validate(cmp, "price_comparison.schema.json", "t2/comparison")
+        need(cmp["comparable"] is True and not cmp["reasons"], "t2: 样例同口径应可比")
+        need(cmp["total_delta_minor"] == cur["payable_minor"] - prev["paid_minor"],
+             "t2: 总价差应为本次应付 - 上次实付")
+
+        def unit_price_per_kg(amount_minor: int, value: str, count: int) -> Decimal:
+            # 本 fixture 两份都是 g；按「分 / 克 × 1000 / 100」换成元/千克。
+            per_g = Decimal(amount_minor) / (Decimal(value) * count)
+            return (per_g * 1000 / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+        cur_up = unit_price_per_kg(cur["payable_minor"], cur["quantity_value"], cur["quantity_count"])
+        prev_up = unit_price_per_kg(prev["paid_minor"], prev["quantity_value"], prev["quantity_count"])
+        need(Decimal(cmp["current_unit_price"]) == cur_up, f"t2: 当前单位价应算得 {cur_up}")
+        need(Decimal(cmp["previous_unit_price"]) == prev_up, f"t2: 上次单位价应算得 {prev_up}")
+        need(cmp["delta_unit_price"] == str(cur_up - prev_up),
+             "t2: 单位价差应为两者之差")
+        delta_pct = ((cur_up - prev_up) / prev_up * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        need(cmp["delta_percent"] == f"{delta_pct}%", f"t2: 涨跌幅应算得 {delta_pct}%")
+        after = t2.get("comparison_after_recipe_change")
+        if after is not None:
+            validate(after, "price_comparison.schema.json", "t2/comparison_after_recipe_change")
+            need(after["comparable"] is False and after["reasons"],
+                 "t2: 换配方后应拒算并给出原因")
+            for k in ("current_unit_price", "previous_unit_price", "delta_unit_price",
+                      "delta_percent", "total_delta_minor"):
+                need(after[k] is None, f"t2/{after.get('offer_id')}: 拒算时 {k} 应为 null")
 
     if errors:
         print(f"FAIL: {len(errors)} 处不一致（共 {checks} 项检查）", file=sys.stderr)

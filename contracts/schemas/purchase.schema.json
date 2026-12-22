@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emptor.dev/schemas/province/purchase.schema.json",
+  "title": "省赛 Purchase 已购订单行与报价快照（M4）",
+  "description": "只有用户明确确认实际付款后才保存。offer_snapshot 保存选定报价当时的副本，之后报价出新版也不改这里；更正、退款、补交付走追加的 Outcome 事件。request_id 相同且内容相同时重试必须返回同一 purchase_id。duplicate_of 只提示可能重复，不自动合并。source_available=false 表示原会话已删除，快照里只保留必要的自填事实和失效标记。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "purchase_id",
+    "session_id",
+    "request_id",
+    "offer_snapshot",
+    "paid_minor",
+    "currency",
+    "quantity_count",
+    "purchased_at",
+    "created_at",
+    "source_available"
+  ],
+  "properties": {
+    "purchase_id": { "type": "string", "pattern": "^pu_[0-9]{4}$" },
+    "session_id": { "type": "string", "minLength": 1 },
+    "request_id": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "offer_snapshot": {
+      "type": "object",
+      "description": "选中的 Offer 当时那份完整副本；只读，不随新版本变。",
+      "required": [
+        "offer_id", "session_id", "group_key", "version", "selected_spec",
+        "delivery_kind", "created_at", "updated_at"
+      ],
+      "properties": {
+        "offer_id": { "type": "string", "pattern": "^of_[0-9]{4}$" },
+        "version": { "type": "integer", "minimum": 1 },
+        "selected_spec": { "type": "string", "minLength": 1 }
+      }
+    },
+    "paid_minor": { "type": "integer", "minimum": 0 },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+    "quantity_value": {
+      "anyOf": [
+        { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$" },
+        { "type": "null" }
+      ]
+    },
+    "quantity_unit": { "type": ["string", "null"], "maxLength": 20 },
+    "quantity_count": { "type": "integer", "minimum": 1 },
+    "comparison_key": { "type": ["string", "null"], "maxLength": 200 },
+    "fee_scope": { "type": ["string", "null"], "maxLength": 120 },
+    "purchased_at": { "type": "integer", "minimum": 0 },
+    "source_order_no": { "type": ["string", "null"], "maxLength": 120 },
+    "source_line_no": { "type": ["string", "null"], "maxLength": 60 },
+    "evidence": { "type": "array", "items": { "type": "object" } },
+    "note": { "type": ["string", "null"], "maxLength": 500 },
+    "created_at": { "type": "integer", "minimum": 0 },
+    "duplicate_of": {
+      "anyOf": [
+        { "type": "string", "pattern": "^pu_[0-9]{4}$" },
+        { "type": "null" }
+      ]
+    },
+    "source_available": { "type": "boolean" }
+  }
+}

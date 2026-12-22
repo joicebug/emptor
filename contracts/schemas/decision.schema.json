@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://emptor.dev/schemas/province/decision.schema.json",
+  "title": "省赛 Decision 购物决策提示（M3）",
+  "description": "getDecision 的返回：本次需求；按「本次硬条件冲突 → 已授权偏好 → 关键差异 → 通用缺项」排序的条目（priority 1 最高，同 priority 稳定）；每条带来源或 preference_id。items 不截断；has_more=true 表示超过默认首屏 3 条。comparison 可带 comparePaid 的结果或拒算原因。它只影响提醒顺序与追问，不改商品排名和事实。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["session_id", "items", "has_more"],
+  "properties": {
+    "session_id": { "type": "string", "minLength": 1 },
+    "offer_id": { "type": ["string", "null"] },
+    "offer_version": { "type": ["integer", "null"], "minimum": 1 },
+    "group_key": { "type": ["string", "null"] },
+    "intent": { "type": ["object", "null"] },
+    "items": { "type": "array", "items": { "$ref": "#/$defs/item" } },
+    "has_more": { "type": "boolean" },
+    "comparison": { "type": ["object", "null"] }
+  },
+  "$defs": {
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item_id", "kind", "priority", "title", "detail"],
+      "properties": {
+        "item_id": { "type": "string", "pattern": "^di_[0-9]{4}$" },
+        "kind": {
+          "enum": ["INTENT_CONFLICT", "PREFERENCE", "DIFFERENCE", "MISSING", "REQUIREMENT", "ISSUE"]
+        },
+        "priority": { "type": "integer", "minimum": 1, "maximum": 4 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "detail": { "type": "string", "maxLength": 500 },
+        "anchors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["material_id", "quote"],
+            "properties": {
+              "material_id": { "type": "string" },
+              "quote": { "type": "string" },
+              "box": { "type": ["array", "null"] }
+            }
+          }
+        },
+        "suggestion": { "type": ["string", "null"], "maxLength": 200 },
+        "preference_id": { "type": ["string", "null"] },
+        "group_key": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

@@ -4,6 +4,7 @@ import com.emptor.engine.analyze.PointsDoc
 import com.emptor.engine.group.CrossGroupTable
 import com.emptor.engine.group.GroupRecord
 import com.emptor.engine.group.GroupStore
+import com.emptor.engine.journey.JourneyService
 import com.emptor.engine.store.EngineFailure
 import com.emptor.engine.store.ErrorCode
 import com.emptor.engine.store.Job
@@ -79,6 +80,11 @@ class EngineApiImpl(
 
     private val groupTable = CrossGroupTable(materials, groups, ::loadPoints)
 
+    /** 省赛 M1—M5：需求、报价、订单、履约与偏好，落 `journey/state.json`。 */
+    private val journey by lazy {
+        JourneyService(rootDir, materials, groups, { precautionService()?.load(it) })
+    }
+
     /** 出站是遮过的，A 要看原文：引用在归 A 的那一层回填（P35）。 */
     private val restorer = com.emptor.engine.privacy.QuoteRestorer(rootDir)
 
@@ -149,6 +155,8 @@ class EngineApiImpl(
         jobs.deleteSession(sessionId)
         materials.deleteSession(sessionId)
         deleteSessionArtifacts(sessionId)
+        // 省赛新增数据：删会话时保留已购订单的自填快照，但清掉失效原文出处与依赖来源的偏好。
+        journey.onSessionDeleted(sessionId)
         sessions.delete(sessionId)
         Unit
     }
@@ -572,6 +580,82 @@ class EngineApiImpl(
         if (jobs.hasActive(sessionId)) throw EngineFailure(ErrorCode.JOB_BUSY, "请等待本轮核对完成")
         compare?.recordAction(sessionId, pointId, action)?.toApi()
             ?: throw EngineFailure(ErrorCode.NOT_FOUND, "确认点不存在")
+    }
+
+    // ---- 省赛：购买旅程（M1—M5） ----
+
+    override fun saveIntent(sessionId: String, draft: IntentDraft): EngineResult<Intent> = guard {
+        requireSession(sessionId)
+        journey.saveIntent(sessionId, draft)
+    }
+
+    override fun confirmOffer(sessionId: String, groupKey: String, draft: OfferDraft): EngineResult<Offer> = guard {
+        requireSession(sessionId)
+        journey.confirmOffer(sessionId, groupKey, draft)
+    }
+
+    override fun listOffers(sessionId: String): EngineResult<List<Offer>> = guard {
+        requireSession(sessionId)
+        journey.listOffers(sessionId)
+    }
+
+    override fun getDecision(
+        sessionId: String,
+        offerId: String?,
+        offerVersion: Int?,
+        purchaseId: String?,
+    ): EngineResult<Decision> = guard {
+        requireSession(sessionId)
+        journey.getDecision(sessionId, offerId, offerVersion, purchaseId)
+    }
+
+    override fun comparePaid(
+        sessionId: String,
+        offerId: String,
+        offerVersion: Int,
+        purchaseId: String?,
+    ): EngineResult<PriceComparison> = guard {
+        requireSession(sessionId)
+        journey.comparePaid(sessionId, offerId, offerVersion, purchaseId)
+    }
+
+    override fun savePurchase(sessionId: String, draft: PurchaseDraft): EngineResult<Purchase> = guard {
+        requireSession(sessionId)
+        journey.savePurchase(sessionId, draft)
+    }
+
+    override fun listPurchases(sessionId: String?): EngineResult<List<Purchase>> = guard {
+        if (sessionId != null) requireSession(sessionId)
+        journey.listPurchases(sessionId)
+    }
+
+    override fun getPurchase(purchaseId: String): EngineResult<Purchase> = guard {
+        journey.getPurchase(purchaseId)
+    }
+
+    override fun appendOutcome(purchaseId: String, draft: OutcomeDraft): EngineResult<OutcomeEvent> = guard {
+        journey.appendOutcome(purchaseId, draft)
+    }
+
+    override fun listOutcomes(purchaseId: String): EngineResult<List<OutcomeEvent>> = guard {
+        journey.listOutcomes(purchaseId)
+    }
+
+    override fun deletePurchase(purchaseId: String): EngineResult<Unit> = guard {
+        journey.deletePurchase(purchaseId)
+    }
+
+    override fun listPreferences(includeRevoked: Boolean): EngineResult<List<Preference>> = guard {
+        journey.listPreferences(includeRevoked)
+    }
+
+    override fun savePreference(sessionId: String, draft: PreferenceDraft): EngineResult<Preference> = guard {
+        requireSession(sessionId)
+        journey.savePreference(sessionId, draft)
+    }
+
+    override fun revokePreference(preferenceId: String): EngineResult<Preference> = guard {
+        journey.revokePreference(preferenceId)
     }
 
     override suspend fun analyzeCapturedMaterials(sessionId: String): EngineResult<String> = submitCaptured(sessionId, false)
