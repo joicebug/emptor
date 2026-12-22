@@ -24,6 +24,9 @@ android {
     }
 
     buildFeatures { compose = true }
+
+    // The debug viewer ships only anonymous page text, never the evaluation key.
+    sourceSets.getByName("debug").assets.srcDir("../evaluation/pages")
 }
 
 kotlin {

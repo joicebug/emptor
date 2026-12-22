@@ -20,6 +20,14 @@ import java.util.concurrent.Executor
 
 internal data class ScreenshotViewport(val bounds: Rect, val display: Rect? = null)
 
+// During an activity slide Android can retain the translated screen origin even after
+// focus changes. Only a window-specific capture has pixels independent of that translation.
+internal fun allowsWindowOffset(
+    sdk: Int, dx: Int, dy: Int, width: Int, height: Int, screenWidth: Int, screenHeight: Int,
+): Boolean = sdk >= 34 && width == screenWidth && height == screenHeight &&
+    ((dy == 0 && kotlin.math.abs(dx.toLong()) * 2 < width) ||
+        (dx == 0 && kotlin.math.abs(dy.toLong()) * 2 < height))
+
 /** Keeps screenshot pixels in the same coordinate space as the tree passed to the writer. */
 internal class ReadPageScreenshot(
     private val service: CaptureService,
@@ -36,7 +44,12 @@ internal class ReadPageScreenshot(
                 ?: return null
             if (!window.isActive || !window.isFocused || window.isInPictureInPictureMode) return null
             val bounds = Rect().also(window::getBoundsInScreen)
-            if (bounds.isEmpty || !screen.contains(bounds)) return null
+            if (bounds.isEmpty) return null
+            if (!screen.contains(bounds) && !allowsWindowOffset(
+                    Build.VERSION.SDK_INT, bounds.left - screen.left, bounds.top - screen.top,
+                    bounds.width(), bounds.height(), screen.width(), screen.height(),
+                )
+            ) return null
             if (Build.VERSION.SDK_INT >= 34) return ScreenshotViewport(bounds)
 
             // API 30–33 supply display pixels. Keep only the unobstructed app area outside system bars.

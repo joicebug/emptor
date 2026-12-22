@@ -25,6 +25,18 @@ class CaptureBundleWriterTest {
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jqicAAAAASUVORK5CYII=",
     )
 
+    @Test fun pendingBatchSortsByCaptureTimeAndPreservesProductCaptureFilenames() {
+        val times = listOf(1794500000001L, 1L, 1794500000000L, 1794500000000L, 65536L, 65535L)
+        val bundles = times.mapIndexed { i, t -> writer.writeText(source.copy(capturedAt = t), "page $i") }
+        assertEquals(times.size, bundles.map { it.file.name }.distinct().size)
+        bundles.forEach {
+            assertTrue(it.file.name.matches(Regex("""cap_[0-9a-f-]{36}\.bundle\.json""")))
+            assertEquals(7, java.util.UUID.fromString(it.file.name.substring(4, 40)).version())
+        }
+        writer.cleanInterruptedWrites()
+        assertEquals(times.sorted(), bundles.sortedBy { it.file.name }.map { metadata(it).getLong("captured_at") })
+    }
+
     @Test fun textKeepsOriginalUtf8AndRequiredVersion12Metadata() {
         val text = "  二手相机\n4500 元 📷\n"
         val bundle = writer.writeText(source, text)

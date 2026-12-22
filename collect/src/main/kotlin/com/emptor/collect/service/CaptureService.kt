@@ -391,7 +391,10 @@ class CaptureService : AccessibilityService() {
                                 }
                                 if (!auto || observed != null) {
                                     val capturedAt = System.currentTimeMillis()
-                                    val reader = AccessibilityTreeReader(pkg, bounds, skipPasswordWindows = auto)
+                                    val reader = AccessibilityTreeReader(
+                                        pkg, bounds, skipPasswordWindows = auto,
+                                        windowCoordinates = area != null && Build.VERSION.SDK_INT >= 34,
+                                    )
                                     val tree = reader.read(root, stillActive)
                                     passwordWindow = reader.containsPassword
                                     val summary = tree?.root?.let(::previewSummary)

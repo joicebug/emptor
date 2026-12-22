@@ -181,7 +181,7 @@ class CaptureBundleWriter(private val privateRoot: File) {
         val sessionDir = File(privateRoot, relativeDir)
         Files.createDirectories(sessionDir.toPath())
         val staging = Files.createTempDirectory(sessionDir.toPath(), ".pending-").toFile()
-        val stem = "cap_" + UUID.randomUUID()
+        val stem = "cap_" + captureId(source.capturedAt)
         val raw = File(staging, "$stem.$extension")
         val bundle = File(staging, "$stem.bundle.json")
         val screenshot = openScreenshot?.let { File(staging, "$stem.png") }
@@ -252,6 +252,14 @@ class CaptureBundleWriter(private val privateRoot: File) {
     }
 
     private companion object {
+        // Pending bundles are scanned in filename order. UUIDv7 keeps the same filename shape
+        // and orders each batch by the sampling clock, even if disk writes finished out of order.
+        fun captureId(millis: Long): UUID {
+            val random = UUID.randomUUID()
+            val time = millis.coerceAtMost(0xffffffffffffL) shl 16
+            return UUID(time or 0x7000L or (random.mostSignificantBits and 0xfffL), random.leastSignificantBits)
+        }
+
         val IMAGE_TRIGGERS = setOf(Trigger.USER_SHARE, Trigger.USER_CAPTURE, Trigger.AUTO_CAPTURE)
         val SCREENSHOT_LOG = Logger.getLogger("EmptorReadPage")
         val PENDING_DIR = Regex("""\.pending-[0-9]+""")

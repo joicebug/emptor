@@ -6,7 +6,7 @@ internal enum class SampleTrigger { PAGE, SCROLL, CLICK, CONTENT }
 internal class SampleSchedule {
     var due: Long? = null
         private set
-    private var waitedForWindow = false
+    private var windowProbes = 0
     private var lastStart: Long? = null
     private var firstScroll: Long? = null
     private var firstPage: Long? = null
@@ -36,9 +36,15 @@ internal class SampleSchedule {
 
     // During an activity transition the tree may be readable before the window gains focus.
     fun waitForWindow(now: Long): Boolean {
-        if (waitedForWindow) return false
-        waitedForWindow = true
-        due = now + 150L
+        // Do not publish a half-transition tree and a second copy of the settled page.
+        // A permanently unavailable screenshot still falls back to text after 350 ms.
+        val delay = when (windowProbes) {
+            0 -> 150L
+            1 -> 200L
+            else -> return false
+        }
+        windowProbes++
+        due = now + delay
         return true
     }
 
@@ -48,7 +54,7 @@ internal class SampleSchedule {
     }
 
     fun reset() {
-        waitedForWindow = false
+        windowProbes = 0
         lastStart = null
         firstScroll = null
         firstPage = null

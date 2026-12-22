@@ -1,6 +1,7 @@
 package com.emptor.collect.service
 
 import android.graphics.Rect
+import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import com.emptor.collect.capture.CaptureBox
 import com.emptor.collect.capture.CaptureNode
@@ -13,6 +14,7 @@ class AccessibilityTreeReader(
     private val sourceApp: String,
     private val screen: Rect,
     private val skipPasswordWindows: Boolean = false,
+    private val windowCoordinates: Boolean = false,
 ) {
     // Charge the root and each child lookup, including inaccessible children.
     private var remainingLookups = MAX_TREE_NODES - 1
@@ -38,13 +40,21 @@ class AccessibilityTreeReader(
         if (node.isEditable) return null
 
         val bounds = Rect()
-        node.getBoundsInScreen(bounds)
+        if (windowCoordinates && Build.VERSION.SDK_INT >= 34) {
+            node.getBoundsInWindow(bounds)
+            if (!bounds.isEmpty) bounds.offset(screen.left, screen.top)
+        }
+        // Older custom accessibility providers may not supply a window-local rectangle.
+        if (bounds.isEmpty) node.getBoundsInScreen(bounds)
         if (bounds.isEmpty || !bounds.intersect(screen)) return null
 
         val cls = retain(node.className)
         val vid = retain(node.viewIdResourceName)
         val text = retain(node.text)
-        val desc = retain(node.contentDescription)
+        // A custom selector may publish its current option only as a state description.
+        // Keep the original wording. Never turn isChecked/isSelected into a claim.
+        val desc = retain(node.contentDescription?.takeUnless { it.isBlank() }
+            ?: if (Build.VERSION.SDK_INT >= 30) node.stateDescription else null)
         val children = mutableListOf<CaptureNode>()
         for (index in 0 until node.childCount) {
             if (!isActive() || (skipPasswordWindows && containsPassword)) return null

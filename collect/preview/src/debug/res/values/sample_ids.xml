@@ -1,0 +1,10 @@
+<resources>
+    <string name="sample_previous">上一页</string>
+    <string name="sample_share">分享</string>
+    <string name="sample_next">下一页</string>
+    <string name="sample_label">模拟</string>
+    <item type="id" name="page_title" />
+    <item type="id" name="page_seller" />
+    <item type="id" name="page_detail" />
+    <item type="id" name="page_option" />
+</resources>
