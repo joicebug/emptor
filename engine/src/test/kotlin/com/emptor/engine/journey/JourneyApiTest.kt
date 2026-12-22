@@ -10,10 +10,19 @@ import com.emptor.engine.api.OutcomeDraft
 import com.emptor.engine.api.OutcomeEvent
 import com.emptor.engine.api.Preference
 import com.emptor.engine.api.PreferenceDraft
+import com.emptor.engine.api.Precaution
+import com.emptor.engine.api.PrecautionCheck
+import com.emptor.engine.api.PrecautionDimension
+import com.emptor.engine.api.PrecautionGroup
+import com.emptor.engine.api.PrecautionProduct
+import com.emptor.engine.api.PrecautionSource
 import com.emptor.engine.api.PriceComparison
 import com.emptor.engine.api.Purchase
 import com.emptor.engine.api.PurchaseDraft
+import com.emptor.engine.group.GroupStore
 import com.emptor.engine.store.MaterialStore
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -680,6 +689,45 @@ class JourneyApiTest {
         assertTrue(ok(api.listSessions()).none { it.sessionId == sid })
     }
 
+    @Test
+    fun `PRESENT 否定仅在原始 point 为 NONE 时升为必需条件硬冲突`() {
+        val sid = createSession("否定硬冲突")
+        val group = "g_neg_01"
+        val mid = stageText(sid, "基础班 199 元，仅直播，不支持回放", group)
+        ok(api.saveIntent(sid, IntentDraft(purpose = "学完能回看", requiredConditions = listOf("回放期限"))))
+        val offer = ok(api.confirmOffer(sid, group, OfferDraft(
+            selectedSpec = "基础班", deliveryKind = "COURSE", payableMinor = 19900,
+            currency = "CNY", quantityValue = "1", quantityUnit = "门",
+            sources = listOf(Anchor(mid, null, "仅直播，不支持回放")),
+        )))
+        val dim = PrecautionDimension(
+            "sd_0001", "回放期限", "回放多久决定能不能反复看", "回放能看多久？",
+            PrecautionSource("COMMON"),
+        )
+        val pg = PrecautionGroup(
+            groupKey = group,
+            product = PrecautionProduct("基础班"),
+            checks = listOf(PrecautionCheck(
+                dimId = "sd_0001", status = "PRESENT", materialId = mid,
+                quote = "仅直播，不支持回放", actualValue = "不支持回放",
+            )),
+        )
+        val fake = Precaution(sessionId = sid, sessionDimensions = listOf(dim), groups = listOf(pg))
+        val svc = JourneyService(root, MaterialStore(root) { true }, GroupStore(root), { fake })
+
+        writePointsJson(mid, "NONE", "不支持回放", "仅直播，不支持回放")
+        val conflict = svc.getDecision(sid, offer.offerId, offer.version, null)
+        assertTrue(conflict.items.any {
+            it.kind == "INTENT_CONFLICT" && it.title == "回放期限" &&
+                it.detail.contains("明确否定") && it.detail.contains("不支持回放")
+        })
+
+        // 同样的 actual_value 字面，但原始 point 是 VALUE：不按“不/无”猜，不能误报硬冲突。
+        writePointsJson(mid, "VALUE", "不支持回放", "仅直播，不支持回放")
+        val notConflict = svc.getDecision(sid, offer.offerId, offer.version, null)
+        assertTrue(notConflict.items.none { it.kind == "INTENT_CONFLICT" && it.title == "回放期限" })
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private fun createSession(title: String): String = ok(api.createSession(title))
@@ -690,6 +738,19 @@ class JourneyApiTest {
             sessionId = sessionId, sourceApp = "com.test", text = text, trigger = "USER_PASTE",
             provenance = "OBSERVED", productKey = groupKey,
         ).first.materialId
+    }
+
+    private fun writePointsJson(materialId: String, state: String, value: String, quote: String) {
+        val material = MaterialStore(root) { true }.material(materialId) ?: error("material missing")
+        val points = JSONArray().put(JSONObject()
+            .put("dim", "COND").put("state", state).put("value_raw", value)
+            .put("quote", quote).put("box", JSONObject.NULL))
+        val doc = JSONObject()
+            .put("schema_version", "1.0").put("material_id", materialId)
+            .put("page_kind", "PRODUCT").put("points", points)
+            .put("unreadable", JSONArray())
+        File(File(root, material.rawPath).parentFile, "$materialId.points.json")
+            .writeText(doc.toString(), Charsets.UTF_8)
     }
 
     private fun offering(spec: String, price: Int, validity: String?, kind: String) = OfferDraft(

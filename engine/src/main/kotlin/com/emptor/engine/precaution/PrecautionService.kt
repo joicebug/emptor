@@ -15,6 +15,7 @@ import com.emptor.engine.api.PrecautionSource
 import com.emptor.engine.api.PrecautionUseCase
 import com.emptor.engine.group.GroupRecord
 import com.emptor.engine.group.GroupStore
+import com.emptor.engine.journey.JourneyStore
 import com.emptor.engine.outbound.PageFetcher
 import com.emptor.engine.store.EngineFailure
 import com.emptor.engine.store.ErrorCode
@@ -157,6 +158,12 @@ class PrecautionService(
         useCase: PrecautionUseCase?,
     ): String {
         val dims = PointsDims.ALL
+        // 省赛 D 的本次需求 / 当前报价：只读快照，读不到或损坏时退回空/UNKNOWN，不阻断提示层生成。
+        val journey = runCatching { JourneyStore(rootDir).load() }.getOrNull()
+        val intent = journey?.intents?.firstOrNull { it.sessionId == sessionId }
+        val deliveryByGroup = journey?.offers.orEmpty()
+            .filter { it.sessionId == sessionId && it.current }
+            .associate { it.groupKey to it.deliveryKind }
         val groupsJson = JSONArray()
         for (group in groupRecords) {
             val members = byGroup[group.groupKey].orEmpty()
@@ -171,6 +178,7 @@ class PrecautionService(
                     coveredDims += point.dim
                     covered += JSONObject()
                         .put("dim", point.dim)
+                        .put("state", point.state)
                         .put("value_raw", point.valueRaw ?: JSONObject.NULL)
                         .put("material_id", material.materialId)
                         .put("quote", quote)
@@ -182,6 +190,7 @@ class PrecautionService(
             groupsJson.put(
                 JSONObject()
                     .put("group_key", group.groupKey)
+                    .put("delivery_kind", deliveryByGroup[group.groupKey] ?: "UNKNOWN")
                     .put(
                         "product",
                         JSONObject().put("title", title).put("model", JSONObject.NULL)
@@ -206,6 +215,7 @@ class PrecautionService(
             .put("session_id", sessionId)
             .put("scene", scene)
             .put("use_case", useCase?.let { JSONObject().put("raw", it.raw).put("tags", JSONArray(it.tags)) } ?: JSONObject.NULL)
+            .put("required_conditions", JSONArray(intent?.requiredConditions.orEmpty()))
             .put("groups", groupsJson)
             .put("materials", materialsJson)
             .toString()

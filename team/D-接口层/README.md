@@ -30,3 +30,8 @@
 比价中间值不再提前舍入并使用实际币种；预算只在同币种比较；getDecision 的差异/偏好按来源细粒度去重；
 自动比价只取同 comparisonKey 的订单；有退款记录的订单拒算；`deleteSession` 先写快照。
 `PriceCalculator.kt` 已从 `JourneyService.kt` 拆出，详见 `docs/plan/待决问题.md` P92。
+
+**2026-12-22 深夜 D 对 B 交接 §2 拍板（P93）**：Precaution 输入已接 `covered[].state`、
+`required_conditions`、`groups[].delivery_kind`；`getDecision` 只在原始 point `state == NONE` 时
+把 `PRESENT` 明确否定升为 `INTENT_CONFLICT`（不按 `actual_value` 字面猜、无新状态）。详见
+`docs/plan/省赛D对B交接裁决_20261222.md`；B 还需同步 `prompts/insight.md` 输入说明。

@@ -23,6 +23,12 @@
 [contracts/README.md](../contracts/README.md) §13，样例在 `contracts/fixtures/provincial/`。
 `JourneyApiTest` 覆盖 T1 全流程、跨重启偏好、版本/幂等/删除、T2 单位价与拒算。
 
+**2026-12-22 D 对 B 交接 §2 裁决：** `PrecautionService.buildPayload` 的输入新增
+`covered[].state`、顶层 `required_conditions`、`groups[].delivery_kind`（只读 Journey 快照，读不到降级）；
+`JourneyService.getDecision` 对 `PRESENT` 的必需条件只在原始 point `state == NONE` 时判
+`INTENT_CONFLICT`，不按 `actual_value` 字面猜，不加新状态。详见
+[省赛 D 对 B 交接裁决](../docs/plan/省赛D对B交接裁决_20261222.md)与 contracts/README.md §13。
+
 ## 从材料到确认点：六步（③ 起是会话级）
 
 | 步 | 输入 | 产出 | 关键约束 |

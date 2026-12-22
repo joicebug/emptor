@@ -3,8 +3,11 @@ package com.emptor.engine.precaution
 import com.emptor.engine.analyze.FakeModelClient
 import com.emptor.engine.analyze.PromptRepository
 import com.emptor.engine.analyze.TextSource
+import com.emptor.engine.api.Intent
+import com.emptor.engine.api.Offer
 import com.emptor.engine.group.GroupRecord
 import com.emptor.engine.group.GroupStore
+import com.emptor.engine.journey.JourneyStore
 import com.emptor.engine.outbound.FetchedPage
 import com.emptor.engine.outbound.PageFetcher
 import com.emptor.engine.store.EngineFailure
@@ -194,6 +197,40 @@ class PrecautionServiceTest {
         val err = runCatching { svc.setUseCase(sessionId, "   ", emptyList()) }.exceptionOrNull()
         assertTrue(err is EngineFailure)
         assertEquals(ErrorCode.INVALID_ACTION, (err as EngineFailure).code)
+    }
+
+    @Test
+    fun `省赛输入带 covered state、required_conditions 与组级 delivery_kind`() = runBlocking {
+        val (sessionId, m1, m2) = prepare()
+        val journey = JourneyStore(root)
+        journey.save(
+            journey.load().copy(
+                intents = listOf(Intent(sessionId = sessionId, requiredConditions = listOf("回放期限"))),
+                offers = listOf(Offer(
+                    offerId = "of_0001", sessionId = sessionId, groupKey = "g_0001",
+                    version = 1, selectedSpec = "基础班", deliveryKind = "COURSE",
+                    createdAt = 1L, updatedAt = 1L, current = true,
+                )),
+            ),
+        )
+        var lastInput = ""
+        service(
+            FakeModelClient { input, _ ->
+                if (!input.contains("\"external_params\"")) lastInput = input
+                modelJson("g_0001", m1.materialId, m2.materialId)
+            },
+        ).generate(sessionId)
+
+        val payload = JSONObject(lastInput)
+        val required = payload.getJSONArray("required_conditions")
+        assertEquals(listOf("回放期限"), (0 until required.length()).map { required.getString(it) })
+        val group = payload.getJSONArray("groups").getJSONObject(0)
+        assertEquals("COURSE", group.getString("delivery_kind"))
+        val covered = group.getJSONArray("covered")
+        assertTrue(covered.length() > 0)
+        val first = covered.getJSONObject(0)
+        assertEquals("VALUE", first.getString("state"))
+        assertTrue(first.has("value_raw"))
     }
 
     @Test
