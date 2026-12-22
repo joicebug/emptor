@@ -19,6 +19,8 @@ import org.junit.Test
  * 2026-12-13：提示层（Precaution）两接口（contracts/README §12）。
  * 2026-12-17：加 `deleteSession`（硬删交易：会话连同材料原文、记录、报告一起清理），
  * 交易目录与会话详情两处需要删除入口。**这条要 A 点头才能留**，不然从冻结集里去掉。
+ * 2026-12-22：省赛购买旅程 M1—M5 共 14 个接口（contracts/README §13、D 接口交接 20261222），
+ * A 侧已按该交接接入，冻结集同步扩充。
  */
 class EngineApiContractTest {
     @Test
@@ -29,7 +31,12 @@ class EngineApiContractTest {
                 "submitMaterials", "saveProductCapture", "analyzeCapturedMaterials", "recordAction", "getJobStatus",
                 "listSessions", "endSession", "getAnalysisStatus", "listJobs", "retryAnalysis",
                 "listGroups", "setMaterialGroup", "getGroupTable", "renameGroup", "listUnverifiedLeads",
-                "listPrecautions", "setUseCase", "deleteSession"),
+                "listPrecautions", "setUseCase", "deleteSession",
+                // 省赛 M1—M5（contracts/README §13）：需求、报价、决策对照、已购履约、偏好。
+                "saveIntent", "listOffers", "confirmOffer", "getDecision", "comparePaid",
+                "savePurchase", "listPurchases", "getPurchase", "deletePurchase",
+                "appendOutcome", "listOutcomes",
+                "listPreferences", "savePreference", "revokePreference"),
             EngineApi::class.java.declaredMethods.map { it.name }.toSet(),
         )
         assertEquals(2, EngineApi::class.java.declaredMethods.count { it.name == "getPointDetail" })

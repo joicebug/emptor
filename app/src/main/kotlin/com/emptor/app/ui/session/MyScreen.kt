@@ -47,7 +47,8 @@ data class ArchivedMaterial(val session: SessionInfo, val material: MaterialInfo
 
 @Composable
 internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: () -> Unit,
-    onCapture: () -> Unit, onModel: () -> Unit, onAbout: () -> Unit, onRefresh: () -> Unit) {
+    onCapture: () -> Unit, onModel: () -> Unit, onAbout: () -> Unit, onRefresh: () -> Unit,
+    onPurchases: () -> Unit, onPreferences: () -> Unit) {
     LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { EditHeadline("我的", Modifier.weight(1f)); RefreshIcon(onRefresh) } }
         item { EditCard(Modifier.fillMaxWidth()) {
@@ -61,6 +62,8 @@ internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: (
         } }
         item { CalmSection("记录") }
         item { ArtActionCard("我的材料", "浏览已保存的材料", EvidenceMotif.ARCHIVE, onArchive) }
+        item { ArtActionCard("购买历史", "已登记的购买、履约与快照依据", EvidenceMotif.ARCHIVE, onPurchases) }
+        item { ArtActionCard("下次提醒", "已授权提醒与已撤销记录", EvidenceMotif.TRACE, onPreferences) }
         item { CalmSection("设置") }
         item { CalmRow("数据与隐私", "材料保存与模型服务", onPrivacy, leading = "◇") }
         item { CalmRow("采集设置", "自动读取偏好", onCapture, leading = "◎") }

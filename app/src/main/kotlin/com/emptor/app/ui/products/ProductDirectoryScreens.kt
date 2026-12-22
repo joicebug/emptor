@@ -107,6 +107,7 @@ internal fun ProductDirectory(
     onRetryPrecaution: () -> Unit = {},
     onSaveUseCase: (PurchaseUseCase) -> Unit = {},
     onRecheckPrecaution: (() -> Unit)? = null,
+    onJourney: () -> Unit = {},
 ) {
     var confirmEnd by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var confirmDelete by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -157,6 +158,7 @@ internal fun ProductDirectory(
         item { UnverifiedLeadsSection(sessionId, leads, onLeadAnchor, onRetry) }
         notice?.let { item { CalmMeta(it) } }
         item { ArtActionCard(if(historical) "查看材料与核对记录" else "材料与核对",if(!historical && pendingShareCount>0) "${pendingShareCount} 份待提交 · 请确认后提交" else "添加材料、查看原文与真实核对进度",EvidenceMotif.DIALOG,onDialogue) }
+        item { ArtActionCard("选档与对照", "需求 → 档位 → 对照 → 已购 → 履约提醒", EvidenceMotif.COMPARE, onJourney) }
         if (groups.status in listOf(UiStatus.EMPTY,UiStatus.READY) && rows.isEmpty()) item { DirectoryEmpty("暂无商品","添加材料后由系统分组。",EvidenceMotif.PACKAGE) }
         if (!historical) item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(8.dp)) {

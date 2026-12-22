@@ -38,6 +38,7 @@ import com.emptor.app.EmptorApplication
 import com.emptor.app.capture.ProductCapture
 import com.emptor.app.domain.ActiveSession
 import com.emptor.app.ui.decision.*
+import com.emptor.app.ui.journey.*
 import com.emptor.app.ui.materials.*
 import com.emptor.app.ui.navigation.*
 import com.emptor.app.ui.session.*
@@ -57,6 +58,7 @@ internal fun DecisionApp(
     materials: MaterialsViewModel,
     sessions: SessionViewModel,
     precautionModel: PrecautionViewModel,
+    journey: JourneyViewModel,
 ) {
     BackHandler(enabled = navigator.canGoBack) { navigator.back() }
     EmptorTheme {
@@ -74,6 +76,7 @@ internal fun DecisionApp(
         val app = LocalContext.current.applicationContext as? EmptorApplication
         val decisionUi by decisions.ui.collectAsState()
         val materialUi by materials.ui.collectAsState()
+        val journeyUi = journey
         val sessionUi by sessions.ui.collectAsState()
         val session = sessionUi.history.value.orEmpty().firstOrNull { it.sessionId == sessionUi.sessionId }
         val groupData by sessions.groups.collectAsState()
@@ -101,7 +104,9 @@ internal fun DecisionApp(
             if (captureNotice?.saved == true && captureNotice.destination.sessionId == sessionUi.sessionId) reloadProducts()
         }
         val refreshEnabled = page in listOf(AppPage.Root, AppPage.SessionMaterials, AppPage.TradeDialogue, AppPage.LegacyReview, AppPage.Archive, AppPage.Evidence) ||
-            page is AppPage.SessionDetail || page is AppPage.ProductDetail || page is AppPage.Comparison || page is AppPage.Point || page is AppPage.Material
+            page is AppPage.SessionDetail || page is AppPage.ProductDetail || page is AppPage.Comparison || page is AppPage.Point || page is AppPage.Material ||
+            page is AppPage.Journey || page is AppPage.JourneyIntent || page is AppPage.JourneyOffer || page is AppPage.JourneyDecision ||
+            page is AppPage.JourneyCheckout || page is AppPage.JourneyPurchase || page is AppPage.JourneyPurchases || page is AppPage.JourneyPreferences
         val pullLogoState = rememberPullLogoState {
             fun outcome(vararg status: UiStatus): RefreshResult = when {
                 status.any { it == UiStatus.ERROR || it == UiStatus.LOADING } -> RefreshResult.FAILED
@@ -143,6 +148,10 @@ internal fun DecisionApp(
                     refreshPrecaution()
                     outcome(sessions.groups.value.status, materials.ui.value.materials.status, decisions.ui.value.analysis.status, if(destination is AppPage.Comparison || destination is AppPage.ProductDetail) sessions.groupTable.value.status else UiStatus.READY)
                 }
+                is AppPage.Journey, is AppPage.JourneyIntent, is AppPage.JourneyOffer,
+                is AppPage.JourneyDecision, is AppPage.JourneyCheckout,
+                is AppPage.JourneyPurchase, is AppPage.JourneyPurchases,
+                is AppPage.JourneyPreferences -> refreshJourney(journey, destination)
                 AppPage.Archive -> outcome(sessions.refreshArchiveForPull())
                 AppPage.Root -> { sessions.refreshForPull(); outcome(sessions.ui.value.history.status) }
                 else -> RefreshResult.UNAVAILABLE
@@ -167,6 +176,11 @@ internal fun DecisionApp(
                 AppPage.SessionMaterials -> materials.refreshVisible()
                 AppPage.TradeDialogue -> { materials.refreshVisible(); decisions.refreshSummary() }
                 AppPage.Archive -> sessions.refreshArchive()
+                // 购买旅程各页在自身内容里只发起一次读取；这里不再重复触发，下拉刷新走 refreshJourney。
+                is AppPage.Journey, is AppPage.JourneyIntent, is AppPage.JourneyOffer,
+                is AppPage.JourneyDecision, is AppPage.JourneyCheckout,
+                is AppPage.JourneyPurchase, is AppPage.JourneyPurchases,
+                is AppPage.JourneyPreferences -> Unit
                 else -> Unit
             }
         }
@@ -243,6 +257,8 @@ internal fun DecisionApp(
                                 sessionUi, navigator::openArchive, navigator::openPrivacy,
                                 navigator::openCaptureSettings, navigator::openSessionModel, navigator::openAbout,
                                 onRefresh = pullLogoState::requestRefresh,
+                                onPurchases = { navigator.openJourneyPurchases() },
+                                onPreferences = { navigator.openJourneyPreferences() },
                             )
                             is AppPage.SessionDetail -> {
                                 if (sessionUi.sessionId != page.id || session == null) {
@@ -267,6 +283,7 @@ internal fun DecisionApp(
                                     precaution=precautionState.scoped(page.id), onRetryPrecaution=refreshPrecaution,
                                     onSaveUseCase={ input -> precautionController.save(page.id, input) },
                                     onRecheckPrecaution=materials::analyzePending,
+                                    onJourney={ navigator.openJourney(page.id) },
                                 )
                             }
                             is AppPage.ProductDetail -> {
@@ -420,11 +437,163 @@ internal fun DecisionApp(
                             AppPage.Privacy -> MyInformationScreen("数据与隐私", "交易材料保存于本机；启用模型核对时，经隐私检查的内容会发送至你配置的模型服务。", { navigator.back() })
                             AppPage.CaptureSettings -> CaptureSettingsScreen(app, { navigator.back() })
                             AppPage.About -> MyInformationScreen("关于", "交易有据 · 买前核验助手", { navigator.back() })
+                            is AppPage.Journey -> JourneyHomeScreen(
+                                page.sessionId, session?.title ?: page.sessionId, journey,
+                                onBack = { navigator.back() },
+                                onOpenIntent = { navigator.openJourneyIntent(page.sessionId) },
+                                onOpenOffer = { groupKey, groupTitle ->
+                                    navigator.openJourneyOffer(page.sessionId, groupKey, groupTitle)
+                                },
+                                onOpenDecision = { groupKey, offerId ->
+                                    navigator.openJourneyDecision(page.sessionId, groupKey, offerId)
+                                },
+                                onOpenCheckout = { offerId -> navigator.openJourneyCheckout(page.sessionId, offerId) },
+                                onOpenPurchase = { purchaseId -> navigator.openJourneyPurchase(purchaseId) },
+                                onAnchor = { anchor ->
+                                    decisions.loadAnchor(anchor, verified = false)
+                                    navigator.openEvidence()
+                                },
+                            )
+                            is AppPage.JourneyIntent -> JourneyIntentScreen(
+                                page.sessionId, session?.title ?: page.sessionId, journey,
+                                onBack = { navigator.back() },
+                                onContinue = { navigator.openJourneyDecision(page.sessionId) },
+                            )
+                            is AppPage.JourneyOffer -> JourneyOfferScreen(
+                                page.sessionId, session?.title ?: page.groupTitle, page.groupKey, page.groupTitle,
+                                journey, onAnchor = { anchor ->
+                                    decisions.loadAnchor(anchor, verified = false)
+                                    navigator.openEvidence()
+                                },
+                                onBack = { navigator.back() },
+                                onSaved = { navigator.openJourneyDecision(page.sessionId, page.groupKey) },
+                            )
+                            is AppPage.JourneyDecision -> JourneyDecisionScreen(
+                                page.sessionId, page.groupKey, page.offerId, journey,
+                                onBack = { navigator.back() },
+                                onCheckout = { offerId -> navigator.openJourneyCheckout(page.sessionId, offerId) },
+                                onOpenPurchase = { purchaseId -> navigator.openJourneyPurchase(purchaseId) },
+                                onAnchor = { anchor ->
+                                    decisions.loadAnchor(anchor, verified = false)
+                                    navigator.openEvidence()
+                                },
+                            )
+                            is AppPage.JourneyCheckout -> JourneyCheckoutScreen(
+                                page.sessionId, journeyUi.checkout.collectAsState().value, model = journey,
+                                initialOfferId = page.offerId,
+                                sessionTitle = session?.title,
+                                onBack = { navigator.back() },
+                                onSaved = { purchaseId -> navigator.openJourneyPurchase(purchaseId) },
+                                onOfferEditor = { navigator.openJourneyDecision(page.sessionId) },
+                            )
+                            is AppPage.JourneyPurchase -> JourneyPurchaseDetailScreen(
+                                page.purchaseId, journeyUi.purchaseDetail.collectAsState().value, model = journey,
+                                onBack = { navigator.back() },
+                                onPreferences = { navigator.openJourneyPreferences(page.purchaseId) },
+                                onDeleted = { navigator.back() },
+                                onAnchor = { anchor ->
+                                    decisions.loadAnchor(anchor, verified = false)
+                                    navigator.openEvidence()
+                                },
+                            )
+                            is AppPage.JourneyPurchases -> JourneyPurchasesScreen(
+                                sessionId = page.sessionId,
+                                state = journeyUi.purchases.collectAsState().value, model = journey,
+                                onBack = { navigator.back() },
+                                onOpen = { purchaseId -> navigator.openJourneyPurchase(purchaseId) },
+                            )
+                            is AppPage.JourneyPreferences -> JourneyPreferencesScreen(
+                                page.purchaseId, journeyUi.preferences.collectAsState().value, model = journey,
+                                onBack = { navigator.back() },
+                                onOpenPurchase = { purchaseId -> navigator.openJourneyPurchase(purchaseId) },
+                            )
+                            else -> {}
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * 下拉刷新不能只回一个成功：必须真的重发当前 journey 页的读取，并等它落定后按状态反馈。
+ * 页面首次进入的读取仍由各自的 screen 发起；这里只处理显式刷新，不重复加载。
+ */
+private suspend fun refreshJourney(journey: JourneyViewModel, page: AppPage): RefreshResult {
+    when (page) {
+        is AppPage.Journey -> {
+            journey.refreshDecision()
+            journey.loadPurchases(page.sessionId)
+        }
+        is AppPage.JourneyIntent -> journey.prepareIntent(page.sessionId, force = true)
+        is AppPage.JourneyOffer -> journey.loadOfferEditor(page.sessionId, page.groupKey)
+        is AppPage.JourneyDecision -> {
+            if (journey.decision.value.sessionId == page.sessionId) journey.refreshDecision()
+            else journey.loadDecision(page.sessionId, page.groupKey, page.offerId)
+        }
+        is AppPage.JourneyCheckout -> journey.loadCheckout(page.sessionId, page.offerId)
+        is AppPage.JourneyPurchase -> journey.loadPurchaseDetail(page.purchaseId)
+        is AppPage.JourneyPurchases -> journey.loadPurchases(page.sessionId)
+        is AppPage.JourneyPreferences -> journey.loadPreferences()
+        else -> return RefreshResult.UNAVAILABLE
+    }
+    journey.awaitLoads()
+    return when (page) {
+        is AppPage.Journey -> {
+            val decision = journey.decision.value
+            when {
+                decision.sessionId != page.sessionId -> RefreshResult.FAILED
+                decision.error != null || decision.loadWarning != null ||
+                    journey.purchases.value.error != null -> RefreshResult.FAILED
+                else -> RefreshResult.UPDATED
+            }
+        }
+        is AppPage.JourneyIntent -> when {
+            journey.intentAction.value.error != null -> RefreshResult.FAILED
+            else -> RefreshResult.UPDATED
+        }
+        is AppPage.JourneyOffer -> {
+            val state = journey.offerEditor.value
+            when {
+                state.error != null || state.materials.status == UiStatus.ERROR -> RefreshResult.FAILED
+                else -> RefreshResult.UPDATED
+            }
+        }
+        is AppPage.JourneyDecision -> {
+            val state = journey.decision.value
+            when {
+                state.error != null || state.loadWarning != null -> RefreshResult.FAILED
+                else -> RefreshResult.UPDATED
+            }
+        }
+        is AppPage.JourneyCheckout -> {
+            val state = journey.checkout.value
+            when {
+                state.error != null || state.materials.status == UiStatus.ERROR -> RefreshResult.FAILED
+                else -> RefreshResult.UPDATED
+            }
+        }
+        is AppPage.JourneyPurchase -> {
+            val state = journey.purchaseDetail.value
+            when {
+                state.purchase.status == UiStatus.ERROR || state.outcomes.status == UiStatus.ERROR ||
+                    state.preferencesLoadError != null -> RefreshResult.FAILED
+                else -> RefreshResult.UPDATED
+            }
+        }
+        is AppPage.JourneyPurchases -> when {
+            journey.purchases.value.error != null -> RefreshResult.FAILED
+            else -> RefreshResult.UPDATED
+        }
+        is AppPage.JourneyPreferences -> {
+            val state = journey.preferences.value
+            when {
+                state.error != null || state.purchasesError != null -> RefreshResult.FAILED
+                else -> RefreshResult.UPDATED
+            }
+        }
+        else -> RefreshResult.UNAVAILABLE
     }
 }
 
