@@ -101,13 +101,17 @@ class AppNavigator {
     }
     fun openJourneyPurchase(purchaseId: String) {
         require(purchaseId.isNotBlank())
-        reviewPage(AppPage.JourneyPurchase(purchaseId))
+        journeyPage(AppPage.JourneyPurchase(purchaseId))
     }
     fun openJourneyPurchases(sessionId: String? = null) {
-        reviewPage(AppPage.JourneyPurchases(sessionId))
+        journeyPage(AppPage.JourneyPurchases(sessionId))
     }
     fun openJourneyPreferences(purchaseId: String? = null) {
-        reviewPage(AppPage.JourneyPreferences(purchaseId))
+        journeyPage(AppPage.JourneyPreferences(purchaseId))
+    }
+    /** 从“我的”进入购买记录/提醒时留在“我的”页签；从核对流程进入仍回核对栈。 */
+    private fun journeyPage(page: AppPage) {
+        if (tab == MainTab.SESSION) myPage(page) else reviewPage(page)
     }
     val productOrigin: AppPage.ProductDetail? get() = trail.filterIsInstance<AppPage.ProductDetail>().lastOrNull()
     fun openMaterials() = reviewPage(AppPage.SessionMaterials)

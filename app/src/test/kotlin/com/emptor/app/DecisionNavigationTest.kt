@@ -175,4 +175,33 @@ class DecisionNavigationTest {
         nav.back()
         assertEquals(MainTab.DECISIONS, nav.tab)
     }
+
+    @Test
+    fun myJourneyEntriesStayInMyTabAndBackToRoot() {
+        val nav = AppNavigator()
+        nav.selectTab(MainTab.SESSION)
+        nav.openJourneyPurchases()
+        assertEquals(MainTab.SESSION, nav.tab)
+        assertEquals(AppPage.JourneyPurchases(), nav.page)
+        assertTrue(nav.back())
+        assertEquals(AppPage.Root, nav.page)
+
+        nav.openJourneyPreferences()
+        assertEquals(MainTab.SESSION, nav.tab)
+        assertEquals(AppPage.JourneyPreferences(), nav.page)
+        assertTrue(nav.back())
+        assertEquals(AppPage.Root, nav.page)
+
+        nav.openJourneyPurchase("pu_1")
+        assertEquals(MainTab.SESSION, nav.tab)
+        assertEquals(AppPage.JourneyPurchase("pu_1"), nav.page)
+        assertTrue(nav.back())
+        assertEquals(AppPage.Root, nav.page)
+
+        // 从核对页进入时仍走核对栈，不改变既有入口行为。
+        nav.selectTab(MainTab.DECISIONS)
+        nav.openJourneyPurchases()
+        assertEquals(MainTab.DECISIONS, nav.tab)
+        assertEquals(AppPage.JourneyPurchases(), nav.page)
+    }
 }

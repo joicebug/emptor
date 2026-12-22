@@ -96,6 +96,10 @@ internal fun parseConditions(raw: String): List<String> =
 internal fun parseOptionalInt(raw: String): Int? =
     raw.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
 
+/** 已有报价改选/改写档位后，旧档位的期限、来源与同口径条件必须清空，不能沿用到新档位。 */
+internal fun tierScopedFieldsNeedReset(existingSpec: String?, nextSpec: String): Boolean =
+    existingSpec != null && existingSpec.trim() != nextSpec.trim()
+
 internal fun offerDisplayTitle(offer: Offer): String =
     listOfNotNull(
         offer.title?.takeIf { it.isNotBlank() },
@@ -108,6 +112,7 @@ internal fun purchaseDisplayTitle(purchase: Purchase): String =
 internal fun purchaseSnapshotSummary(purchase: Purchase): String = listOfNotNull(
     purchase.offerSnapshot.merchant?.takeIf { it.isNotBlank() },
     purchase.offerSnapshot.selectedSpec.takeIf { it.isNotBlank() },
+    purchase.offerSnapshot.validity?.takeIf { it.isNotBlank() }?.let { "期限 $it" },
     "实付 " + formatMoney(purchase.paidMinor, purchase.currency),
 ).joinToString(" · ")
 

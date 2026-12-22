@@ -33,6 +33,8 @@ import com.emptor.engine.api.DecisionItem
 @Composable
 internal fun JourneyDecisionScreen(
     sessionId: String,
+    groupKey: String? = null,
+    offerId: String? = null,
     model: JourneyViewModel,
     onBack: () -> Unit,
     onCheckout: (String?) -> Unit,
@@ -41,8 +43,8 @@ internal fun JourneyDecisionScreen(
 ) {
     val state by model.decision.collectAsState()
 
-    LaunchedEffect(sessionId, state.selectedOfferId) {
-        if (state.sessionId != sessionId) model.loadDecision(sessionId)
+    LaunchedEffect(sessionId, groupKey, offerId) {
+        model.loadDecision(sessionId, groupKey, offerId)
     }
 
     LazyColumn(
@@ -58,6 +60,10 @@ internal fun JourneyDecisionScreen(
                         ?: "交易 ${if (sessionId.isBlank()) "未记录" else sessionId}",
                 )
             }
+        }
+
+        state.loadWarning?.let { warning ->
+            item { JourneyErrorCard(warning, onRetry = { model.refreshDecision() }) }
         }
 
         item {
@@ -114,11 +120,13 @@ internal fun JourneyDecisionScreen(
                     }
                 }
 
-                if (state.preferences.isNotEmpty()) {
+                val historyEnabled = state.decision?.intent?.usePersonalHistory != false
+                val activePreferences = state.preferences.filter { it.active && it.authorized }
+                if (historyEnabled && activePreferences.isNotEmpty()) {
                     item {
                         EditCard {
-                            CalmSection("已授权的下次提醒", "${state.preferences.size} 条")
-                            state.preferences.forEach { preference ->
+                            CalmSection("已生效的下次提醒", "${activePreferences.size} 条")
+                            activePreferences.forEach { preference ->
                                 CalmMeta(
                                     "· ${preference.reminder}（${preferenceScopeLabel(preference.scope)}）",
                                 )
@@ -127,21 +135,30 @@ internal fun JourneyDecisionScreen(
                     }
                 }
 
-                item {
-                    EditCard {
-                        CalmSection("对照哪笔历史实付", if (state.selectedPurchaseId == null) "自动挑同口径" else "已指定")
-                        CalmMeta("单位价只有同口径才可比；口径不同时引擎会给出原因，不显示零差价。")
-                        ChoiceChips(
-                            options = buildList {
-                                add(null to "不指定，由引擎判断")
-                                addAll(state.purchases.map { it.purchaseId to purchaseDisplayTitle(it) })
-                            },
-                            selected = state.selectedPurchaseId.orEmpty(),
-                            onSelect = model::selectDecisionPurchase,
-                            enabled = !state.loading,
-                        )
-                        state.purchases.forEach { purchase ->
-                            if (purchase.purchaseId == state.selectedPurchaseId) {
+                if (historyEnabled) {
+                    item {
+                        EditCard {
+                            CalmSection("对照哪笔历史实付", if (state.selectedPurchaseId == null) "自动挑同口径" else "已指定")
+                            CalmMeta("单位价只有同口径才可比；口径不同时引擎会给出原因，不显示零差价。")
+                            if (state.purchases.isEmpty()) {
+                                CalmMeta("还没有可选的已购订单。登记过已购后会自动尝试同口径匹配。")
+                            } else {
+                                ChoiceChips(
+                                    options = state.purchases.map { it.purchaseId to purchaseDisplayTitle(it) },
+                                    selected = state.selectedPurchaseId.orEmpty(),
+                                    onSelect = model::selectDecisionPurchase,
+                                    enabled = !state.loading,
+                                )
+                                if (state.selectedPurchaseId != null) {
+                                    EditAction(
+                                        "改为不指定，由引擎判断同口径",
+                                        onClick = { model.selectDecisionPurchase(null) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        secondary = true,
+                                    )
+                                }
+                            }
+                            state.purchases.firstOrNull { it.purchaseId == state.selectedPurchaseId }?.let { purchase ->
                                 EditAction(
                                     "查看这笔履约与提醒",
                                     onClick = { onOpenPurchase(purchase.purchaseId) },
@@ -151,9 +168,16 @@ internal fun JourneyDecisionScreen(
                             }
                         }
                     }
-                }
 
-                item { PriceComparisonCard(state.comparison) }
+                    item { PriceComparisonCard(state.comparison) }
+                } else {
+                    item {
+                        CalmNote(
+                            "本次已关闭个人历史",
+                            "不展示跨交易的历史订单、长期提醒和历史比价；可在「本次需求」里重新开启。",
+                        )
+                    }
+                }
 
                 item {
                     EditAction(

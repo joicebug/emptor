@@ -30,136 +30,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-internal data class IntentActionState(
-    val sessionId: String = "",
-    val saving: Boolean = false,
-    val error: String? = null,
-    val saved: Intent? = null,
-    val loadedIntent: Intent? = null,
-)
-
-internal data class OfferEditorState(
-    val sessionId: String = "",
-    val groupKey: String = "",
-    val loading: Boolean = false,
-    val materials: DataState<List<MaterialInfo>> = DataState(UiStatus.EMPTY),
-    val existing: Offer? = null,
-    val saving: Boolean = false,
-    val error: String? = null,
-    val saved: Offer? = null,
-)
-
-internal data class DecisionUiState(
-    val sessionId: String = "",
-    val sessionTitle: String = "",
-    val groupKey: String? = null,
-    val groups: List<JourneyGroup> = emptyList(),
-    val loading: Boolean = false,
-    val offers: List<Offer> = emptyList(),
-    val offersLoaded: Boolean = false,
-    val purchases: List<Purchase> = emptyList(),
-    val preferences: List<Preference> = emptyList(),
-    val selectedOfferId: String? = null,
-    val selectedPurchaseId: String? = null,
-    val decision: Decision? = null,
-    val comparison: DataState<PriceComparison> = DataState(UiStatus.EMPTY),
-    val error: String? = null,
-    val errorCode: String? = null,
-    val expanded: Boolean = false,
-)
-
-internal data class JourneyGroup(
-    val groupKey: String,
-    val title: String,
-    val materialCount: Int,
-)
-
-internal data class CheckoutUiState(
-    val sessionId: String = "",
-    val requestedOfferId: String? = null,
-    val loading: Boolean = false,
-    val offer: Offer? = null,
-    val materials: DataState<List<MaterialInfo>> = DataState(UiStatus.EMPTY),
-    val error: String? = null,
-    val errorCode: String? = null,
-    val saving: Boolean = false,
-    val saveError: String? = null,
-    val saveErrorCode: String? = null,
-    val saved: Purchase? = null,
-    val pendingRequestId: String? = null,
-    val pendingFingerprint: String? = null,
-)
-
-internal data class PurchaseInput(
-    val offerId: String,
-    val offerVersion: Int,
-    val paidMinor: Long,
-    val quantityValue: String? = null,
-    val quantityUnit: String? = null,
-    val quantityCount: Int? = null,
-    val comparisonKey: String? = null,
-    val currency: String? = null,
-    val feeScope: String? = null,
-    val sourceOrderNo: String? = null,
-    val note: String? = null,
-    val evidence: List<Anchor> = emptyList(),
-)
-
-internal data class OutcomeInput(
-    val commitment: String,
-    val actualResult: String = "",
-    val status: String = "PENDING",
-    val refundMinor: Long? = null,
-    val provenance: String = "USER_NOTE",
-    val note: String? = null,
-    val evidence: List<Anchor> = emptyList(),
-    val correctsOutcomeId: String? = null,
-)
-
-internal data class PurchaseDetailUiState(
-    val purchaseId: String = "",
-    val loading: Boolean = false,
-    val purchase: DataState<Purchase> = DataState(UiStatus.EMPTY),
-    val outcomes: DataState<List<OutcomeEvent>> = DataState(UiStatus.EMPTY),
-    val preferences: List<Preference> = emptyList(),
-    val materials: DataState<List<MaterialInfo>> = DataState(UiStatus.EMPTY),
-    val savingOutcome: Boolean = false,
-    val outcomeError: String? = null,
-    val outcomeErrorCode: String? = null,
-    val outcomeNotice: String? = null,
-    val savedOutcome: OutcomeEvent? = null,
-    val pendingOutcomeRequestId: String? = null,
-    val pendingOutcomeFingerprint: String? = null,
-    val savingPreference: Boolean = false,
-    val preferenceError: String? = null,
-    val preferenceErrorCode: String? = null,
-    val preferenceNotice: String? = null,
-    val savedPreference: Preference? = null,
-    val pendingPreferenceRequestId: String? = null,
-    val pendingPreferenceFingerprint: String? = null,
-    val deleting: Boolean = false,
-    val deleteError: String? = null,
-    val deleted: Boolean = false,
-)
-
-internal data class PurchasesUiState(
-    val sessionFilter: String? = null,
-    val loading: Boolean = false,
-    val purchases: DataState<List<Purchase>> = DataState(UiStatus.EMPTY),
-    val deletingId: String? = null,
-    val error: String? = null,
-    val notice: String? = null,
-)
-
-internal data class PreferencesUiState(
-    val loading: Boolean = false,
-    val preferences: DataState<List<Preference>> = DataState(UiStatus.EMPTY),
-    val purchases: List<Purchase> = emptyList(),
-    val revokingId: String? = null,
-    val error: String? = null,
-    val notice: String? = null,
-)
-
 /**
  * A-side state owner for the provincial purchase journey.
  * Every amount, decision item and comparison comes from EngineApi; this class only formats and
@@ -195,12 +65,7 @@ internal class JourneyViewModel(
     private val mutablePreferences = MutableStateFlow(PreferencesUiState())
     val preferences = mutablePreferences.asStateFlow()
 
-    private val mutableGlobalPurchases = MutableStateFlow(DataState<List<Purchase>>(UiStatus.LOADING))
-    val globalPurchases = mutableGlobalPurchases.asStateFlow()
-
-    private var globalPurchasesJob: Job? = null
-    private var globalPurchasesToken = 0
-
+    private var intentJob: Job? = null
     private var offerJob: Job? = null
     private var decisionJob: Job? = null
     private var checkoutJob: Job? = null
@@ -216,18 +81,33 @@ internal class JourneyViewModel(
 
     fun knownIntent(sessionId: String): Intent? = knownIntents[sessionId]
 
-    fun prepareIntent(sessionId: String) {
+    fun prepareIntent(sessionId: String, force: Boolean = false) {
         val cached = knownIntents[sessionId]
         mutableIntent.value = IntentActionState(sessionId = sessionId, loadedIntent = cached)
-        if (cached != null) return
+        intentJob?.cancel()
+        if (cached != null && !force) {
+            intentJob = null
+            return
+        }
         // No dedicated getIntent in EngineApi: getDecision carries the intent when any offer exists.
-        viewModelScope.launch {
+        intentJob = viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { engine.getDecision(sessionId) }
-            val intent = (result as? EngineResult.Ok)?.data?.intent ?: return@launch
-            knownIntents[sessionId] = intent
             val latest = mutableIntent.value
-            if (latest.sessionId == sessionId && !latest.saving && latest.loadedIntent == null) {
-                mutableIntent.value = latest.copy(loadedIntent = intent)
+            if (latest.sessionId != sessionId || latest.saving) return@launch
+            when (result) {
+                is EngineResult.Ok -> {
+                    val intent = result.data.intent ?: return@launch
+                    knownIntents[sessionId] = intent
+                    if (latest.loadedIntent == null || force) {
+                        mutableIntent.value = latest.copy(loadedIntent = intent, error = null)
+                    }
+                }
+                is EngineResult.Err -> {
+                    // 还没确认档位时 getDecision 会报这个码：拿不到 intent 是预期，不是读取失败。
+                    if (result.code != "E_OFFER_TIER_REQUIRED" && latest.loadedIntent == null) {
+                        mutableIntent.value = latest.copy(error = result.userFacingMessage())
+                    }
+                }
             }
         }
     }
@@ -334,6 +214,7 @@ internal class JourneyViewModel(
         val token = decisionToken
         decisionJob?.cancel()
         val previous = mutableDecision.value
+        val cachedHistoryAllowed = knownIntents[sessionId]?.usePersonalHistory != false
         mutableDecisionOffers.value = DataState(UiStatus.LOADING)
         mutableDecision.value = DecisionUiState(
             sessionId = sessionId,
@@ -342,23 +223,42 @@ internal class JourneyViewModel(
             groups = previous.groups.takeIf { previous.sessionId == sessionId }.orEmpty(),
             offers = previous.offers.takeIf { previous.sessionId == sessionId }.orEmpty(),
             offersLoaded = false,
-            purchases = previous.purchases.takeIf { previous.sessionId == sessionId }.orEmpty(),
-            preferences = previous.preferences.takeIf { previous.sessionId == sessionId }.orEmpty(),
+            purchases = if (cachedHistoryAllowed) {
+                previous.purchases.takeIf { previous.sessionId == sessionId }.orEmpty()
+            } else {
+                emptyList()
+            },
+            preferences = if (cachedHistoryAllowed) {
+                previous.preferences.takeIf { previous.sessionId == sessionId }.orEmpty()
+            } else {
+                emptyList()
+            },
             selectedOfferId = offerId,
             selectedPurchaseId = purchaseId,
             expanded = false,
             loading = false,
         )
         decisionJob = viewModelScope.launch {
+            val warnings = mutableListOf<String>()
+            val historyWarnings = mutableListOf<String>()
             val sessionResult = withContext(Dispatchers.IO) { engine.listSessions() }
             val groupsResult = withContext(Dispatchers.IO) { engine.listGroups(sessionId) }
             val offersResult = withContext(Dispatchers.IO) { engine.listOffers(sessionId) }
             if (token != decisionToken) return@launch
-            val sessionTitle = (sessionResult as? EngineResult.Ok)?.data
-                ?.firstOrNull { it.sessionId == sessionId }?.title.orEmpty()
-            val groups = (groupsResult as? EngineResult.Ok)?.data.orEmpty()
-                .filter { it.groupKey.isNotBlank() }
-                .sortedBy { it.title }
+            val sessionTitle = when (sessionResult) {
+                is EngineResult.Ok -> sessionResult.data.firstOrNull { it.sessionId == sessionId }?.title.orEmpty()
+                is EngineResult.Err -> {
+                    warnings += "交易标题读取失败：${sessionResult.userFacingMessage()}"
+                    ""
+                }
+            }
+            val groups = when (groupsResult) {
+                is EngineResult.Ok -> groupsResult.data.filter { it.groupKey.isNotBlank() }.sortedBy { it.title }
+                is EngineResult.Err -> {
+                    warnings += "商品组读取失败：${groupsResult.userFacingMessage()}"
+                    emptyList()
+                }
+            }
             val groupRows = groups.map { JourneyGroup(it.groupKey, it.title, it.materialCount) }
             mutableDecisionOffers.value = when (offersResult) {
                 is EngineResult.Ok -> DataState(UiStatus.READY, offersResult.data)
@@ -368,20 +268,35 @@ internal class JourneyViewModel(
                 sessionTitle = sessionTitle,
                 groups = groupRows,
                 loading = true,
+                loadWarning = warnings.takeIf { it.isNotEmpty() }?.joinToString("；"),
             )
-            val offers = (offersResult as? EngineResult.Ok)?.data.orEmpty()
             if (offersResult is EngineResult.Err) {
                 mutableDecision.value = mutableDecision.value.copy(
                     loading = false, offersLoaded = true, error = offersResult.userFacingMessage(),
                     errorCode = offersResult.code,
+                    loadWarning = warnings.takeIf { it.isNotEmpty() }?.joinToString("；"),
                 )
                 return@launch
             }
+            val offers: List<Offer> = (offersResult as? EngineResult.Ok)?.data.orEmpty()
             val purchasesResult = withContext(Dispatchers.IO) { engine.listPurchases(null) }
-            val preferencesResult = withContext(Dispatchers.IO) { engine.listPreferences(true) }
+            // 决策页只接已生效的授权偏好；已撤销留给“我的 → 下次提醒”管理页。
+            val preferencesResult = withContext(Dispatchers.IO) { engine.listPreferences(false) }
             if (token != decisionToken) return@launch
-            val purchases = (purchasesResult as? EngineResult.Ok)?.data.orEmpty()
-            val preferences = (preferencesResult as? EngineResult.Ok)?.data.orEmpty()
+            val purchases = when (purchasesResult) {
+                is EngineResult.Ok -> purchasesResult.data
+                is EngineResult.Err -> {
+                    historyWarnings += "历史订单读取失败：${purchasesResult.userFacingMessage()}"
+                    emptyList()
+                }
+            }
+            val allPreferences = when (preferencesResult) {
+                is EngineResult.Ok -> preferencesResult.data
+                is EngineResult.Err -> {
+                    historyWarnings += "下次提醒读取失败：${preferencesResult.userFacingMessage()}"
+                    emptyList()
+                }
+            }
             val resolvedOfferId = when {
                 offerId != null -> offerId
                 else -> previous.groupKey
@@ -396,14 +311,17 @@ internal class JourneyViewModel(
                 }?.purchaseId
             }
             mutableDecision.value = mutableDecision.value.copy(
-                offers = offers, offersLoaded = true, purchases = purchases, preferences = preferences,
+                offers = offers, offersLoaded = true, purchases = purchases, preferences = allPreferences,
                 selectedOfferId = selected?.offerId,
                 selectedPurchaseId = nextPurchaseId,
+                loadWarning = (warnings + historyWarnings).takeIf { it.isNotEmpty() }?.joinToString("；"),
             )
             if (selected == null) {
                 mutableDecision.value = mutableDecision.value.copy(
                     loading = false, decision = null,
                     comparison = DataState(UiStatus.EMPTY), error = null, errorCode = null,
+                    purchases = emptyList(), preferences = emptyList(),
+                    loadWarning = warnings.takeIf { it.isNotEmpty() }?.joinToString("；"),
                 )
                 return@launch
             }
@@ -414,24 +332,38 @@ internal class JourneyViewModel(
             when (decisionResult) {
                 is EngineResult.Err -> mutableDecision.value = mutableDecision.value.copy(
                     loading = false, offersLoaded = true, offers = offers, purchases = purchases,
-                    preferences = preferences, selectedOfferId = selected.offerId, decision = null,
+                    preferences = allPreferences.filter { it.active && it.authorized },
+                    selectedOfferId = selected.offerId, decision = null,
                     comparison = DataState(UiStatus.EMPTY),
                     error = decisionResult.userFacingMessage(), errorCode = decisionResult.code,
+                    loadWarning = (warnings + historyWarnings).takeIf { it.isNotEmpty() }?.joinToString("；"),
                 )
                 is EngineResult.Ok -> {
                     val decision = decisionResult.data
                     decision.intent?.let { knownIntents[sessionId] = it }
+                    val historyAllowed = decision.intent?.usePersonalHistory != false
+                    val visiblePurchases = if (historyAllowed) purchases else emptyList()
+                    val visiblePreferences = if (historyAllowed) {
+                        allPreferences.filter { it.active && it.authorized }
+                    } else {
+                        emptyList()
+                    }
+                    val visiblePurchaseId = if (historyAllowed) nextPurchaseId else null
+                    val visibleDecision = if (historyAllowed) decision else decision.copy(comparison = null)
                     // getDecision already embeds comparePaid when purchaseId != null.
-                    val comparison = when (nextPurchaseId) {
-                        null -> decision.comparison?.let { DataState(UiStatus.READY, it) }
-                            ?: DataState<PriceComparison>(UiStatus.EMPTY)
+                    val comparison = when {
+                        !historyAllowed -> DataState(UiStatus.EMPTY)
+                        visiblePurchaseId == null -> DataState<PriceComparison>(UiStatus.EMPTY)
                         else -> DataState(UiStatus.READY, decision.comparison)
                     }
+                    val visibleWarnings = (warnings + if (historyAllowed) historyWarnings else emptyList())
+                        .takeIf { it.isNotEmpty() }?.joinToString("；")
                     mutableDecision.value = mutableDecision.value.copy(
-                        loading = false, offers = offers, offersLoaded = true, purchases = purchases,
-                        preferences = preferences, selectedOfferId = selected.offerId,
-                        selectedPurchaseId = nextPurchaseId, decision = decision, comparison = comparison,
-                        error = null, errorCode = null,
+                        loading = false, offers = offers, offersLoaded = true,
+                        purchases = visiblePurchases, preferences = visiblePreferences,
+                        selectedPurchaseId = visiblePurchaseId, decision = visibleDecision,
+                        selectedOfferId = selected.offerId, comparison = comparison,
+                        error = null, errorCode = null, loadWarning = visibleWarnings,
                     )
                 }
             }
@@ -537,7 +469,8 @@ internal class JourneyViewModel(
             }
             val purchase = (purchaseResult as EngineResult.Ok).data
             val outcomesResult = withContext(Dispatchers.IO) { engine.listOutcomes(purchaseId) }
-            val preferencesResult = withContext(Dispatchers.IO) { engine.listPreferences(true) }
+            // 详情页只展示仍生效的授权提醒；已撤销记录归“下次提醒”管理页。
+            val preferencesResult = withContext(Dispatchers.IO) { engine.listPreferences(false) }
             val materialsResult = withContext(Dispatchers.IO) { engine.getMaterials(purchase.sessionId) }
             if (token != detailToken) return@launch
             mutablePurchaseDetail.value = PurchaseDetailUiState(
@@ -551,7 +484,10 @@ internal class JourneyViewModel(
                     is EngineResult.Err -> DataState(UiStatus.ERROR, message = outcomesResult.userFacingMessage())
                 },
                 preferences = (preferencesResult as? EngineResult.Ok)?.data.orEmpty()
-                    .filter { it.sourcePurchaseId == purchaseId },
+                    .filter { it.sourcePurchaseId == purchaseId && it.active && it.authorized },
+                preferencesLoadError = (preferencesResult as? EngineResult.Err)?.let {
+                    "提醒读取失败：${it.userFacingMessage()}"
+                },
                 materials = when (materialsResult) {
                     is EngineResult.Ok -> DataState(UiStatus.READY, materialsResult.data)
                     is EngineResult.Err -> DataState(UiStatus.ERROR, message = materialsResult.userFacingMessage())
@@ -670,21 +606,6 @@ internal class JourneyViewModel(
         }
     }
 
-    fun loadGlobalPurchases(force: Boolean = false) {
-        if (!force && mutableGlobalPurchases.value.status == UiStatus.READY) return
-        globalPurchasesToken += 1
-        val token = globalPurchasesToken
-        globalPurchasesJob?.cancel()
-        globalPurchasesJob = viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) { engine.listPurchases(null) }
-            if (token != globalPurchasesToken) return@launch
-            mutableGlobalPurchases.value = when (result) {
-                is EngineResult.Ok -> DataState(UiStatus.READY, result.data)
-                is EngineResult.Err -> DataState(UiStatus.ERROR, message = result.userFacingMessage())
-            }
-        }
-    }
-
     fun loadPreferences() {
         preferencesToken += 1
         val token = preferencesToken
@@ -694,22 +615,23 @@ internal class JourneyViewModel(
             val prefs = withContext(Dispatchers.IO) { engine.listPreferences(true) }
             val purchases = withContext(Dispatchers.IO) { engine.listPurchases(null) }
             if (token != preferencesToken) return@launch
-            mutableGlobalPurchases.value = when (purchases) {
-                is EngineResult.Ok -> DataState(UiStatus.READY, purchases.data)
-                is EngineResult.Err -> DataState(UiStatus.ERROR, message = purchases.userFacingMessage())
-            }
+            val purchaseRows = (purchases as? EngineResult.Ok)?.data.orEmpty()
+            val purchasesError = (purchases as? EngineResult.Err)?.userFacingMessage()
             mutablePreferences.value = when (prefs) {
                 is EngineResult.Ok -> PreferencesUiState(
                     loading = false,
                     preferences = DataState(
                         if (prefs.data.isEmpty()) UiStatus.EMPTY else UiStatus.READY, prefs.data,
                     ),
-                    purchases = (purchases as? EngineResult.Ok)?.data.orEmpty(),
+                    purchases = purchaseRows,
+                    purchasesError = purchasesError,
                 )
                 is EngineResult.Err -> PreferencesUiState(
                     loading = false,
                     preferences = DataState(UiStatus.ERROR, message = prefs.userFacingMessage()),
                     error = prefs.userFacingMessage(),
+                    purchases = purchaseRows,
+                    purchasesError = purchasesError,
                 )
             }
         }
@@ -804,6 +726,12 @@ internal class JourneyViewModel(
                 }
             }
         }
+    }
+
+    /** 等当前发起的所有读取落定（下拉刷新用）；不改变任何业务状态。 */
+    suspend fun awaitLoads() {
+        listOfNotNull(intentJob, offerJob, decisionJob, checkoutJob, detailJob, purchasesJob, preferencesJob)
+            .forEach { it.join() }
     }
 
     companion object {

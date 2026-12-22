@@ -155,6 +155,33 @@ internal fun JourneyPurchaseDetailScreen(
     var status by rememberSaveable(purchaseId) { mutableStateOf("PENDING") }
     var outcomeNote by rememberSaveable(purchaseId) { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
+    var prefCondition by rememberSaveable(purchaseId) { mutableStateOf("") }
+    var prefReminder by rememberSaveable(purchaseId) { mutableStateOf("") }
+    var prefScope by rememberSaveable(purchaseId) { mutableStateOf("") }
+    var prefOutcomeId by rememberSaveable(purchaseId) { mutableStateOf("") }
+    val latestOutcome = state.outcomes.value?.lastOrNull()
+    val latestCommitment = latestOutcome?.commitment?.trim().orEmpty()
+    val outcomeOptions = state.outcomes.value.orEmpty()
+    val activePreferences = state.preferences.filter { it.active && it.authorized }
+    val defaultScope = purchase?.offerSnapshot?.deliveryKind
+        ?.takeIf { it != "UNKNOWN" && it in PREFERENCE_SCOPES } ?: "ANY"
+    val effectiveScope = prefScope.ifBlank { defaultScope }
+
+    // 追加履约后，若用户还没动过表单，把刚记录的承诺预填成“以后提醒”的起点。
+    LaunchedEffect(latestOutcome?.outcomeId) {
+        if (prefCondition.isBlank() && latestCommitment.isNotEmpty()) {
+            prefCondition = latestCommitment
+            if (prefReminder.isBlank()) prefReminder = "以后先看$latestCommitment"
+        }
+        if (prefOutcomeId.isBlank() && latestOutcome != null) prefOutcomeId = latestOutcome.outcomeId
+    }
+    LaunchedEffect(state.savedPreference?.preferenceId) {
+        if (state.savedPreference != null) {
+            prefCondition = ""
+            prefReminder = ""
+            prefOutcomeId = ""
+        }
+    }
 
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
@@ -172,8 +199,26 @@ internal fun JourneyPurchaseDetailScreen(
                 CalmSection(purchaseDisplayTitle(purchase), "购买快照")
                 CalmMeta(purchaseSnapshotSummary(purchase))
                 CalmMeta("购买时间 ${journeyTime(purchase.purchasedAt)}")
+                CalmMeta(
+                    "承诺期限：" +
+                        (purchase.offerSnapshot.validity?.takeIf { it.isNotBlank() } ?: "材料未写明"),
+                )
+                CalmMeta("交付方式：${deliveryKindLabel(purchase.offerSnapshot.deliveryKind)}")
                 purchase.sourceOrderNo?.takeIf { it.isNotBlank() }?.let { CalmMeta("订单号 $it") }
                 purchase.note?.takeIf { it.isNotBlank() }?.let { CalmMeta("备注：$it") }
+                if (!purchase.sourceAvailable) {
+                    CalmMeta("原交易已删除：原文出处不可回看；快照中的期限、实付等自填事实仍保留。")
+                } else {
+                    if (purchase.offerSnapshot.sources.isNotEmpty()) {
+                        AnchorLinks(purchase.offerSnapshot.sources, onAnchor = onAnchor, label = "报价原文依据")
+                    }
+                    if (purchase.evidence.isNotEmpty()) {
+                        AnchorLinks(purchase.evidence, onAnchor = onAnchor, label = "购买凭据原文")
+                    }
+                    if (purchase.offerSnapshot.sources.isEmpty() && purchase.evidence.isEmpty()) {
+                        CalmMeta("这笔快照没有附原文依据。")
+                    }
+                }
             }
 
             EditCard {
@@ -253,16 +298,99 @@ internal fun JourneyPurchaseDetailScreen(
                 state.outcomeError?.let { CalmMeta(it) }
             }
 
-            if (state.preferences.isNotEmpty()) {
+            state.preferencesLoadError?.let { message ->
+                JourneyErrorCard(message, onRetry = { model.loadPurchaseDetail(purchaseId) })
+            }
+
+            if (activePreferences.isNotEmpty()) {
                 EditCard {
-                    CalmSection("已授权的下次提醒", "来自这笔购买")
-                    state.preferences.forEach { preference ->
+                    CalmSection("已生效的下次提醒", "来自这笔购买")
+                    activePreferences.forEach { preference ->
                         CalmRow(
                             preference.reminder,
                             "${preferenceScopeLabel(preference.scope)} · ${journeyTime(preference.createdAt)}",
                             onPreferences,
                         )
                     }
+                }
+            }
+
+            EditCard {
+                CalmSection("保存为下次提醒", "只在你明确点击后写入")
+                CalmMeta(
+                    "下次遇到适用范围内的同类交易时，这条提醒会进入本次对照；它只调整提醒，不改商品排名。",
+                )
+                OutlinedTextField(
+                    value = prefCondition,
+                    onValueChange = { prefCondition = it },
+                    label = { Text("关注条件（必填，≤60 字）") },
+                    placeholder = { Text("例如：回放期限") },
+                    isError = prefCondition.trim().length > 60,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !state.savingPreference,
+                )
+                OutlinedTextField(
+                    value = prefReminder,
+                    onValueChange = { prefReminder = it },
+                    label = { Text("要记住的提醒（必填，≤200 字）") },
+                    placeholder = { Text("例如：以后买网课先看回放期限") },
+                    isError = prefReminder.trim().length > 200,
+                    minLines = 2,
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !state.savingPreference,
+                )
+                CalmMeta("适用范围")
+                ChoiceChips(
+                    options = PREFERENCE_SCOPES.map { it to preferenceScopeLabel(it) },
+                    selected = effectiveScope,
+                    onSelect = { prefScope = it },
+                    enabled = !state.savingPreference,
+                )
+                if (outcomeOptions.isNotEmpty()) {
+                    CalmMeta("来源履约（可选）")
+                    ChoiceChips(
+                        options = listOf("" to "只关联这笔订单") +
+                            outcomeOptions.map { it.outcomeId to it.commitment },
+                        selected = prefOutcomeId,
+                        onSelect = { prefOutcomeId = it },
+                        enabled = !state.savingPreference,
+                    )
+                }
+                val conditionText = prefCondition.trim()
+                val reminderText = prefReminder.trim()
+                val canSavePreference = !state.savingPreference &&
+                    conditionText.isNotEmpty() && conditionText.length <= 60 &&
+                    reminderText.isNotEmpty() && reminderText.length <= 200
+                EditAction(
+                    if (state.savingPreference) "保存中…" else "保存为下次提醒",
+                    onClick = {
+                        model.savePreference(
+                            purchase.sessionId,
+                            PreferenceDraft(
+                                condition = conditionText,
+                                reminder = reminderText,
+                                scope = effectiveScope,
+                                sourcePurchaseId = purchaseId,
+                                sourceOutcomeId = prefOutcomeId.takeIf { id ->
+                                    id.isNotBlank() && outcomeOptions.any { it.outcomeId == id }
+                                },
+                                authorized = true,
+                            ),
+                        )
+                    },
+                    enabled = canSavePreference,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                state.preferenceError?.let { CalmMeta("保存提醒失败：$it") }
+                state.preferenceNotice?.let { notice ->
+                    CalmNote(notice, "已在下次同类交易生效；可去管理页查看或撤销。") {
+                        TextButton(onClick = onPreferences) { Text("管理下次提醒") }
+                    }
+                }
+                TextButton(onClick = onPreferences, enabled = !state.savingPreference) {
+                    Text("查看全部提醒与撤销记录")
                 }
             }
 
@@ -298,14 +426,14 @@ internal fun JourneyPurchaseDetailScreen(
 /** 本交易已购列表：按交易过滤；删除后联动刷新。 */
 @Composable
 internal fun JourneyPurchasesScreen(
+    sessionId: String? = null,
     state: PurchasesUiState,
-    globalState: DataState<List<Purchase>>,
     model: JourneyViewModel,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
 ) {
-    val all = globalState.value.orEmpty()
-    val scoped = state.purchases.value?.takeIf { state.sessionFilter != null } ?: all
+    LaunchedEffect(sessionId) { model.loadPurchases(sessionId) }
+    val scoped = state.purchases.value.orEmpty()
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -369,6 +497,7 @@ internal fun JourneyPreferencesScreen(
                     )
                 }
             }
+            state.purchasesError?.let { CalmMeta("来源订单标题读取失败：$it") }
             state.notice?.let { CalmMeta(it) }
         }
     }

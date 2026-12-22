@@ -52,7 +52,6 @@ internal fun JourneyHomeScreen(
     onAnchor: (Anchor) -> Unit,
 ) {
     val state by model.decision.collectAsState()
-    val offersState by model.decisionOffers.collectAsState()
     val purchaseState by model.purchases.collectAsState()
     val intent = model.knownIntent(sessionId)
 
@@ -71,7 +70,10 @@ internal fun JourneyHomeScreen(
         item {
             Row(Modifier.fillMaxWidth()) {
                 BackRow("交易详情", onBack)
-                TextButton(onClick = { model.refreshDecision() }, enabled = !state.loading) { Text("刷新") }
+                TextButton(
+                    onClick = { model.refreshDecision(); model.loadPurchases(sessionId) },
+                    enabled = !state.loading,
+                ) { Text("刷新") }
             }
             EditHeadline("选档与对照")
             CalmMeta("交易：${state.sessionTitle.takeIf { it.isNotBlank() } ?: sessionTitle}")
@@ -79,6 +81,24 @@ internal fun JourneyHomeScreen(
                 "先说本次要什么，再确认选哪一档",
                 "需求、档位、已购和提醒分别保存；确认档位不会付款，登记已购也不会改动原报价。",
             )
+        }
+
+        state.loadWarning?.let { warning ->
+            item {
+                JourneyErrorCard(warning, onRetry = {
+                    model.refreshDecision()
+                    model.loadPurchases(sessionId)
+                })
+            }
+        }
+
+        state.error?.let { error ->
+            item {
+                JourneyErrorCard(error, onRetry = {
+                    model.refreshDecision()
+                    model.loadPurchases(sessionId)
+                })
+            }
         }
 
         item {
@@ -112,15 +132,15 @@ internal fun JourneyHomeScreen(
                 CalmSection("② 商品组与档位", "${state.offers.size} 档已确认")
                 when {
                     state.loading && !state.offersLoaded -> JourneyLoading("正在读取商品组与档位…")
-                    state.error != null && !state.offersLoaded -> state.error?.let {
-                        JourneyErrorCard(it, onRetry = { model.loadDecision(sessionId) })
-                    }
-                    offersState.status == UiStatus.READY && offersState.value.orEmpty().isEmpty() ->
-                        CalmMeta("还没有确认任何档位。到商品目录把材料归好组后，回来确认所选档位。")
                     else -> {
                         if (state.groups.isEmpty()) {
-                            CalmMeta("这个交易还没有商品组。请先在材料核对里把材料归到商品。")
+                            if (state.loadWarning == null && state.error == null) {
+                                CalmMeta("这个交易还没有商品组。请先在材料核对里把材料归到商品。")
+                            }
                         } else {
+                            if (state.offers.isEmpty() && state.error == null) {
+                                CalmMeta("还没有确认任何档位。点下面商品组的「确认档位」开始，先确认档位才能看对照。")
+                            }
                             state.groups.forEach { group ->
                                 val offer = state.offers.firstOrNull { it.groupKey == group.groupKey }
                                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {

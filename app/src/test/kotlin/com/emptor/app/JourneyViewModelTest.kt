@@ -52,6 +52,8 @@ class JourneyViewModelTest {
         var failNextSave = false
         var purchaseDelayMs = 0L
         var failPurchases = false
+        var failPreferences = false
+        var failGroups = false
 
         private var seq = 0
         val offers = mutableListOf(
@@ -82,9 +84,11 @@ class JourneyViewModelTest {
             EngineResult.Ok(listOf(SessionInfo(SES, "网课补基础", 0L, null)))
         override fun getAnalysisStatus(sessionId: String) =
             EngineResult.Err("E_NOT_CONNECTED", "")
-        override fun listGroups(sessionId: String): EngineResult<List<ProductGroup>> = EngineResult.Ok(
-            listOf(ProductGroup("g_0001", "周末写作基础班", 1, 0), ProductGroup("g_0002", "周末写作进阶班", 1, 0)),
-        )
+        override fun listGroups(sessionId: String): EngineResult<List<ProductGroup>> =
+            if (failGroups) EngineResult.Err("E_NOT_CONNECTED", "商品组读取失败")
+            else EngineResult.Ok(
+                listOf(ProductGroup("g_0001", "周末写作基础班", 1, 0), ProductGroup("g_0002", "周末写作进阶班", 1, 0)),
+            )
         override fun getSessionSummary(sessionId: String) =
             EngineResult.Err("E_NOT_CONNECTED", "")
         override fun getPointDetail(pointId: String) =
@@ -135,11 +139,17 @@ class JourneyViewModelTest {
             val items = listOf(
                 DecisionItem("di_1", "MISSING", 4, "回放期限未写明", "材料没有写回放期限。"),
             )
+            val comparison = purchaseId?.let { id ->
+                when (val cmp = comparePaid(sessionId, selected.offerId, selected.version, id)) {
+                    is EngineResult.Ok -> cmp.data
+                    is EngineResult.Err -> null
+                }
+            }
             return EngineResult.Ok(
                 Decision(
                     sessionId = sessionId, offerId = selected.offerId, offerVersion = selected.version,
                     groupKey = selected.groupKey, intent = intent, items = items,
-                    hasMore = false, comparison = null,
+                    hasMore = false, comparison = comparison,
                 ),
             )
         }
@@ -232,7 +242,8 @@ class JourneyViewModelTest {
         }
 
         override fun listPreferences(includeRevoked: Boolean): EngineResult<List<Preference>> =
-            EngineResult.Ok(preferences.filter { includeRevoked || it.active })
+            if (failPreferences) EngineResult.Err("E_NOT_CONNECTED", "提醒读取失败")
+            else EngineResult.Ok(preferences.filter { includeRevoked || it.active })
 
         override fun savePreference(sessionId: String, draft: PreferenceDraft): EngineResult<Preference> {
             if (!draft.authorized) return EngineResult.Err("E_INVALID_ACTION", "未授权")
@@ -283,6 +294,39 @@ class JourneyViewModelTest {
         JourneyViewModel(engine) { "req_${ids.size + 1}".also { ids += it } }
             .also { models += it }
 
+    private fun seedPurchase(purchaseId: String = "pu_hist"): Purchase {
+        val purchase = Purchase(
+            purchaseId = purchaseId,
+            sessionId = FakeJourneyEngine.SES,
+            requestId = "req_hist",
+            offerSnapshot = engine.offers[1],
+            paidMinor = 25900,
+            currency = "CNY",
+            purchasedAt = 1_797_919_550_000,
+        )
+        engine.purchases += purchase
+        return purchase
+    }
+
+    private fun seedPreference(
+        preferenceId: String,
+        purchaseId: String,
+        active: Boolean = true,
+        reminder: String = "以后先看回放期限",
+    ): Preference = Preference(
+        preferenceId = preferenceId,
+        sessionId = FakeJourneyEngine.SES,
+        condition = "回放期限",
+        reminder = reminder,
+        scope = "COURSE",
+        sourcePurchaseId = purchaseId,
+        authorized = true,
+        active = active,
+        createdAt = 1L,
+        updatedAt = 1L,
+        revokedAt = if (active) null else 2L,
+    ).also { engine.preferences += it }
+
     /** ViewModel 的读都切到 Dispatchers.IO；轮询等状态落定，而不是跟真实线程赛跑。 */
     private fun awaitUntil(timeoutMs: Long = 8_000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
@@ -308,13 +352,17 @@ class JourneyViewModelTest {
     }
 
     @Test
-    fun decisionWithoutOfferShowsExplicitFrontendError() {
+    fun decisionWithoutOfferKeepsGroupsForFirstTierEntry() {
         engine.offers.clear()
         val model = model()
         model.loadDecision(FakeJourneyEngine.SES)
         awaitUntil { model.decision.value.offersLoaded }
-        assertNull(model.decision.value.selectedOfferId)
-        assertNull(model.decision.value.error)
+        val state = model.decision.value
+        assertNull(state.selectedOfferId)
+        assertNull(state.error)
+        assertTrue(state.offers.isEmpty())
+        // 首次没有报价时，仍要把商品组留在页面上，用户才有入口去确认第一档。
+        assertEquals(listOf("周末写作基础班", "周末写作进阶班"), state.groups.map { it.title })
     }
 
     @Test
@@ -439,5 +487,135 @@ class JourneyViewModelTest {
         val state = model.preferences.value
         assertEquals(false, state.preferences.value!!.first().active)
         assertTrue(state.notice != null)
+    }
+
+    @Test
+    fun historyOffHidesPurchasesPreferencesAndComparison() {
+        engine.intent = Intent(
+            sessionId = FakeJourneyEngine.SES, purpose = "只这次", requiredConditions = listOf("回放期限"),
+            usePersonalHistory = false,
+        )
+        val purchase = seedPurchase()
+        seedPreference("pf_active", purchase.purchaseId)
+        val model = model()
+        model.loadDecision(FakeJourneyEngine.SES)
+        awaitUntil { model.decision.value.decision != null && !model.decision.value.loading }
+        val state = model.decision.value
+
+        assertEquals(false, state.decision?.intent?.usePersonalHistory)
+        assertTrue(state.purchases.isEmpty())
+        assertTrue(state.preferences.isEmpty())
+        assertNull(state.selectedPurchaseId)
+        assertEquals(UiStatus.EMPTY, state.comparison.status)
+        assertNull(state.decision?.comparison)
+
+        // 关闭只影响本次展示与对照，长期偏好本身仍可管理。
+        model.loadPreferences()
+        awaitUntil { !model.preferences.value.loading }
+        assertTrue(model.preferences.value.preferences.value.orEmpty().any { it.preferenceId == "pf_active" })
+    }
+
+    @Test
+    fun decisionAndDetailHideRevokedPreferences() {
+        engine.intent = Intent(sessionId = FakeJourneyEngine.SES)
+        val purchase = seedPurchase()
+        seedPreference("pf_active", purchase.purchaseId, active = true, reminder = "仍生效的提醒")
+        seedPreference("pf_revoked", purchase.purchaseId, active = false, reminder = "已撤销的旧提醒")
+        val model = model()
+
+        model.loadDecision(FakeJourneyEngine.SES)
+        awaitUntil { model.decision.value.decision != null && !model.decision.value.loading }
+        assertEquals(listOf("pf_active"), model.decision.value.preferences.map { it.preferenceId })
+
+        model.loadPurchaseDetail(purchase.purchaseId)
+        awaitUntil { !model.purchaseDetail.value.loading }
+        assertEquals(listOf("pf_active"), model.purchaseDetail.value.preferences.map { it.preferenceId })
+
+        model.loadPreferences()
+        awaitUntil { !model.preferences.value.loading }
+        assertEquals(
+            setOf("pf_active", "pf_revoked"),
+            model.preferences.value.preferences.value.orEmpty().map { it.preferenceId }.toSet(),
+        )
+    }
+
+    @Test
+    fun decisionHistoryReadErrorsBecomeWarningsNotEmpty() {
+        engine.intent = Intent(sessionId = FakeJourneyEngine.SES, usePersonalHistory = true)
+        seedPurchase()
+        engine.failPurchases = true
+        engine.failPreferences = true
+        val model = model()
+        model.loadDecision(FakeJourneyEngine.SES)
+        awaitUntil { model.decision.value.decision != null && !model.decision.value.loading }
+        val state = model.decision.value
+
+        assertTrue(state.loadWarning?.contains("历史订单读取失败") == true)
+        assertTrue(state.loadWarning?.contains("下次提醒读取失败") == true)
+        assertTrue(state.purchases.isEmpty())
+        assertTrue(state.preferences.isEmpty())
+        assertNull(state.error)
+    }
+
+    @Test
+    fun decisionGroupReadErrorIsSurfaced() {
+        engine.failGroups = true
+        val model = model()
+        model.loadDecision(FakeJourneyEngine.SES)
+        awaitUntil { model.decision.value.decision != null && !model.decision.value.loading }
+        val state = model.decision.value
+        assertTrue(state.loadWarning?.contains("商品组读取失败") == true)
+        assertTrue(state.groups.isEmpty())
+    }
+
+    @Test
+    fun purchaseDetailPreferencesReadErrorIsSurfaced() {
+        val purchase = seedPurchase()
+        engine.failPreferences = true
+        val model = model()
+        model.loadPurchaseDetail(purchase.purchaseId)
+        awaitUntil { !model.purchaseDetail.value.loading }
+        val state = model.purchaseDetail.value
+        assertEquals(purchase.purchaseId, state.purchase.value?.purchaseId)
+        assertTrue(state.preferencesLoadError?.contains("提醒读取失败") == true)
+        assertTrue(state.preferences.isEmpty())
+    }
+
+    @Test
+    fun detailSavePreferenceAddsActivePreferenceAndNotice() {
+        val purchase = seedPurchase()
+        val model = model()
+        model.loadPurchaseDetail(purchase.purchaseId)
+        awaitUntil { !model.purchaseDetail.value.loading }
+        model.savePreference(
+            FakeJourneyEngine.SES,
+            PreferenceDraft(
+                condition = "回放期限", reminder = "以后买网课先看回放期限", scope = "COURSE",
+                sourcePurchaseId = purchase.purchaseId, authorized = true,
+            ),
+        )
+        awaitUntil {
+            model.purchaseDetail.value.savedPreference != null ||
+                model.purchaseDetail.value.preferenceError != null
+        }
+        val state = model.purchaseDetail.value
+        assertNull(state.preferenceError)
+        assertTrue(state.preferences.any {
+            it.reminder == "以后买网课先看回放期限" && it.active && it.authorized
+        })
+        assertTrue(state.preferenceNotice != null)
+        assertEquals(1, engine.preferences.size)
+    }
+
+    @Test
+    fun preferencesSourceErrorIsSurfacedWhilePreferencesStillLoad() {
+        seedPreference("pf_active", "pu_missing")
+        engine.failPurchases = true
+        val model = model()
+        model.loadPreferences()
+        awaitUntil { !model.preferences.value.loading }
+        val state = model.preferences.value
+        assertTrue(state.purchasesError != null)
+        assertEquals("pf_active", state.preferences.value?.single()?.preferenceId)
     }
 }

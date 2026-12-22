@@ -61,6 +61,7 @@ internal fun JourneyOfferScreen(
     var seededKey by rememberSaveable(sessionId, groupKey) { mutableStateOf<String?>(null) }
     var edited by rememberSaveable(sessionId, groupKey) { mutableStateOf(false) }
     var localError by rememberSaveable(sessionId, groupKey) { mutableStateOf<String?>(null) }
+    var localNotice by rememberSaveable(sessionId, groupKey) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(state.loading, state.existing?.offerId, state.existing?.version) {
         if (!state.loading && seededKey == null && !edited) {
@@ -131,7 +132,22 @@ internal fun JourneyOfferScreen(
             CalmSection("档位与价格", "只填所选档位的事实")
             OutlinedTextField(
                 value = selectedSpec,
-                onValueChange = { selectedSpec = it; edited = true; localError = null },
+                onValueChange = { next ->
+                    // 一份 offer 的期限、原文依据和同口径条件只属于那个档位；换档不能沿用到新档位。
+                    val existing = state.existing
+                    if (tierScopedFieldsNeedReset(existing?.selectedSpec, next)) {
+                        val hadTierFields = validity.isNotBlank() || sources.isNotEmpty() || comparisonKey.isNotBlank()
+                        validity = ""
+                        sources = emptyList()
+                        comparisonKey = ""
+                        if (hadTierFields) {
+                            localNotice = "已更换所选档位：旧档位的期限、原文依据和同口径条件已清空，请按新档位重新填写。"
+                        }
+                    }
+                    selectedSpec = next
+                    edited = true
+                    localError = null
+                },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("所选档位 / 规格（必填）") },
                 placeholder = { Text("例如：周末写作基础班 · 回放 90 天") },
@@ -268,6 +284,7 @@ internal fun JourneyOfferScreen(
                 }
             }
 
+            localNotice?.let { CalmNote("旧档位字段已清理", it) }
             localError?.let { CalmNote("请先核对输入", it) }
             state.error?.let { CalmNote("档位保存失败", it) }
 
