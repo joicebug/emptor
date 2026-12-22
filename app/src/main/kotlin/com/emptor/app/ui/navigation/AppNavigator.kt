@@ -8,6 +8,25 @@ import androidx.compose.runtime.setValue
 sealed interface AppPage {
     data object Root : AppPage
     data class SessionDetail(val id: String) : AppPage
+    data class Journey(val sessionId: String) : AppPage
+    data class JourneyIntent(val sessionId: String) : AppPage
+    data class JourneyOffer(
+        val sessionId: String,
+        val groupKey: String,
+        val groupTitle: String,
+    ) : AppPage
+    data class JourneyDecision(
+        val sessionId: String,
+        val groupKey: String? = null,
+        val offerId: String? = null,
+    ) : AppPage
+    data class JourneyCheckout(
+        val sessionId: String,
+        val offerId: String? = null,
+    ) : AppPage
+    data class JourneyPurchase(val purchaseId: String) : AppPage
+    data class JourneyPurchases(val sessionId: String? = null) : AppPage
+    data class JourneyPreferences(val purchaseId: String? = null) : AppPage
     data class ProductDetail(val sessionId: String, val groupKey: String) : AppPage
     data class Comparison(val sessionId: String) : AppPage
     data object SessionMaterials : AppPage
@@ -56,6 +75,40 @@ class AppNavigator {
     }
     fun openProduct(sessionId: String, groupKey: String) { require(sessionId.isNotBlank() && groupKey.isNotBlank()); reviewPage(AppPage.ProductDetail(sessionId, groupKey)) }
     fun openComparison(sessionId: String) { require(sessionId.isNotBlank()); reviewPage(AppPage.Comparison(sessionId)) }
+    fun openJourney(sessionId: String) {
+        require(sessionId.isNotBlank())
+        reviewPage(AppPage.Journey(sessionId))
+    }
+    fun openJourneyIntent(sessionId: String) {
+        require(sessionId.isNotBlank())
+        reviewPage(AppPage.JourneyIntent(sessionId))
+    }
+    fun openJourneyOffer(sessionId: String, groupKey: String, groupTitle: String) {
+        require(sessionId.isNotBlank() && groupKey.isNotBlank())
+        reviewPage(AppPage.JourneyOffer(sessionId, groupKey, groupTitle))
+    }
+    fun openJourneyDecision(
+        sessionId: String,
+        groupKey: String? = null,
+        offerId: String? = null,
+    ) {
+        require(sessionId.isNotBlank())
+        reviewPage(AppPage.JourneyDecision(sessionId, groupKey, offerId))
+    }
+    fun openJourneyCheckout(sessionId: String, offerId: String? = null) {
+        require(sessionId.isNotBlank())
+        reviewPage(AppPage.JourneyCheckout(sessionId, offerId))
+    }
+    fun openJourneyPurchase(purchaseId: String) {
+        require(purchaseId.isNotBlank())
+        reviewPage(AppPage.JourneyPurchase(purchaseId))
+    }
+    fun openJourneyPurchases(sessionId: String? = null) {
+        reviewPage(AppPage.JourneyPurchases(sessionId))
+    }
+    fun openJourneyPreferences(purchaseId: String? = null) {
+        reviewPage(AppPage.JourneyPreferences(purchaseId))
+    }
     val productOrigin: AppPage.ProductDetail? get() = trail.filterIsInstance<AppPage.ProductDetail>().lastOrNull()
     fun openMaterials() = reviewPage(AppPage.SessionMaterials)
     fun openDialogue() = reviewPage(AppPage.TradeDialogue)

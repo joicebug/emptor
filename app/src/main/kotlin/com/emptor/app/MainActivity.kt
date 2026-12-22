@@ -22,6 +22,7 @@ import com.emptor.app.ui.materials.MaterialsSection
 import com.emptor.app.ui.session.SessionViewModel
 import com.emptor.app.ui.products.PrecautionViewModel
 import com.emptor.app.ui.products.EnginePrecautionGateway
+import com.emptor.app.ui.journey.JourneyViewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 
@@ -48,6 +49,10 @@ class MainActivity : ComponentActivity() {
         SessionViewModel.factory(engine, appScope.activeSession, recoveryJournal)
     }
 
+    private val journeyViewModel: JourneyViewModel by viewModels {
+        JourneyViewModel.factory(engine)
+    }
+
     private val precautionViewModel: PrecautionViewModel by viewModels {
         viewModelFactory { initializer { PrecautionViewModel(activeSessionId = { appScope.activeSession.id.value }, gateway = EnginePrecautionGateway(engine)) } }
     }
@@ -68,7 +73,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             DecisionApp(appScope.navigator, appScope.activeSession, decisionViewModel,
-                materialsViewModel, sessionViewModel, precautionViewModel)
+                materialsViewModel, sessionViewModel, precautionViewModel, journeyViewModel)
         }
         if (savedInstanceState == null) handleIncoming(intent)
         if (savedInstanceState == null && sessionViewModel.ui.value.sessionId.isNullOrBlank()) {
