@@ -7,6 +7,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * 圈① ingest 的单测：哈希、落盘、去重、seq、大小、会话、哈希不符。
@@ -314,6 +317,67 @@ class MaterialStoreTest {
         val store = store()
         val failure = assertThrowsEngine { store.promote("mt_9999") }
         assertEquals(ErrorCode.NOT_FOUND, failure.code)
+    }
+
+    @Test(timeout = 60_000)
+    fun concurrentStageTextAssignsUniqueIdsAndKeepsAllRows() {
+        val store = store()
+        val session = "ses_concurrent_unique"
+        val count = 12
+        val pool = Executors.newFixedThreadPool(count)
+        val ready = CountDownLatch(count)
+        val go = CountDownLatch(1)
+        try {
+            val futures = (0 until count).map { i ->
+                pool.submit<Pair<Material, Boolean>> {
+                    ready.countDown()
+                    go.await()
+                    store.stageTextTracked(session, "local", "并发新增-$i", "USER_PASTE")
+                }
+            }
+            assertTrue("线程没有同时就位", ready.await(30, TimeUnit.SECONDS))
+            go.countDown()
+            val results = futures.map { it.get(30, TimeUnit.SECONDS) }
+
+            assertTrue("并发新增的内容互不相同，不应被判重", results.all { !it.second })
+            val rows = store.bySession(session)
+            assertEquals(count, rows.size)
+            assertEquals(count, rows.map { it.materialId }.toSet().size)
+            assertEquals(count, results.map { it.first.materialId }.toSet().size)
+            assertEquals((1..count).toList(), rows.map { it.seq }.sorted())
+            assertTrue(rows.all { File(sessionDir(session), "${it.materialId}.txt").isFile })
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun concurrentStageSameTextDedupesToOneMaterial() {
+        val store = store()
+        val session = "ses_concurrent_same"
+        val count = 12
+        val pool = Executors.newFixedThreadPool(count)
+        val ready = CountDownLatch(count)
+        val go = CountDownLatch(1)
+        try {
+            val futures = (0 until count).map {
+                pool.submit<Pair<Material, Boolean>> {
+                    ready.countDown()
+                    go.await()
+                    store.stageTextTracked(session, "local", "同一份并发材料", "USER_PASTE")
+                }
+            }
+            assertTrue("线程没有同时就位", ready.await(30, TimeUnit.SECONDS))
+            go.countDown()
+            val results = futures.map { it.get(30, TimeUnit.SECONDS) }
+
+            assertEquals(1, results.map { it.first.materialId }.toSet().size)
+            assertEquals(1, results.count { !it.second })
+            assertEquals(count - 1, results.count { it.second })
+            assertEquals(1, store.bySession(session).size)
+        } finally {
+            pool.shutdownNow()
+        }
     }
 
     /** 模拟 C：把原件与 `<stem>.bundle.json` 一起写进共享私有根，不碰 D 的代码。 */

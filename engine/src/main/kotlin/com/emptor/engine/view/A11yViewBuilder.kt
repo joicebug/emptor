@@ -112,7 +112,7 @@ object A11yViewBuilder {
         prevSiblingText: String?,
         items: MutableList<ViewItem>,
     ) {
-        val raw = node.text.ifBlank { node.desc }.trim()
+        val raw = readableText(node)
         // 浏览器外壳与读屏提示语不是页面内容，丢掉（P45）；只删这些，不删用户看得见的正文
         val text = if (isBrowserNoise(raw)) "" else raw
         val emitted = text.isNotEmpty() && text != parentText && text != prevSiblingText
@@ -129,9 +129,26 @@ object A11yViewBuilder {
         var lastSibling: String? = null
         for (child in node.children) {
             walk(child, depth + 1, nextParent, lastSibling, items)
-            val childText = child.text.ifBlank { child.desc }.trim()
+            val childText = readableText(child)
             if (childText.isNotEmpty()) lastSibling = childText
         }
+    }
+
+    /**
+     * 控件选档的 `text` 是选项报价，选中态只在 `desc`（stateDescription）里。
+     *
+     * 普通节点仍是 `text.ifBlank { desc }`；只有「明确被选中的选项控件」才在保留 text 的
+     * 前提下把 desc 的选中态带进 View.items[].text：desc 若本来就包含完整 text，直接用
+     * desc；否则接成 `text，desc`（如 `…，已选` 或 `…，selected`）。
+     */
+    private fun readableText(node: A11yNode): String {
+        val text = node.text.trim()
+        val desc = node.desc.trim()
+        if (text.isEmpty()) return desc
+        if (A11yControlState.isOptionControl(node) && A11yControlState.stateOf(desc) == true) {
+            return if (desc.contains(text)) desc else "$text，$desc"
+        }
+        return text
     }
 
     /**

@@ -100,3 +100,16 @@
   新增 5 条回归（V3ManualGroupTest +3、V3DecisionComparisonTest +2）；engine 50 suites /
   387 tests / 0 failures / 2 skipped；契约 1006、边界 PASS、assembleDebug 成功；app
   143 tests / 1 failure 仍为 A 冻结名单。未测：真机三入口、在线模型；P1-04/05 未动。
+
+## 2026-12-23 PR #38 T1 控件选档（030→031→032）
+
+- **问题**：选项节点 text 是报价，选中态只在 desc/stateDescription（纵向「…，已选」，
+  横向「selected」/「not selected」）。`A11yViewBuilder.node.text.ifBlank { node.desc }`
+  丢选中态，`PageFactsExtractor.SELECTED` 只认「已选：档位」字段 → 三页 `---`。
+- **修复**：新增 `A11yControlState`；`A11yViewBuilder.readableText` 对明确 selected 的
+  选项控件保留 desc 的选中态；`MaterialStore.linesOf` 从结构化原树补「已选：<档位>」行
+  给 PageFacts，清除选择/未选节点不补。
+- **验证**：新增 `V3ControlSelectionTest` 2 条（直接读 PR #38 原包 030/031/032，断言
+  View/PageFacts/归组 `AB-`；横向 selected 合成样例同样 `AB-`）；全量 engine 51 suites /
+  389 tests / 0 failures / 2 skipped；前轮外部 10/0；app 143 全过；assembleDebug、契约
+  1006、边界 PASS。未改 schema/fixture，未上真机/在线模型。
