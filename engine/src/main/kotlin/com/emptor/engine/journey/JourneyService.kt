@@ -548,16 +548,31 @@ internal class JourneyService(
         val liveGroups = activeGroupKeys(sessionId)
         val others = snapshot.offers
             .filter { it.sessionId == sessionId && it.current && it.groupKey != offer.groupKey && it.groupKey in liveGroups }
+            // P1-07：网课和充值（或实物/订阅）不是同一个购买目标，不能互相比价格、商家和期限。
+            // 两个都写了 comparisonKey 但不一样的，也不同口径；任一方没写时保持兼容，不擅自拒比。
+            .filter {
+                it.deliveryKind == offer.deliveryKind &&
+                    (offer.comparisonKey == null || it.comparisonKey == null || it.comparisonKey == offer.comparisonKey)
+            }
             .sortedBy { it.offerId }
         for (other in others) {
             for (field in DIFF_FIELDS) {
                 val selectedValue = offerField(offer, field)
                 val otherValue = offerField(other, field)
                 if (selectedValue == otherValue) continue
-                val anchors = (offer.sources + other.sources).distinct()
+                // 只把能支持「这一字段」的原文挂到这一条差异上；报价里没附该字段依据时，
+                // 明说可能为手填，而不是把别的字段（例如价格/期限）的引文反复贴过来冒充依据。
+                val selectedAnchors = fieldAnchors(offer, field)
+                val otherAnchors = fieldAnchors(other, field)
+                fun shown(value: String?, anchors: List<Anchor>): String = when {
+                    value == null -> "未写"
+                    anchors.isEmpty() -> "$value（未附原文依据，可能为手填）"
+                    else -> value
+                }
+                val anchors = (selectedAnchors + otherAnchors).distinct()
                 addOnce("DIFFERENCE|${other.groupKey}|${field.name}", DecisionItem(
                     itemId = "", kind = "DIFFERENCE", priority = 3, title = field.title,
-                    detail = "所选：${selectedValue ?: "未写"}；${other.selectedSpec}：${otherValue ?: "未写"}",
+                    detail = "所选：${shown(selectedValue, selectedAnchors)}；${other.selectedSpec}：${shown(otherValue, otherAnchors)}",
                     anchors = anchors, groupKey = offer.groupKey,
                 ))
             }
@@ -827,6 +842,59 @@ internal class JourneyService(
         DiffField.REGION -> offer.region?.takeIf { it.isNotBlank() }
         DiffField.MERCHANT -> offer.merchant?.takeIf { it.isNotBlank() }
         DiffField.CHANNEL -> offer.channel?.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * 一个报价字段对应的原文依据：只在 `Offer.sources` 里找能支持该字段值的引文。
+     *
+     * 这是展示用的匹配，不改写报价/来源；匹配不到就返回空，由调用方标「可能为手填」。
+     */
+    private fun fieldAnchors(offer: Offer, field: DiffField): List<Anchor> {
+        if (offer.sources.isEmpty()) return emptyList()
+        val norm = citations::normalize
+        return when (field) {
+            DiffField.PRICE -> {
+                val minor = offer.payableMinor ?: return emptyList()
+                val target = BigDecimal.valueOf(minor).movePointLeft(2)
+                val tokens = Regex("\\d+(?:\\.\\d+)?")
+                offer.sources.filter { anchor ->
+                    tokens.findAll(anchor.quote).any { runCatching { BigDecimal(it.value).compareTo(target) == 0 }.getOrDefault(false) }
+                }
+            }
+
+            DiffField.VALIDITY -> offer.validity?.let { value ->
+                offer.sources.filter { norm(it.quote).contains(norm(value)) }
+            }.orEmpty()
+
+            DiffField.SPEC -> offer.sources.filter { norm(it.quote).contains(norm(offer.selectedSpec)) }
+
+            DiffField.QUANTITY -> {
+                val value = offer.quantityValue ?: return emptyList()
+                val unit = offer.quantityUnit.orEmpty()
+                offer.sources.filter { anchor ->
+                    val quote = norm(anchor.quote)
+                    quote.contains(norm(value)) &&
+                        (unit.isBlank() || quote.contains(norm(unit)) || quote.contains(norm("$value $unit")))
+                }
+            }
+
+            DiffField.DELIVERY -> offer.sources.filter {
+                norm(it.quote).contains(norm(deliveryText(offer.deliveryKind))) ||
+                    norm(it.quote).contains(norm(offer.deliveryKind))
+            }
+
+            DiffField.REGION -> offer.region?.let { value ->
+                offer.sources.filter { norm(it.quote).contains(norm(value)) }
+            }.orEmpty()
+
+            DiffField.MERCHANT -> offer.merchant?.let { value ->
+                offer.sources.filter { norm(it.quote).contains(norm(value)) }
+            }.orEmpty()
+
+            DiffField.CHANNEL -> offer.channel?.let { value ->
+                offer.sources.filter { norm(it.quote).contains(norm(value)) }
+            }.orEmpty()
+        }
     }
 
     private fun deliveryText(kind: String): String = when (kind) {
