@@ -409,18 +409,26 @@ schema 与版本。合成样例：
 - **人工拆分边界与回看（复审返工）**：MANUAL 材料不再作为后续自动续组的起点，被拆出的
   AUTO 成员留在自己的旧组。重算时相邻页接不上，只会在本轮已归的 AUTO 组里找「无明写冲突
   且按同一判据接得上」的唯一旧组（例如 002 进阶→001 基础→003 进阶 回到原进阶组）；无候选
-  或多候选都不猜。人工拆分边界保持，真正新增、与 AUTO 成员同档相邻的页面仍沿 AUTO 链归组。
+  或多候选都不猜。**续组还要做整组冲突检查**：不只比前一页，组内任一成员已明确的档位、
+  商家、区服与本页冲突就不能续（中间页没写档位时两档不能被焊成一组）；旧 AUTO 键复用与
+  回看也过同一检查。人工拆分边界保持，真正新增、与 AUTO 成员同档相邻的页面仍沿 AUTO 链归组。
 - **写入失败可见（复审返工）**：`GroupEditService.write` 的正常提交路径直接传播材料索引等
   异常；失败时回滚组表、材料归属与撤销记录。若回滚本身也不完整，抛 `E_STORAGE_FAILED`，
   message 与 suppressed 都带出失败原因。`createGroup` / `setMaterialGroup` /
   `undoLastGroupChange` 对同会话并发编辑串行化；撤销失败保留 `group_edits.json` 可重试。
+- **空组跨重算保留（二次复审返工）**：`GroupRecord` 增内部可选 `keepEmpty`（`groups.json` 的
+  `keep_empty`，缺省 false）。人工编辑把某组迁空后置 true；`ProductGrouper.assign` 与
+  `applyPlan` 清理临时 AUTO 空组时跳过它（规则、模型、重启、撤销都保持原 `listGroups`
+  `materialCount=0` 的空组约定，恢复材料时清回 false）；没有该标记的临时 AUTO 空组照旧
+  清理。空组的 old current 报价仍不参与 `listOffers`/差异/下单，显式查询仍是
+  `E_OFFER_CHANGED`。该字段是内部组表，不进 JSON schema 或 EngineApi 数据类型。
 
 ### 三个规则点
 
 - **本次优先 / 偏好回流。** `getDecision.items` 已排好：`INTENT_CONFLICT`（超预算、用途门槛 BELOW、
   必需条件 ABSENT/UNVERIFIABLE，或原始 point 为 `NONE` 的明确否定）→
   `PREFERENCE`（只收 active、authorized 且 scope 匹配当前 `deliveryKind`；`ANY` 通吃）→
-  `DIFFERENCE`（只拿本次会话同 `deliveryKind` 且能证明是同一购买目标的其他 current 报价比较：双方都写 `comparisonKey` 时必须相等，只有一方写不算证明；双方都没写时用同商品标题或档位名共同词干兜底，无同目标证据就不比。按 `selectedSpec` 标明归属，不继承同款别的档位期限；每条差异只挂支持该字段的引文——价格要过数值边界、货币单位与「非赠/送/返/奖」语境，数量要独立数字 token 且单位紧跟——缺依据写「未附原文依据，可能为手填」）→
+  `DIFFERENCE`（只拿本次会话同 `deliveryKind` 且能证明是同一购买目标的其他 current 报价比较：双方都写 `comparisonKey` 时必须相等，只有一方写不算证明；双方都没写时同标题，或把各自 `selectedSpec` 从标题里去掉后的商品主体相同且非空才算（「周末写作基础班/进阶班」→「周末写作」），不复用公共前缀或短词尾，无标题时不再凭档位词尾比较。按 `selectedSpec` 标明归属，不继承同款别的档位期限；每条差异只挂支持该字段的引文——价格要过数值边界、货币单位与「非赠/送/返/奖/满/减/省/折/优惠/券/抵」等优惠语境（「满300元减60元」的 300 门槛/60 减免不算应付），数量要独立数字 token 且单位紧跟——缺依据写「未附原文依据，可能为手填」）→
   `MISSING` / `ISSUE`（precaution 中材料未写/核不上/有问题）。`priority` 1–4 同序稳定；`items` 不截断，
   `hasMore=true` 表示超过默认首屏 3 条。`IntentDraft.usePersonalHistory=false` 时不展示偏好、不做历史对照，
   但不删除原始偏好。偏好是可解释的提醒，不改商品排名和事实。

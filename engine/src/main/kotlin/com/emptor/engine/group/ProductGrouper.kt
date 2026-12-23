@@ -58,12 +58,15 @@ class ProductGrouper(
         val assignments = LinkedHashMap<String, String?>()
         /** 本轮由规则自动归属的成员；只有这些组才允许被后面的同目标页「回头认领」。 */
         val autoMembers = HashMap<String, MutableList<Material>>()
+        /** 本轮每个组已经有哪些成员（含 MANUAL）；续组前拿它做整组冲突检查，不能只看前一页。 */
+        val groupMembers = HashMap<String, MutableList<Material>>()
         var current: String? = null
         var prev: Material? = null
 
         for (row in rows) {
             val title = titles[row.materialId]
             val anchor = anchors[row.materialId].orEmpty()
+            val rowFacts = facts.getValue(row.materialId)
 
             if (row.productKeySource == SOURCE_MANUAL && row.productKey != null) {
                 val manualKey = row.productKey
@@ -79,6 +82,7 @@ class ProductGrouper(
                     if (record.title.isBlank()) known[manualKey] = record.copy(title = title.take(24))
                 }
                 assignments[row.materialId] = manualKey
+                groupMembers.getOrPut(manualKey) { mutableListOf() }.add(row)
                 // P0-2：人工组是用户划下的拆分边界，不能作为后面自动续组的起点；
                 // 否则人工只拆出 002 后，原来的同组 003 会被重算拉进 MANUAL 组。
                 current = null
@@ -99,11 +103,16 @@ class ProductGrouper(
                 continue
             }
 
-            if (continues(prev, current, row, anchors, titles, facts)) {
-                assignments[row.materialId] = current
-                current?.let { autoMembers.getOrPut(it) { mutableListOf() }.add(row) }
+            val continuationKey = current?.takeIf { key ->
+                continues(prev, key, row, anchors, titles, facts) &&
+                    !conflictsWithGroup(key, rowFacts, groupMembers, facts)
+            }
+            if (continuationKey != null) {
+                assignments[row.materialId] = continuationKey
+                autoMembers.getOrPut(continuationKey) { mutableListOf() }.add(row)
+                groupMembers.getOrPut(continuationKey) { mutableListOf() }.add(row)
                 // 组名先到先得：老组名空着就把这一页读到的补上（已有名字不覆盖，用户改过的也不会丢）。
-                val key = current
+                val key = continuationKey
                 if (key != null && !title.isNullOrBlank()) {
                     val record = known[key]
                     if (record != null && record.title.isBlank()) {
@@ -117,8 +126,11 @@ class ProductGrouper(
             } else {
                 // P0-4：只比较前页会把「002 进阶 → 001 基础 → 003 进阶」的第三页当新目标。
                 // 若恰好有一个早先的 AUTO 组能无冲突地续上，就回到它；没有或多个候选都不猜。
-                val earlier = matchEarlierGroup(row, anchors, titles, facts, autoMembers)
-                val previousKey = priorAutoKeys[row.materialId]?.takeIf { it.isNotBlank() && it !in takenKeys }
+                val earlier = matchEarlierGroup(row, anchors, titles, facts, autoMembers, groupMembers)
+                val previousKey = priorAutoKeys[row.materialId]?.takeIf {
+                    it.isNotBlank() && it !in takenKeys &&
+                        !conflictsWithGroup(it, rowFacts, groupMembers, facts)
+                }
                 val key = earlier ?: previousKey
                     ?: groups.nextKey(sessionId, known.values, rows.mapNotNull { it.productKey } + takenKeys)
                 takenKeys += key
@@ -138,6 +150,7 @@ class ProductGrouper(
                 current = key
                 assignments[row.materialId] = key
                 autoMembers.getOrPut(key) { mutableListOf() }.add(row)
+                groupMembers.getOrPut(key) { mutableListOf() }.add(row)
             }
             prev = row
         }
@@ -160,9 +173,13 @@ class ProductGrouper(
         }
 
         val changed = materials.setProductGroups(sessionId, assignments, SOURCE_AUTO)
-        // 重算后没有材料引用的 AUTO 组要清掉；MANUAL 组即使暂时没材料也留着（用户手动建的）。
+        // 重算后没有材料引用的临时 AUTO 组要清掉；MANUAL 组与用户迁空的 keepEmpty 组要留着。
         val used = assignments.values.filterNotNull().toSet()
-        known.entries.removeAll { it.value.groupKey !in used && it.value.source == GroupRecord.SOURCE_AUTO }
+        known.entries.removeAll {
+            it.value.groupKey !in used &&
+                it.value.source == GroupRecord.SOURCE_AUTO &&
+                !it.value.keepEmpty
+        }
         val ordered = known.values.sortedBy { it.groupKey }
         groups.save(sessionId, ordered)
         return GroupAssignment(
@@ -237,7 +254,11 @@ class ProductGrouper(
 
         val changed = materials.setProductGroups(sessionId, assignments, SOURCE_AUTO)
         val used = assignments.values.filterNotNull().toSet()
-        known.entries.removeAll { it.value.groupKey !in used && it.value.source == GroupRecord.SOURCE_AUTO }
+        known.entries.removeAll {
+            it.value.groupKey !in used &&
+                it.value.source == GroupRecord.SOURCE_AUTO &&
+                !it.value.keepEmpty
+        }
         val ordered = known.values.sortedBy { it.groupKey }
         groups.save(sessionId, ordered)
         return GroupAssignment(
@@ -274,16 +295,27 @@ class ProductGrouper(
         titles: Map<String, String?>,
         facts: Map<String, PageFacts>,
         autoMembers: Map<String, List<Material>>,
+        groupMembers: Map<String, List<Material>>,
     ): String? {
         if (autoMembers.isEmpty()) return null
         val rowFacts = facts[row.materialId] ?: PageFacts()
         val matches = autoMembers.filter { (key, members) ->
             // 组里有任一份与当前页明写冲突，就不能把这个组当作回头目标。
-            members.none { (facts[it.materialId] ?: PageFacts()).conflictsWith(rowFacts) } &&
+            !conflictsWithGroup(key, rowFacts, groupMembers, facts) &&
                 members.any { continues(it, key, row, anchors, titles, facts) }
         }
         // 两个以上的旧组都像时无法确定，宁可另起一组，也不把两个购买目标误并。
         return matches.keys.singleOrNull()
+    }
+
+    /** 组级别冲突：只看前一页会漏掉更早一页写明的档位/商家/区服（neutralPageBetweenTiers）。 */
+    private fun conflictsWithGroup(
+        key: String,
+        rowFacts: PageFacts,
+        groupMembers: Map<String, List<Material>>,
+        facts: Map<String, PageFacts>,
+    ): Boolean = groupMembers[key].orEmpty().any {
+        (facts[it.materialId] ?: PageFacts()).conflictsWith(rowFacts)
     }
 
     /** 这一份能不能接着上一份的组。间隔越短越敢用结构，间隔越长越只认标题。 */

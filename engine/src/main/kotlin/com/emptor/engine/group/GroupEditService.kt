@@ -79,7 +79,9 @@ internal class GroupEditService(
         val cleanTitle = title?.trim()?.replace(Regex("\\s+"), " ")?.take(24).orEmpty()
             .ifEmpty { ids.firstNotNullOfOrNull { byId[it]?.let(materials::titleOf)?.take(24) }.orEmpty() }
         val beforeGroups = groups.load(sessionId)
-        val afterGroups = beforeGroups + GroupRecord(
+        val beforeUsed = allRows.mapNotNull { it.productKey }.toSet()
+        val afterUsed = allRows.filter { it.materialId !in idSet }.mapNotNull { it.productKey }.toSet() + newKey
+        val afterGroups = withVacatedGroups(beforeGroups, beforeUsed, afterUsed) + GroupRecord(
             groupKey = newKey,
             title = cleanTitle,
             createdAt = System.currentTimeMillis(),
@@ -125,10 +127,15 @@ internal class GroupEditService(
         val before = changed.associate { it.materialId to GroupAssignmentState(it.productKey, it.productKeySource) }
         val after = changed.associate { it.materialId to GroupAssignmentState(target, SOURCE_MANUAL) }
         val groupSnapshot = groups.load(sessionId)
+        val beforeUsed = allRows.mapNotNull { it.productKey }.toSet()
+        val changedIds = changed.map { it.materialId }.toSet()
+        val afterUsed = allRows.mapNotNull { row ->
+            if (row.materialId in changedIds) target else row.productKey
+        }.toSet()
         write(
             sessionId = sessionId,
             beforeGroups = groupSnapshot,
-            afterGroups = groupSnapshot,
+            afterGroups = withVacatedGroups(groupSnapshot, beforeUsed, afterUsed),
             beforeAssignments = before,
             afterAssignments = after,
             beforeRecord = journal.load(sessionId),
@@ -157,16 +164,36 @@ internal class GroupEditService(
         val afterGroups = record.createdGroupKey?.let { created ->
             groupSnapshot.filterNot { it.groupKey == created }
         } ?: groupSnapshot
+        val beforeUsed = rows.values.mapNotNull { it.productKey }.toSet()
+        val afterUsed = rows.keys.mapNotNull { id ->
+            if (id in applicableBefore) applicableBefore.getValue(id).productKey else rows.getValue(id).productKey
+        }.toSet()
         write(
             sessionId = sessionId,
             beforeGroups = groupSnapshot,
-            afterGroups = afterGroups,
+            afterGroups = withVacatedGroups(afterGroups, beforeUsed, afterUsed),
             beforeAssignments = currentForRollback,
             afterAssignments = applicableBefore,
             beforeRecord = record,
             afterRecord = null,
         )
         return GroupEditOutcome(groupKey = record.createdGroupKey, changed = true)
+    }
+
+    /**
+     * 人工编辑里刚被迁空的组要保留：`listGroups` 仍返回 0 份材料的旧组（契约），重算不能
+     * 把它当临时 AUTO 组清掉。已有归属的组清掉标记；原本就空着的组维持原样。
+     */
+    private fun withVacatedGroups(
+        records: List<GroupRecord>,
+        beforeUsed: Set<String>,
+        afterUsed: Set<String>,
+    ): List<GroupRecord> = records.map { record ->
+        when {
+            record.groupKey in afterUsed -> record.copy(keepEmpty = false)
+            record.groupKey in beforeUsed -> record.copy(keepEmpty = true)
+            else -> record
+        }
     }
 
     private fun existingGroupKeys(sessionId: String): Set<String> {

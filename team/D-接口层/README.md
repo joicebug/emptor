@@ -82,3 +82,21 @@
   contracts 1006 项、边界检查 PASS、`:app:assembleDebug` 成功；app 143 tests / 1 failure
   仍为 A 的冻结名单缺 `createGroup`、`undoLastGroupChange`。P1-04、P1-05 按指示未动。
   未测：真机三入口、在线模型。
+
+## 2026-12-23 二次复审（b70c614）四类边界返工
+
+- **跨页归组冲突**：`ProductGrouper.assign` 续组除 `continues` 外检查组内全部成员（含
+  MANUAL）已明确的档位/商家/区服冲突；回看与旧 AUTO 键复用同检查。中间页缺档位时
+  023/024 首尾分离，同档 003 仍续组（商家/区服变体已补回归）。
+- **迁空空组**：`GroupRecord.keepEmpty`（groups.json 内部 `keep_empty`）记录被人工编辑
+  迁空的组；规则 assign 与模型 `applyPlan` 的 AUTO 清理跳过它，重启/撤销保持空组约定；
+  无标记的临时 AUTO 空组仍清。空组旧报价继续不参与列表/对照/下单。
+- **同品牌异商品**：同目标标题判定删除公共前缀≥4 与短词尾兜底；同标题，或去掉各自
+  `selectedSpec` 后的商品主体相同且非空才比（周末写作基础班/进阶班正例保留）。原有
+  「字段没有对应原文」用例补同 `comparisonKey`，断言未改。
+- **满减金额语义**：价格引文上下文排除满/减/省/折/优惠/券/抵等；「满300元减60元」的
+  300 门槛与 60 减免均不作应付依据，「满300元减60元，应付240元」只认 240。
+- **验证**：外部 10 tests / 0 failures（ReviewProbe 5、ReviewOrderProbe 1、ReviewVariants 4）；
+  新增 5 条回归（V3ManualGroupTest +3、V3DecisionComparisonTest +2）；engine 50 suites /
+  387 tests / 0 failures / 2 skipped；契约 1006、边界 PASS、assembleDebug 成功；app
+  143 tests / 1 failure 仍为 A 冻结名单。未测：真机三入口、在线模型；P1-04/05 未动。

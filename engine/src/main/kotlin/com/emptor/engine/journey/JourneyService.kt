@@ -910,40 +910,41 @@ internal class JourneyService(
         if (a.isNotEmpty() || b.isNotEmpty()) return a.isNotEmpty() && a == b
         val ta = offer.title?.trim().orEmpty()
         val tb = other.title?.trim().orEmpty()
-        if (ta.isNotEmpty() || tb.isNotEmpty()) return sameOfferTitle(ta, tb)
-        // 旧用例里两者都没写标题时，退到档位名判断：基础班/进阶班这类共享词尾的档位名
-        // 仍视为同一商品的正常档位对照；毫无共同词干的（蛋白粉 / 相机）不进比较。
-        return sameSpecFamily(offer.selectedSpec, other.selectedSpec)
+        if (ta.isNotEmpty() || tb.isNotEmpty()) {
+            return sameOfferTitle(ta, offer.selectedSpec, tb, other.selectedSpec)
+        }
+        // 没有 comparisonKey 也没有标题：仅凭档位词尾不足以证明同一购买目标，不比较。
+        return false
     }
 
-    private fun sameOfferTitle(a: String?, b: String?): Boolean {
+    /**
+     * 双方都没写 comparisonKey 时，只在标题能证明「同一商品主体」时比较。
+     *
+     * 不再看公共前缀长度，也不看短词尾：同品牌前缀（如「青山户外」）相同不够，
+     * 必须标题整体相同，或把各自声明的档位 [selectedSpec] 从标题里剥掉后剩下的商品
+     * 主体完全相同且非空（「周末写作基础班 / 进阶班」→「周末写作」）。剥完为空说明
+     * 标题本身就是商品名，不再拿它当同目标证据。
+     */
+    private fun sameOfferTitle(a: String?, aSpec: String, b: String?, bSpec: String): Boolean {
         if (a.isNullOrBlank() || b.isNullOrBlank()) return false
         val x = offerTitleKey(a)
         val y = offerTitleKey(b)
         if (x.isEmpty() || y.isEmpty()) return false
-        if (x == y || x.contains(y) || y.contains(x)) return true
-        val limit = minOf(x.length, y.length, 8)
-        var common = 0
-        while (common < limit && x[common] == y[common]) common++
-        return common >= 4
+        if (x == y) return true
+        val bx = withoutSpec(x, aSpec)
+        val by = withoutSpec(y, bSpec)
+        return bx.isNotEmpty() && bx == by
     }
 
     private fun offerTitleKey(text: String): String =
         citations.normalize(text).lowercase(Locale.ROOT)
             .replace(Regex("[【】\\[\\]（）()·|,，。；;:：/\\\\-]"), "")
 
-    private fun sameSpecFamily(a: String, b: String): Boolean {
-        val x = offerTitleKey(a)
-        val y = offerTitleKey(b)
-        if (x.isEmpty() || y.isEmpty()) return false
-        if (x == y || x.contains(y) || y.contains(x)) return true
-        val limit = minOf(x.length, y.length, 8)
-        var prefix = 0
-        while (prefix < limit && x[prefix] == y[prefix]) prefix++
-        if (prefix >= 4) return true
-        var suffix = 0
-        while (suffix < limit && x[x.length - 1 - suffix] == y[y.length - 1 - suffix]) suffix++
-        return suffix >= 1 && minOf(x.length, y.length) - suffix <= 2
+    private fun withoutSpec(title: String, spec: String): String {
+        val s = offerTitleKey(spec)
+        if (s.isEmpty()) return title
+        val at = title.indexOf(s)
+        return if (at < 0) title else title.removeRange(at, at + s.length)
     }
 
     /** 引文里数值等于 [target] 的独立数字 token；`11` 不会匹配 `1`。 */
@@ -957,19 +958,26 @@ internal class JourneyService(
         if (unit.isEmpty()) true else text.regionMatches(at, unit, 0, unit.length)
 
     /**
-     * 价格引文必须同时满足「数值边界 + 货币单位 + 非赠送语境」。
+     * 价格引文必须同时满足「数值边界 + 货币单位 + 非优惠语境」。
      *
-     * 「首充另赠 60 点券」里的 60 不是 60 元；「另赠 60 元」也不是应付。只有独立数字 token
-     * 后面紧跟元/人民币/CNY（或前面有 ¥）且前面一小段没有赠/送/返/奖等字样才算价格依据。
+     * 「首充另赠 60 点券」里的 60 不是 60 元；「满300元减60元」的 300 是门槛、60 是减免，
+     * 都不是应付。只有独立数字 token 后面紧跟元/人民币/CNY（或前面有 ¥），并且它所在
+     * 分句（或最近一个「应付/实付/售价」之后）的紧跟上下文没有赠/送/返/奖/满/减/省/折/
+     * 优惠/券/抵等字样，才算这一笔应付的价格依据。句子里另有「应付 240 元」时，240 自己
+     * 的上下文能过。
      */
     private fun priceTokensInContext(quote: String, target: BigDecimal): Boolean {
         for (range in numericTokenRanges(quote, target)) {
-            val before = quote.substring(0, range.first)
-            if (GIFT_CONTEXT.containsMatchIn(before.takeLast(6))) continue
             val after = quote.substring(range.last + 1)
             val hasCurrency = CURRENCY_AFTER.containsMatchIn(after) ||
                 (range.first > 0 && quote[range.first - 1] in "¥￥")
-            if (hasCurrency) return true
+            if (!hasCurrency) continue
+            val before = quote.substring(0, range.first)
+            val clauseStart = before.indexOfLast { it in "，,。；;、|" } + 1
+            val payable = PAYABLE_MARKER.findAll(before).lastOrNull()?.range?.last?.plus(1) ?: 0
+            val context = before.substring(maxOf(clauseStart, payable)).takeLast(6)
+            if (PRICE_PROMO_CONTEXT.containsMatchIn(context)) continue
+            return true
         }
         return false
     }
@@ -1034,7 +1042,10 @@ internal class JourneyService(
         val PROVENANCES = setOf("USER_NOTE", "OBSERVED", "SHARED")
         val NUMBER_TOKEN = Regex("\\d+(?:\\.\\d+)?")
         val CURRENCY_AFTER = Regex("^[(（]?(?:元|圆|块|人民币|CNY|RMB|¥|￥)", RegexOption.IGNORE_CASE)
-        val GIFT_CONTEXT = Regex("赠|送|返|奖|补贴|红包")
+        val PRICE_PROMO_CONTEXT = Regex("赠|送|返|奖|补贴|红包|满|减|省|折|优惠|券|抵")
+        val PAYABLE_MARKER = Regex(
+            "应付|实付|实付款|支付|售价|价格|到手价|原价|优惠价|折后价|券后价|活动价|现价",
+        )
         val DIFF_FIELDS = listOf(
             DiffField.VALIDITY, DiffField.PRICE, DiffField.SPEC, DiffField.QUANTITY,
             DiffField.DELIVERY, DiffField.REGION, DiffField.MERCHANT, DiffField.CHANNEL,

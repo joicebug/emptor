@@ -155,6 +155,7 @@ class V3DecisionComparisonTest {
                     selectedSpec = "进阶班", deliveryKind = "COURSE",
                     validity = "回放 90 天", channel = "客服手工补录",
                     payableMinor = 25900, currency = "CNY",
+                    comparisonKey = "网课|同款",
                     sources = listOf(Anchor(advMat, null, advQuote)),
                 ),
             ),
@@ -165,6 +166,7 @@ class V3DecisionComparisonTest {
                 OfferDraft(
                     selectedSpec = "基础班", deliveryKind = "COURSE",
                     payableMinor = 19900, currency = "CNY",
+                    comparisonKey = "网课|同款",
                     sources = listOf(Anchor(baseMat, null, baseQuote)),
                 ),
             ),
@@ -288,5 +290,96 @@ class V3DecisionComparisonTest {
         val quantity = items.single { it.title == "数量" }
         assertEquals("1 门只能挂 1 门的原文，不能挂 11 门", listOf("实际 1 门"), quantity.anchors.map { it.quote })
         assertFalse("11 门的数字边界不能被 1 门命中", quantity.anchors.any { it.quote == "共 11 门" })
+    }
+
+    @Test
+    fun `同品牌前缀不同商品不互比_同课不同档位仍保留`() {
+        val root = tmp.newFolder("engine-p107-brand")
+        val api = EngineApiImpl(root, { null })
+        val store = MaterialStore(root) { true }
+        val sid = ok(api.createSession("同品牌异商品"))
+        for (name in listOf("青山户外登山鞋", "青山户外帐篷")) {
+            val m = store.stageText(sid, "com.test", name, "USER_PASTE").materialId
+            val g = ok(api.createGroup(sid, listOf(m), name))
+            ok(api.confirmOffer(sid, g.groupKey, OfferDraft(
+                selectedSpec = name, title = name, deliveryKind = "PHYSICAL",
+                payableMinor = if (name.endsWith("鞋")) 3900 else 300000,
+            )))
+        }
+        assertTrue(
+            "同品牌前缀不足以证明同目标",
+            ok(api.getDecision(sid)).items.none { it.kind == "DIFFERENCE" },
+        )
+
+        // 正例：同一门课的不同档位，没有 comparisonKey 也仍要比较（去掉各自档位词后主体相同）。
+        val courseSid = ok(api.createSession("同课不同档"))
+        val bm = store.stageText(courseSid, "com.emptor.app", "周末写作基础班 199 元", "USER_PASTE").materialId
+        val am = store.stageText(courseSid, "com.emptor.app", "周末写作进阶班 259 元", "USER_PASTE").materialId
+        val bg = ok(api.createGroup(courseSid, listOf(bm), "基础班"))
+        val ag = ok(api.createGroup(courseSid, listOf(am), "进阶班"))
+        ok(api.confirmOffer(courseSid, bg.groupKey, OfferDraft(
+            selectedSpec = "基础班", deliveryKind = "COURSE", title = "周末写作基础班",
+            payableMinor = 19900, currency = "CNY",
+        )))
+        val courseAdv = ok(api.confirmOffer(courseSid, ag.groupKey, OfferDraft(
+            selectedSpec = "进阶班", deliveryKind = "COURSE", title = "周末写作进阶班",
+            payableMinor = 25900, currency = "CNY",
+        )))
+        assertTrue(
+            "同一课程的不同档位仍是正例",
+            ok(api.getDecision(courseSid, courseAdv.offerId, courseAdv.version))
+                .items.any { it.kind == "DIFFERENCE" && it.title == "价格" },
+        )
+    }
+
+    @Test
+    fun `满减门槛和减免金额不当作应付_应付原句可作价格依据`() {
+        val root = tmp.newFolder("engine-p107-coupon")
+        val api = EngineApiImpl(root, { null })
+        val store = MaterialStore(root) { true }
+
+        // 反例：仅「满300元减60元」，60 是减免、300 是门槛；60/70/300 都不挂价格依据。
+        val negSid = ok(api.createSession("满减反例"))
+        val promoQuote = "满300元减60元"
+        val negOffers = listOf(60L, 70L, 300L).map { price ->
+            val m = store.stageText(negSid, "com.test", "商品 $price\n$promoQuote", "USER_PASTE").materialId
+            val g = ok(api.createGroup(negSid, listOf(m), "点券"))
+            ok(api.confirmOffer(negSid, g.groupKey, OfferDraft(
+                selectedSpec = "点券", title = "点券", deliveryKind = "RECHARGE",
+                payableMinor = price * 100, sources = listOf(Anchor(m, null, promoQuote)),
+            )))
+        }
+        val negItems = ok(api.getDecision(negSid, negOffers.last().offerId, negOffers.last().version))
+            .items.filter { it.kind == "DIFFERENCE" }
+        assertTrue("满减句不能当价格依据：$negItems", negItems.isNotEmpty() && negItems.all { it.anchors.isEmpty() })
+
+        // 正例：同句补上「应付240元」后，只有 240 能挂这句；300 是门槛，仍要标未附依据。
+        val posSid = ok(api.createSession("满减正例"))
+        val fullQuote = "满300元减60元，应付240元"
+        val m240 = store.stageText(posSid, "com.test", "商品 240\n$fullQuote", "USER_PASTE").materialId
+        val m300 = store.stageText(posSid, "com.test", "商品 300\n$fullQuote", "USER_PASTE").materialId
+        val g240 = ok(api.createGroup(posSid, listOf(m240), "240档"))
+        val g300 = ok(api.createGroup(posSid, listOf(m300), "300档"))
+        val o240 = ok(api.confirmOffer(posSid, g240.groupKey, OfferDraft(
+            selectedSpec = "240档", title = "满减课", deliveryKind = "COURSE",
+            payableMinor = 24000, currency = "CNY", comparisonKey = "满减|同款",
+            sources = listOf(Anchor(m240, null, fullQuote)),
+        )))
+        val o300 = ok(api.confirmOffer(posSid, g300.groupKey, OfferDraft(
+            selectedSpec = "300档", title = "满减课", deliveryKind = "COURSE",
+            payableMinor = 30000, currency = "CNY", comparisonKey = "满减|同款",
+            sources = listOf(Anchor(m300, null, fullQuote)),
+        )))
+        val price240 = ok(api.getDecision(posSid, o240.offerId, o240.version))
+            .items.single { it.kind == "DIFFERENCE" && it.title == "价格" }
+        assertTrue("240 是实际应付，应挂含应付的原句", price240.anchors.any { it.quote == fullQuote })
+        assertTrue(price240.detail.contains("所选：240.00 元；"))
+
+        val price300 = ok(api.getDecision(posSid, o300.offerId, o300.version))
+            .items.single { it.kind == "DIFFERENCE" && it.title == "价格" }
+        assertTrue(
+            "300 是满减门槛，不能挂价格依据：${price300.detail}",
+            price300.detail.contains("所选：300.00 元（未附原文依据，可能为手填）"),
+        )
     }
 }

@@ -16,6 +16,11 @@ data class GroupRecord(
     val title: String,
     val createdAt: Long = 0L,
     val source: String = SOURCE_AUTO,
+    /**
+     * 用户通过人工编辑把这个组迁空后置 true：它仍要出现在 `listGroups`（materialCount=0），
+     * 重算不能把它当成可清理的临时 AUTO 组删掉。自动归组自己留下的空组保持 false。
+     */
+    val keepEmpty: Boolean = false,
 ) {
     companion object {
         const val SOURCE_AUTO = "AUTO"
@@ -38,6 +43,7 @@ class GroupStore(private val materialsDir: File) {
                     title = row.optString("title"),
                     createdAt = row.optLong("created_at"),
                     source = row.optString("source").ifEmpty { GroupRecord.SOURCE_AUTO },
+                    keepEmpty = row.optBoolean("keep_empty", false),
                 )
             }.filter { it.groupKey.isNotEmpty() }
         }.getOrDefault(emptyList())
@@ -53,7 +59,8 @@ class GroupStore(private val materialsDir: File) {
                     .put("group_key", group.groupKey)
                     .put("title", group.title)
                     .put("created_at", group.createdAt)
-                    .put("source", group.source),
+                    .put("source", group.source)
+                    .put("keep_empty", group.keepEmpty),
             )
         }
         val payload = JSONObject().put("schema_version", "1.1").put("groups", array).toString(2)

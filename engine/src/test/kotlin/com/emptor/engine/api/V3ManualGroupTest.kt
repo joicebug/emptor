@@ -5,7 +5,9 @@ import com.emptor.engine.group.GroupEditOutcome
 import com.emptor.engine.group.GroupEditService
 import com.emptor.engine.group.GroupRecord
 import com.emptor.engine.group.GroupStore
+import com.emptor.engine.group.GroupingPlan
 import com.emptor.engine.group.MaterialGrouper
+import com.emptor.engine.group.PlannedGroup
 import com.emptor.engine.group.ProductGrouper
 import com.emptor.engine.pipeline.Pipeline
 import com.emptor.engine.store.EngineFailure
@@ -534,5 +536,123 @@ class V3ManualGroupTest {
         } finally {
             pool.shutdownNow()
         }
+    }
+
+    @Test
+    fun `中间页缺档位不看前页而看整组事实_商家区服变体也拆开`() = runBlocking {
+        // 档位变体：023 基础班 → 无档位详情页 → 024 进阶班。首尾不能因为中间页没写档位就同组。
+        val rootA = tmp.newFolder("engine-neutral-tier")
+        val apiA = buildApi(rootA)
+        val sidA = ok(apiA.createSession("中间页缺档位"))
+        submitText(apiA, sidA, page("023"))
+        submitText(apiA, sidA, "周末写作课\n清溪学堂\n周末开课\n课程详情\n共8节")
+        submitText(apiA, sidA, page("024"))
+        val keysA = ok(apiA.getMaterials(sidA)).sortedBy { it.seq }
+            .map { storedMaterial(rootA, sidA, it.materialId).productKey }
+        assertTrue("keys=$keysA", keysA.first() != null && keysA.last() != null && keysA.first() != keysA.last())
+
+        // 同档续组能力仍在：紧接着的 003（进阶班 / 清溪学堂）跟 024 同组。
+        submitText(apiA, sidA, page("003"))
+        val afterA = ok(apiA.getMaterials(sidA)).sortedBy { it.seq }
+            .map { storedMaterial(rootA, sidA, it.materialId).productKey }
+        assertEquals(keysA.last(), afterA.last())
+        assertTrue("同档 003 应接在 024 的组里", afterA.count { it == keysA.last() } >= 2)
+
+        // 商家变体：002 清溪学堂 → 无商家页 → 017 松林夜校（同档同标题）。
+        val rootB = tmp.newFolder("engine-neutral-merchant")
+        val apiB = buildApi(rootB)
+        val sidB = ok(apiB.createSession("中间页缺商家"))
+        submitText(apiB, sidB, page("002"))
+        submitText(apiB, sidB, "周末写作进阶班\n课程详情\n周六直播 · 共 8 节\n课程答疑每周一次")
+        submitText(apiB, sidB, page("017"))
+        val keysB = ok(apiB.getMaterials(sidB)).sortedBy { it.seq }
+            .map { storedMaterial(rootB, sidB, it.materialId).productKey }
+        assertTrue(
+            "merchant neutral keys=$keysB",
+            keysB.first() != null && keysB.last() != null && keysB.first() != keysB.last(),
+        )
+
+        // 区服变体：010 星湾一区 → 无区服页 → 020 山海二区（同档同商家）。
+        val rootC = tmp.newFolder("engine-neutral-region")
+        val apiC = buildApi(rootC)
+        val sidC = ok(apiC.createSession("中间页缺区服"))
+        submitText(apiC, sidC, page("010"))
+        submitText(apiC, sidC, "星河点券\n星河直充\n充值说明\n到账时间\n常见问题")
+        submitText(apiC, sidC, page("020"))
+        val keysC = ok(apiC.getMaterials(sidC)).sortedBy { it.seq }
+            .map { storedMaterial(rootC, sidC, it.materialId).productKey }
+        assertTrue(
+            "region neutral keys=$keysC",
+            keysC.first() != null && keysC.last() != null && keysC.first() != keysC.last(),
+        )
+    }
+
+    @Test
+    fun `用户迁空的旧组经规则重算与重启仍保留_撤销恢复旧报价`() = runBlocking {
+        val root = tmp.newFolder("engine-empty-group-rule")
+        val api = buildApi(root)
+        val sid = ok(api.createSession("迁空旧组"))
+        submitText(api, sid, page("023"))
+        val id = ok(api.getMaterials(sid)).single().materialId
+        val oldKey = storedMaterial(root, sid, id).productKey!!
+        val oldOffer = ok(api.confirmOffer(sid, oldKey, baseDraft(id)))
+        val moved = ok(api.createGroup(sid, listOf(id), "new"))
+        assertTrue(ok(api.listGroups(sid)).any { it.groupKey == oldKey && it.materialCount == 0 })
+
+        await(api, ok(api.retryAnalysis(sid)))
+        var groups = ok(api.listGroups(sid))
+        assertTrue("规则重算后旧空组必须还在：$groups", groups.any { it.groupKey == oldKey && it.materialCount == 0 })
+        assertTrue(groups.any { it.groupKey == moved.groupKey && it.materialCount == 1 })
+        assertTrue("空组旧报价不得回到 live", ok(api.listOffers(sid)).isEmpty())
+        assertEquals(
+            "E_OFFER_CHANGED",
+            (api.savePurchase(sid, PurchaseDraft("empty-group-old-offer", oldOffer.offerId, oldOffer.version, 19900)) as EngineResult.Err).code,
+        )
+
+        val restarted = buildApi(root)
+        assertTrue(ok(restarted.listGroups(sid)).any { it.groupKey == oldKey && it.materialCount == 0 })
+        await(restarted, ok(restarted.retryAnalysis(sid)))
+        groups = ok(restarted.listGroups(sid))
+        assertTrue("重启再算后旧空组仍在：$groups", groups.any { it.groupKey == oldKey && it.materialCount == 0 })
+        assertTrue(ok(restarted.listOffers(sid)).isEmpty())
+
+        ok(restarted.undoLastGroupChange(sid))
+        groups = ok(restarted.listGroups(sid))
+        assertEquals(1, groups.size)
+        assertEquals(oldKey, groups.single().groupKey)
+        assertEquals(1, groups.single().materialCount)
+        assertTrue("撤销恢复材料后旧 current 报价重新生效", ok(restarted.listOffers(sid)).any { it.offerId == oldOffer.offerId })
+    }
+
+    @Test
+    fun `用户迁空组在模型归组路径也保留_临时自动空组仍会清理`() = runBlocking {
+        val root = tmp.newFolder("engine-empty-group-model")
+        val api = buildApi(root)
+        val sid = ok(api.createSession("迁空旧组-模型"))
+        submitText(api, sid, page("023"))
+        val id = ok(api.getMaterials(sid)).single().materialId
+        val oldKey = storedMaterial(root, sid, id).productKey!!
+        ok(api.confirmOffer(sid, oldKey, baseDraft(id)))
+        val moved = ok(api.createGroup(sid, listOf(id), "new"))
+
+        // 模型路径：plan 只提到那份 MANUAL 材料（会被滤掉），仍走 applyPlan 的收尾。
+        val grouper = ProductGrouper(MaterialStore(root) { true }, GroupStore(root))
+        grouper.applyPlan(sid, GroupingPlan(listOf(PlannedGroup("new", listOf(id))), emptySet(), 0))
+        assertTrue(
+            "模型归组后旧空组必须保留",
+            ok(api.listGroups(sid)).any { it.groupKey == oldKey && it.materialCount == 0 },
+        )
+        assertTrue(ok(api.listGroups(sid)).any { it.groupKey == moved.groupKey && it.materialCount == 1 })
+
+        val restarted = buildApi(root)
+        assertTrue(ok(restarted.listGroups(sid)).any { it.groupKey == oldKey && it.materialCount == 0 })
+        ok(restarted.undoLastGroupChange(sid))
+        assertEquals(oldKey, ok(restarted.listGroups(sid)).single().groupKey)
+
+        // 区分：没有人工保留标记的临时空 AUTO 组，重算仍要清掉。
+        val groups = GroupStore(root)
+        groups.save(sid, groups.load(sid) + GroupRecord("g_0099", "临时自动空组", source = GroupRecord.SOURCE_AUTO))
+        await(api, ok(api.retryAnalysis(sid)))
+        assertTrue(ok(api.listGroups(sid)).none { it.groupKey == "g_0099" })
     }
 }
