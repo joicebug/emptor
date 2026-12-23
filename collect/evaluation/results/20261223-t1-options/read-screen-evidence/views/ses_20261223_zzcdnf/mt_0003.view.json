@@ -1,0 +1,119 @@
+{
+  "material_id": "mt_0003",
+  "kind": "A11Y_TREE",
+  "width": 0,
+  "height": 0,
+  "extractor_version": "a11y-1.0",
+  "page_kind": "OTHER",
+  "provenance": "OBSERVED",
+  "items": [
+    {
+      "text": "周末写作课",
+      "box": [
+        5.28,
+        2.76,
+        94.72,
+        9.3
+      ],
+      "align": "CENTER",
+      "depth": 2,
+      "vid": ""
+    },
+    {
+      "text": "清溪学堂",
+      "box": [
+        5.28,
+        9.3,
+        94.72,
+        13.99
+      ],
+      "align": "CENTER",
+      "depth": 2,
+      "vid": ""
+    },
+    {
+      "text": "周六直播 · 共 8 节",
+      "box": [
+        5.28,
+        13.99,
+        94.72,
+        18.55
+      ],
+      "align": "CENTER",
+      "depth": 2,
+      "vid": ""
+    },
+    {
+      "text": "请选择班型",
+      "box": [
+        5.28,
+        18.55,
+        94.72,
+        23.42
+      ],
+      "align": "CENTER",
+      "depth": 2,
+      "vid": ""
+    },
+    {
+      "text": "基础班 199 元\n支持回放",
+      "box": [
+        5.93,
+        23.86,
+        94.07,
+        32.19
+      ],
+      "align": "CENTER",
+      "depth": 2,
+      "vid": "com.emptor.collect.preview:id\/tier_basic"
+    },
+    {
+      "text": "进阶班 259 元\n回放 90 天",
+      "box": [
+        5.93,
+        33.07,
+        94.07,
+        41.4
+      ],
+      "align": "CENTER",
+      "depth": 2,
+      "vid": "com.emptor.collect.preview:id\/tier_advanced"
+    },
+    {
+      "text": "清除选择",
+      "box": [
+        5.28,
+        41.84,
+        94.72,
+        47.37
+      ],
+      "align": "CENTER",
+      "depth": 2,
+      "vid": "com.emptor.collect.preview:id\/tier_clear"
+    },
+    {
+      "text": "分享",
+      "box": [
+        5.28,
+        47.37,
+        94.72,
+        52.89
+      ],
+      "align": "CENTER",
+      "depth": 2,
+      "vid": "com.emptor.collect.preview:id\/tier_share"
+    },
+    {
+      "text": "模拟",
+      "box": [
+        5.28,
+        52.89,
+        94.72,
+        57.06
+      ],
+      "align": "CENTER",
+      "depth": 2,
+      "vid": ""
+    }
+  ]
+}

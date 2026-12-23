@@ -3,8 +3,13 @@
     <string name="sample_share">分享</string>
     <string name="sample_next">下一页</string>
     <string name="sample_label">模拟</string>
+    <string name="tier_clear">清除选择</string>
     <item type="id" name="page_title" />
     <item type="id" name="page_seller" />
     <item type="id" name="page_detail" />
     <item type="id" name="page_option" />
+    <item type="id" name="tier_basic" />
+    <item type="id" name="tier_advanced" />
+    <item type="id" name="tier_clear" />
+    <item type="id" name="tier_share" />
 </resources>
