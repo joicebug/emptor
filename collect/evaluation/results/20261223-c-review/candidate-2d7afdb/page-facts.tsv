@@ -1,0 +1,25 @@
+channel	case	page	session	material	control_selected	page_facts_selected	awaiting_selection	device_group_key
+read	01	001	ses_20261223_03vf9m	mt_0071		基础班	false	g_0001
+read	01	002	ses_20261223_03vf9m	mt_0072		进阶班	false	g_0002
+read	01	003	ses_20261223_03vf9m	mt_0073		进阶班	false	g_0002
+read	01	004	ses_20261223_03vf9m	mt_0074		进阶班	false	g_0002
+read	07	030	ses_20261223_03ugnr	mt_0065	基础班	基础班	false	g_0001
+read	07	031	ses_20261223_03ugnr	mt_0066	进阶班	进阶班	false	g_0002
+read	07	032	ses_20261223_03ugnr	mt_0067			true	-
+read	08	034	ses_20261223_03uycf	mt_0068	基础班	基础班	false	g_0001
+read	08	033	ses_20261223_03uycf	mt_0069	进阶班	进阶班	false	g_0002
+read	08	035	ses_20261223_03uycf	mt_0070			true	-
+share	07	030	ses_20261223_03uh0w	mt_0030		基础班	false	g_0001
+share	07	031	ses_20261223_03uh0w	mt_0031		进阶班	false	g_0002
+share	07	032	ses_20261223_03uh0w	mt_0032			false	g_0002
+share	08	034/033/035	ses_20261223_03vcrd	mt_0033			false	g_0001
+share	09	031	ses_20261223_03w5d3	mt_0034		进阶班	false	g_0001
+share	09	033	ses_20261223_03w5d3	mt_0035			false	g_0002
+share	09	033	ses_20261223_03w5d3	mt_0036			false	g_0002
+image	07	030	ses_20261223_03xczy	mt_0037			false	g_0001
+image	07	031	ses_20261223_03xczy	mt_0038			false	g_0002
+image	07	032	ses_20261223_03xczy	mt_0039			false	g_0002
+image	08	034	ses_20261223_03yd8c	mt_0040			false	g_0001
+image	08	033	ses_20261223_03yd8c	mt_0041			false	g_0001
+image	08	035	ses_20261223_03yd8c	mt_0042			false	g_0001
+image	10	007	ses_20261223_03zc4z	mt_0043		500克x2	false	g_0001

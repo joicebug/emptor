@@ -1,0 +1,143 @@
+{
+  "material_id": "mt_0073",
+  "kind": "A11Y_TREE",
+  "width": 0,
+  "height": 0,
+  "extractor_version": "a11y-1.0",
+  "page_kind": "OTHER",
+  "provenance": "OBSERVED",
+  "items": [
+    {
+      "text": "周末写作进阶班",
+      "box": [
+        5.28,
+        4.12,
+        94.72,
+        11.18
+      ],
+      "align": "CENTER",
+      "depth": 2,
+      "vid": "com.emptor.collect.preview:id\/page_title"
+    },
+    {
+      "text": "清溪学堂",
+      "box": [
+        5.28,
+        11.18,
+        94.72,
+        18.51
+      ],
+      "align": "CENTER",
+      "depth": 2,
+      "vid": "com.emptor.collect.preview:id\/page_seller"
+    },
+    {
+      "text": "确认订单",
+      "box": [
+        5.28,
+        18.51,
+        94.72,
+        24.25
+      ],
+      "align": "CENTER",
+      "depth": 2,
+      "vid": "com.emptor.collect.preview:id\/page_detail"
+    },
+    {
+      "text": "已选：进阶班",
+      "box": [
+        5.28,
+        24.25,
+        94.72,
+        30
+      ],
+      "align": "CENTER",
+      "depth": 2,
+      "vid": "com.emptor.collect.preview:id\/page_option"
+    },
+    {
+      "text": "数量 1 门",
+      "box": [
+        5.28,
+        30,
+        94.72,
+        35.75
+      ],
+      "align": "CENTER",
+      "depth": 2,
+      "vid": ""
+    },
+    {
+      "text": "应付 259 元",
+      "box": [
+        5.28,
+        35.75,
+        94.72,
+        41.49
+      ],
+      "align": "CENTER",
+      "depth": 2,
+      "vid": ""
+    },
+    {
+      "text": "提交订单",
+      "box": [
+        5.28,
+        41.49,
+        94.72,
+        47.24
+      ],
+      "align": "CENTER",
+      "depth": 2,
+      "vid": ""
+    },
+    {
+      "text": "上一页",
+      "box": [
+        5.28,
+        89.34,
+        35.09,
+        94.87
+      ],
+      "align": "LEFT",
+      "depth": 1,
+      "vid": ""
+    },
+    {
+      "text": "分享",
+      "box": [
+        35.09,
+        89.34,
+        64.91,
+        94.87
+      ],
+      "align": "LEFT",
+      "depth": 1,
+      "vid": ""
+    },
+    {
+      "text": "下一页",
+      "box": [
+        64.91,
+        89.34,
+        94.72,
+        94.87
+      ],
+      "align": "RIGHT",
+      "depth": 1,
+      "vid": ""
+    },
+    {
+      "text": "模拟",
+      "box": [
+        5.28,
+        94.87,
+        94.72,
+        97.24
+      ],
+      "align": "CENTER",
+      "depth": 1,
+      "vid": ""
+    }
+  ]
+}

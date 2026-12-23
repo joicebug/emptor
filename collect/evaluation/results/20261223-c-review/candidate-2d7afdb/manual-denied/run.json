@@ -1,0 +1,36 @@
+{
+  "session": "ses_20261223_03xar6",
+  "system_dialog": [
+    "Allow 交易有据 · 正式版读屏 to have full control of your device?",
+    "Full control is appropriate for apps that help you with accessibility needs, but not for most apps.",
+    "View and control screen",
+    "It can read all content on the screen and display content over other apps.",
+    "View and perform actions",
+    "It can track your interactions with an app or a hardware sensor, and interact with apps on your behalf.",
+    "Allow",
+    "Deny",
+    "Uninstall"
+  ],
+  "action": "Deny",
+  "permission_ui": "系统授权：未开启 · 服务：未连接",
+  "material": {
+    "material_id": "mt_0076",
+    "session_id": "ses_20261223_03xar6",
+    "raw_path": "materials/ses_20261223_03xar6/mt_0076.txt",
+    "source_kind": "TEXT",
+    "state": "STAGING",
+    "seq": 1,
+    "sha256": "e36ebb173a4b6be188606ec9cb720437848206a01a0ccd0f6498dafbcb04d376",
+    "captured_at": 1798028886414,
+    "page_kind": "OTHER",
+    "provenance": "USER_NOTE",
+    "width": 0,
+    "height": 0,
+    "masked": 0,
+    "masked_path": "",
+    "screenshot_path": "",
+    "product_key": "g_0001",
+    "product_key_source": "AUTO"
+  },
+  "read_service": "status session=ses_20261223_03xar6 service=null serviceReading=false reading=false busy=false target=com.emptor.collect.preview desired=null pages=0 written=0 pending=0 failed=0 recovering=false needsSettings=false shots=0 watching=false notice=null"
+}

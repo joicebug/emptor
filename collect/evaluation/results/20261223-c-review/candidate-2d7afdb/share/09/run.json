@@ -1,0 +1,98 @@
+{
+  "session": "ses_20261223_03w5d3",
+  "channel": "share",
+  "case": "09",
+  "pages": [
+    "031",
+    "033"
+  ],
+  "elapsed_ms": 23801,
+  "jobs": [
+    {
+      "job_id": "job_20261223_03wn5c",
+      "session_id": "ses_20261223_03w5d3",
+      "state": "DONE",
+      "error": "",
+      "created_at": 1798028771376,
+      "updated_at": 1798028771457,
+      "skipped": [
+        "mt_0034: 尚未配置模型，原始材料已保存",
+        "mt_0035: 尚未配置模型，原始材料已保存",
+        "mt_0036: 尚未配置模型，原始材料已保存"
+      ],
+      "truncated": [],
+      "duplicates": []
+    }
+  ],
+  "materials": [
+    {
+      "material_id": "mt_0034",
+      "session_id": "ses_20261223_03w5d3",
+      "raw_path": "materials/ses_20261223_03w5d3/mt_0034.txt",
+      "source_kind": "TEXT",
+      "state": "STAGING",
+      "seq": 1,
+      "sha256": "bf6b0e8057906a24054e9d3d9e144da4a6dfaace42f33a1044e4366d4ce49388",
+      "captured_at": 1798028771380,
+      "page_kind": "OTHER",
+      "provenance": "SHARED",
+      "width": 0,
+      "height": 0,
+      "masked": 0,
+      "masked_path": "",
+      "screenshot_path": "",
+      "product_key": "g_0001",
+      "product_key_source": "AUTO"
+    },
+    {
+      "material_id": "mt_0035",
+      "session_id": "ses_20261223_03w5d3",
+      "raw_path": "materials/ses_20261223_03w5d3/mt_0035.txt",
+      "source_kind": "TEXT",
+      "state": "STAGING",
+      "seq": 2,
+      "sha256": "0364268576dbcc86fb9a76320432c8b68afcfc2f992d069fd15fbd244fadcc7e",
+      "captured_at": 1798028771388,
+      "page_kind": "OTHER",
+      "provenance": "SHARED",
+      "width": 0,
+      "height": 0,
+      "masked": 0,
+      "masked_path": "",
+      "screenshot_path": "",
+      "product_key": "g_0002",
+      "product_key_source": "AUTO"
+    },
+    {
+      "material_id": "mt_0036",
+      "session_id": "ses_20261223_03w5d3",
+      "raw_path": "materials/ses_20261223_03w5d3/mt_0036.txt",
+      "source_kind": "TEXT",
+      "state": "STAGING",
+      "seq": 3,
+      "sha256": "0364268576dbcc86fb9a76320432c8b68afcfc2f992d069fd15fbd244fadcc7e",
+      "captured_at": 1798028771388,
+      "page_kind": "OTHER",
+      "provenance": "SHARED",
+      "width": 0,
+      "height": 0,
+      "masked": 0,
+      "masked_path": "",
+      "screenshot_path": "",
+      "product_key": "g_0002",
+      "product_key_source": "AUTO"
+    }
+  ],
+  "steps": [
+    {
+      "page": "031",
+      "chooser_text": true,
+      "ms": 3695
+    },
+    {
+      "page": "033",
+      "chooser_text": true,
+      "ms": 3467
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "schema_version": "1.1",
+  "groups": [
+    {
+      "group_key": "g_0001",
+      "title": "松林夜校",
+      "created_at": 1798028884535,
+      "source": "AUTO",
+      "keep_empty": false
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "schema_version": "1.1",
+  "groups": [
+    {
+      "group_key": "g_0001",
+      "title": "原味蛋白粉",
+      "created_at": 1798028908381,
+      "source": "AUTO",
+      "keep_empty": false
+    }
+  ]
+}

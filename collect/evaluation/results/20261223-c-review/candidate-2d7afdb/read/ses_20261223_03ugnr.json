@@ -1,0 +1,107 @@
+{
+  "session": "ses_20261223_03ugnr",
+  "channel": "read",
+  "case": "07",
+  "pages": [
+    "030",
+    "031",
+    "032"
+  ],
+  "elapsed_ms": 11577,
+  "jobs": [
+    {
+      "job_id": "job_20261223_03upi0",
+      "session_id": "ses_20261223_03ugnr",
+      "state": "DONE",
+      "error": "",
+      "created_at": 1798028681112,
+      "updated_at": 1798028681185,
+      "skipped": [
+        "mt_0065: 尚未配置模型，原始材料已保存",
+        "mt_0066: 尚未配置模型，原始材料已保存",
+        "mt_0067: 尚未配置模型，原始材料已保存"
+      ],
+      "truncated": [],
+      "duplicates": []
+    }
+  ],
+  "materials": [
+    {
+      "material_id": "mt_0065",
+      "session_id": "ses_20261223_03ugnr",
+      "raw_path": "materials/ses_20261223_03ugnr/mt_0065.json",
+      "source_kind": "A11Y_TREE",
+      "state": "STAGING",
+      "seq": 1,
+      "sha256": "35dd34ccf9d1c53c01d8c09e513270fc82dd1c7fb073b4be1322b90b091b43d7",
+      "captured_at": 1798028671705,
+      "page_kind": "OTHER",
+      "provenance": "OBSERVED",
+      "width": 0,
+      "height": 0,
+      "masked": 0,
+      "masked_path": "",
+      "screenshot_path": "materials/ses_20261223_03ugnr/cap_01a2a2dc-3ad9-7bb3-816f-931d1b340236.png",
+      "product_key": "g_0001",
+      "product_key_source": "AUTO"
+    },
+    {
+      "material_id": "mt_0066",
+      "session_id": "ses_20261223_03ugnr",
+      "raw_path": "materials/ses_20261223_03ugnr/mt_0066.json",
+      "source_kind": "A11Y_TREE",
+      "state": "STAGING",
+      "seq": 2,
+      "sha256": "71b7fad382a699ece619deab92a0a3362047425e5e2c5c3c63d41fdf304cf65e",
+      "captured_at": 1798028672728,
+      "page_kind": "OTHER",
+      "provenance": "OBSERVED",
+      "width": 0,
+      "height": 0,
+      "masked": 0,
+      "masked_path": "",
+      "screenshot_path": "materials/ses_20261223_03ugnr/cap_01a2a2dc-3ed8-7aaa-9d1b-3f64279cd025.png",
+      "product_key": "g_0002",
+      "product_key_source": "AUTO"
+    },
+    {
+      "material_id": "mt_0067",
+      "session_id": "ses_20261223_03ugnr",
+      "raw_path": "materials/ses_20261223_03ugnr/mt_0067.json",
+      "source_kind": "A11Y_TREE",
+      "state": "STAGING",
+      "seq": 3,
+      "sha256": "f2e06fa60a0799c1c9cc2212c49dfba68f8cb7ad77a32a592490b5d6a71ed1eb",
+      "captured_at": 1798028673669,
+      "page_kind": "OTHER",
+      "provenance": "OBSERVED",
+      "width": 0,
+      "height": 0,
+      "masked": 0,
+      "masked_path": "",
+      "screenshot_path": "materials/ses_20261223_03ugnr/cap_01a2a2dc-4285-792a-8a43-a3437adee116.png",
+      "product_key": "",
+      "product_key_source": "AUTO"
+    }
+  ],
+  "steps": [
+    {
+      "page": "030",
+      "before": 0,
+      "after": 1,
+      "ms": 1575
+    },
+    {
+      "page": "031",
+      "before": 1,
+      "after": 2,
+      "ms": 948
+    },
+    {
+      "page": "032",
+      "before": 2,
+      "after": 3,
+      "ms": 967
+    }
+  ]
+}

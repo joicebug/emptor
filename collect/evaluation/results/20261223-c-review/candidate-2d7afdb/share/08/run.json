@@ -1,0 +1,64 @@
+{
+  "session": "ses_20261223_03vcrd",
+  "channel": "share",
+  "case": "08",
+  "pages": [
+    "034",
+    "033",
+    "035"
+  ],
+  "elapsed_ms": 24104,
+  "jobs": [
+    {
+      "job_id": "job_20261223_03vv4p",
+      "session_id": "ses_20261223_03vcrd",
+      "state": "DONE",
+      "error": "",
+      "created_at": 1798028735065,
+      "updated_at": 1798028735088,
+      "skipped": [
+        "mt_0033: 尚未配置模型，原始材料已保存"
+      ],
+      "truncated": [],
+      "duplicates": []
+    }
+  ],
+  "materials": [
+    {
+      "material_id": "mt_0033",
+      "session_id": "ses_20261223_03vcrd",
+      "raw_path": "materials/ses_20261223_03vcrd/mt_0033.txt",
+      "source_kind": "TEXT",
+      "state": "STAGING",
+      "seq": 1,
+      "sha256": "0364268576dbcc86fb9a76320432c8b68afcfc2f992d069fd15fbd244fadcc7e",
+      "captured_at": 1798028735067,
+      "page_kind": "OTHER",
+      "provenance": "SHARED",
+      "width": 0,
+      "height": 0,
+      "masked": 0,
+      "masked_path": "",
+      "screenshot_path": "",
+      "product_key": "g_0001",
+      "product_key_source": "AUTO"
+    }
+  ],
+  "steps": [
+    {
+      "page": "034",
+      "chooser_text": true,
+      "ms": 3826
+    },
+    {
+      "page": "033",
+      "chooser_text": true,
+      "ms": 3538
+    },
+    {
+      "page": "035",
+      "chooser_text": true,
+      "ms": 3554
+    }
+  ]
+}

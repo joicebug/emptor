@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.2",
+  "material_id": "mt_0075",
+  "session_id": "ses_20261223_03waoo",
+  "source_app": "com.emptor.app",
+  "captured_at": 1798028770409,
+  "source_kind": "TEXT",
+  "trigger": "USER_PASTE",
+  "provenance": "USER_NOTE",
+  "raw_path": "materials\/ses_20261223_03waoo\/mt_0075.txt",
+  "masked": 0,
+  "page_kind": "OTHER",
+  "sha256": "6eb6efccf18552be3951e9d44083209de441d37f47fe450fc682a9420ea83e26",
+  "raw_bytes": 40,
+  "seq": 1,
+  "state": "STAGING"
+}
