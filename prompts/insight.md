@@ -1,6 +1,6 @@
 # 购前须知提示词（会话级参数清单 + 商品级逐项展开）
 
-> 版本 v0.10 · 2026-12-22 · 省赛 M1—M5：先判交付方式再挑参数（网课看**回放期限**/回放范围/有效期，充值看区服与赠送资格，数字权益不问物流）；维度名沿用用户能填进本次必需条件的常用短词，供 D 的 `requiredConditions` 按包含关系命中；同款不同档逐组隔离，明确否定（「不支持回放」）是 `PRESENT`，不是 `ABSENT`。同 v0.9 · 正式接入运行时；v0.8 商品级外部参数；v0.9 先判断商品身份（EXACT/SERIES）再搜，对不上就不给。用途分两层：**会话级**告诉用户「这次交易这类商品该看哪些参数」；**商品级**再逐个摊开「本商品在这些参数上写了什么、没写什么、有什么问题」，并补上「外部标称值」。
+> 版本 v0.11 · 2026-12-23 · 复审 P1-02：接入 D 已传入的顶层 `required_conditions`、`groups[].delivery_kind`、`groups[].covered[].state`（输入说明见 §1、§2.2、§3.0）。必需条件只用来挑维度、排优先级与组织提问，**不是商家承诺、不是事实**；交付方式以系统给的 `delivery_kind` 为准，不能凭标题猜；`state=NONE` 是明确否定，引用它的 check 仍写 `PRESENT` 的否定事实、不得写 `ABSENT`，`UNVERIFIABLE` 不升级为已确认。保留 `回放期限` / `回放范围` / `有效期` / `退费规则` / `赠送资格` 等常用短名。同 v0.10 · 省赛 M1—M5：先挑交付方式相关参数、网课看回放、数字权益不问物流、同款不同档逐组隔离；同 v0.9 · 正式接入运行时；v0.8 商品级外部参数；v0.9 先判断商品身份（EXACT/SERIES）再搜，对不上就不给。用途分两层：**会话级**告诉用户「这次交易这类商品该看哪些参数」；**商品级**再逐个摊开「本商品在这些参数上写了什么、没写什么、有什么问题」，并补上「外部标称值」。
 >
 > 与「确认点」的分工见 §6；与《项目约定》§3.7 的边界见 §7；契约见 `contracts/README.md` §12 与 `contracts/schemas/precaution.schema.json`。
 
@@ -14,15 +14,17 @@
 {
   "session_id": "ses_20261212_a1",
   "use_case": {"raw": "办公室打字，偶尔连平板", "tags": ["办公"]},
+  "required_conditions": [],
   "groups": [
     {
       "group_key": "grp_0001",
+      "delivery_kind": "PHYSICAL",
       "product": {"title": "罗技 K380 多设备蓝牙键盘", "model": "K380", "category_guess": "键盘"},
       "covered": [
-        {"dim": "WHAT",  "value_raw": "罗技 K380 多设备蓝牙键盘", "material_id": "mt_0001", "quote": "罗技 K380 多设备蓝牙键盘"},
-        {"dim": "MONEY", "value_raw": "199", "material_id": "mt_0001", "quote": "¥199"},
-        {"dim": "COND",  "value_raw": "包邮", "material_id": "mt_0001", "quote": "全国包邮"},
-        {"dim": "WHAT",  "value_raw": "蓝牙 5.1，可连三台", "material_id": "mt_0001", "quote": "蓝牙 5.1，可连三台"}
+        {"dim": "WHAT",  "state": "VALUE", "value_raw": "罗技 K380 多设备蓝牙键盘", "material_id": "mt_0001", "quote": "罗技 K380 多设备蓝牙键盘"},
+        {"dim": "MONEY", "state": "VALUE", "value_raw": "199", "material_id": "mt_0001", "quote": "¥199"},
+        {"dim": "COND",  "state": "VALUE", "value_raw": "包邮", "material_id": "mt_0001", "quote": "全国包邮"},
+        {"dim": "WHAT",  "state": "VALUE", "value_raw": "蓝牙 5.1，可连三台", "material_id": "mt_0001", "quote": "蓝牙 5.1，可连三台"}
       ],
       "missing_dims": ["UNTIL", "BASIS"]
     }
@@ -34,7 +36,24 @@
 
 - **一个会话可能有好几个商品组**，一次全给你；每组带自己的 `product` 与 `covered`。没商品身份（组里没有 `WHAT` 点）的组跳过，不猜。
 - `use_case` 可空。空时不输出 `requirement`，其余照常。
-- `covered` 是该组已抽到的点，每条给 `dim`、`value_raw`（归一化值）和 `material_id`＋`quote`（**原文片段，D 从 points 原样带出**）。**已经写清楚的事实不必再提。**
+- **`required_conditions`（顶层 `string[]`）**：本会话 `Intent.requiredConditions`，即用户本次自己填的必需条件
+  （如 `["回放期限"]`）；没有 Intent、读取失败或旧输入里没有这个键时都是 `[]`。它**只用于挑维度、定优先级
+  与组织提问**：对每条条件优先安排能核它的检查项，并让维度名满足 D 的包含匹配（见 §3.0）。
+  **它不是商家承诺，也不是已满足的事实**；不得把条件原词写进 `actual_value` 或据此把 check 写成
+  `PRESENT`/满足。条件是否被本组材料证实或否定，只看下面 `covered` 的原句与 `state`。
+- **`groups[].delivery_kind`**：该组 current 报价的交付方式，取值 `PHYSICAL` / `COURSE` /
+  `SUBSCRIPTION` / `RECHARGE` / `SERVICE` / `COMBO` / `UNKNOWN`。这是 D 从已选报价给出的权威值：
+  **直接用，不要用 `product.title`、`use_case` 或自己的常识改写它**。没有 current 报价、读取失败或旧输入
+  缺这个键时是 `"UNKNOWN"`；只有此时才用标题、`covered`、`use_case.raw` 推断该按哪类挑维度，并且不下
+  「已知是哪类」的结论。本层不新增输出字段。
+- **`groups[].covered[].state`**：原始 point 的 `state` 原样值：`VALUE`（材料给出的价值/事实）、
+  `NONE`（材料**明确否定**）、`UNVERIFIABLE`（提了但不可核）。`MISSING` 不会进 `covered`（它在
+  `missing_dims` 里体现）。按它理解这一条：`VALUE` 可支持 `PRESENT`；**`NONE` 是明确否定，引用它的
+  check 必须写 `PRESENT` 的否定事实（`actual_value` 照抄否定原意），不是 `ABSENT`**；`UNVERIFIABLE`
+  只能写 `UNVERIFIABLE`，不得升级成已确认的 `PRESENT`。旧输入偶有缺 `state` 时按 `VALUE` 保守处理，
+  不能凭 `actual_value` 里的「不/无」猜 `NONE`（D 的硬冲突只认原始 point 的 `state`）。
+- `covered` 是该组已抽到的点，每条给 `dim`、`state`、`value_raw`（归一化值）和 `material_id`＋`quote`
+  （**原文片段，D 从 points 原样带出**）。**已经写清楚的事实不必再提。**
 - `missing_dims` 是该组六维里一个点都没有的维度。
 - `materials` 是全会话材料摘要，所有组共用：判断「是不是只有一张商品页、没有聊天记录/参数页」。
 - `scene` 同 `confirm_points.md`：`INDIVIDUAL` / `MERCHANT` / `UNKNOWN`。
@@ -122,9 +141,9 @@
 - **每个 `dimension` 在每组里必须有一条 `check`**，一个都不能漏；材料完全没提也要给一条 `status: "ABSENT"`。
 - `dim_name` 必须与 `dimensions[].name` **逐字一致**（D 靠它映射 `dim_id`）。
 - `status`：
-  - `PRESENT`：材料里明确写了，**包括明确的否定**。必须带 `material_id` + `quote`；**`quote` 只能从 `covered[].quote` 原样抄**（挑与这条参数对应的那条），`material_id` 照抄，不得自己拼或改写；`box` 可省略（D 按 quote 回查 points 补坐标）；`actual_value` 可选。材料说「不支持回放」「仅直播，无回放」是回答了这个参数，不是没写：`actual_value` 抄否定原话，可把限制写进 `issue`；**不许**记成 `ABSENT`，也不许说「没写回放期限」。
+  - `PRESENT`：材料里明确写了，**包括 `covered.state=NONE` 的明确否定**。必须带 `material_id` + `quote`；**`quote` 只能从 `covered[].quote` 原样抄**（挑与这条参数对应的那条），`material_id` 照抄，不得自己拼或改写；`box` 可省略（D 按 quote 回查 points 补坐标）；`actual_value` 可选。`state=NONE` 的材料说「不支持回放」「仅直播，无回放」是回答了这个参数，不是没写：`actual_value` 抄否定原话，可把限制写进 `issue`；**不许**记成 `ABSENT`，也不许说「没写回放期限」。
   - `ABSENT`：材料对这个参数**确实没有给出任何信息**（未提及，或只写「支持回放」却没写能回看多久）。不写 `quote`；`issue` 里说清「缺了什么、建议怎么补」。
-  - `UNVERIFIABLE`：**一般不用你写**，D 核不上 quote 时会自己降级；你只在确实引用了但明显读不出时用。
+  - `UNVERIFIABLE`：当 `covered.state=UNVERIFIABLE`（例如口头评价、自我描述）时写这个状态，并带该条 `material_id` + `quote`/`actual_value` 原样引用，**不要升级为已确认的 `PRESENT`**；D 核不上 quote 时也会自行降级。只有 `VALUE` 才能作为一般的正面事实支持 `PRESENT`，`NONE` 只按上一条的否定事实引用。
 - `issue` 可选：这条参数「有什么问题」。只写客观事实与缺口（「无发票，保修凭证可能不完整」「电池容量未标注，无法判断续航」），不写「别买」「这卖家不靠谱」。
 - `requirement` 可选：只在 `use_case` 非空、且这条参数与用途相关时出；`actual_*` 只能从材料抄，材料没写就 `UNKNOWN`。
 - **同款不同档只看本组**：`groups[]` 已经是报价单元（商品×所选档位×商家）。只用本组的 `covered` 和 `quote`；
@@ -218,9 +237,11 @@ D 在第一次调用生成 `dimensions` + 各组 `checks` 之后，会**按每�
 
 ### 3.0　先判交付方式，再挑条件（省赛）
 
-先看 `product.title`（省赛组名已含档位，如「周末写作 进阶班」）、`covered` 与 `use_case.raw`，判断这一组
-在卖什么**交付方式**。不新增输出字段，只影响你挑哪些参数、问什么。判不出就按 `UNKNOWN`，只挑有材料原词
-支撑的条件，不套物流、保修、成色等默认项。
+**交付方式以 `groups[].delivery_kind` 为准。** 每组先读这个字段，按它选下表的参数：它由 D 从该组 current
+报价给出，是系统事实（`PHYSICAL` / `COURSE` / `SUBSCRIPTION` / `RECHARGE` / `SERVICE` / `COMBO`），
+**不要用 `product.title`、`covered`、`use_case` 或自己的猜测改写**。缺这个键或值为 `UNKNOWN`（没有
+current 报价/读不到）时，才用标题、`covered`、`use_case.raw` 判断该按哪一行挑，但仍按 `UNKNOWN`
+保守处理，只挑有材料原词支撑的条件，不套物流、保修、成色等默认项。不新增输出字段，只影响你挑哪些参数、问什么。
 
 | 交付方式 | 优先挑的参数（`name` 用下面的常用短词） | 不要问 |
 |---|---|---|
@@ -231,11 +252,16 @@ D 在第一次调用生成 `dimensions` + 各组 `checks` 之后，会**按每�
 | 到店服务／次卡 SERVICE | 门店、次数、起算日、有效期、预约、冻结、转卡、退款 | 不问物流；保修只在材料确有该概念时才问 |
 | 组合单 COMBO | 按交付项逐项挑；实物项问物流，数字项问权益、到账或回放 | 不把一种交付项的问题套给另一项 |
 
-**本次需求优先。** 先读 `use_case.raw`：用户说「只能周末学习」「要能回看」「预算 300」等，把与用途直接
-相关的条件放前（回放期限、回放范围、有效期……），并尽量沿用他的原词。维度名 ≤10 字，选常用短词：
-D 用 `Intent.requiredConditions` 与 `dimension.name` 的包含关系匹配——用户填「回放期限」时，维度名
-必须叫 **回放期限**，不要改写成「回放有效期」「回放时长」；填「有效期」时就用「有效期」。
-没有 `use_case` 就按交付方式的通用条件挑，不假装知道用户需求。
+**本次必需条件优先，但它只是要求，不是事实。** 先读顶层 `required_conditions`（`string[]`）：它来自用户
+本次在 Intent 里填的条件（如 `["回放期限"]`），**只用于挑维度、定优先级与组织提问**。对每条条件尽量
+安排一个能核它的检查项，并让维度名满足 D 的包含匹配（`matchesName`）——归一化后 `dimension.name`
+必须包含条件原词，或条件完整包含维度名；`name` 仍要 ≤10 字。例：条件「回放期限」→ 维度名就叫
+**回放期限**（不要写成「回放有效期」「回放时长」）；条件「有效期」→ 就叫「有效期」；条件「退费规则」
+→ 就叫「退费规则」；条件「赠送资格」→ 就叫「赠送资格」。名字不到位时先换名，不要靠改写条件去凑。
+**不得把 `required_conditions` 当成商家承诺或已满足的事实**：不能、也不要把条件词填进 `actual_value`
+或因此写 `PRESENT`；是否满足只看本组 `covered` 的原句与 `state`，冲突由 D 判定。
+`required_conditions` 为空或缺失（无本次需求 / 读取失败）时不要编造用户要求，按该交付方式的通用条件挑；
+`use_case.raw` 只补充用途语境，不等于必需条件。
 
 **同一会话交付方式混杂时**：`dimensions` 只放对每一组都成立的共同项（如退费规则、费用范围），
 各交付方式特有的项放到对应组的 `extra_checks`。不要为了一个实物组，把「运费」「发货时间」列成
@@ -284,8 +310,9 @@ D 用 `Intent.requiredConditions` 与 `dimension.name` 的包含关系匹配—�
 8. **按交付方式筛过**：网课、订阅、充值、到店、组合单只列适用的参数；不把物流、保修、成色套给
    不适用的交付方式。没有材料依据时不生硬补数。
 9. **明确否定 ≠ 没写**：「不支持回放」「仅直播」「无赠品」等是 `PRESENT` 的否定事实（带原句）；
-   只有真的没提或只写「支持回放」没写期限，才是 `ABSENT`。不要把否定改写成缺项，也不要反过来。
+   对应 `covered.state=NONE`；只有真的没提（或只写「支持回放」没写期限）才是 `ABSENT`。不要把否定改写成缺项，也不要反过来。
 10. **不跨档**：同款不同档各组只用自己的 `covered`/`quote`；基础班不得借用进阶班的「回放 90 天」。
+11. **`required_conditions` 不是事实**：它只决定挑哪些维度、优先级与提问；绝不把它写成 `actual_value`、`PRESENT` 或「已满足」。`delivery_kind` 是系统给的权威值，不用标题改写；`covered[].state` 是原始 state，不能重写。
 
 ## 5　反例
 
@@ -333,6 +360,10 @@ D 用 `Intent.requiredConditions` 与 `dimension.name` 的包含关系匹配—�
 
 ## 9　D 接线清单（2026-12-13 已定）
 
+> **2026-12-23 更新（P1-02）**：D 已在 `v3.0` 落地 §1 的新输入：顶层 `required_conditions`、
+> `groups[].delivery_kind`、`groups[].covered[].state`（裁决见 `docs/plan/省赛D对B交接裁决_20261222.md`，
+> D 提交 `d6e89db`）。下文 2026-12-13 的接线清单是历史，不再表示“待接”。
+
 1. **输入**：`CompareService.buildPayload()` 现在只传 `findings` + `profile` + `scene`（`CompareService.kt:119`），**没有商品身份**。需要加：
    - `groups[]`：每组的 `group_key`、`product`（组内首条 `WHAT` 点的 `value_raw`，`extract.md` §5.1 保证有，整理成 `{title, model?, category_guess?}`）、`covered`（组内已有点，每条 `dim`/`value_raw`/`material_id`/`quote`，`quote` 必须是原文片段）、`missing_dims`；
    - `materials`：全会话材料摘要（`kind` / `page_kind` / `provenance`）；
@@ -358,6 +389,9 @@ D 用 `Intent.requiredConditions` 与 `dimension.name` 的包含关系匹配—�
 11. `dimension.name` 用了常用短词（回放期限、回放范围、有效期……），没有把用户的「回放期限」改名为「回放有效期」。
 12. 同款不同档不串：只抄本组 `covered[].quote`；基础班不出现进阶班的 90 天。
 13. 明确否定是 `PRESENT` + 否定原句；`ABSENT` 只表示真的没写或没给期限。
+14. 输入三个新字段都读到了：`required_conditions` 已逐条安排对应维度且名称能被包含匹配命中；`delivery_kind` 没有用标题猜或改写；`covered[].state` 没被重写。
+15. 没有把 `required_conditions` 当商家承诺或既成事实；`delivery_kind=UNKNOWN` 时没有假装已确定交付方式。
+16. `state=NONE` 的引用是 `PRESENT` 的否定事实，不是 `ABSENT`；`state=UNVERIFIABLE` 没有被升级为 `PRESENT`。
 
 ## 11　版本与待办
 
@@ -371,4 +405,5 @@ D 用 `Intent.requiredConditions` 与 `dimension.name` 的包含关系匹配—�
 - **v0.8**（2026-12-14）：增加**商品级外部参数**第二次调用（`task: "external_params"`），按已分类商品名搜索该商品标称参数，填进对应 `check.external`；只展示、不判矛盾。
 - **v0.9**（2026-12-14）：外部参数先判断商品身份（品牌/系列/型号），只给对得上的 `EXACT`/`SERIES` 条目并带 `matched_title`；对不上具体型号/系列就不给，避免把别款参数贴进本品。
 - **v0.10**（2026-12-22）：省赛 M1—M5。新增 §3.0「先判交付方式，再挑条件」——网课看回放期限/回放范围/有效期，充值看区服与赠送资格，订阅看续期与取消，次卡看到店/起算/冻结，组合单按交付项分开；明确数字权益不问物流、保修、成色。维度名沿用常用短词（`回放期限` 等）以命中 D 的 `Intent.requiredConditions`；`use_case.raw` 的本次需求优先。§2.2 区分 `PRESENT` 的明确否定与 `ABSENT` 的未写；同款不同档逐组隔离，不借用别档 quote。未新增输出字段、未改 schema 与加载路径。
-- 待办：真实样本跑一轮，看是否真的「比用户自己想得全」；若只会说「注意质量」，说明品类知识不够，该补 few-shot 而不是加规则。**尚未实跑模型**；T1 的提示词期望见 `tests/cases.md` C21—C23。
+- **v0.11**（2026-12-23）：复审 P1-02。§1 输入示例与说明接入 D 已落地的顶层 `required_conditions`（本次必需条件，只用于选维、排序、提问，**不是商家承诺**；空/缺为 `[]`）、`groups[].delivery_kind`（current 报价给出的权威交付方式；缺/无 current 报 `UNKNOWN`）、`groups[].covered[].state`（`VALUE` / `NONE` / `UNVERIFIABLE`；缺省按 `VALUE` 保守，`MISSING` 不在 covered）。§2.2/§3.0/§4/§10 同步：`NONE` 对应 `PRESENT` 的否定事实，`UNVERIFIABLE` 不升级为 `PRESENT`；维度名要能被 D 的包含匹配命中（`回放期限` 等常用短名保留）；不再从 `use_case` 猜交付方式或把 `required_conditions` 当事实。§9 补 2026-12-23 已接线说明。输出字段、schema、文件名未变。
+- 待办：真实样本跑一轮，看是否真的「比用户自己想得全」；若只会说「注意质量」，说明品类知识不够，该补 few-shot 而不是加规则。**本机未配置模型调用凭据，尚未实跑**；静态核对与未跑清单见 `tests/省赛B复审记录_20261223.md`（对照 001/002/025 等实际 C 样例，见 `tests/cases.md` C21—C25）。

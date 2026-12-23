@@ -23,5 +23,20 @@
   改了什么、为什么、对 A/C/D 的影响、未实测边界、失败与修订记录、清理回执都在那里。
 - 静态期望：`prompts/tests/cases.md` **C21—C25**（T1 基础班不借进阶班 90 天；同款不同档/同档不同店拆组；
   回放支持/范围/期限；充值赠送资格；组合单实物项）。
-- **仍未完成**：真实模型回归、真机端到端、准确率实测。待 D 确认 `requiredConditions` 接线与
-  `PRESENT` 否定值在 `getDecision` 的判定（交接 §2 第 2、3 条）；B 不越权改 D 代码。
+- **仍未完成**：真实模型回归、真机端到端、准确率实测。D 已于 2026-12-23 接线
+  `required_conditions` / `delivery_kind` / `covered[].state` 并裁决 `PRESENT` 否定值（`d6e89db`）；
+  现行提示词见 `insight.md` v0.11，B 不越权改 D 代码。
+
+## 2026-12-23 复审 P1-02
+
+按 [`docs/plan/review-20261223/B.md`](../../docs/plan/review-20261223/B.md) 与
+[`省赛D对B交接裁决_20261222.md`](../../docs/plan/省赛D对B交接裁决_20261222.md)：
+
+- `prompts/insight.md` 升 v0.11：接入顶层 `required_conditions`、`groups[].delivery_kind`、
+  `groups[].covered[].state` 及缺值处理；必需条件只选维度/排序/提问，不是商家承诺；
+  `delivery_kind` 以 D 的 current 报价为准，不凭标题猜；`NONE` 是明确否定，不是 `ABSENT`。
+- `prompts/tests/cases.md` v1.6：C21—C25 对齐 C 真实合成页编号（001/002/003/017/018/023/024、025、
+  026—029、010/012/014/019）与 D 的新输入字段。
+- 逐例静态核对、引文位置、期望与失败修订见
+  [`prompts/tests/省赛B复审记录_20261223.md`](../../prompts/tests/省赛B复审记录_20261223.md)。
+  **在线模型未运行（无调用凭据/在线服务不可用），不把静态核对计为模型通过。**

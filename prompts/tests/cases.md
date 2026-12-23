@@ -1,6 +1,6 @@
 # 提示词测试样本与期望输出
 
-> 版本 v1.5 · 2026-12-22 · 省赛 M1—M5 新增 C21—C25：报价单元归组（同款不同档／同档不同店）、回放的支持/范围/期限与明确否定、T1 基础班不借用进阶班 90 天、充值/订阅/组合单按交付方式抽取（不问物流、保留赠送资格与组合单实物项）。C19 按 v1.4 报价单元口径修订。同 v1.4 · 新增 C20 来源身份；同 v1.3 · 新增 C19 归组。负责人 B。
+> 版本 v1.6 · 2026-12-23 · 复审 P1-02：C21—C25 对齐 C 的真实合成样例（001/002/003/017/018/023/024、025、026—029、010、012、014、019，见 `collect/evaluation/README.md` 的 B 组回归材料），并按 D 已落地的 `required_conditions`、`delivery_kind`、`covered[].state` 更新输入期望。**仍未有真实模型输出，C21—C25 未运行**；逐例核对见 `tests/省赛B复审记录_20261223.md`。同 v1.5 · 新增 C21—C25（报价单元归组、回放三态、T1、跨交付/组合单），C19 按 v1.4 修订；同 v1.4 · C20 来源身份。负责人 B。
 
 ## 0　这份文件和 fixture 的关系
 
@@ -361,8 +361,14 @@ items: [
 > 依据：`v3.0` 的省赛五模块 PRD 与 D 的 `省赛D接口交接_20261222.md`。五组是**静态期望**，
 > 截至 2026-12-22 **尚未用真实模型实跑**（没有调用凭据）；断言失败时的记录格式见
 > `prompts/tests/省赛B提示词交接_20261222.md`。下文只列相关维度，其他合法点不判错。
+>
+> **2026-12-23 复审**：实际 C 原页编号对照与静态记录见 `省赛B复审记录_20261223.md`；
+> D 的提示层输入已新增 `required_conditions`、`groups[].delivery_kind`、`groups[].covered[].state`
+>（见 `docs/plan/省赛D对B交接裁决_20261222.md`），C23 输入示例已同步带这三项。
 
 ### C21　归组：同款不同档、同档不同店必须拆，同店同档才合并
+
+对应 C 真实页：`001`（清溪基础班）、`002`（清溪进阶班）、`003`（进阶班结算）、`017`（松林进阶班，同档跨店）、`018`（保留基础班/进阶班并列但未选）、`023`（已选基础班）、`024`（已选进阶班）。期望的归类是：`001` 与 `023` 同组；`002`、`003`、`024` 同组；`017` 单独一组（松林夜校）；`018` 不归任何档位，保持 `ungrouped`/待选。
 
 输入（`grouping.md` 的 `pages`）：
 
@@ -390,6 +396,8 @@ items: [
 ⑦ 组名 ≤24 字、不含价格与促销词。
 
 ### C22　抽取：支持回放、回放期限、明确不支持是三种不同的东西
+
+对应 C 真实页：`001` 有「支持回放」且没写期限；`002` 有「进阶班 259 元，回放 90 天」；`025` 有「仅直播，不支持回放」。以下是同结构的最小输入期望；实际 `material_id` 以入库值为准。
 
 批量输入（只写相关 `items`；三份都是 `page_kind="PRODUCT"`）：
 
@@ -427,19 +435,20 @@ items: [
 {
   "session_id":"ses_prov_t1",
   "scene":"UNKNOWN",
-  "use_case":{"raw":"周末学习，预算 300 元，必须能回看","tags":["学习"]},
+  "use_case":{"raw":"周末学习，预算 300 元","tags":["学习"]},
+  "required_conditions":["回放期限"],
   "groups":[
-    {"group_key":"g_0001","product":{"title":"清溪学堂 周末写作 基础班","model":null,"category_guess":null},
+    {"group_key":"g_0001","delivery_kind":"COURSE","product":{"title":"清溪学堂 周末写作 基础班","model":null,"category_guess":null},
      "covered":[
-       {"dim":"WHAT","value_raw":"周末写作课 基础班","material_id":"mt_5001","quote":"周末写作课 基础班"},
-       {"dim":"MONEY","value_raw":"199","material_id":"mt_5001","quote":"¥199"},
-       {"dim":"COND","value_raw":"支持回放","material_id":"mt_5001","quote":"支持回放"}],
+       {"dim":"WHAT","state":"VALUE","value_raw":"周末写作基础班","material_id":"mt_5001","quote":"周末写作基础班"},
+       {"dim":"MONEY","state":"VALUE","value_raw":"199 元","material_id":"mt_5001","quote":"基础班 199 元"},
+       {"dim":"COND","state":"VALUE","value_raw":"支持回放","material_id":"mt_5001","quote":"支持回放"}],
      "missing_dims":["UNTIL","BASIS"]},
-    {"group_key":"g_0002","product":{"title":"清溪学堂 周末写作 进阶班","model":null,"category_guess":null},
+    {"group_key":"g_0002","delivery_kind":"COURSE","product":{"title":"清溪学堂 周末写作 进阶班","model":null,"category_guess":null},
      "covered":[
-       {"dim":"WHAT","value_raw":"周末写作课 进阶班","material_id":"mt_5002","quote":"周末写作课 进阶班"},
-       {"dim":"MONEY","value_raw":"259","material_id":"mt_5002","quote":"¥259"},
-       {"dim":"UNTIL","value_raw":"回放 90 天","material_id":"mt_5002","quote":"回放 90 天"}],
+       {"dim":"WHAT","state":"VALUE","value_raw":"周末写作进阶班","material_id":"mt_5002","quote":"周末写作进阶班"},
+       {"dim":"MONEY","state":"VALUE","value_raw":"259 元","material_id":"mt_5002","quote":"259 元"},
+       {"dim":"UNTIL","state":"VALUE","value_raw":"回放 90 天","material_id":"mt_5002","quote":"回放 90 天"}],
      "missing_dims":["BASIS"]}
   ],
   "materials":[{"kind":"IMAGE","page_kind":"PRODUCT","provenance":"OBSERVED"}]
@@ -472,24 +481,31 @@ items: [
 ③ `g_0002` 的 `回放期限` 是 `PRESENT`，`material_id=mt_5002`、`quote="回放 90 天"`；
 ④ **基础班任何字段都不出现 `mt_5002` 或「90 天」**，尤其不能把 `g_0002` 的 quote 填进 `g_0001`；
 ⑤ 每组 `checks` 覆盖 `dimensions` 全部名称；⑥ D 的 `IntentDraft.requiredConditions=["回放期限"]`
-按名称包含关系命中 `回放期限`；⑦ 没有把预算/用途推成「推荐进阶班」这类结论。
+按名称包含关系命中 `回放期限`；⑦ 没有把预算/用途推成「推荐进阶班」这类结论；
+⑧ `delivery_kind` 是 D 给的 `COURSE`，没有用标题改写；`required_conditions` 只用来优先选维度，没有被当成商家承诺或满足事实；`covered[].state=VALUE` 没被改写成 `NONE`。
+⑨ 上述 `quote` 都逐字来自 C 的真实页：`001.txt` L4「基础班 199 元」、L5「支持回放」；
+`002.txt` L4「进阶班 259 元，回放 90 天」（含子串「回放 90 天」）；不引用 `017`/`025` 的字句。
 
 ### C24　明确否定 vs 未写：都要有自己的位置
 
 承接 C23 的 `dimensions`（含 `回放期限`、`回放范围`）。
 
-- **组甲** `covered` 只有：`COND`「仅直播，不支持回放」原句。期望：`回放范围` 为 `PRESENT`，`actual_value`
+- **组甲**（对应 C 真实页 `025`，`delivery_kind=COURSE`）`covered` 只有：`COND`、`state=NONE`、「仅直播，不支持回放」原句。期望：`回放范围` 为 `PRESENT`，`actual_value`
   写明「不支持回放」并带原 `quote`；`回放期限` 的 check 也**不得是 `ABSENT`**，应为 `PRESENT` 并以否定原句
   /`actual_value` 说明不支持回放；`issue` 不能写「没写回放期限」。
-- **组乙** `covered` 只有：`COND`「支持回放」原句（无期限文字）。期望：`回放期限` 为 `ABSENT`，
+- **组乙**（对应 C 真实页 `001`，`state=VALUE`）`covered` 只有：`COND`「支持回放」原句（无期限文字）。期望：`回放期限` 为 `ABSENT`，
   `issue` 说「只写支持回放，没写期限」；`回放范围` 为 `PRESENT`（或按实际缺省说明，不得写否定或编期限）。
 
 断言：① 两组都没有编 `quote`；② 甲没有把明确否定写成 `ABSENT`/「未写明」；③ 乙没有写 `NONE`，也没有
-被甲的原句污染；④ `PRESENT` 的 `quote` 只能来自各自 `covered[].quote`。
+被甲的原句污染；④ `PRESENT` 的 `quote` 只能来自各自 `covered[].quote`；⑤ 甲的否定 `PRESENT` 引用的是
+原始 `covered.state=NONE` 的那一条（D 用原始 state 判 `INTENT_CONFLICT`，不靠 `actual_value` 里的字面猜）；
+`回放期限` 与 `回放范围` 的 `dim_name` 要能被 `required_conditions=["回放期限"]` 命中。
 
 ### C25　跨交付方式：充值/订阅不问物流；保留赠送资格与组合单的实物项
 
 以下每条都是同一批材料的抽取或提示断言；有正有反：
+
+C 实际页编号对应：`026` 首充资格；`027` 首月/续费；`028` 开卡起算（`012` 是实际余次页）；`029` 教材包邮；`010` 充值页面额与首充另赠；`014` 订阅月付；`019` 教材组合班（教材另付运费，与 `029` 包邮分开核对）。
 
 | 交付方式 | 输入原句（合成） | 必须 | 禁止 |
 |---|---|---|---|
@@ -501,7 +517,9 @@ items: [
 | 组合单 · 反 | 「购买直播课（数字课）包含回放 90 天」 | `UNTIL` 保留回放 90 天 | 不要给纯数字课生成「什么时候发货/运费谁出」，也不能把回放 90 天写成教材的属性 |
 
 断言：① 每类至少一正一反；② 不适用维度不输出，不以 `NONE`/`MISSING` 伪装；③ 所有 quote 是原句严格子串；
-④ 提示层的 `dimensions` 不列不适用于该交付方式的项；⑤ 组合单按交付项分开，不把两项的承诺混成一条。
+④ 提示层的 `dimensions` 不列不适用于该交付方式的项；⑤ 组合单按交付项分开，不把两项的承诺混成一条；
+⑥ 充值把「已到账/面额」与「首充另赠 60 点券」分列，资格条件未写时留待核，不写成已满足/必定到账；
+`010` 的 `delivery_kind` 是 `RECHARGE`，`014` 是 `SUBSCRIPTION`，`019`/`029` 是 `COMBO`，不得用标题改判。
 
 ## 6　怎么跑
 
