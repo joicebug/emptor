@@ -3,6 +3,7 @@ package com.emptor.engine.store
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TitlePickTest {
@@ -72,5 +73,18 @@ class TitlePickTest {
     @Test
     fun appleAliasBecomesIphone() {
         assertEquals("iPhone 17", store.pickTitle(listOf("苹果17 512gb 国行")))
+    }
+
+    @Test
+    fun merchantNameAboveTitleIsNoise() {
+        // 横向布局：商家名（松林夜校）在首行，真正标题「周末写作课」在第二行。
+        // MERCHANT_SUFFIX 必须当标题噪声/降权，不能把商家名当组名。
+        val lines = listOf(
+            "松林夜校", "周末写作课", "周六直播 · 共 8 节", "请选择班型",
+            "基础班 189 元", "支持回放", "进阶班 249 元", "回放 7 天",
+            "清除选择", "分享", "模拟", "selected", "not selected",
+        )
+        assertEquals("周末写作课", store.pickTitle(lines))
+        assertTrue(store.scoreTitle("松林夜校") < store.scoreTitle("周末写作课"))
     }
 }

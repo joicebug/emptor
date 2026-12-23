@@ -1,6 +1,7 @@
 package com.emptor.engine.group
 
 import com.emptor.engine.store.MaterialStore
+import com.emptor.engine.view.A11yControlState
 import com.emptor.engine.view.A11yTreeParser
 import com.emptor.engine.view.A11yViewBuilder
 import com.emptor.engine.view.Fixtures
@@ -93,6 +94,7 @@ class V3ControlSelectionTest {
         assertFalse("清除选择后的 032 必须保持未归类", assigned.materialGroups.containsKey(ids[2]))
         assertEquals(2, assigned.groups.size)
         assertEquals(1, assigned.ungrouped)
+        assertTrue(assigned.groups.all { it.title == "周末写作课" })
     }
 
     @Test
@@ -134,15 +136,57 @@ class V3ControlSelectionTest {
         assertNotNull(assigned.materialGroups[ids[1]])
         assertTrue(assigned.materialGroups[ids[0]] != assigned.materialGroups[ids[1]])
         assertFalse(assigned.materialGroups.containsKey(ids[2]))
+        assertTrue(assigned.groups.all { it.title == "周末写作课" })
+    }
+
+    @Test
+    fun `显式已选字段优先于控件态后缀且不依赖遍历顺序`() {
+        assertEquals(
+            "进阶班",
+            PageFactsExtractor.extract(listOf("基础班，已选", "已选：进阶班")).selected,
+        )
+        assertEquals(
+            "进阶班",
+            PageFactsExtractor.extract(listOf("已选：进阶班", "基础班，已选")).selected,
+        )
+        assertEquals("基础班", PageFactsExtractor.extract(listOf("基础班，已选")).selected)
+    }
+
+    @Test
+    fun `充值档位保留自身面额而不是都裁成充值`() {
+        val a = PageFactsExtractor.extract(listOf("充值100元，已选"))
+        val b = PageFactsExtractor.extract(listOf("充值200元，已选"))
+        assertEquals("充值100元", a.selected)
+        assertEquals("充值200元", b.selected)
+        assertTrue("$a / $b", a.conflictsWith(b))
+    }
+
+    @Test
+    fun `协议勾选和开关不是班型_多个候选取中号的单选`() {
+        val unselected = optionTree("not selected", "not selected")
+        assertNull(A11yControlState.selectedLabel(A11yTreeParser.parse(unselected)))
+
+        val selected = optionTree("selected", "not selected")
+        assertEquals("基础班", A11yControlState.selectedLabel(A11yTreeParser.parse(selected)))
     }
 
     private fun horizontalTree(basicDesc: String, advancedDesc: String): String = """
         {"root":{"cls":"Frame","vid":"","text":"","desc":"","box":[0,0,100,100],"click":false,"children":[
-          {"cls":"android.widget.TextView","vid":"title","text":"周末写作课","desc":"","box":[5,5,95,10],"click":false,"children":[]},
           {"cls":"android.widget.TextView","vid":"seller","text":"松林夜校","desc":"","box":[5,11,95,15],"click":false,"children":[]},
+          {"cls":"android.widget.TextView","vid":"title","text":"周末写作课","desc":"","box":[5,5,95,10],"click":false,"children":[]},
           {"cls":"android.widget.TextView","vid":"prompt","text":"请选择班型","desc":"","box":[5,16,95,20],"click":false,"children":[]},
           {"cls":"android.widget.RadioButton","vid":"com.emptor.collect.preview:id/tier_basic","text":"基础班 189 元\n支持回放","desc":"$basicDesc","box":[5,25,49,33],"click":true,"children":[]},
           {"cls":"android.widget.RadioButton","vid":"com.emptor.collect.preview:id/tier_advanced","text":"进阶班 249 元\n回放 7 天","desc":"$advancedDesc","box":[51,25,94,33],"click":true,"children":[]}
+        ]},"truncated":false}
+    """.trimIndent()
+
+    private fun optionTree(basicDesc: String, advancedDesc: String): String = """
+        {"root":{"cls":"Frame","vid":"","text":"","desc":"","box":[0,0,100,100],"click":false,"children":[
+          {"cls":"android.widget.TextView","vid":"prompt","text":"请选择班型","desc":"","box":[5,16,95,20],"click":false,"children":[]},
+          {"cls":"android.widget.RadioButton","vid":"basic","text":"基础班","desc":"$basicDesc","box":[5,25,49,33],"click":true,"children":[]},
+          {"cls":"android.widget.RadioButton","vid":"advanced","text":"进阶班","desc":"$advancedDesc","box":[51,25,94,33],"click":true,"children":[]},
+          {"cls":"android.widget.CheckBox","vid":"agreement","text":"同意服务协议","desc":"checked","box":[5,55,95,60],"click":true,"children":[]},
+          {"cls":"android.widget.Switch","vid":"filter","text":"只看有货","desc":"checked","box":[5,61,95,66],"click":true,"children":[]}
         ]},"truncated":false}
     """.trimIndent()
 }

@@ -19,7 +19,9 @@ internal object A11yControlState {
         "(?:^|[\\s，,])(?:selected|checked)(?=$|[\\s，,])|已选中|已选择|已选(?:$|[\\s，,])",
     )
     private val PRICE_TAIL = Regex(
-        "\\s*[¥￥]?\\s*\\d+(?:\\.\\d+)?\\s*(?:元|块|圆|人民币|CNY|RMB).*$",
+        // 前面必须有空白才当作另列的报价尾部：`基础班 199 元` → 基础班；
+        // `充值100元` 里的面额是档位本身，不能裁掉（否则 100/200 都变成「充值」）。
+        "\\s+[¥￥]?\\s*\\d+(?:\\.\\d+)?\\s*(?:元|块|圆|人民币|CNY|RMB).*$",
         RegexOption.IGNORE_CASE,
     )
 
@@ -48,9 +50,9 @@ internal object A11yControlState {
 
     private fun isOptionControl(node: A11yNode): Boolean {
         val cls = node.cls.lowercase(Locale.ROOT)
-        return cls.contains("radiobutton") || cls.contains("checkbox") ||
-            cls.contains("togglebutton") || cls.contains("checkedtextview") ||
-            cls.contains("switch")
+        // 只有互斥的单选控件才代表「选档」。CheckBox（服务协议、附加项）、Switch /
+        // ToggleButton（开关）的 checked 并不是购买档位，不能把「同意服务协议」认成已选班型。
+        return cls.contains("radiobutton")
     }
 
     /** `基础班 199 元\n支持回放` → `基础班`；拿不到档位标签时退回首个选择项文本。 */

@@ -1,5 +1,6 @@
 package com.emptor.engine.store
 
+import com.emptor.engine.group.MERCHANT_SUFFIX
 import com.emptor.engine.view.A11yControlState
 import com.emptor.engine.view.A11yTreeParser
 import org.json.JSONArray
@@ -571,6 +572,7 @@ class MaterialStore(
             .map { (line, raw) -> line to cleanTitle(raw) }
             .filter { (_, text) -> text.length in 4..40 }
             .filterNot { (_, text) -> TITLE_NOISE.any { text.contains(it) } }
+            .filterNot { (_, text) -> text.none { it.isDigit() } && MERCHANT_SUFFIX.containsMatchIn(text) }
             .filterNot { (_, text) -> SPEC_FIELD.containsMatchIn(text) }
             .filterNot { (_, text) -> DECORATED.matches(text) }
             .filterNot { (_, text) -> EVAL_SUMMARY.matches(text) }
@@ -582,8 +584,14 @@ class MaterialStore(
         // P1-01：商品页第一行通常就是标题，但旧评分只奖励「6–24 字、带数字/型号」，
         // 反而让「数量 1 门」「实际开通回放 30 天」这类明细压过 4–5 字的中文名。
         // 给首行一个先验，而不是要求标题必须带数字；型号匹配仍由 normalizeTitle 单独加权。
+        // 横向布局把商家名放在标题前（松林夜校 / 周末写作课）：商家行被噪掉后，把原先的
+        // 首行先验补给剩下的第一条候选，不然 4–5 字真标题连 MIN_TITLE_SCORE 都够不到。
+        val leadingMerchant = texts.firstOrNull()?.let(::cleanTitle)?.let {
+            it.isNotEmpty() && it.none { c -> c.isDigit() } && MERCHANT_SUFFIX.containsMatchIn(it)
+        } == true
+        val firstLine = if (leadingMerchant) candidates.first().first else 0
         val scored = candidates.map { (line, text) ->
-            text to (scoreTitle(text) + if (line == 0) TITLE_FIRST_LINE_BONUS else 0)
+            text to (scoreTitle(text) + if (line == firstLine) TITLE_FIRST_LINE_BONUS else 0)
         }
         val bestScore = scored.maxOfOrNull { it.second } ?: return null
         if (bestScore < MIN_TITLE_SCORE) return null
@@ -626,6 +634,7 @@ class MaterialStore(
         if (text.length in 6..24) score += 4
         if (text.count { it.isLetter() && it.code < 128 } >= 3) score += 1
         if (text.any { it == '，' || it == ',' }) score -= 3
+        if (text.none { it.isDigit() } && MERCHANT_SUFFIX.containsMatchIn(text)) score -= 6
         return score
     }
 
@@ -681,6 +690,7 @@ class MaterialStore(
      * 用 `Pair` 而不是给 [Material] 加字段：材料是契约对象，不能因为「本批次」的临时属性变形；
      * 调用方也只需要这一个 bit，不够单开类型。
      */
+    @Synchronized
     private fun registerTracked(
         meta: BundleMeta,
         extension: String,
@@ -731,7 +741,11 @@ class MaterialStore(
             }
         }
 
-        val duplicate = readIndex().firstOrNull {
+        // 整个「查重 → 定 id/seq → 写 bundle → 写索引」必须同锁一次读完再写：
+        // stageBytesTracked 等入口没有外层 @Synchronized，旧写法两边读到同一份 index，
+        // 会撞出相同 materialId/seq 或丢一行。这里与其他 @Synchronized 方法共用 this 锁。
+        val rows = readIndex()
+        val duplicate = rows.firstOrNull {
             it.sessionId == sessionId && it.sha256 == digest && it.state != STATE_DELETED
         }
         if (duplicate != null) {
@@ -747,7 +761,6 @@ class MaterialStore(
             return duplicate to true
         }
 
-        val rows = readIndex()
         val materialId = nextMaterialId(rows)
         val seq = (rows.filter { it.sessionId == sessionId }.maxOfOrNull { it.seq } ?: 0) + 1
         val rawName = "$materialId.$extension"
@@ -978,6 +991,7 @@ class MaterialStore(
             "查看", "数量", "实际开通", "剩余", "有效期", "还剩", "续费",
             "请选择", "正在加载", "稍后重试", "这里还是空的", "去逛逛",
             "发现", "本周精选", "猜你喜欢", "换一批", "退款申请", "已提交", "首充",
+            "selected", "not selected", "未选中", "未选择",
         )
 
         /** 评价摘要条：`使用体验很好 14`、`性价比高 12`，中文短语 + 小数字。 */
