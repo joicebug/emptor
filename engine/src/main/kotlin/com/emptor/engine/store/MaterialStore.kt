@@ -489,27 +489,67 @@ class MaterialStore(
     }
 
     /**
+     * 精确恢复一组材料的 `(product_key, product_key_source)`，只给人工组撤销/事务回滚用。
+     *
+     * [setProductGroups] 会保护 MANUAL 行，也会把整批统一成同一个 source；撤销时必须连
+     * 原来的 AUTO/MANUAL 来源一起还原，否则「恢复原归属」会把自动组误标成人工组。
+     */
+    @Synchronized
+    internal fun restoreProductGroups(sessionId: String, states: Map<String, Pair<String?, String>>): Int {
+        if (states.isEmpty()) return 0
+        val rows = readIndex()
+        var changed = 0
+        val next = rows.map { row ->
+            if (row.sessionId != sessionId || !states.containsKey(row.materialId)) return@map row
+            val (key, source) = states.getValue(row.materialId)
+            if (row.productKey == key && row.productKeySource == source) return@map row
+            changed++
+            row.copy(productKey = key, productKeySource = source)
+        }
+        if (changed > 0) writeIndex(next)
+        return changed
+    }
+
+    /**
+     * 给归组/标题用的一页文字：TEXT 直接读原文；A11Y_TREE 取读屏树 text/desc；
+     * IMAGE 读 ② 已经落盘的 View（OCR 文本），**不在归组时重跑 OCR**。
+     *
+     * 图片的 OCR 行原本只在 `views/<session>/<id>.view.json` 里，旧 titleOf 只认 TEXT/A11Y，
+     * 所以 54 份有文字的截图全部没有标题、全部未归类（P1-01）。归组发生在 ② 建 View 之后，
+     * 这里读同一份落盘 View 即可，不改变 OCR 结果，不重跑识别。
+     */
+    fun linesOf(material: Material): List<String> = when (material.sourceKind) {
+        KIND_TEXT -> runCatching {
+            File(materialsDir, material.rawPath).bufferedReader().useLines { lines ->
+                lines.take(200).map { it.trim() }.filter { it.isNotBlank() }.toList()
+            }
+        }.getOrNull().orEmpty()
+
+        KIND_A11Y_TREE -> runCatching {
+            A11Y_TEXT.findAll(File(materialsDir, material.rawPath).readText())
+                .map { it.groupValues[1] }.toList()
+        }.getOrNull().orEmpty()
+
+        KIND_IMAGE -> runCatching {
+            val view = File(materialsDir, "views/${material.sessionId}/${material.materialId}.view.json")
+            if (!view.isFile) return@runCatching emptyList()
+            val items = JSONObject(view.readText()).optJSONArray("items") ?: JSONArray()
+            (0 until items.length()).mapNotNull { i ->
+                items.optJSONObject(i)?.optString("text")?.trim()?.takeIf { it.isNotEmpty() }
+            }
+        }.getOrNull().orEmpty()
+
+        else -> emptyList()
+    }
+
+    /**
      * 材料标题（尽力而为，生成组名用）：文字取非空行，读屏树取 text 与 desc 两个字段。
      *
      * 淘宝把商品名放在 `desc` 里（`text` 是空的），而且是「商品名 + 价格 + N人付款」拼成的一长串，
      * 所以先 [cleanTitle] 切干净，再优先归一成「品牌 + 型号 + 容量」，匹配不到才退到最长候选。
      * 读不到返回 null，不编。
      */
-    fun titleOf(material: Material): String? {
-        val raw = when (material.sourceKind) {
-            KIND_TEXT -> runCatching {
-                File(materialsDir, material.rawPath).bufferedReader().useLines { lines ->
-                    lines.take(200).map { it.trim() }.filter { it.isNotBlank() }.toList()
-                }
-            }.getOrNull().orEmpty()
-            KIND_A11Y_TREE -> runCatching {
-                A11Y_TEXT.findAll(File(materialsDir, material.rawPath).readText())
-                    .map { it.groupValues[1] }.toList()
-            }.getOrNull().orEmpty()
-            else -> emptyList()
-        }
-        return pickTitle(raw)
-    }
+    fun titleOf(material: Material): String? = pickTitle(linesOf(material))
 
     /**
      * 从一堆页面文本里挑组名：清洗 → 剔噪声 → 打分 → 归一。
@@ -518,20 +558,28 @@ class MaterialStore(
      * 既超 40 字、又整串带价格，于是一路 null，组名全空、界面上全叫「商品」。
      */
     internal fun pickTitle(texts: List<String>): String? {
-        val candidates = texts.asSequence()
-            .map { cleanTitle(it) }
-            .filter { it.length in 4..40 }
-            .filterNot { text -> TITLE_NOISE.any { text.contains(it) } }
-            .filterNot { text -> SPEC_FIELD.containsMatchIn(text) }
-            .filterNot { text -> DECORATED.matches(text) }
-            .filterNot { text -> EVAL_SUMMARY.matches(text) }
-            .filterNot { text -> text.all { c -> c.isDigit() || c in ".-()% " } }
-            .filterNot { text -> text.contains('¥') || text.contains('￥') }
-            .distinct()
+        val candidates = texts.withIndex().asSequence()
+            .map { (line, raw) -> line to cleanTitle(raw) }
+            .filter { (_, text) -> text.length in 4..40 }
+            .filterNot { (_, text) -> TITLE_NOISE.any { text.contains(it) } }
+            .filterNot { (_, text) -> SPEC_FIELD.containsMatchIn(text) }
+            .filterNot { (_, text) -> DECORATED.matches(text) }
+            .filterNot { (_, text) -> EVAL_SUMMARY.matches(text) }
+            .filterNot { (_, text) -> text.all { c -> c.isDigit() || c in ".-()% " } }
+            .filterNot { (_, text) -> text.contains('¥') || text.contains('￥') }
+            .distinctBy { (_, text) -> text }
             .toList()
         if (candidates.isEmpty()) return null
-        val best = candidates.maxByOrNull { scoreTitle(it) } ?: return null
-        if (scoreTitle(best) < MIN_TITLE_SCORE) return null
+        // P1-01：商品页第一行通常就是标题，但旧评分只奖励「6–24 字、带数字/型号」，
+        // 反而让「数量 1 门」「实际开通回放 30 天」这类明细压过 4–5 字的中文名。
+        // 给首行一个先验，而不是要求标题必须带数字；型号匹配仍由 normalizeTitle 单独加权。
+        val scored = candidates.map { (line, text) ->
+            text to (scoreTitle(text) + if (line == 0) TITLE_FIRST_LINE_BONUS else 0)
+        }
+        val bestScore = scored.maxOfOrNull { it.second } ?: return null
+        if (bestScore < MIN_TITLE_SCORE) return null
+        // maxByOrNull 在并列时取最早出现的一行（原顺序）。
+        val best = scored.first { it.second == bestScore }.first
         val model = normalizeTitle(best) ?: return best.take(24)
         // 短标题本身已经够干净（如「联想 R7000 2024 拯救者」），收窄成型号反而丢掉年份与系列；
         // 但带「Apple/苹果…手机」这类品牌前缀与泛词的串，还是裁到型号更好认。
@@ -902,12 +950,12 @@ class MaterialStore(
         /** 页面框架噪声：出现在商品名位置、但不是商品名。 */
         private val TITLE_NOISE = listOf(
             // 电商页面框架
-            "参数", "规格", "机构", "认证", "直播", "讲解", "评价", "问大家", "客服",
+            "参数", "规格", "机构", "认证", "直播讲解", "讲解", "评价", "问大家", "客服",
             "宝贝", "详情", "推荐", "搜索", "收藏", "购物车", "立即购买", "店铺",
             "资质", "证号", "公益", "捐赠", "五星", "星星", "包邮", "已售", "热卖",
             "排行", "优惠", "领券", "加入购物车", "门店", "专营店", "旗舰店", "专卖店", "官方旗舰",
             // 读屏树里混进来的界面文字与规格值（2026-12-03 45 份真机树实测）
-            "按钮", "可选", "更多", "返回", "问:", "答:", "券", "加购", "全网热销",
+            "按钮", "可选", "更多", "返回", "问:", "答:", "加购", "全网热销",
             "刷新率", "电池容量", "操作系统", "芯片:", "CPU", "内存", "外观",
             "添加图片", "没有更多内容", "kg", "cm)", "mAh", "(含)", "不含",
             // 促销条 / 悬浮条（2026-12-03 真机会话里独立成组的噪声）
@@ -916,6 +964,11 @@ class MaterialStore(
             "至高", "便捷", "搜此图", "可一键", "使用体验", "手感", "外观好看", "性价比",
             "超视网膜", "XDR", "服务保障", "服务体验", "续航", "快充", "像素", "屏幕",
             "接口", "退货宝", "价保", "无理由", "正品保障", "已选中", "单品购买", "进口税", "含税",
+            // 2026-12-23 v3.0 复测：这些是操作按钮、状态、数量/期限明细或推荐位文案，
+            // 不是商品名；只按页面里的实际角色过滤，不把「直播课」「点券」这类商品词一起杀。
+            "查看", "数量", "实际开通", "剩余", "有效期", "还剩", "续费",
+            "请选择", "正在加载", "稍后重试", "这里还是空的", "去逛逛",
+            "发现", "本周精选", "猜你喜欢", "换一批", "退款申请", "已提交", "首充",
         )
 
         /** 评价摘要条：`使用体验很好 14`、`性价比高 12`，中文短语 + 小数字。 */
@@ -983,6 +1036,9 @@ class MaterialStore(
 
         /** 低于这个分不认：纯中文、无型号、长度又不够的短句（`江西南昌`）当噪声。 */
         private const val MIN_TITLE_SCORE = 4
+
+        /** 第一行是标题的先验分：4–5 字中文商品名也能被认出，不再奖励明细数字行。 */
+        private const val TITLE_FIRST_LINE_BONUS = 10
 
         const val STATE_STAGING = "STAGING"
         const val STATE_PROMOTED = "PROMOTED"

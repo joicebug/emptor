@@ -48,6 +48,13 @@ class ProductGrouper(
             titles[row.materialId] = materials.titleOf(row)
             anchors[row.materialId] = materials.anchorsOf(row)
         }
+        val facts = HashMap<String, PageFacts>(rows.size)
+        rows.forEach { row -> facts[row.materialId] = PageFactsExtractor.extract(materials.linesOf(row)) }
+        // 重算沿用材料已有的 AUTO 组号；这是 P0-02 的根因修复：不能每次 assign 都从下一个空号开始。
+        val priorAutoKeys = rows.associate { row ->
+            row.materialId to if (row.productKeySource == SOURCE_AUTO) row.productKey else null
+        }
+        val takenKeys = HashSet<String>()
         val assignments = LinkedHashMap<String, String?>()
         var current: String? = null
         var prev: Material? = null
@@ -75,13 +82,20 @@ class ProductGrouper(
                 continue
             }
 
+            // P0-01：未选档的候选页、推荐位、空购物车、加载中都不是某个购买目标；留未归类。
+            // 不更新 prev/current：这类页面不能把前后同一商品/档位的链切断。
+            if (facts.getValue(row.materialId).nonTarget) {
+                assignments[row.materialId] = null
+                continue
+            }
+
             // 读屏树节点太少 = 加载中 / 弹窗 / 遮挡：没有可用的页面信息，也不许它把链条切断。
             if (row.sourceKind == MaterialStore.KIND_A11Y_TREE && anchor.size < MIN_ANCHORS) {
                 assignments[row.materialId] = null
                 continue
             }
 
-            if (continues(prev, current, row, anchors, titles)) {
+            if (continues(prev, current, row, anchors, titles, facts)) {
                 assignments[row.materialId] = current
                 // 组名先到先得：老组名空着就把这一页读到的补上（已有名字不覆盖，用户改过的也不会丢）。
                 val key = current
@@ -96,13 +110,22 @@ class ProductGrouper(
                 current = null
                 assignments[row.materialId] = null
             } else {
-                val key = groups.nextKey(known.values)
-                known[key] = GroupRecord(
-                    groupKey = key,
-                    title = title?.take(24).orEmpty(),
-                    createdAt = row.capturedAt,
-                    source = GroupRecord.SOURCE_AUTO,
-                )
+                val previousKey = priorAutoKeys[row.materialId]?.takeIf { it.isNotBlank() && it !in takenKeys }
+                val key = previousKey ?: groups.nextKey(known.values)
+                takenKeys += key
+                val existing = known[key]
+                known[key] = if (existing == null) {
+                    GroupRecord(
+                        groupKey = key,
+                        title = title?.take(24).orEmpty(),
+                        createdAt = row.capturedAt,
+                        source = GroupRecord.SOURCE_AUTO,
+                    )
+                } else if (existing.source == GroupRecord.SOURCE_AUTO && existing.title.isBlank()) {
+                    existing.copy(title = title?.take(24).orEmpty())
+                } else {
+                    existing
+                }
                 current = key
                 assignments[row.materialId] = key
             }
@@ -146,6 +169,7 @@ class ProductGrouper(
      * 模型只决定「哪几份是同一个商品、这一组叫什么」；下面这些都由代码兜住：
      * - 用户手动改过归属的材料不参与，原样保留；
      * - 组 key 优先沿用组内材料已有的 AUTO key，重算时 key 稳定，界面上的组不会来回跳；
+     * - 模型把档位/商家/区服明确冲突的材料放进同一组时，按冲突拆开；未选档/无目标页强制未归类；
      * - 组名取模型给的，为空时用组内首份材料抽到的标题，再空就留空（界面显示「待命名 N」）；
      * - 编造的材料号在 [GroupingOutput] 解析阶段就丢了，这里拿到的 id 一定存在；
      * - 没被模型提到的材料保持原归属（分批送模型时，超出上限的那批不受影响）。
@@ -156,33 +180,44 @@ class ProductGrouper(
             .sortedBy { it.seq }
         val byId = rows.associateBy { it.materialId }
         val known = groups.load(sessionId).associateBy { it.groupKey }.toMutableMap()
+        val facts = rows.associate { it.materialId to PageFactsExtractor.extract(materials.linesOf(it)) }
         val assignments = LinkedHashMap<String, String?>()
         rows.forEach { assignments[it.materialId] = it.productKey }
+        rows.forEach { row ->
+            if (row.productKeySource != SOURCE_MANUAL && facts.getValue(row.materialId).nonTarget) {
+                assignments[row.materialId] = null
+            }
+        }
 
         val taken = HashSet<String>()
         for (planned in plan.groups) {
             val members = planned.materialIds.filter { id ->
                 val row = byId[id] ?: return@filter false
-                row.productKeySource != SOURCE_MANUAL
+                row.productKeySource != SOURCE_MANUAL && !facts.getValue(id).nonTarget
             }
             if (members.isEmpty()) continue
-            // 同一个旧组被模型拆成两组时，key 不能用两次，后一组另起。
-            val reuse = members.mapNotNull { id ->
-                val row = byId.getValue(id)
-                if (row.productKeySource == SOURCE_AUTO) row.productKey else null
-            }.filter { it !in taken }
-            val key = reuse.minOrNull() ?: groups.nextKey(known.values)
-            taken += key
-            val fallbackTitle = members.firstNotNullOfOrNull { id ->
-                byId[id]?.let { materials.titleOf(it) }?.takeIf { it.isNotBlank() }?.take(24)
-            }.orEmpty()
-            known[key] = GroupRecord(
-                groupKey = key,
-                title = planned.title.ifBlank { fallbackTitle },
-                createdAt = known[key]?.createdAt ?: byId.getValue(members.first()).capturedAt,
-                source = GroupRecord.SOURCE_AUTO,
-            )
-            members.forEach { assignments[it] = key }
+            val chunks = splitByConflicts(members, facts)
+            chunks.forEach { chunk ->
+                // 同一个旧组被模型拆成两组时，key 不能用两次，后一组另起。
+                val reuse = chunk.mapNotNull { id ->
+                    val row = byId.getValue(id)
+                    if (row.productKeySource == SOURCE_AUTO) row.productKey else null
+                }.filter { it !in taken }
+                val key = reuse.minOrNull() ?: groups.nextKey(known.values)
+                taken += key
+                val fallbackTitle = chunk.firstNotNullOfOrNull { id ->
+                    byId[id]?.let { materials.titleOf(it) }?.takeIf { it.isNotBlank() }?.take(24)
+                }.orEmpty()
+                // 模型误合并被拆开时，组名跟着各块自己的首份材料走，避免两档同名。
+                val title = if (chunks.size == 1) planned.title.ifBlank { fallbackTitle } else fallbackTitle.ifBlank { planned.title }
+                known[key] = GroupRecord(
+                    groupKey = key,
+                    title = title,
+                    createdAt = known[key]?.createdAt ?: byId.getValue(chunk.first()).capturedAt,
+                    source = GroupRecord.SOURCE_AUTO,
+                )
+                chunk.forEach { assignments[it] = key }
+            }
         }
         for (id in plan.ungrouped) {
             val row = byId[id] ?: continue
@@ -202,6 +237,19 @@ class ProductGrouper(
         )
     }
 
+    /** 把模型给的一组按显式冲突切块；兼容旧行为：无冲突的成员照原顺序留在同一块。 */
+    private fun splitByConflicts(members: List<String>, facts: Map<String, PageFacts>): List<List<String>> {
+        val chunks = ArrayList<MutableList<String>>()
+        for (id in members) {
+            val fact = facts[id] ?: PageFacts()
+            val hit = chunks.firstOrNull { chunk ->
+                chunk.all { other -> !(facts[other] ?: PageFacts()).conflictsWith(fact) }
+            }
+            if (hit != null) hit += id else chunks += mutableListOf(id)
+        }
+        return chunks
+    }
+
     /** 这一份能不能接着上一份的组。间隔越短越敢用结构，间隔越长越只认标题。 */
     private fun continues(
         prev: Material?,
@@ -209,10 +257,16 @@ class ProductGrouper(
         row: Material,
         anchors: Map<String, Set<String>>,
         titles: Map<String, String?>,
+        facts: Map<String, PageFacts>,
     ): Boolean {
         if (prev == null || current == null) return false
         if (row.seq - prev.seq > MAX_SEQ_GAP) return false
         if (row.capturedAt <= 0 || prev.capturedAt <= 0) return false
+        val prevFacts = facts[prev.materialId] ?: PageFacts()
+        val rowFacts = facts[row.materialId] ?: PageFacts()
+        // 明写的档位/商家/区服一旦冲突，短间隔、标题前缀、骨架重合都不能把两页并到一起。
+        if (prevFacts.nonTarget || rowFacts.nonTarget) return false
+        if (prevFacts.conflictsWith(rowFacts)) return false
         // 入库序号与采集时间不一定同序（批量写入会乱序），间隔按绝对值算。
         val gap = kotlin.math.abs(row.capturedAt - prev.capturedAt)
         if (gap > MAX_GAP_MS) return false
