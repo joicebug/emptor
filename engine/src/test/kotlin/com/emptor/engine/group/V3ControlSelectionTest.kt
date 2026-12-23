@@ -163,11 +163,24 @@ class V3ControlSelectionTest {
 
     @Test
     fun `协议勾选和开关不是班型_多个候选取中号的单选`() {
-        val unselected = optionTree("not selected", "not selected")
-        assertNull(A11yControlState.selectedLabel(A11yTreeParser.parse(unselected)))
+        val unselectedTree = A11yTreeParser.parse(optionTree("not selected", "not selected"))
+        assertNull(A11yControlState.selectedLabel(unselectedTree))
+        val unselectedTexts = A11yViewBuilder.build("mt_0001", "PRODUCT", 1080, 2280, unselectedTree)
+            .items.map { it.text }
+        assertTrue(unselectedTexts.contains("同意服务协议"))
+        assertTrue(unselectedTexts.contains("只看有货"))
+        assertFalse(unselectedTexts.any { it.contains("checked") })
+        val unselectedFacts = PageFactsExtractor.extract(unselectedTexts)
+        assertNull(unselectedFacts.selected)
+        assertTrue(unselectedFacts.awaitingSelection)
 
-        val selected = optionTree("selected", "not selected")
-        assertEquals("基础班", A11yControlState.selectedLabel(A11yTreeParser.parse(selected)))
+        val selectedTree = A11yTreeParser.parse(optionTree("selected", "not selected"))
+        assertEquals("基础班", A11yControlState.selectedLabel(selectedTree))
+        val selectedTexts = A11yViewBuilder.build("mt_0002", "PRODUCT", 1080, 2280, selectedTree)
+            .items.map { it.text }
+        assertTrue(selectedTexts.contains("基础班，selected"))
+        assertFalse(selectedTexts.any { it.contains("checked") })
+        assertEquals("基础班", PageFactsExtractor.extract(selectedTexts).selected)
     }
 
     private fun horizontalTree(basicDesc: String, advancedDesc: String): String = """

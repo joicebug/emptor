@@ -48,7 +48,7 @@ internal object A11yControlState {
         return found
     }
 
-    private fun isOptionControl(node: A11yNode): Boolean {
+    fun isOptionControl(node: A11yNode): Boolean {
         val cls = node.cls.lowercase(Locale.ROOT)
         // 只有互斥的单选控件才代表「选档」。CheckBox（服务协议、附加项）、Switch /
         // ToggleButton（开关）的 checked 并不是购买档位，不能把「同意服务协议」认成已选班型。

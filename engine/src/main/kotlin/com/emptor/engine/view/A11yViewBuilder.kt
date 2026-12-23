@@ -145,7 +145,7 @@ object A11yViewBuilder {
         val text = node.text.trim()
         val desc = node.desc.trim()
         if (text.isEmpty()) return desc
-        if (A11yControlState.stateOf(desc) == true) {
+        if (A11yControlState.isOptionControl(node) && A11yControlState.stateOf(desc) == true) {
             return if (desc.contains(text)) desc else "$text，$desc"
         }
         return text
