@@ -18,6 +18,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -46,6 +47,7 @@ internal fun ProductGroupPicker(
 ) {
     var selected by rememberSaveable(currentKey) { mutableStateOf(currentKey) }
     var newTitle by rememberSaveable(currentKey) { mutableStateOf("") }
+    var lastActionWasUndo by remember(currentKey) { mutableStateOf(false) }
     val creatingNew = selected == NEW_GROUP
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
@@ -107,15 +109,31 @@ internal fun ProductGroupPicker(
             TextButton(
                 enabled = canConfirm,
                 onClick = {
+                    lastActionWasUndo = false
                     if (creatingNew) onCreate(newTitle.trim().takeIf { it.isNotEmpty() })
                     else selected?.let(onConfirm)
                 },
-            ) { Text(if (saving) "正在保存…" else if (error != null) "重试保存" else if (creatingNew) "新建并拆出" else "确认归属") }
+            ) {
+                Text(
+                    when {
+                        saving -> "正在保存…"
+                        error != null && !lastActionWasUndo -> "重试保存"
+                        creatingNew -> "新建并拆出"
+                        else -> "确认归属"
+                    },
+                )
+            }
         },
         dismissButton = {
             Row {
                 if (onUndo != null) {
-                    TextButton(enabled = !saving, onClick = onUndo) { Text("撤销上一步") }
+                    TextButton(
+                        enabled = !saving,
+                        onClick = {
+                            lastActionWasUndo = true
+                            onUndo()
+                        },
+                    ) { Text(if (error != null && lastActionWasUndo) "重试撤销" else "撤销上一步") }
                 }
                 TextButton(enabled = !saving, onClick = onDismiss) { Text("取消") }
             }

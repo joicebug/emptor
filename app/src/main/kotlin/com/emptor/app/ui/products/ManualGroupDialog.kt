@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.emptor.app.ui.UiStatus
 import com.emptor.app.ui.components.CalmMeta
 import com.emptor.app.ui.components.CalmNote
 import com.emptor.app.ui.components.CalmSection
@@ -38,6 +39,13 @@ import com.emptor.engine.api.ProductGroup
 
 private const val UNGROUPED_TARGET = "__UNGROUPED__"
 
+/** 只在决策状态归属当前交易时读取其报价，避免切换交易后把旧交易的商家/档位串到当前弹窗。 */
+internal fun scopedOffersForSession(
+    decisionSessionId: String,
+    activeSessionId: String?,
+    offers: List<Offer>,
+): List<Offer> = if (!activeSessionId.isNullOrBlank() && decisionSessionId == activeSessionId) offers else emptyList()
+
 /**
  * 选档页的人工拆组与撤销入口：
  * - 列出组（含迁空的旧组）、材料摘要、当前报价的商家与档位；
@@ -48,19 +56,24 @@ private const val UNGROUPED_TARGET = "__UNGROUPED__"
 @Composable
 internal fun ManualGroupDialog(
     groups: List<ProductGroup>,
+    groupsStatus: UiStatus,
+    groupsError: String?,
     materials: List<MaterialInfo>,
     offers: List<Offer>,
     saving: Boolean,
+    processing: Boolean,
+    historical: Boolean,
     error: String?,
-    onMove: (List<String>, String?) -> Unit,
-    onCreate: (List<String>, String?) -> Unit,
-    onUndo: () -> Unit,
+    onMove: (List<String>, String?, () -> Unit) -> Unit,
+    onCreate: (List<String>, String?, () -> Unit) -> Unit,
+    onUndo: (() -> Unit) -> Unit,
     onReload: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val activeMaterials = materials.filter { it.state != "DELETED" }
     val namedGroups = groups.filter { it.groupKey.isNotBlank() && it.groupKey != "UNGROUPED" }
         .sortedBy { it.title }
+    val canEdit = !saving && !processing && !historical && groupsStatus == UiStatus.READY
     var selectedMaterials by remember { mutableStateOf(setOf<String>()) }
     var newTitle by remember { mutableStateOf("") }
     var targetGroup by remember { mutableStateOf(UNGROUPED_TARGET) }
@@ -84,7 +97,18 @@ internal fun ManualGroupDialog(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                CalmMeta("误合并后的材料可拆到新组或移动到别的组；操作后重新读取组、材料和当前报价。")
+                CalmMeta("误合并后的材料可拆到新组或移动到别的组；操作后重新读取组、材料和当前报价，关闭弹窗后按需重算。")
+                if (historical) {
+                    CalmNote("历史交易 · 只读", "该交易已结束，不能再修改商品归属或撤销。")
+                } else if (processing) {
+                    CalmMeta("正在核对中，完成后可继续拆组或撤销。")
+                } else if (groupsStatus == UiStatus.LOADING) {
+                    CalmMeta("正在读取商品组与材料…")
+                } else if (groupsStatus == UiStatus.ERROR) {
+                    CalmNote("商品组读取失败", groupsError ?: "请重新读取后再试。") {
+                        TextButton(enabled = !saving, onClick = onReload) { Text("重新读取") }
+                    }
+                }
                 CalmSection("商品组与档位", "${namedGroups.size} 组")
                 if (namedGroups.isEmpty()) {
                     CalmMeta("还没有商品组。先在材料核对里归组，或从下面选材料新建商品组。")
@@ -123,7 +147,7 @@ internal fun ManualGroupDialog(
                         }?.title ?: "未归类"
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(
-                                enabled = !saving,
+                                enabled = canEdit,
                                 onClick = {
                                     selectedMaterials = if (checked) selectedMaterials - material.materialId
                                     else selectedMaterials + material.materialId
@@ -134,7 +158,7 @@ internal fun ManualGroupDialog(
                             Checkbox(
                                 checked = checked,
                                 onCheckedChange = null,
-                                enabled = !saving,
+                                enabled = canEdit,
                             )
                             Column(Modifier.weight(1f)) {
                                 Text(materialLabel(material), fontSize = 14.sp, fontWeight = FontWeight.Medium)
@@ -147,7 +171,7 @@ internal fun ManualGroupDialog(
                         onValueChange = { if (it.length <= 24) newTitle = it },
                         label = { Text("新商品组名（可留空，用材料标题）") },
                         singleLine = true,
-                        enabled = !saving,
+                        enabled = canEdit,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     EditAction(
@@ -155,11 +179,16 @@ internal fun ManualGroupDialog(
                         onClick = {
                             val ids = activeMaterials.map { it.materialId }.filter { it in selectedMaterials }
                             val title = newTitle.trim().takeIf { it.isNotEmpty() }
-                            val action = { onCreate(ids, title) }
+                            val action = {
+                                onCreate(ids, title) {
+                                    selectedMaterials = emptySet()
+                                    newTitle = ""
+                                }
+                            }
                             lastAction = action
                             action()
                         },
-                        enabled = !saving && selectedMaterials.isNotEmpty(),
+                        enabled = canEdit && selectedMaterials.isNotEmpty(),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     CalmMeta("或移动到已有组：")
@@ -167,14 +196,14 @@ internal fun ManualGroupDialog(
                         FilterChip(
                             selected = targetGroup == UNGROUPED_TARGET,
                             onClick = { targetGroup = UNGROUPED_TARGET },
-                            enabled = !saving,
+                            enabled = canEdit,
                             label = { Text("未归类") },
                         )
                         namedGroups.forEach { group ->
                             FilterChip(
                                 selected = targetGroup == group.groupKey,
                                 onClick = { targetGroup = group.groupKey },
-                                enabled = !saving,
+                                enabled = canEdit,
                                 label = { Text(group.title) },
                             )
                         }
@@ -184,11 +213,15 @@ internal fun ManualGroupDialog(
                         onClick = {
                             val ids = activeMaterials.map { it.materialId }.filter { it in selectedMaterials }
                             val target = targetGroup.takeUnless { it == UNGROUPED_TARGET }
-                            val action = { onMove(ids, target) }
+                            val action = {
+                                onMove(ids, target) {
+                                    selectedMaterials = emptySet()
+                                }
+                            }
                             lastAction = action
                             action()
                         },
-                        enabled = !saving && selectedMaterials.isNotEmpty(),
+                        enabled = canEdit && selectedMaterials.isNotEmpty(),
                         secondary = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -198,7 +231,7 @@ internal fun ManualGroupDialog(
                     CalmNote("操作未成功", reason) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(
-                                enabled = !saving && lastAction != null,
+                                enabled = canEdit && lastAction != null,
                                 onClick = { lastAction?.invoke() },
                             ) { Text("重试上一步") }
                             TextButton(enabled = !saving, onClick = onReload) { Text("重新读取") }
@@ -215,9 +248,13 @@ internal fun ManualGroupDialog(
         },
         dismissButton = {
             TextButton(
-                enabled = !saving,
+                enabled = canEdit,
                 onClick = {
-                    val action = { onUndo() }
+                    val action = {
+                        onUndo {
+                            selectedMaterials = emptySet()
+                        }
+                    }
                     lastAction = action
                     action()
                 },

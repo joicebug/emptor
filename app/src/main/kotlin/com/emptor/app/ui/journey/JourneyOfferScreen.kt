@@ -109,7 +109,7 @@ internal fun JourneyOfferScreen(
         CalmMeta("交易：$sessionTitle · 商品组：$groupTitle")
         CalmNote(
             "同款多档要分开确认",
-            "同一商品组再次确认有变化时会生成新版本并保留旧版本；要让不同档位并列对照，请先回商品目录，在材料卡片选「修改归属」→「新建商品组」拆开，再各自确认档位。",
+            "同一商品组再次确认有变化时会生成新版本并保留旧版本；要让不同档位并列对照，请回选档页点「拆组 / 撤销」（或在商品目录材料卡片选「修改归属」→「新建商品组」）拆开，再各自确认档位。",
         )
 
         val groupHasMaterials = state.materials.value.orEmpty()
@@ -118,6 +118,11 @@ internal fun JourneyOfferScreen(
             JourneyLoading("正在读取该商品组的档位…")
         } else if (state.error != null && state.existing == null && state.saved == null) {
             state.error?.let { JourneyErrorCard(it, onRetry = { model.loadOfferEditor(sessionId, groupKey) }) }
+        } else if (isUngroupedJourneyGroup(groupKey)) {
+            CalmNote(
+                "未归类材料不能直接确认档位",
+                "请先回选档页点「拆组 / 撤销」（或在商品目录修改归属），把材料归入商品组后再确认档位。",
+            )
         } else if (state.materials.status == UiStatus.READY && !groupHasMaterials) {
             CalmNote(
                 "该商品组已迁空",

@@ -239,7 +239,9 @@ internal class JourneyViewModel(
                 }
             }
             val groups = when (groupsResult) {
-                is EngineResult.Ok -> groupsResult.data.filter { it.groupKey.isNotBlank() }.sortedBy { it.title }
+                is EngineResult.Ok -> groupsResult.data
+                    .filter { it.groupKey.isNotBlank() }
+                    .sortedWith(compareBy({ it.groupKey == "UNGROUPED" }, { it.title }))
                 is EngineResult.Err -> {
                     warnings += "商品组读取失败：${groupsResult.userFacingMessage()}"
                     emptyList()

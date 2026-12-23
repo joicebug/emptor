@@ -75,6 +75,10 @@ class JourneyViewModelTest {
                 validity = "回放 90 天", updatedAt = 1_797_919_400_000, current = true,
             ),
         )
+        val groups = mutableListOf(
+            ProductGroup("g_0001", "周末写作基础班", 1, 0),
+            ProductGroup("g_0002", "周末写作进阶班", 1, 0),
+        )
         val purchases = mutableListOf<Purchase>()
         val outcomes = mutableListOf<OutcomeEvent>()
         val preferences = mutableListOf<Preference>()
@@ -89,9 +93,7 @@ class JourneyViewModelTest {
             EngineResult.Err("E_NOT_CONNECTED", "")
         override fun listGroups(sessionId: String): EngineResult<List<ProductGroup>> =
             if (failGroups) EngineResult.Err("E_NOT_CONNECTED", "商品组读取失败")
-            else EngineResult.Ok(
-                listOf(ProductGroup("g_0001", "周末写作基础班", 1, 0), ProductGroup("g_0002", "周末写作进阶班", 1, 0)),
-            )
+            else EngineResult.Ok(groups.toList())
         override fun getSessionSummary(sessionId: String) =
             EngineResult.Err("E_NOT_CONNECTED", "")
         override fun getPointDetail(pointId: String) =
@@ -530,6 +532,23 @@ class JourneyViewModelTest {
         assertEquals(listOf("req_1", "req_2"), engine.appendedOutcomeRequestIds)
         assertEquals(2, engine.outcomes.size)
         assertEquals(2, model.purchaseDetail.value.outcomes.value?.size)
+    }
+
+    @Test
+    fun decisionPlacesUngroupedAfterNamedGroups() {
+        engine.groups.clear()
+        engine.groups += listOf(
+            ProductGroup("UNGROUPED", "未归类", 1, 0),
+            ProductGroup("g_0002", "B 组", 1, 0),
+            ProductGroup("g_0001", "A 组", 0, 0),
+        )
+        val model = model()
+        model.loadDecision(FakeJourneyEngine.SES)
+        awaitUntil { !model.decision.value.loading }
+        assertEquals(
+            listOf("g_0001", "g_0002", "UNGROUPED"),
+            model.decision.value.groups.map { it.groupKey },
+        )
     }
 
     @Test

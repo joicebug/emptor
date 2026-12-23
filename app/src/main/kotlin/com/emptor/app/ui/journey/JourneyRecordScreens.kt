@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -36,6 +37,49 @@ import com.emptor.engine.api.Anchor
 import com.emptor.engine.api.Preference
 import com.emptor.engine.api.PreferenceDraft
 import com.emptor.engine.api.Purchase
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal fun encodeAnchors(anchors: List<Anchor>): String {
+    val array = JSONArray()
+    anchors.forEach { anchor ->
+        val obj = JSONObject()
+        obj.put("m", anchor.materialId)
+        obj.put("q", anchor.quote)
+        anchor.box?.let { box ->
+            val coords = JSONArray()
+            box.forEach { coords.put(it) }
+            obj.put("b", coords)
+        }
+        array.put(obj)
+    }
+    return array.toString()
+}
+
+internal fun decodeAnchors(raw: String): List<Anchor> {
+    if (raw.isBlank()) return emptyList()
+    return runCatching {
+        val array = JSONArray(raw)
+        buildList(array.length()) {
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val materialId = obj.optString("m", "")
+                val quote = obj.optString("q", "")
+                if (materialId.isBlank() || quote.isBlank()) continue
+                val boxArray = obj.optJSONArray("b")
+                val box = boxArray?.let { coords ->
+                    List(coords.length()) { idx -> coords.optDouble(idx) }.takeIf { it.size == 4 }
+                }
+                add(Anchor(materialId = materialId, box = box, quote = quote))
+            }
+        }
+    }.getOrDefault(emptyList())
+}
+
+private val AnchorListSaver: Saver<List<Anchor>, String> = Saver(
+    save = { encodeAnchors(it) },
+    restore = ::decodeAnchors,
+)
 
 /** ④ 确认已购：把「选定的档位 + 实付事实」登记为一次购买，金额由 D 的快照决定。 */
 @Composable
@@ -57,7 +101,10 @@ internal fun JourneyCheckoutScreen(
     var paidTouched by remember(state.sessionId, state.requestedOfferId) { mutableStateOf(false) }
     var note by rememberSaveable(state.sessionId, state.requestedOfferId) { mutableStateOf("") }
     // 报价引文是选档时的依据，购买凭据必须由用户另行选择；默认留空表示本人登记。
-    var evidence by remember(state.sessionId, state.requestedOfferId, offer?.offerId, offer?.version) {
+    var evidence by rememberSaveable(
+        state.sessionId, state.requestedOfferId, offer?.offerId, offer?.version,
+        stateSaver = AnchorListSaver,
+    ) {
         mutableStateOf<List<Anchor>>(emptyList())
     }
 

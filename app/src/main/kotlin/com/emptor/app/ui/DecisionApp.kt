@@ -99,12 +99,31 @@ internal fun DecisionApp(
         val ended = session?.endedAt != null || decisionUi.analysis.value?.ended == true
         var groupEdit by remember(page,sessionUi.sessionId) { mutableStateOf<GroupEditTarget?>(null) }
         var showGroupEditor by remember(page,sessionUi.sessionId) { mutableStateOf(false) }
+        var groupEditedInDialog by remember(page,sessionUi.sessionId) { mutableStateOf(false) }
+        val scopedJourneyOffers = scopedOffersForSession(
+            decisionSessionId = journeyDecision.sessionId,
+            activeSessionId = sessionUi.sessionId,
+            offers = journeyDecision.offers,
+        )
         val reloadProducts: () -> Unit = { sessions.refreshGroups(); materials.refreshMaterials(); decisions.refreshSummary(); sessions.refreshHistory() }
         val refreshAfterGroupChange: () -> Unit = {
             reloadProducts(); journey.refreshDecision(); materials.analyzePending()
         }
+        val refreshInsideGroupDialog: () -> Unit = {
+            materials.refreshMaterials(); decisions.refreshSummary(); sessions.refreshHistory(); journey.refreshDecision()
+        }
         LaunchedEffect(showGroupEditor) {
-            if (showGroupEditor) { sessions.refreshGroups(); materials.refreshMaterials() }
+            if (showGroupEditor) {
+                groupEditedInDialog = false
+                sessions.refreshGroups()
+                materials.refreshMaterials()
+            }
+        }
+        LaunchedEffect(groupEdit?.materialId, sessionUi.sessionId) {
+            val id = sessionUi.sessionId ?: return@LaunchedEffect
+            if (groupEdit != null && (journeyDecision.sessionId != id || !journeyDecision.offersLoaded)) {
+                journey.loadDecision(id)
+            }
         }
         val productCapture = app?.productCapture
         val captureNotice = productCapture?.notice
@@ -211,7 +230,7 @@ internal fun DecisionApp(
         groupEdit?.let { target ->
             val targetMaterial = materialUi.materials.value.orEmpty().firstOrNull { it.materialId == target.materialId }
             val materialSummary = targetMaterial?.let { "${it.seq}. ${it.title?.takeIf { t -> t.isNotBlank() } ?: it.kind}" }
-            val scopedOffer = journeyDecision.offers.firstOrNull { it.groupKey == materialGroupKey(target.groupKey) }
+            val scopedOffer = scopedJourneyOffers.firstOrNull { it.groupKey == materialGroupKey(target.groupKey) }
             val offerSummary = scopedOffer?.let {
                 "商家 ${it.merchant?.takeIf { m -> m.isNotBlank() } ?: "未填写"} · 档位 ${it.selectedSpec.takeIf { s -> s.isNotBlank() } ?: "未填写"}"
             }
@@ -234,21 +253,44 @@ internal fun DecisionApp(
         if (showGroupEditor) {
             ManualGroupDialog(
                 groups = groupData.value.orEmpty(),
+                groupsStatus = groupData.status,
+                groupsError = groupData.message,
                 materials = materialUi.materials.value.orEmpty(),
-                offers = journeyDecision.offers,
+                offers = scopedJourneyOffers,
                 saving = groupSaving,
+                processing = processing,
+                historical = ended,
                 error = groupError,
-                onMove = { ids, target -> sessionUi.sessionId?.let { id ->
-                    sessions.changeMaterialGroup(id, ids, target) { refreshAfterGroupChange() }
+                onMove = { ids, target, onSuccess -> sessionUi.sessionId?.let { id ->
+                    sessions.changeMaterialGroup(id, ids, target) {
+                        groupEditedInDialog = true
+                        onSuccess()
+                        refreshInsideGroupDialog()
+                    }
                 } },
-                onCreate = { ids, title -> sessionUi.sessionId?.let { id ->
-                    sessions.createGroup(id, ids, title) { refreshAfterGroupChange() }
+                onCreate = { ids, title, onSuccess -> sessionUi.sessionId?.let { id ->
+                    sessions.createGroup(id, ids, title) {
+                        groupEditedInDialog = true
+                        onSuccess()
+                        refreshInsideGroupDialog()
+                    }
                 } },
-                onUndo = { sessionUi.sessionId?.let { id ->
-                    sessions.undoLastGroupChange(id) { refreshAfterGroupChange() }
+                onUndo = { onSuccess -> sessionUi.sessionId?.let { id ->
+                    sessions.undoLastGroupChange(id) {
+                        groupEditedInDialog = true
+                        onSuccess()
+                        refreshInsideGroupDialog()
+                    }
                 } },
                 onReload = { sessions.refreshGroups(); materials.refreshMaterials(); journey.refreshDecision() },
-                onDismiss = { showGroupEditor = false; sessions.clearGroupError() },
+                onDismiss = {
+                    showGroupEditor = false
+                    sessions.clearGroupError()
+                    if (groupEditedInDialog) {
+                        groupEditedInDialog = false
+                        materials.analyzePending()
+                    }
+                },
             )
         }
         Scaffold(
@@ -496,6 +538,7 @@ internal fun DecisionApp(
                                     navigator.openEvidence()
                                 },
                                 onOpenGroupEditor = { showGroupEditor = true },
+                                historical = ended,
                             )
                             is AppPage.JourneyIntent -> JourneyIntentScreen(
                                 page.sessionId, session?.title ?: page.sessionId, journey,
