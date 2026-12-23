@@ -14,7 +14,9 @@
 | 034、033、035 的 OCR | [原图与逐行 OCR 索引](baseline-735f449/image/08/index.tsv)。三张原图都写「周末写作课」，OCR 均为「周末写作误」。原图单选标记可见，OCR 行无选中态 |
 | 007 的 OCR | [原图与逐行 OCR 索引](baseline-735f449/image/10/index.tsv)。原名「原味蛋白粉」识别正确，商家「清溪营养」被识别为「请溪营养」 |
 | 未开启授权的手动入口 | [读屏界面](baseline-735f449/manual/read-permission.png) · [原文](baseline-735f449/manual/material.txt) · [保存记录](baseline-735f449/manual/run.json)，`ses_20261223_zzsyz9 / mt_0023`，`TEXT / USER_NOTE` |
-| 初次选图偏差 | [场景 07](baseline-735f449/picker-attempts/07-initial-attempt.json) 的另一次 032 入库并与前一份同哈希，实际 4 份。[场景 08](baseline-735f449/picker-attempts/08-initial-attempt.json) 第三份与 033 同哈希，缺 035。两组都另开空白交易重跑，原报告计入哈希核对通过的重跑结果 |
+| 首次截图提交异常 | [场景 07](baseline-735f449/picker-attempts/07-initial-attempt.json) 的 032 产生两条同哈希记录，实际 4 份。[场景 08](baseline-735f449/picker-attempts/08-initial-attempt.json) 第三份与 033 同哈希，缺 035。两组都另开空白交易重跑，原报告计入哈希核对通过的重跑结果 |
+
+截图 07、08 与候选的分享 09 都在同一会话写出了哈希、采集时刻相同，材料号和 `seq` 各异的两条记录。分享 09 无文件选择器，跨入口的重复记录共同指向 `MaterialStore` 的入库竞态。文字和图片的 `stageBytesTracked` 直接进入 `registerTracked`，查重与更新索引之间没有同一把锁保护。现有留档记录了重复落盘，具体并发调用顺序待 D 复现。[分享 09 入库记录](candidate-2d7afdb/share/09/run.json) · [候选 MaterialStore](https://github.com/joicebug/emptor/blob/2d7afdb7fe468bffe2740e1ea5f5e57245276a45/engine/src/main/kotlin/com/emptor/engine/store/MaterialStore.kt#L339)
 
 ### 归组与选档怎么计
 
@@ -53,6 +55,9 @@
 
 候选的两套控件读屏中，明确已选 **4/4** 正确，清除后无选档且未归类 **2/2**。分享的 8 次输入中，3 次有明确选档，3 次均正确。其余 5 次输入缺少选中信息。分享共实际入库 7 份，含场景 09 的 1 份重复。截图中，4 张已选原图在 OCR 路径得到正确档位 **0/4**，另有 2 张清除态在 OCR 路径也无法区分。候选数据为定向复验，未与原 10 场景合并计分。
 
+- **截图 07 的 `ABB`。** 030 的 OCR 首行是状态栏时间 `615`。标题提取按 OCR 原始行号计首行加分，`615` 被过滤后，「周末写作课」仍排在第二行，拿不到加分。带数字的错读行「周六直播擇·共8节」成为第一组标题，031 和 032 则一起归到「周末写作课」。对同一 View 去掉 `615` 后回放标题提取，030 也取「周末写作课」。[030 OCR](candidate-2d7afdb/image/07/mt_0037.view.json) · [首次分组](candidate-2d7afdb/image/07/groups.json)
+- **截图 08 的 `awaitingSelection` 漏判。** 034 和 033 把「请选择班型」读为「靖选择班型」，035 读为「靖选擇班型」。三页档位均为空，提示行错字使规则未命中，`awaitingSelection` 均为 `false`，材料继续参与归组，实测为 `AAA`。仅将回放输入的提示行还原成「请选择班型」后，三页的 `awaitingSelection` 均为 `true`。[逐行 OCR 与材料索引](candidate-2d7afdb/index.tsv) · [实际规则输出](candidate-2d7afdb/page-facts.tsv)
+
 ### 原树、View 和实际组号
 
 | 样例 | 两个选项的原树 `desc`，按基础／进阶顺序 | 首次 View 选中标记 | 控件及规则档位 | 实际组号 |
@@ -77,7 +82,7 @@
 
 - 主应用和采集样例 Debug 构建成功。采集单测 43 项和评测脚本单测 10 项通过。`python -X utf8 tools/check_contracts.py` 通过 1006 项检查。
 - 候选引擎中的 `V3ControlSelectionTest` 两项通过。[D 的 `Review38`](../../../../docs/plan/review-20261223/D.md) 三项首次均失败。勾选协议被取作「同意服务协议」，100 元与 200 元都成为「充值」，明确写「已选：进阶班」被前一条状态抢先，返回「基础班」。这些结果未作人工修正。
-- **D 接续 P1-03。** 修复上述三个反例后，以新的引擎提交复跑两套 `AB-` 和 001–004 的 `ABBB`。同时核对横向组名、两处 OCR 错字与无选中态时的归组。分享场景 09 同哈希重复入库由 A、D 一起定位。集成后由 C 在统一版本复验，真机与在线模型结果另记。
+- **D 接续 P1-03。** 修复上述三个反例后，以新的引擎提交复跑两套 `AB-` 和 001–004 的 `ABBB`。核对横向组名、已记录的 OCR 错字、状态栏占用标题首行与无选中态时的归组。A、D 结合截图 07、08 和分享 09 的留档复验同会话并发去重。集成后由 C 在统一版本复验，真机与在线模型结果另记。
 
 如需复核规则回放，在候选引擎工程根目录运行下列命令。将 `$repo` 设为含本报告的工作区。临时 TSV 写到系统临时目录。回放只读取已经保存的原树、分享文字和 OCR View。
 
