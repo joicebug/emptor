@@ -31,6 +31,15 @@ internal object PageFactsExtractor {
     private val SELECTED = Regex(
         "^(?:已选(?:择)?|已选规格|已购(?:规格)?|选中的?|班型|充值档位|当前卡种|档位|档型|规格|型号|套餐|版本|所选规格|所选档位)\\s*[:：]\\s*(.+)$",
     )
+    /** 控件选中态的平铺描述：`基础班 199 元\n支持回放，已选` / `…，selected`。 */
+    private val SELECTED_SUFFIX = Regex(
+        "^([\\s\\S]+?)[，,]\\s*(?:已选(?:中|择)?|selected|checked)\\s*$",
+        RegexOption.IGNORE_CASE,
+    )
+    private val PRICE_TAIL = Regex(
+        "\\s*[¥￥]?\\s*\\d+(?:\\.\\d+)?\\s*(?:元|块|圆|人民币|CNY|RMB).*$",
+        RegexOption.IGNORE_CASE,
+    )
     private val REGION = Regex("^(?:区服|服务器|大区|所在区服|所在地区|地区|区域)\\s*[:：]\\s*(.+)$")
     private val MERCHANT = Regex("^(?:商家|店铺|卖家|门店|机构|品牌|服务商|平台|经营者)\\s*[:：]\\s*(.+)$")
     private val MERCHANT_SUFFIX = Regex(
@@ -48,6 +57,14 @@ internal object PageFactsExtractor {
         var region: String? = null
         for (line in trimmed) {
             SELECTED.matchEntire(line)?.let { if (selected == null) selected = normalize(it.groupValues[1]) }
+            if (selected == null) {
+                SELECTED_SUFFIX.matchEntire(line)?.let { hit ->
+                    // 读屏原树是反向转义的 `\n`；View 里是真实换行。档位名都在第一行。
+                    val head = hit.groupValues[1].substringBefore('\n').substringBefore("\\n").trim()
+                    val label = head.replace(PRICE_TAIL, "").trim()
+                    if (label.isNotEmpty()) selected = normalize(label)
+                }
+            }
             REGION.matchEntire(line)?.let { if (region == null) region = normalize(it.groupValues[1]) }
             MERCHANT.matchEntire(line)?.let { if (merchant == null) merchant = normalize(it.groupValues[1]) }
             if (merchant == null && !line.any { it.isDigit() } && MERCHANT_SUFFIX.containsMatchIn(line)) {

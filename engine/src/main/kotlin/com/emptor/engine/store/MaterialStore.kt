@@ -1,5 +1,7 @@
 package com.emptor.engine.store
 
+import com.emptor.engine.view.A11yControlState
+import com.emptor.engine.view.A11yTreeParser
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -526,8 +528,15 @@ class MaterialStore(
         }.getOrNull().orEmpty()
 
         KIND_A11Y_TREE -> runCatching {
-            A11Y_TEXT.findAll(File(materialsDir, material.rawPath).readText())
-                .map { it.groupValues[1] }.toList()
+            val raw = File(materialsDir, material.rawPath).readText()
+            val lines = A11Y_TEXT.findAll(raw).map { it.groupValues[1] }.toMutableList()
+            // 「控件选档」的选中态只在节点 desc 里。页面已有「已选：…」字段时以显式字段为准；
+            // 没有时（030—035）从原树的结构化选中态补一条合成事实给 PageFactsExtractor。
+            val selected = runCatching {
+                A11yControlState.selectedLabel(A11yTreeParser.parse(raw))
+            }.getOrNull()
+            if (selected != null) lines += "已选：$selected"
+            lines
         }.getOrNull().orEmpty()
 
         KIND_IMAGE -> runCatching {
