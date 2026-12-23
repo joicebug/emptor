@@ -1,0 +1,7 @@
+gradle.beforeProject { p ->
+    if (p.path == ':engine') {
+        p.pluginManager.withPlugin('com.android.library') {
+            p.android.sourceSets.test.java.srcDir(p.property('reviewTestDir'))
+        }
+    }
+}
