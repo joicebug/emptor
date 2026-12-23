@@ -1,0 +1,67 @@
+{
+  "material_id": "mt_0034",
+  "kind": "TEXT",
+  "width": 0,
+  "height": 0,
+  "extractor_version": "text-1.0",
+  "page_kind": "OTHER",
+  "provenance": "SHARED",
+  "items": [
+    {
+      "text": "周末写作课",
+      "box": null,
+      "align": "LEFT",
+      "depth": 0,
+      "vid": ""
+    },
+    {
+      "text": "清溪学堂",
+      "box": null,
+      "align": "LEFT",
+      "depth": 0,
+      "vid": ""
+    },
+    {
+      "text": "周六直播 · 共 8 节",
+      "box": null,
+      "align": "LEFT",
+      "depth": 0,
+      "vid": ""
+    },
+    {
+      "text": "基础班 199 元",
+      "box": null,
+      "align": "LEFT",
+      "depth": 0,
+      "vid": ""
+    },
+    {
+      "text": "支持回放",
+      "box": null,
+      "align": "LEFT",
+      "depth": 0,
+      "vid": ""
+    },
+    {
+      "text": "进阶班 259 元",
+      "box": null,
+      "align": "LEFT",
+      "depth": 0,
+      "vid": ""
+    },
+    {
+      "text": "回放 90 天",
+      "box": null,
+      "align": "LEFT",
+      "depth": 0,
+      "vid": ""
+    },
+    {
+      "text": "已选：进阶班",
+      "box": null,
+      "align": "LEFT",
+      "depth": 0,
+      "vid": ""
+    }
+  ]
+}

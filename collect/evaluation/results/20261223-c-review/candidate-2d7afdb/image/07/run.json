@@ -1,0 +1,110 @@
+{
+  "session": "ses_20261223_03xczy",
+  "channel": "image",
+  "case": "07",
+  "pages": [
+    "030",
+    "031",
+    "032"
+  ],
+  "elapsed_ms": 36396,
+  "jobs": [
+    {
+      "job_id": "job_20261223_03y39a",
+      "session_id": "ses_20261223_03xczy",
+      "state": "DONE",
+      "error": "",
+      "created_at": 1798028838910,
+      "updated_at": 1798028840965,
+      "skipped": [
+        "mt_0037: 尚未配置模型，原始材料已保存",
+        "mt_0038: 尚未配置模型，原始材料已保存",
+        "mt_0039: 尚未配置模型，原始材料已保存"
+      ],
+      "truncated": [],
+      "duplicates": []
+    }
+  ],
+  "materials": [
+    {
+      "material_id": "mt_0037",
+      "session_id": "ses_20261223_03xczy",
+      "raw_path": "materials/ses_20261223_03xczy/mt_0037.png",
+      "source_kind": "IMAGE",
+      "state": "STAGING",
+      "seq": 1,
+      "sha256": "274ca246bf5149fc3ecf9b3663b158cad1f1626001bdc1c89226ef796bd03bc3",
+      "captured_at": 1798028838926,
+      "page_kind": "OTHER",
+      "provenance": "OBSERVED",
+      "width": 0,
+      "height": 0,
+      "masked": 0,
+      "masked_path": "",
+      "screenshot_path": "",
+      "product_key": "g_0001",
+      "product_key_source": "AUTO"
+    },
+    {
+      "material_id": "mt_0038",
+      "session_id": "ses_20261223_03xczy",
+      "raw_path": "materials/ses_20261223_03xczy/mt_0038.png",
+      "source_kind": "IMAGE",
+      "state": "STAGING",
+      "seq": 2,
+      "sha256": "e058951407c623d937de5970354ff1e026ac070333ed17f0c237a0f5bc27a39f",
+      "captured_at": 1798028838937,
+      "page_kind": "OTHER",
+      "provenance": "OBSERVED",
+      "width": 0,
+      "height": 0,
+      "masked": 0,
+      "masked_path": "",
+      "screenshot_path": "",
+      "product_key": "g_0002",
+      "product_key_source": "AUTO"
+    },
+    {
+      "material_id": "mt_0039",
+      "session_id": "ses_20261223_03xczy",
+      "raw_path": "materials/ses_20261223_03xczy/mt_0039.png",
+      "source_kind": "IMAGE",
+      "state": "STAGING",
+      "seq": 3,
+      "sha256": "aa6c00ffde0fc268e1212a90cc2c0b8dadbaf874880835206b586c0bbd408154",
+      "captured_at": 1798028838994,
+      "page_kind": "OTHER",
+      "provenance": "OBSERVED",
+      "width": 0,
+      "height": 0,
+      "masked": 0,
+      "masked_path": "",
+      "screenshot_path": "",
+      "product_key": "g_0002",
+      "product_key_source": "AUTO"
+    }
+  ],
+  "steps": [
+    {
+      "page": "030",
+      "picker": true,
+      "sha256": "274ca246bf5149fc3ecf9b3663b158cad1f1626001bdc1c89226ef796bd03bc3",
+      "staged_verified": true,
+      "ms": 10039
+    },
+    {
+      "page": "031",
+      "picker": true,
+      "sha256": "e058951407c623d937de5970354ff1e026ac070333ed17f0c237a0f5bc27a39f",
+      "staged_verified": true,
+      "ms": 12155
+    },
+    {
+      "page": "032",
+      "picker": true,
+      "sha256": "aa6c00ffde0fc268e1212a90cc2c0b8dadbaf874880835206b586c0bbd408154",
+      "staged_verified": true,
+      "ms": 9183
+    }
+  ]
+}

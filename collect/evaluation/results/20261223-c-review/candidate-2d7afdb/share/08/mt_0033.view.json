@@ -1,0 +1,60 @@
+{
+  "material_id": "mt_0033",
+  "kind": "TEXT",
+  "width": 0,
+  "height": 0,
+  "extractor_version": "text-1.0",
+  "page_kind": "OTHER",
+  "provenance": "SHARED",
+  "items": [
+    {
+      "text": "周末写作课",
+      "box": null,
+      "align": "LEFT",
+      "depth": 0,
+      "vid": ""
+    },
+    {
+      "text": "松林夜校",
+      "box": null,
+      "align": "LEFT",
+      "depth": 0,
+      "vid": ""
+    },
+    {
+      "text": "周六直播 · 共 8 节",
+      "box": null,
+      "align": "LEFT",
+      "depth": 0,
+      "vid": ""
+    },
+    {
+      "text": "基础班 189 元",
+      "box": null,
+      "align": "LEFT",
+      "depth": 0,
+      "vid": ""
+    },
+    {
+      "text": "支持回放",
+      "box": null,
+      "align": "LEFT",
+      "depth": 0,
+      "vid": ""
+    },
+    {
+      "text": "进阶班 249 元",
+      "box": null,
+      "align": "LEFT",
+      "depth": 0,
+      "vid": ""
+    },
+    {
+      "text": "回放 7 天",
+      "box": null,
+      "align": "LEFT",
+      "depth": 0,
+      "vid": ""
+    }
+  ]
+}

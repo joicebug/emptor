@@ -1,0 +1,124 @@
+{
+  "session": "ses_20261223_zzjqmc",
+  "channel": "image",
+  "case": "07",
+  "pages": [
+    "030",
+    "031",
+    "032"
+  ],
+  "elapsed_ms": null,
+  "jobs": [
+    {
+      "job_id": "job_20261223_zznw3i",
+      "session_id": "ses_20261223_zzjqmc",
+      "state": "DONE",
+      "error": "",
+      "created_at": 1798021644606,
+      "updated_at": 1798021649897,
+      "skipped": [
+        "mt_0026: 尚未配置模型，原始材料已保存",
+        "mt_0027: 尚未配置模型，原始材料已保存",
+        "mt_0028: 尚未配置模型，原始材料已保存",
+        "mt_0029: 尚未配置模型，原始材料已保存"
+      ],
+      "truncated": [],
+      "duplicates": []
+    }
+  ],
+  "materials": [
+    {
+      "material_id": "mt_0026",
+      "session_id": "ses_20261223_zzjqmc",
+      "raw_path": "materials/ses_20261223_zzjqmc/mt_0026.png",
+      "source_kind": "IMAGE",
+      "state": "STAGING",
+      "seq": 1,
+      "sha256": "274ca246bf5149fc3ecf9b3663b158cad1f1626001bdc1c89226ef796bd03bc3",
+      "captured_at": 1798021644611,
+      "page_kind": "OTHER",
+      "provenance": "OBSERVED",
+      "width": 0,
+      "height": 0,
+      "masked": 0,
+      "masked_path": "",
+      "screenshot_path": "",
+      "product_key": "",
+      "product_key_source": "AUTO"
+    },
+    {
+      "material_id": "mt_0027",
+      "session_id": "ses_20261223_zzjqmc",
+      "raw_path": "materials/ses_20261223_zzjqmc/mt_0027.png",
+      "source_kind": "IMAGE",
+      "state": "STAGING",
+      "seq": 2,
+      "sha256": "e058951407c623d937de5970354ff1e026ac070333ed17f0c237a0f5bc27a39f",
+      "captured_at": 1798021644623,
+      "page_kind": "OTHER",
+      "provenance": "OBSERVED",
+      "width": 0,
+      "height": 0,
+      "masked": 0,
+      "masked_path": "",
+      "screenshot_path": "",
+      "product_key": "",
+      "product_key_source": "AUTO"
+    },
+    {
+      "material_id": "mt_0028",
+      "session_id": "ses_20261223_zzjqmc",
+      "raw_path": "materials/ses_20261223_zzjqmc/mt_0028.png",
+      "source_kind": "IMAGE",
+      "state": "STAGING",
+      "seq": 3,
+      "sha256": "aa6c00ffde0fc268e1212a90cc2c0b8dadbaf874880835206b586c0bbd408154",
+      "captured_at": 1798021644641,
+      "page_kind": "OTHER",
+      "provenance": "OBSERVED",
+      "width": 0,
+      "height": 0,
+      "masked": 0,
+      "masked_path": "",
+      "screenshot_path": "",
+      "product_key": "",
+      "product_key_source": "AUTO"
+    },
+    {
+      "material_id": "mt_0029",
+      "session_id": "ses_20261223_zzjqmc",
+      "raw_path": "materials/ses_20261223_zzjqmc/mt_0029.png",
+      "source_kind": "IMAGE",
+      "state": "STAGING",
+      "seq": 4,
+      "sha256": "aa6c00ffde0fc268e1212a90cc2c0b8dadbaf874880835206b586c0bbd408154",
+      "captured_at": 1798021644641,
+      "page_kind": "OTHER",
+      "provenance": "OBSERVED",
+      "width": 0,
+      "height": 0,
+      "masked": 0,
+      "masked_path": "",
+      "screenshot_path": "",
+      "product_key": "",
+      "product_key_source": "AUTO"
+    }
+  ],
+  "steps": [
+    {
+      "page": "030",
+      "picker": true,
+      "sha256": "274ca246bf5149fc3ecf9b3663b158cad1f1626001bdc1c89226ef796bd03bc3"
+    },
+    {
+      "page": "031",
+      "picker": true,
+      "sha256": "e058951407c623d937de5970354ff1e026ac070333ed17f0c237a0f5bc27a39f"
+    },
+    {
+      "page": "032",
+      "picker": true,
+      "sha256": "aa6c00ffde0fc268e1212a90cc2c0b8dadbaf874880835206b586c0bbd408154"
+    }
+  ]
+}

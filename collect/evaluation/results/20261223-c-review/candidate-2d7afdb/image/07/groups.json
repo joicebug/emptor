@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.1",
+  "groups": [
+    {
+      "group_key": "g_0001",
+      "title": "周六直播擇·共8节",
+      "created_at": 1798028838926,
+      "source": "AUTO",
+      "keep_empty": false
+    },
+    {
+      "group_key": "g_0002",
+      "title": "周末写作课",
+      "created_at": 1798028838937,
+      "source": "AUTO",
+      "keep_empty": false
+    }
+  ]
+}
