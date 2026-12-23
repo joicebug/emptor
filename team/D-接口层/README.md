@@ -35,3 +35,30 @@
 `required_conditions`、`groups[].delivery_kind`；`getDecision` 只在原始 point `state == NONE` 时
 把 `PRESENT` 明确否定升为 `INTENT_CONFLICT`（不按 `actual_value` 字面猜、无新状态）。详见
 `docs/plan/省赛D对B交接裁决_20261222.md`；B 还需同步 `prompts/insight.md` 输入说明。
+
+## 2026-12-23 v3.0 复测 P0 整改（d-engine 工作树）
+
+- **工作树** `F:\dsh\build\emptor-d-engine`；由 `origin/v3.0@735f449` 开工（`origin/d-engine@4b1a58a`
+  已包含在基线内；开工 fetch 网络失败，使用已有 refs）。整改只在 `d-engine`，尚未合入/推送 `v3.0`。
+- **P0-01 / P0-02**（`21ea31d`）：`GroupingFacts.kt` 从原文抽已选档位、商家、区服；显式冲突时
+  `ProductGrouper` 规则链和模型 plan 都拆开；修正 `titleOf` 的伪标题/短中文标题；规则重算沿用
+  已有 AUTO 组键，重算两次 + 重建引擎 + 相同草稿不产生第二个 current 报价。
+- **P0-03**（`5a5642b`）：新增 `EngineApi.createGroup` / `undoLastGroupChange` 和
+  `GroupEditService`；单步撤销记录落 `materials/<session>/group_edits.json`，事务写入失败回滚；
+  人工归属重算不覆盖；旧空组保留 `listGroups` 记录但不参与 `listOffers` / `getDecision` 对照 /
+  `comparePaid` / `savePurchase`，显式查询报 `E_OFFER_CHANGED`，空组 `confirmOffer` 报
+  `E_NOT_FOUND`；既有报价/订单/履约不改写，撤销恢复材料后旧 current 自动重新生效。
+- **P0-04**（`fd32404`，回归）：验证 `Offer.sources` 与 `Purchase.evidence` 独立；空凭据、另选
+  支付材料后重启、同引文凭据不去重。A 侧旧版 `evidence = offer.sources` 需 A 自己改（D 未动 app）。
+- **P1-01 部分**（`8fe3bb1` 测试，实现包含在 `21ea31d`）：`MaterialStore.linesOf` 读 ② 落盘的
+  View 作为 IMAGE 标题来源；标题不取「数量 1 门 / 查看课程目录 / 状态值」；区分未选档/无目标；
+  假 OCR 走真实 Pipeline 可归组。真实截图 OCR 与三入口由 C 复测。
+- **P1-07**（`ba370fd`）：`getDecision` 异类 `deliveryKind`/不同 `comparisonKey` 不互比；差异只挂
+  支持该字段的引文，缺依据标「未附原文依据，可能为手填」。
+- **P1-04、P1-05 尚未实现**：T4 次卡周频次/充值到账需要先定字段/口径；模型网络/鉴权/余额/格式
+  分类需要新增错误码与 JobStatus 的规则/可重试信息（契约与 A 映射要同步）。本轮未擅自改。
+- **验证（2026-12-23，整改工作树）**：`:engine:testDebugUnitTest` 50 suites / 375 tests /
+  0 failures / 2 skipped；`:app:testDebugUnitTest` 143 tests / 1 failure，仅
+  `EngineApiContractTest.frozenEngineMethods`（期望名单少 `createGroup`、`undoLastGroupChange`
+  两个新方法，交 A 更新）；`:app:assembleDebug` 成功；契约 1006 项通过。
+  无真机/模拟器验收，真实模型与 C 三入口未测。

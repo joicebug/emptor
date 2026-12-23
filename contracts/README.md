@@ -60,7 +60,9 @@
 | `getJobStatus(jobId)` | job ID | `JobStatus{state, error?, skipped[], notices[], truncated[], duplicates[], problemMaterials, problemReasons}`；`duplicates` 是「字节已存在、没重复入库」（≠ skipped）；`notices[]` 是全局提示（如「查证丢弃 1 条候选」），**不属于任何材料**，不能算成「材料未分析」；`problemMaterials` / `problemReasons` 是抬头口径（N 份材料、M 条原因） | 送料进度 |
 | `listSessions()` / `endSession(sessionId)` | 无 / 会话 ID | 历史会话及结束时间 / Unit | 交易历史与只读归档；`SessionInfo` 带 `groupCount` / `pendingCount` 供首页目录直接显示 |
 | `deleteSession(sessionId)` | 会话 ID | `Unit` | 用户主动删除整笔交易：硬删会话行、材料索引与原文、任务行、视图、核对报告与抓屏交接包；有处理中任务回 `E_JOB_BUSY`，不存在回 `E_SESSION_MISSING`，不可恢复 |
-| `listGroups(sessionId)` / `setMaterialGroup(sessionId, materialIds, groupKey?)` | 会话 ID（＋材料列表与目标组；`groupKey` 空 = 未归类） | `List<ProductGroup>`（含 `materialCount` / `pendingCount`，未归类以 `UNGROUPED` 行返回）/ 更新后的 `List<ProductGroup>` | 商品目录、改归属 |
+| `listGroups(sessionId)` / `setMaterialGroup(sessionId, materialIds, groupKey?)` | 会话 ID（＋材料列表与目标组；`groupKey` 空 = 未归类） | `List<ProductGroup>`（含 `materialCount` / `pendingCount`，未归类以 `UNGROUPED` 行返回）/ 更新后的 `List<ProductGroup>` | 商品目录、改归属；未知组或跨会话材料 `E_NOT_FOUND`；成功调用记录最近一步撤销 |
+| `createGroup(sessionId, materialIds, title?)` | 会话 ID ＋ 材料列表 ＋ 可选组名（≤24 字，空则取首份材料标题） | `ProductGroup`（引擎分配的新 `groupKey`，不靠前端编造） | 从已有组/未归类材料人工拆出独立组；空材料 `E_INVALID_ACTION`，跨会话/无效材料 `E_NOT_FOUND`；相同材料集顺序无关幂等 |
+| `undoLastGroupChange(sessionId)` | 会话 ID | 恢复后的 `List<ProductGroup>` | 撤销最近一次人工建组/改归属（恢复 groupKey 与 AUTO/MANUAL 来源）；记录持久化，撤销不产生新记录；没有记录 `E_NOT_FOUND` |
 | `getGroupTable(sessionId)` | 会话 ID | `GroupTable`：`groupKeys` / `titles` / `rows`（六行，`cells` 与 `groupKeys` 同序；每格带 `status`，空值分 `ABSENT`「没写」与 `UNANALYZED`「未分析」两种） | 横向对照页 |
 | `getAnalysisStatus(sessionId)` | 会话 ID | AnalysisStatus（材料数、待分析数、状态、最近任务、是否结束） | 区分未添加、未配置、处理中、不完整、已完成 |
 | `listJobs(sessionId)` | 会话 ID | List<JobStatus> | 从 D 恢复任务和近期记录 |
@@ -375,12 +377,37 @@ schema 与版本。合成样例：
 旧 `EngineApi` 实现未覆盖这些方法时，默认返回 `E_INVALID_ACTION` 的「当前引擎不支持…」，
 **不得用空列表伪装成功**。`EngineApiImpl` 已全部接入 `journey/JourneyService.kt`。
 
+### 人工拆组、撤销与空组（2026-12-23 增补，P0-03）
+
+- **最小调用顺序**：`createGroup(sessionId, materialIds, title?)` → 返回 `ProductGroup.groupKey`；
+  迁移已有材料用既有 `setMaterialGroup(sessionId, materialIds, targetGroupKey?)`（`null` = 未归类）；
+  读最新归属用 `getMaterials`（`MaterialInfo.groupKey` 为空即未归类）和 `listGroups`；
+  `undoLastGroupChange(sessionId)` 撤销最近一次建组/改归属。
+- **校验与幂等**：`createGroup` 的材料必须全在本会话且未删除（跨会话/无效材料 `E_NOT_FOUND`，
+  写入前拒绝）；空列表 `E_INVALID_ACTION`；目标组必须是当前已有 group（存组表或仍有材料），
+  否则 `E_NOT_FOUND`。同一材料集合（顺序无关）已在同一 MANUAL 组且该组无其他成员时，
+  `createGroup` 返回原组，不新建第二个。无实际变化的 `setMaterialGroup` 不写盘、不覆盖撤销记录。
+- **撤销记录**：组表、材料 `groupKey + productKeySource`、内部 `materials/<session>/group_edits.json`
+  一起事务写入；每步失败回滚，不留半迁移。只保留最近一步；重建引擎后仍可撤销；撤销本身不产生
+  新记录；第二次撤销回 `E_NOT_FOUND`。撤销按材料恢复原 `groupKey` 与 AUTO/MANUAL 来源，并移除
+  本次新建的组；重算/模型归组永远跳过 MANUAL 材料，不覆盖人工拆组结果。
+- **已有报价与空组**：拆组**不迁移、不删除、不改写**既有 `Offer`/`Purchase`/`OutcomeEvent`。
+  非空旧组的 current 报价继续属于旧组；新组需单独 `confirmOffer`，不会自动复制旧价。
+  `listGroups` 保留无材料旧组的记录（`materialCount=0`）；但 `listOffers`、`getDecision` 的差异
+  来源、`comparePaid`、`savePurchase` 以及 `getDecision(offerId=null)` 都只看当前仍有 active
+  材料的组，空组的旧 current 报价不再进入列表/对照/下单（从空组旧报价显式查询报
+  `E_OFFER_CHANGED`）；给空组 `confirmOffer` 报 `E_NOT_FOUND`。撤销恢复材料归属后，旧
+  current 报价自动重新生效；撤销记录不会修改报价历史与订单快照。
+- **契约版本**：本轮只增 `EngineApi` 方法、服务端规则与内部撤销记录文件；`Offer`/`Purchase`/
+  `OutcomeEvent`/`Decision` 数据类字段、7 份 JSON schema、枚举与 fixture 都不变，故不升
+  `schema_version`、不改 fixture；`tools/check_contracts.py` 仍为 1006 项。
+
 ### 三个规则点
 
 - **本次优先 / 偏好回流。** `getDecision.items` 已排好：`INTENT_CONFLICT`（超预算、用途门槛 BELOW、
   必需条件 ABSENT/UNVERIFIABLE，或原始 point 为 `NONE` 的明确否定）→
   `PREFERENCE`（只收 active、authorized 且 scope 匹配当前 `deliveryKind`；`ANY` 通吃）→
-  `DIFFERENCE`（只拿本次会话其他 current 报价比较，按 `selectedSpec` 标明归属，不继承同款别的档位期限）→
+  `DIFFERENCE`（只拿本次会话同 `deliveryKind`、`comparisonKey` 兼容的其他 current 报价比较，按 `selectedSpec` 标明归属，不继承同款别的档位期限；每条差异只挂支持该字段的引文，缺依据写「未附原文依据，可能为手填」）→
   `MISSING` / `ISSUE`（precaution 中材料未写/核不上/有问题）。`priority` 1–4 同序稳定；`items` 不截断，
   `hasMore=true` 表示超过默认首屏 3 条。`IntentDraft.usePersonalHistory=false` 时不展示偏好、不做历史对照，
   但不删除原始偏好。偏好是可解释的提醒，不改商品排名和事实。
