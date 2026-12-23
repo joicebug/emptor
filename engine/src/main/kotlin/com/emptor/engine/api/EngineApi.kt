@@ -321,6 +321,32 @@ interface EngineApi {
     ): EngineResult<List<ProductGroup>> =
         EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持改归属")
 
+    /**
+     * 从已有组或未归类材料里新建一个独立商品组；组 key 由引擎分配，A 不要自行编造。
+     *
+     * `materialIds` 必须全部属于本会话（跨会话/无效材料报 `E_NOT_FOUND`，且不会部分写入）。
+     * 父级组仍有材料时保留原组；全部迁走后原组记录仍在 `listGroups`（`materialCount=0`），
+     * 但空组不能再确认报价、其旧 current 报价不再参与列表与差异对照（见 `listOffers/getDecision`）。
+     * 同一材料集合（与顺序无关）已经在同一个 MANUAL 组时重复调用返回原组，不新建第二个。
+     * 人工归属重算不覆盖；`setMaterialGroup`/本方法成功后，可用 [undoLastGroupChange] 撤销最近一步。
+     * `title` 为空时取组内首份材料标题；最多 24 字。
+     */
+    fun createGroup(
+        sessionId: String,
+        materialIds: List<String>,
+        title: String? = null,
+    ): EngineResult<ProductGroup> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持新建商品组")
+
+    /**
+     * 撤销最近一次人工建组/改归属：恢复材料原 groupKey 与 AUTO/MANUAL 来源，并移除本次新建的组。
+     *
+     * 撤销记录持久化，重启后仍可撤销；只保留最近一步，撤销本身不产生新记录；没有可撤销操作报
+     * `E_NOT_FOUND`。报价/订单/履约记录不删除、不改写；空组的 current 报价由读取规则排除。
+     */
+    fun undoLastGroupChange(sessionId: String): EngineResult<List<ProductGroup>> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持撤销商品组修改")
+
     /** 跨组对照表：一列一个商品，缺项 `value` 为 null，不排序、不标红。 */
     fun getGroupTable(sessionId: String): EngineResult<GroupTable> =
         EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持跨组对照")

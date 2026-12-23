@@ -2,6 +2,8 @@ package com.emptor.engine.api
 
 import com.emptor.engine.analyze.PointsDoc
 import com.emptor.engine.group.CrossGroupTable
+import com.emptor.engine.group.GroupEditJournal
+import com.emptor.engine.group.GroupEditService
 import com.emptor.engine.group.GroupRecord
 import com.emptor.engine.group.GroupStore
 import com.emptor.engine.journey.JourneyService
@@ -11,7 +13,6 @@ import com.emptor.engine.store.Job
 import com.emptor.engine.store.JobStore
 import com.emptor.engine.store.Material
 import com.emptor.engine.store.MaterialStore
-import com.emptor.engine.store.SOURCE_MANUAL
 import com.emptor.engine.store.SessionStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -79,6 +80,7 @@ class EngineApiImpl(
     private val groups = GroupStore(rootDir)
 
     private val groupTable = CrossGroupTable(materials, groups, ::loadPoints)
+    private val groupEditor = GroupEditService(materials, groups, GroupEditJournal(rootDir))
 
     /** 省赛 M1—M5：需求、报价、订单、履约与偏好，落 `journey/state.json`。 */
     private val journey by lazy {
@@ -232,20 +234,25 @@ class EngineApiImpl(
     ): EngineResult<List<ProductGroup>> = guard {
         requireSession(sessionId)
         if (materialIds.isEmpty()) return@guard listGroupsOf(sessionId)
+        groupEditor.moveMaterials(sessionId, materialIds, groupKey)
+        listGroupsOf(sessionId)
+    }
 
-        val target = groupKey?.takeIf { it.isNotBlank() }
-        if (target != null && groups.load(sessionId).none { it.groupKey == target }) {
-            throw EngineFailure(ErrorCode.NOT_FOUND, "商品组不存在：$target")
-        }
-        val known = materials.bySession(sessionId).map { it.materialId }.toSet()
-        materialIds.firstOrNull { it !in known }?.let {
-            throw EngineFailure(ErrorCode.NOT_FOUND, "材料不存在：$it")
-        }
-        materials.setProductGroups(
-            sessionId = sessionId,
-            assignments = materialIds.associateWith { target },
-            source = SOURCE_MANUAL,
-        )
+    override fun createGroup(
+        sessionId: String,
+        materialIds: List<String>,
+        title: String?,
+    ): EngineResult<ProductGroup> = guard {
+        requireSession(sessionId)
+        val outcome = groupEditor.createGroup(sessionId, materialIds, title)
+        val key = outcome.groupKey ?: throw EngineFailure(ErrorCode.NOT_FOUND, "新建商品组失败")
+        listGroupsOf(sessionId).firstOrNull { it.groupKey == key }
+            ?: throw EngineFailure(ErrorCode.NOT_FOUND, "新建商品组不存在：$key")
+    }
+
+    override fun undoLastGroupChange(sessionId: String): EngineResult<List<ProductGroup>> = guard {
+        requireSession(sessionId)
+        groupEditor.undoLastGroupChange(sessionId)
         listGroupsOf(sessionId)
     }
 

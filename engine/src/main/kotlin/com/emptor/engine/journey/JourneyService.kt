@@ -145,7 +145,7 @@ internal class JourneyService(
     @Synchronized
     fun listOffers(sessionId: String): List<Offer> =
         store.load().offers
-            .filter { it.sessionId == sessionId && it.current }
+            .filter { it.sessionId == sessionId && it.current && it.groupKey in activeGroupKeys(sessionId) }
             .sortedWith(compareBy<Offer> { it.groupKey }.thenBy { it.offerId })
 
     // ------------------------------------------------------------------ M4
@@ -166,10 +166,13 @@ internal class JourneyService(
             }
             return existing
         }
-        val offer = snapshot.offers.firstOrNull {
-            it.sessionId == sessionId && it.offerId == draft.offerId && it.version == draft.offerVersion
-        } ?: throw EngineFailure(ErrorCode.NOT_FOUND, "所选报价版本不存在，请回到选档页")
-        if (!offer.current) throw EngineFailure(ErrorCode.OFFER_CHANGED, "所选报价已有新版本，请回到选档页确认")
+    val offer = snapshot.offers.firstOrNull {
+        it.sessionId == sessionId && it.offerId == draft.offerId && it.version == draft.offerVersion
+    } ?: throw EngineFailure(ErrorCode.NOT_FOUND, "所选报价版本不存在，请回到选档页")
+    if (!offer.current) throw EngineFailure(ErrorCode.OFFER_CHANGED, "所选报价已有新版本，请回到选档页确认")
+    if (offer.groupKey !in activeGroupKeys(sessionId)) {
+        throw EngineFailure(ErrorCode.OFFER_CHANGED, "所选报价所属商品组已无材料，请重新选择档位")
+    }
         if (draft.paidMinor < 0) invalid("实付不能为负")
         val currency = draft.currency?.trim()?.uppercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
             ?: offer.currency ?: invalid("报价没有币种，不能保存订单")
@@ -542,8 +545,9 @@ internal class JourneyService(
         }
 
         // 3) 关键差异：只拿本次会话的 other current 报价比，不跨会话串承诺。
+        val liveGroups = activeGroupKeys(sessionId)
         val others = snapshot.offers
-            .filter { it.sessionId == sessionId && it.current && it.groupKey != offer.groupKey }
+            .filter { it.sessionId == sessionId && it.current && it.groupKey != offer.groupKey && it.groupKey in liveGroups }
             .sortedBy { it.offerId }
         for (other in others) {
             for (field in DIFF_FIELDS) {
@@ -583,6 +587,9 @@ internal class JourneyService(
             it.sessionId == sessionId && it.offerId == offerId && it.version == offerVersion
         } ?: throw EngineFailure(ErrorCode.NOT_FOUND, "所选报价版本不存在：$offerId@$offerVersion")
         if (!offer.current) throw EngineFailure(ErrorCode.OFFER_CHANGED, "所选报价已有新版本，请回到选档页确认")
+        if (offer.groupKey !in activeGroupKeys(sessionId)) {
+            throw EngineFailure(ErrorCode.OFFER_CHANGED, "所选报价所属商品组已无材料，请重新选择档位")
+        }
         val intent = snapshot.intents.firstOrNull { it.sessionId == sessionId }
         val chosen = if (purchaseId != null) {
             snapshot.purchases.firstOrNull { it.purchaseId == purchaseId }
@@ -686,9 +693,10 @@ internal class JourneyService(
     // ------------------------------------------------------------------ helpers
 
     private fun pickOffer(snapshot: JourneySnapshot, sessionId: String, offerId: String?, version: Int?): Offer {
+        val liveGroups = activeGroupKeys(sessionId)
         if (offerId == null) {
             return snapshot.offers
-                .filter { it.sessionId == sessionId && it.current }
+                .filter { it.sessionId == sessionId && it.current && it.groupKey in liveGroups }
                 .maxWithOrNull(compareBy<Offer> { it.updatedAt }.thenBy { it.offerId })
                 ?: throw EngineFailure(ErrorCode.OFFER_TIER_REQUIRED, "请先选择档位并确认报价")
         }
@@ -698,6 +706,9 @@ internal class JourneyService(
         else versions.firstOrNull { it.version == version }
             ?: throw EngineFailure(ErrorCode.NOT_FOUND, "报价版本不存在：$offerId@$version")
         if (!offer.current) throw EngineFailure(ErrorCode.OFFER_CHANGED, "所选报价已有新版本，请重新选择档位")
+        if (offer.groupKey !in liveGroups) {
+            throw EngineFailure(ErrorCode.OFFER_CHANGED, "所选报价所属商品组已无材料，请重新选择档位")
+        }
         return offer
     }
 
@@ -730,9 +741,14 @@ internal class JourneyService(
     }
 
     private fun groupExists(sessionId: String, groupKey: String): Boolean {
-        if (groups.load(sessionId).any { it.groupKey == groupKey }) return true
+        // 空组记录仍会留在 groups.json（旧接口/撤销快照能看到），但没有 active 材料就不再是
+        // 可报价的商品组。否则拆走全部材料后还能给空组确认报价，又造出无来源的对照。
         return materials.bySession(sessionId).any { it.productKey == groupKey && it.state != MaterialStore.STATE_DELETED }
     }
+
+    /** 当前仍有 active 材料归属的商品组；空组的历史 current 报价不参与列表与差异对照。 */
+    private fun activeGroupKeys(sessionId: String): Set<String> =
+        materials.bySession(sessionId).mapNotNull { it.productKey?.takeIf(String::isNotBlank) }.toSet()
 
     private fun validatedAnchors(sessionId: String, anchors: List<Anchor>, field: String): List<Anchor> {
         return anchors.map { anchor ->
