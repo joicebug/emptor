@@ -21,6 +21,8 @@ import org.junit.Test
  * 交易目录与会话详情两处需要删除入口。**这条要 A 点头才能留**，不然从冻结集里去掉。
  * 2026-12-22：省赛购买旅程 M1—M5 共 14 个接口（contracts/README §13、D 接口交接 20261222），
  * A 侧已按该交接接入，冻结集同步扩充。
+ * 2026-12-23：P0-03 误合并后人工拆组与撤销（A/D 联调，contracts/README §10），
+ * 加 `createGroup`（返回新建的 ProductGroup，title 可空）与 `undoLastGroupChange`。
  */
 class EngineApiContractTest {
     @Test
@@ -51,6 +53,10 @@ class EngineApiContractTest {
         assertEquals("com.emptor.engine.api.EngineResult<java.util.List<com.emptor.engine.api.ProductGroup>>", rename.genericReturnType.typeName)
         val move = methods.getDeclaredMethod("setMaterialGroup", String::class.java, List::class.java, String::class.java)
         assertEquals("com.emptor.engine.api.EngineResult<java.util.List<com.emptor.engine.api.ProductGroup>>", move.genericReturnType.typeName)
+        val create = methods.getDeclaredMethod("createGroup", String::class.java, List::class.java, String::class.java)
+        assertEquals("com.emptor.engine.api.EngineResult<com.emptor.engine.api.ProductGroup>", create.genericReturnType.typeName)
+        val undo = methods.getDeclaredMethod("undoLastGroupChange", String::class.java)
+        assertEquals("com.emptor.engine.api.EngineResult<java.util.List<com.emptor.engine.api.ProductGroup>>", undo.genericReturnType.typeName)
         assertEquals("com.emptor.engine.api.EngineResult<com.emptor.engine.api.GroupTable>",
             methods.getDeclaredMethod("getGroupTable", String::class.java).genericReturnType.typeName)
         assertEquals("com.emptor.engine.api.EngineResult<java.util.List<com.emptor.engine.api.ProductGroup>>",

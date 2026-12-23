@@ -83,6 +83,7 @@ internal fun DecisionApp(
         val tableData by sessions.groupTable.collectAsState()
         val groupSaving by sessions.groupSaving.collectAsState()
         val groupError by sessions.groupError.collectAsState()
+        val journeyDecision by journey.decision.collectAsState()
         val precautionController = precautionModel.controller
         val precautionState by precautionController.state.collectAsState()
         val refreshPrecaution: () -> Unit = {
@@ -97,7 +98,14 @@ internal fun DecisionApp(
             materialUi.analysis.value?.phase?.name == "PROCESSING" || decisionUi.analysis.value?.phase?.name == "PROCESSING"
         val ended = session?.endedAt != null || decisionUi.analysis.value?.ended == true
         var groupEdit by remember(page,sessionUi.sessionId) { mutableStateOf<GroupEditTarget?>(null) }
+        var showGroupEditor by remember(page,sessionUi.sessionId) { mutableStateOf(false) }
         val reloadProducts: () -> Unit = { sessions.refreshGroups(); materials.refreshMaterials(); decisions.refreshSummary(); sessions.refreshHistory() }
+        val refreshAfterGroupChange: () -> Unit = {
+            reloadProducts(); journey.refreshDecision(); materials.analyzePending()
+        }
+        LaunchedEffect(showGroupEditor) {
+            if (showGroupEditor) { sessions.refreshGroups(); materials.refreshMaterials() }
+        }
         val productCapture = app?.productCapture
         val captureNotice = productCapture?.notice
         LaunchedEffect(captureNotice) {
@@ -194,19 +202,53 @@ internal fun DecisionApp(
                 sessions.refreshGroups()
                 refreshPrecaution()
                 if(page is AppPage.Comparison || page is AppPage.ProductDetail) sessions.refreshGroupTable()
+                if (page is AppPage.Journey || page is AppPage.JourneyDecision || page is AppPage.JourneyOffer) journey.refreshDecision()
             }
         }
         LaunchedEffect(decisionUi.detail.value?.status) {
             if (decisionUi.detail.value?.status != null && decisionUi.detail.value?.status != "PENDING") { sessions.refreshHistory(); sessions.refreshGroups() }
         }
         groupEdit?.let { target ->
+            val targetMaterial = materialUi.materials.value.orEmpty().firstOrNull { it.materialId == target.materialId }
+            val materialSummary = targetMaterial?.let { "${it.seq}. ${it.title?.takeIf { t -> t.isNotBlank() } ?: it.kind}" }
+            val scopedOffer = journeyDecision.offers.firstOrNull { it.groupKey == materialGroupKey(target.groupKey) }
+            val offerSummary = scopedOffer?.let {
+                "商家 ${it.merchant?.takeIf { m -> m.isNotBlank() } ?: "未填写"} · 档位 ${it.selectedSpec.takeIf { s -> s.isNotBlank() } ?: "未填写"}"
+            }
             ProductGroupPicker(
                 choices = orderedGroupRows(rows.value.orEmpty()).filterNot { it.ungrouped }.map { it.key to it.title } + listOf("UNGROUPED" to "未归类"),
                 currentKey = materialGroupKey(target.groupKey), saving=groupSaving, error=groupError,
+                materialSummary = materialSummary, offerSummary = offerSummary,
                 onDismiss={ groupEdit=null; sessions.clearGroupError() },
                 onConfirm={ key -> sessionUi.sessionId?.let { id -> sessions.changeMaterialGroup(id,listOf(target.materialId),key) {
-                    groupEdit=null; reloadProducts(); materials.analyzePending()
+                    groupEdit=null; refreshAfterGroupChange()
                 } } },
+                onCreate={ title -> sessionUi.sessionId?.let { id -> sessions.createGroup(id,listOf(target.materialId),title) {
+                    groupEdit=null; refreshAfterGroupChange()
+                } } },
+                onUndo={ sessionUi.sessionId?.let { id -> sessions.undoLastGroupChange(id) {
+                    groupEdit=null; refreshAfterGroupChange()
+                } } },
+            )
+        }
+        if (showGroupEditor) {
+            ManualGroupDialog(
+                groups = groupData.value.orEmpty(),
+                materials = materialUi.materials.value.orEmpty(),
+                offers = journeyDecision.offers,
+                saving = groupSaving,
+                error = groupError,
+                onMove = { ids, target -> sessionUi.sessionId?.let { id ->
+                    sessions.changeMaterialGroup(id, ids, target) { refreshAfterGroupChange() }
+                } },
+                onCreate = { ids, title -> sessionUi.sessionId?.let { id ->
+                    sessions.createGroup(id, ids, title) { refreshAfterGroupChange() }
+                } },
+                onUndo = { sessionUi.sessionId?.let { id ->
+                    sessions.undoLastGroupChange(id) { refreshAfterGroupChange() }
+                } },
+                onReload = { sessions.refreshGroups(); materials.refreshMaterials(); journey.refreshDecision() },
+                onDismiss = { showGroupEditor = false; sessions.clearGroupError() },
             )
         }
         Scaffold(
@@ -453,6 +495,7 @@ internal fun DecisionApp(
                                     decisions.loadAnchor(anchor, verified = false)
                                     navigator.openEvidence()
                                 },
+                                onOpenGroupEditor = { showGroupEditor = true },
                             )
                             is AppPage.JourneyIntent -> JourneyIntentScreen(
                                 page.sessionId, session?.title ?: page.sessionId, journey,
@@ -485,6 +528,10 @@ internal fun DecisionApp(
                                 onBack = { navigator.back() },
                                 onSaved = { purchaseId -> navigator.openJourneyPurchase(purchaseId) },
                                 onOfferEditor = { navigator.openJourneyDecision(page.sessionId) },
+                                onAnchor = { anchor ->
+                                    decisions.loadAnchor(anchor, verified = false)
+                                    navigator.openEvidence()
+                                },
                             )
                             is AppPage.JourneyPurchase -> JourneyPurchaseDetailScreen(
                                 page.purchaseId, journeyUi.purchaseDetail.collectAsState().value, model = journey,

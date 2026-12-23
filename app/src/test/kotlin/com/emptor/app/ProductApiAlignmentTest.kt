@@ -76,14 +76,32 @@ class ProductApiAlignmentTest {
         val models=TestViewModels()
         try {
             val active=ActiveSession()
-            val rows=listOf(ProductGroup("g1","A",2,1),ProductGroup("UNGROUPED","未归类",1,0))
+            var rows=listOf(ProductGroup("g1","A",2,1),ProductGroup("UNGROUPED","未归类",1,0))
             val calls=mutableListOf<Triple<String,List<String>,String?>>()
+            val created=mutableListOf<Triple<String,List<String>,String?>>()
+            var failNextCreate=false
+            var undoCalls=0
             val saved=CompletableDeferred<Unit>()
+            val createdSaved=CompletableDeferred<Unit>()
+            val undoFailed=CompletableDeferred<Unit>()
+            val undone=CompletableDeferred<Unit>()
             val api=object:EngineApi by AwaitingEngineApi() {
                 override fun listSessions()=EngineResult.Ok(listOf(SessionInfo("s","交易",1L),SessionInfo("old","历史",1L,2L)))
                 override fun listGroups(sessionId:String)=EngineResult.Ok(rows)
                 override fun setMaterialGroup(sessionId:String,materialIds:List<String>,groupKey:String?):EngineResult<List<ProductGroup>> {
                     calls.add(Triple(sessionId,materialIds,groupKey))
+                    return EngineResult.Ok(rows)
+                }
+                override fun createGroup(sessionId:String,materialIds:List<String>,title:String?):EngineResult<ProductGroup> {
+                    created.add(Triple(sessionId,materialIds,title))
+                    if (failNextCreate) { failNextCreate=false; return EngineResult.Err("E_NOT_CONNECTED","网络中断") }
+                    val group=ProductGroup("g2",title ?: "默认组名",1,0)
+                    rows = rows + group
+                    return EngineResult.Ok(group)
+                }
+                override fun undoLastGroupChange(sessionId:String):EngineResult<List<ProductGroup>> {
+                    undoCalls++
+                    rows = rows.filterNot { it.groupKey=="g2" }
                     return EngineResult.Ok(rows)
                 }
                 override fun getGroupTable(sessionId:String)=EngineResult.Ok(GroupTable(emptyList(),emptyList(),ComparisonDimension.entries.map{GroupTableRow(it.name,emptyList())}))
@@ -96,8 +114,49 @@ class ProductApiAlignmentTest {
             withContext(main){vm.changeMaterialGroup("s",listOf("m1","m2","m1"),"UNGROUPED"){saved.complete(Unit)}}
             withTimeout(5000){saved.await()}
             assertEquals(listOf(Triple("s",listOf("m1","m2"),null)),calls)
-            withContext(main){assertTrue(vm.selectSession("old"));vm.refreshGroupData();vm.changeMaterialGroup("old",listOf("m1"),"g1"){error("historical write")}}
+
+            // 新建组后必须重新 listGroups，而不是拿旧组列表或单个 ProductGroup 充数。
+            withContext(main){vm.createGroup("s",listOf("m1","m1"),"  拆分组  "){createdSaved.complete(Unit)}}
+            withTimeout(5000){createdSaved.await()}
+            assertEquals(listOf(Triple("s",listOf("m1"),"拆分组")),created)
+            assertTrue(vm.groups.value.value.orEmpty().any{it.groupKey=="g2"&&it.title=="拆分组"})
+
+            // 失败原因留在 groupError，旧组列表不变；可原样重试，留空组名交给引擎取材料标题。
+            failNextCreate=true
+            withContext(main){vm.createGroup("s",listOf("m2"),null){error("failed create must not report saved")}}
+            withTimeout(5000){ vm.groupError.first { it != null } }
+            assertTrue(vm.groupError.value.orEmpty().isNotBlank())
+            assertEquals(1,vm.groups.value.value.orEmpty().count{it.groupKey=="g2"})
+            val retried=CompletableDeferred<Unit>()
+            withContext(main){vm.createGroup("s",listOf("m2"),null){retried.complete(Unit)}}
+            withTimeout(5000){retried.await()}
+            assertEquals(listOf("拆分组",null,null),created.map{it.third})
+            assertTrue(vm.groups.value.value.orEmpty().count{it.groupKey=="g2"}==2)
+
+            // 撤销后重新读取组列表；空组仍留在 listGroups 结果里。
+            withContext(main){vm.undoLastGroupChange("s"){undone.complete(Unit)}}
+            withTimeout(5000){undone.await()}
+            assertEquals(1,undoCalls)
+            assertTrue(vm.groups.value.value.orEmpty().none{it.groupKey=="g2"})
+
+            // 失败撤销同样给出原因，不吞掉错误。
+            failNextCreate=false
+            val undoApi=object:EngineApi by api {
+                override fun undoLastGroupChange(sessionId:String):EngineResult<List<ProductGroup>> =
+                    EngineResult.Err("E_INVALID_ACTION","没有可撤销的修改")
+            }
+            val vm2=withContext(main){models.track(SessionViewModel(undoApi,active))}
+            withTimeout(5000){vm2.ui.first{it.history.status==UiStatus.READY}}
+            withContext(main){assertTrue(vm2.selectSession("s"));vm2.refreshGroupData()}
+            withContext(main){vm2.undoLastGroupChange("s"){undoFailed.complete(Unit)}}
+            withTimeout(5000){vm2.groupError.first { it != null }}
+            assertTrue(vm2.groupError.value.orEmpty().isNotBlank())
+            assertFalse(undoFailed.isCompleted)
+
+            withContext(main){assertTrue(vm.selectSession("old"));vm.refreshGroupData();vm.changeMaterialGroup("old",listOf("m1"),"g1"){error("historical write")};vm.createGroup("old",listOf("m1"),"新组"){error("historical create")};vm.undoLastGroupChange("old"){error("historical undo")}}
             assertEquals(1,calls.size)
+            assertEquals(3,created.size)
+            assertEquals(1,undoCalls)
         } finally { models.close(); Dispatchers.resetMain(); main.close() }
     }
 }

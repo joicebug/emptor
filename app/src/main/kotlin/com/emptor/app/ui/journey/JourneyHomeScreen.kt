@@ -50,6 +50,7 @@ internal fun JourneyHomeScreen(
     onOpenCheckout: (String?) -> Unit,
     onOpenPurchase: (String) -> Unit,
     onAnchor: (Anchor) -> Unit,
+    onOpenGroupEditor: () -> Unit,
 ) {
     val state by model.decision.collectAsState()
     val purchaseState by model.purchases.collectAsState()
@@ -143,23 +144,36 @@ internal fun JourneyHomeScreen(
                             }
                             state.groups.forEach { group ->
                                 val offer = state.offers.firstOrNull { it.groupKey == group.groupKey }
+                                val emptyGroup = group.materialCount <= 0
                                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(group.title, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                                         CalmMeta(
-                                            "${group.materialCount} 份材料" +
-                                                (if (offer != null) " · 已确认 ${offerDisplayTitle(offer)}"
-                                                 else " · 尚未确认档位"),
+                                            when {
+                                                emptyGroup -> "0 份材料 · 空组：旧组保留，不能报价或下单"
+                                                offer != null -> "${group.materialCount} 份材料 · 商家 " +
+                                                    (offer.merchant?.takeIf { it.isNotBlank() } ?: "未填写") +
+                                                    " · 已确认 ${offerDisplayTitle(offer)}"
+                                                else -> "${group.materialCount} 份材料 · 尚未确认档位"
+                                            },
                                         )
                                     }
-                                    EditAction(
-                                        if (offer == null) "确认档位" else "改档位",
-                                        onClick = { onOpenOffer(group.groupKey, group.title) },
-                                        secondary = offer != null,
-                                    )
+                                    if (!emptyGroup) {
+                                        EditAction(
+                                            if (offer == null) "确认档位" else "改档位",
+                                            onClick = { onOpenOffer(group.groupKey, group.title) },
+                                            secondary = offer != null,
+                                        )
+                                    }
                                 }
                             }
                         }
+                        EditAction(
+                            "拆组 / 撤销",
+                            onClick = onOpenGroupEditor,
+                            secondary = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }

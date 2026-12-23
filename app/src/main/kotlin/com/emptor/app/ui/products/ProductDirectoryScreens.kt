@@ -266,7 +266,7 @@ internal fun ProductDetail(
             MetricStrip(if(group.ungrouped) listOf("未归类材料" to group.materialCount.toString(), "待确认" to group.pendingCount.toString()) else listOf("材料" to group.materialCount.toString(),"待确认" to group.pendingCount.toString()))
             if(group.ungrouped) {
                 CalmNote("商品归属尚未确定", "可能缺少商品身份依据，也可能是归组未成功。具体原因需由引擎报告；请打开原文确认商品名称、规格或套餐。未归类材料不会冒充商品组。")
-                if (!historical) CalmMeta("确认归属后，在材料卡片选择「修改归属」，可移到已有商品组。没有合适商品组时，保留未归类并补充该商品的关键页面。")
+                if (!historical) CalmMeta("确认归属后，在材料卡片选择「修改归属」，可移到已有商品组，也可「新建商品组」把误合并的材料单独拆出。没有合适商品组时，保留未归类并补充该商品的关键页面。")
             }
             if (historical) CalmMeta("历史交易 · 只读")
             else if (!group.ungrouped) {
