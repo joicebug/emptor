@@ -30,7 +30,8 @@ class EngineApiContractTest {
                 "getPointDetail", "listPoints", "getMaterialText", "getAnchorImage", "getMaterialLines",
                 "submitMaterials", "saveProductCapture", "analyzeCapturedMaterials", "recordAction", "getJobStatus",
                 "listSessions", "endSession", "getAnalysisStatus", "listJobs", "retryAnalysis",
-                "listGroups", "setMaterialGroup", "getGroupTable", "renameGroup", "listUnverifiedLeads",
+                "listGroups", "setMaterialGroup", "createGroup", "undoLastGroupChange",
+                "getGroupTable", "renameGroup", "listUnverifiedLeads",
                 "listPrecautions", "setUseCase", "deleteSession",
                 // 省赛 M1—M5（contracts/README §13）：需求、报价、决策对照、已购履约、偏好。
                 "saveIntent", "listOffers", "confirmOffer", "getDecision", "comparePaid",
