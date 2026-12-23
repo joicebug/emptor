@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -32,9 +33,53 @@ import com.emptor.app.ui.components.CalmSection
 import com.emptor.app.ui.components.EditAction
 import com.emptor.app.ui.components.EditCard
 import com.emptor.app.ui.components.EditPalette
+import com.emptor.engine.api.Anchor
 import com.emptor.engine.api.Preference
 import com.emptor.engine.api.PreferenceDraft
 import com.emptor.engine.api.Purchase
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal fun encodeAnchors(anchors: List<Anchor>): String {
+    val array = JSONArray()
+    anchors.forEach { anchor ->
+        val obj = JSONObject()
+        obj.put("m", anchor.materialId)
+        obj.put("q", anchor.quote)
+        anchor.box?.let { box ->
+            val coords = JSONArray()
+            box.forEach { coords.put(it) }
+            obj.put("b", coords)
+        }
+        array.put(obj)
+    }
+    return array.toString()
+}
+
+internal fun decodeAnchors(raw: String): List<Anchor> {
+    if (raw.isBlank()) return emptyList()
+    return runCatching {
+        val array = JSONArray(raw)
+        buildList(array.length()) {
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val materialId = obj.optString("m", "")
+                val quote = obj.optString("q", "")
+                if (materialId.isBlank() || quote.isBlank()) continue
+                val boxArray = obj.optJSONArray("b")
+                val box = boxArray?.let { coords ->
+                    List(coords.length()) { idx -> coords.optDouble(idx) }.takeIf { it.size == 4 }
+                }
+                add(Anchor(materialId = materialId, box = box, quote = quote))
+            }
+        }
+    }.getOrDefault(emptyList())
+}
+
+private val AnchorListSaver: Saver<List<Anchor>, String> = Saver(
+    save = { encodeAnchors(it) },
+    restore = ::decodeAnchors,
+)
 
 /** ④ 确认已购：把「选定的档位 + 实付事实」登记为一次购买，金额由 D 的快照决定。 */
 @Composable
@@ -47,6 +92,7 @@ internal fun JourneyCheckoutScreen(
     onBack: () -> Unit,
     onSaved: (String) -> Unit,
     onOfferEditor: () -> Unit,
+    onAnchor: (Anchor) -> Unit,
 ) {
     LaunchedEffect(sessionId, initialOfferId) { model.loadCheckout(sessionId, initialOfferId) }
 
@@ -54,6 +100,13 @@ internal fun JourneyCheckoutScreen(
     var paidText by rememberSaveable(state.sessionId, state.requestedOfferId) { mutableStateOf("") }
     var paidTouched by remember(state.sessionId, state.requestedOfferId) { mutableStateOf(false) }
     var note by rememberSaveable(state.sessionId, state.requestedOfferId) { mutableStateOf("") }
+    // 报价引文是选档时的依据，购买凭据必须由用户另行选择；默认留空表示本人登记。
+    var evidence by rememberSaveable(
+        state.sessionId, state.requestedOfferId, offer?.offerId, offer?.version,
+        stateSaver = AnchorListSaver,
+    ) {
+        mutableStateOf<List<Anchor>>(emptyList())
+    }
 
     LaunchedEffect(offer?.payableMinor) {
         if (offer != null && !paidTouched && paidText.isBlank()) paidText = formatMoneyInput(offer.payableMinor)
@@ -83,6 +136,12 @@ internal fun JourneyCheckoutScreen(
                     CalmMeta("商家 " + (offer.merchant?.takeIf { it.isNotBlank() } ?: "未填写"))
                     CalmMeta("应付 " + formatMoney(offer.payableMinor, offer.currency))
                     offer.validity?.takeIf { it.isNotBlank() }?.let { CalmMeta("期限原文：$it") }
+                    when {
+                        offer.sources.isNotEmpty() -> AnchorLinks(
+                            offer.sources, onAnchor = onAnchor, label = "报价原文依据（不是购买凭据）",
+                        )
+                        else -> CalmMeta("报价原文依据：未附")
+                    }
                 }
                 OutlinedTextField(
                     value = paidText,
@@ -96,6 +155,20 @@ internal fun JourneyCheckoutScreen(
                     onValueChange = { note = it },
                     label = { Text("备注（可选）") },
                     modifier = Modifier.fillMaxWidth(),
+                )
+                AnchorEditor(
+                    materials = state.materials,
+                    anchors = evidence,
+                    onAnchorsChange = { evidence = it },
+                    enabled = !state.saving && state.saved == null,
+                    title = "购买凭据（选填：另行选择订单或支付材料原句；不选则记为本人登记）",
+                )
+                CalmMeta(
+                    if (evidence.isEmpty()) {
+                        "购买凭据：未附，将标记为「本人登记，未附购买凭据」；不会把上面的报价引文当作付款凭据。"
+                    } else {
+                        "购买凭据已选 ${evidence.size} 条，保存后与报价原文依据分开追溯。"
+                    },
                 )
                 val paidMinor = parseMoneyToMinor(paidText)
                 if (paidTouched && paidText.isNotBlank() && paidMinor == null) {
@@ -119,11 +192,11 @@ internal fun JourneyCheckoutScreen(
                                 currency = offer.currency,
                                 feeScope = null,
                                 note = note.trim().takeIf { it.isNotEmpty() },
-                                evidence = offer.sources,
+                                evidence = evidence,
                             ),
                         )
                     },
-                    enabled = !state.saving && (!paidTouched || paidMinor != null),
+                    enabled = !state.saving && state.saved == null && (!paidTouched || paidMinor != null),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 state.saveError?.let { CalmMeta(it) }
@@ -154,6 +227,7 @@ internal fun JourneyPurchaseDetailScreen(
     var actual by rememberSaveable(purchaseId) { mutableStateOf("") }
     var status by rememberSaveable(purchaseId) { mutableStateOf("PENDING") }
     var outcomeNote by rememberSaveable(purchaseId) { mutableStateOf("") }
+    var outcomeFormOpen by rememberSaveable(purchaseId) { mutableStateOf(true) }
     var confirmDelete by remember { mutableStateOf(false) }
     var prefCondition by rememberSaveable(purchaseId) { mutableStateOf("") }
     var prefReminder by rememberSaveable(purchaseId) { mutableStateOf("") }
@@ -180,6 +254,16 @@ internal fun JourneyPurchaseDetailScreen(
             prefCondition = ""
             prefReminder = ""
             prefOutcomeId = ""
+        }
+    }
+    // 追加成功后收起并清空原表单，避免原值还在时再次点击生成新的请求号。
+    LaunchedEffect(state.savedOutcome?.outcomeId) {
+        if (state.savedOutcome != null) {
+            commitment = ""
+            actual = ""
+            outcomeNote = ""
+            status = "PENDING"
+            outcomeFormOpen = false
         }
     }
 
@@ -211,12 +295,13 @@ internal fun JourneyPurchaseDetailScreen(
                 } else {
                     if (purchase.offerSnapshot.sources.isNotEmpty()) {
                         AnchorLinks(purchase.offerSnapshot.sources, onAnchor = onAnchor, label = "报价原文依据")
+                    } else {
+                        CalmMeta("报价原文依据：未附")
                     }
                     if (purchase.evidence.isNotEmpty()) {
                         AnchorLinks(purchase.evidence, onAnchor = onAnchor, label = "购买凭据原文")
-                    }
-                    if (purchase.offerSnapshot.sources.isEmpty() && purchase.evidence.isEmpty()) {
-                        CalmMeta("这笔快照没有附原文依据。")
+                    } else {
+                        CalmMeta("购买凭据：未附（本人登记）")
                     }
                 }
             }
@@ -257,44 +342,66 @@ internal fun JourneyPurchaseDetailScreen(
                         }
                     }
                 }
-                state.outcomeNotice?.let { CalmMeta(it) }
+                if (state.savedOutcome == null) state.outcomeNotice?.let { CalmMeta(it) }
             }
 
             EditCard {
+                val savedOutcome = state.savedOutcome
                 CalmSection("追加一条履约", "由你确认实际情况")
-                OutlinedTextField(
-                    value = commitment, onValueChange = { commitment = it },
-                    label = { Text("当初的承诺（必填，≤200 字）") }, modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = actual, onValueChange = { actual = it },
-                    label = { Text("实际结果（可选）") }, modifier = Modifier.fillMaxWidth(),
-                )
-                ChoiceChips(
-                    options = OUTCOME_STATUSES.map { it to outcomeStatusLabel(it) },
-                    selected = status, onSelect = { status = it },
-                    enabled = !state.savingOutcome,
-                )
-                OutlinedTextField(
-                    value = outcomeNote, onValueChange = { outcomeNote = it },
-                    label = { Text("备注（可选）") }, modifier = Modifier.fillMaxWidth(),
-                )
-                EditAction(
-                    if (state.savingOutcome) "追加中…" else "追加履约记录",
-                    onClick = {
-                        model.appendOutcome(
-                            purchaseId,
-                            OutcomeInput(
-                                commitment = commitment.trim(),
-                                actualResult = actual.trim(),
-                                status = status,
-                                note = outcomeNote.trim().takeIf { it.isNotEmpty() },
-                            ),
+                if (!outcomeFormOpen && savedOutcome != null) {
+                    CalmNote(
+                        "已追加履约记录",
+                        "${savedOutcome.commitment} · ${outcomeStatusLabel(savedOutcome.status)}",
+                    ) {
+                        EditAction(
+                            "追加另一条履约",
+                            onClick = {
+                                model.startAnotherOutcome()
+                                commitment = ""
+                                actual = ""
+                                outcomeNote = ""
+                                status = "PENDING"
+                                outcomeFormOpen = true
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            secondary = true,
                         )
-                    },
-                    enabled = !state.savingOutcome && commitment.isNotBlank() && commitment.length <= 200,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = commitment, onValueChange = { commitment = it },
+                        label = { Text("当初的承诺（必填，≤200 字）") }, modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = actual, onValueChange = { actual = it },
+                        label = { Text("实际结果（可选）") }, modifier = Modifier.fillMaxWidth(),
+                    )
+                    ChoiceChips(
+                        options = OUTCOME_STATUSES.map { it to outcomeStatusLabel(it) },
+                        selected = status, onSelect = { status = it },
+                        enabled = !state.savingOutcome,
+                    )
+                    OutlinedTextField(
+                        value = outcomeNote, onValueChange = { outcomeNote = it },
+                        label = { Text("备注（可选）") }, modifier = Modifier.fillMaxWidth(),
+                    )
+                    EditAction(
+                        if (state.savingOutcome) "追加中…" else "追加履约记录",
+                        onClick = {
+                            model.appendOutcome(
+                                purchaseId,
+                                OutcomeInput(
+                                    commitment = commitment.trim(),
+                                    actualResult = actual.trim(),
+                                    status = status,
+                                    note = outcomeNote.trim().takeIf { it.isNotEmpty() },
+                                ),
+                            )
+                        },
+                        enabled = !state.savingOutcome && commitment.isNotBlank() && commitment.length <= 200,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 state.outcomeError?.let { CalmMeta(it) }
             }
 

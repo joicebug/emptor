@@ -49,6 +49,8 @@ class JourneyViewModelTest {
     private class FakeJourneyEngine : EngineApi {
         val savePurchaseCalls = AtomicInteger()
         val savedRequestIds = mutableListOf<String>()
+        val savedPurchaseDrafts = mutableListOf<PurchaseDraft>()
+        val appendedOutcomeRequestIds = mutableListOf<String?>()
         var failNextSave = false
         var purchaseDelayMs = 0L
         var failPurchases = false
@@ -73,6 +75,10 @@ class JourneyViewModelTest {
                 validity = "回放 90 天", updatedAt = 1_797_919_400_000, current = true,
             ),
         )
+        val groups = mutableListOf(
+            ProductGroup("g_0001", "周末写作基础班", 1, 0),
+            ProductGroup("g_0002", "周末写作进阶班", 1, 0),
+        )
         val purchases = mutableListOf<Purchase>()
         val outcomes = mutableListOf<OutcomeEvent>()
         val preferences = mutableListOf<Preference>()
@@ -87,9 +93,7 @@ class JourneyViewModelTest {
             EngineResult.Err("E_NOT_CONNECTED", "")
         override fun listGroups(sessionId: String): EngineResult<List<ProductGroup>> =
             if (failGroups) EngineResult.Err("E_NOT_CONNECTED", "商品组读取失败")
-            else EngineResult.Ok(
-                listOf(ProductGroup("g_0001", "周末写作基础班", 1, 0), ProductGroup("g_0002", "周末写作进阶班", 1, 0)),
-            )
+            else EngineResult.Ok(groups.toList())
         override fun getSessionSummary(sessionId: String) =
             EngineResult.Err("E_NOT_CONNECTED", "")
         override fun getPointDetail(pointId: String) =
@@ -193,6 +197,7 @@ class JourneyViewModelTest {
         override fun savePurchase(sessionId: String, draft: PurchaseDraft): EngineResult<Purchase> {
             savePurchaseCalls.incrementAndGet()
             savedRequestIds += draft.requestId
+            savedPurchaseDrafts += draft
             if (failNextSave) {
                 failNextSave = false
                 return EngineResult.Err("E_NOT_CONNECTED", "网络中断")
@@ -206,6 +211,9 @@ class JourneyViewModelTest {
                 offerSnapshot = offer, paidMinor = draft.paidMinor,
                 currency = draft.currency ?: offer.currency ?: "CNY",
                 comparisonKey = draft.comparisonKey ?: offer.comparisonKey,
+                sourceOrderNo = draft.sourceOrderNo,
+                evidence = draft.evidence,
+                note = draft.note,
                 purchasedAt = 1_797_919_500_000,
             )
             purchases += purchase
@@ -226,6 +234,10 @@ class JourneyViewModelTest {
         override fun appendOutcome(purchaseId: String, draft: OutcomeDraft): EngineResult<OutcomeEvent> {
             if (purchases.none { it.purchaseId == purchaseId }) {
                 return EngineResult.Err("E_NOT_FOUND", "")
+            }
+            appendedOutcomeRequestIds += draft.requestId
+            draft.requestId?.let { rid -> outcomes.firstOrNull { it.requestId == rid } }?.let {
+                return EngineResult.Ok(it)
             }
             val event = OutcomeEvent(
                 outcomeId = "oc_${outcomes.size + 1}", purchaseId = purchaseId,
@@ -430,6 +442,113 @@ class JourneyViewModelTest {
         assertEquals(listOf("req_1", "req_1"), engine.savedRequestIds)
         assertEquals(1, engine.purchases.size)
         assertEquals(19900L, model.checkout.value.saved?.paidMinor)
+    }
+
+    @Test
+    fun checkoutDoesNotUseOfferSourcesAsPurchaseEvidence() {
+        engine.offers[1] = engine.offers[1].copy(
+            sources = listOf(Anchor("mt_9002", null, "进阶班 259 元")),
+        )
+        val model = model()
+        model.loadCheckout(FakeJourneyEngine.SES)
+        awaitUntil { !model.checkout.value.loading }
+        val offer = model.checkout.value.offer!!
+        assertTrue(offer.sources.isNotEmpty())
+        model.savePurchase(
+            FakeJourneyEngine.SES,
+            com.emptor.app.ui.journey.PurchaseInput(
+                offerId = offer.offerId, offerVersion = offer.version, paidMinor = 19900,
+            ),
+        )
+        awaitUntil { model.checkout.value.saved != null || model.checkout.value.saveError != null }
+        val saved = model.checkout.value.saved!!
+        assertTrue(engine.savedPurchaseDrafts.single().evidence.isEmpty())
+        assertTrue(saved.evidence.isEmpty())
+        assertEquals(offer.sources, saved.offerSnapshot.sources)
+    }
+
+    @Test
+    fun checkoutKeepsSelectedPurchaseEvidenceSeparateFromQuoteSources() {
+        val purchase = seedPurchase()
+        engine.offers[1] = engine.offers[1].copy(
+            sources = listOf(Anchor("mt_9002", null, "进阶班 259 元")),
+        )
+        val payment = Anchor("mt_9002", null, "支付成功 259 元")
+        val model = model()
+        model.loadCheckout(FakeJourneyEngine.SES)
+        awaitUntil { !model.checkout.value.loading }
+        val offer = model.checkout.value.offer!!
+        model.savePurchase(
+            FakeJourneyEngine.SES,
+            com.emptor.app.ui.journey.PurchaseInput(
+                offerId = offer.offerId, offerVersion = offer.version, paidMinor = 19900,
+                sourceOrderNo = "ORD-9", evidence = listOf(payment),
+            ),
+        )
+        awaitUntil { model.checkout.value.saved != null || model.checkout.value.saveError != null }
+        val saved = model.checkout.value.saved!!
+        assertEquals(listOf(payment), saved.evidence)
+        assertEquals(listOf(payment), engine.savedPurchaseDrafts.single().evidence)
+        assertEquals(offer.sources, saved.offerSnapshot.sources)
+        assertTrue(saved.sourceOrderNo == "ORD-9")
+        assertTrue(purchase.evidence.isEmpty())
+    }
+
+    @Test
+    fun repeatedOutcomeAfterSuccessReusesRequestIdAndDoesNotDuplicate() {
+        val purchase = seedPurchase()
+        val model = model()
+        model.loadPurchaseDetail(purchase.purchaseId)
+        awaitUntil { !model.purchaseDetail.value.loading }
+        val input = com.emptor.app.ui.journey.OutcomeInput(
+            commitment = "回放 90 天", actualResult = "仅 30 天", status = "DIFFERENT",
+        )
+        model.appendOutcome(purchase.purchaseId, input)
+        awaitUntil { model.purchaseDetail.value.savedOutcome != null || model.purchaseDetail.value.outcomeError != null }
+        assertEquals(1, engine.outcomes.size)
+
+        // 成功后原草稿被再次提交：应复用请求号，幂等返回原事件，不新增第二条。
+        model.appendOutcome(purchase.purchaseId, input)
+        awaitUntil { model.purchaseDetail.value.savedOutcome != null && !model.purchaseDetail.value.savingOutcome }
+        assertEquals(listOf("req_1", "req_1"), engine.appendedOutcomeRequestIds)
+        assertEquals(1, engine.outcomes.size)
+        assertEquals(1, model.purchaseDetail.value.outcomes.value?.size)
+    }
+
+    @Test
+    fun explicitAnotherOutcomeGetsNewRequestId() {
+        val purchase = seedPurchase()
+        val model = model()
+        model.loadPurchaseDetail(purchase.purchaseId)
+        awaitUntil { !model.purchaseDetail.value.loading }
+        val input = com.emptor.app.ui.journey.OutcomeInput(
+            commitment = "回放 90 天", actualResult = "仅 30 天", status = "DIFFERENT",
+        )
+        model.appendOutcome(purchase.purchaseId, input)
+        awaitUntil { model.purchaseDetail.value.savedOutcome != null || model.purchaseDetail.value.outcomeError != null }
+        model.startAnotherOutcome()
+        model.appendOutcome(purchase.purchaseId, input)
+        awaitUntil { model.purchaseDetail.value.savedOutcome != null && !model.purchaseDetail.value.savingOutcome }
+        assertEquals(listOf("req_1", "req_2"), engine.appendedOutcomeRequestIds)
+        assertEquals(2, engine.outcomes.size)
+        assertEquals(2, model.purchaseDetail.value.outcomes.value?.size)
+    }
+
+    @Test
+    fun decisionPlacesUngroupedAfterNamedGroups() {
+        engine.groups.clear()
+        engine.groups += listOf(
+            ProductGroup("UNGROUPED", "未归类", 1, 0),
+            ProductGroup("g_0002", "B 组", 1, 0),
+            ProductGroup("g_0001", "A 组", 0, 0),
+        )
+        val model = model()
+        model.loadDecision(FakeJourneyEngine.SES)
+        awaitUntil { !model.decision.value.loading }
+        assertEquals(
+            listOf("g_0001", "g_0002", "UNGROUPED"),
+            model.decision.value.groups.map { it.groupKey },
+        )
     }
 
     @Test

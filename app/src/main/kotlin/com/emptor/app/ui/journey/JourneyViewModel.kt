@@ -239,7 +239,9 @@ internal class JourneyViewModel(
                 }
             }
             val groups = when (groupsResult) {
-                is EngineResult.Ok -> groupsResult.data.filter { it.groupKey.isNotBlank() }.sortedBy { it.title }
+                is EngineResult.Ok -> groupsResult.data
+                    .filter { it.groupKey.isNotBlank() }
+                    .sortedWith(compareBy({ it.groupKey == "UNGROUPED" }, { it.title }))
                 is EngineResult.Err -> {
                     warnings += "商品组读取失败：${groupsResult.userFacingMessage()}"
                     emptyList()
@@ -493,7 +495,8 @@ internal class JourneyViewModel(
                         savingOutcome = false, outcomes = DataState(UiStatus.READY, updated),
                         outcomeNotice = "已追加履约记录", savedOutcome = result.data,
                         outcomeError = null, outcomeErrorCode = null,
-                        pendingOutcomeRequestId = null, pendingOutcomeFingerprint = null,
+                        // 成功后保留同一草稿的请求号：误触重发会命中幂等，不产生第二条履约。
+                        pendingOutcomeRequestId = requestId, pendingOutcomeFingerprint = fingerprint,
                     )
                 }
                 is EngineResult.Err -> latest.copy(
@@ -502,6 +505,15 @@ internal class JourneyViewModel(
                 )
             }
         }
+    }
+
+    /** 用户明确点「追加另一条履约」后释放上次草稿的幂等号；相同内容此时才会成为新事件。 */
+    fun startAnotherOutcome() {
+        val current = mutablePurchaseDetail.value
+        mutablePurchaseDetail.value = current.copy(
+            savedOutcome = null, outcomeNotice = null,
+            pendingOutcomeRequestId = null, pendingOutcomeFingerprint = null,
+        )
     }
 
     fun savePreference(sessionId: String, draft: PreferenceDraft) {

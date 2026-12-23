@@ -147,6 +147,88 @@ class SessionViewModel(
     }
 
     /**
+     * 误合并后人工拆组：新建一个 MANUAL 组，把选中的材料从原组拆进去。
+     * 和改归属一样，历史交易、核对中或状态未就绪时不允许写。
+     */
+    fun createGroup(id: String, materialIds: List<String>, title: String?, onSaved: () -> Unit) {
+        if (activeSession.id.value != id || groupOwner != id || mutableGroupSaving.value) return
+        val session = mutableUi.value.history.value.orEmpty().firstOrNull { it.sessionId == id }
+        if (session == null || session.endedAt != null || mutableGroups.value.status != UiStatus.READY) return
+        val ids = materialIds.distinct()
+        val name = title?.trim()?.replace(Regex("\\s+"), " ")?.take(24)?.takeIf { it.isNotEmpty() }
+        if (ids.isEmpty()) return
+        mutableGroupSaving.value = true
+        mutableGroupError.value = null
+        viewModelScope.launch {
+            try {
+                val result: EngineResult<List<ProductGroup>> = withContext(Dispatchers.IO) {
+                    when (val status = engine.getAnalysisStatus(id)) {
+                        is EngineResult.Err -> status
+                        is EngineResult.Ok -> if (status.data.ended || status.data.phase == AnalysisPhase.PROCESSING)
+                            EngineResult.Err("E_INVALID_ACTION", "交易已结束或正在核对，请稍后再试")
+                        else when (val created = engine.createGroup(id, ids, name)) {
+                            is EngineResult.Err -> created
+                            is EngineResult.Ok -> engine.listGroups(id)
+                        }
+                    }
+                }
+                if (activeSession.id.value != id) return@launch
+                when (result) {
+                    is EngineResult.Ok -> {
+                        groupJob?.cancel()
+                        tableJob?.cancel()
+                        mutableGroups.value = DataState(UiStatus.READY, result.data)
+                        mutableTable.value = DataState(UiStatus.EMPTY)
+                        refreshHistory()
+                        onSaved()
+                    }
+                    is EngineResult.Err -> mutableGroupError.value = result.userFacingMessage()
+                }
+            } finally {
+                mutableGroupSaving.value = false
+            }
+        }
+    }
+
+    /**
+     * 撤销最近一次人工改归属/拆组。失败原因留在 groupError，调用方可原样重试。
+     * 成功后重新读取组列表；材料与当前报价由调用方在 onSaved 里刷新。
+     */
+    fun undoLastGroupChange(id: String, onSaved: () -> Unit) {
+        if (activeSession.id.value != id || groupOwner != id || mutableGroupSaving.value) return
+        val session = mutableUi.value.history.value.orEmpty().firstOrNull { it.sessionId == id }
+        if (session == null || session.endedAt != null || mutableGroups.value.status != UiStatus.READY) return
+        mutableGroupSaving.value = true
+        mutableGroupError.value = null
+        viewModelScope.launch {
+            try {
+                val result: EngineResult<List<ProductGroup>> = withContext(Dispatchers.IO) {
+                    when (val status = engine.getAnalysisStatus(id)) {
+                        is EngineResult.Err -> status
+                        is EngineResult.Ok -> if (status.data.ended || status.data.phase == AnalysisPhase.PROCESSING)
+                            EngineResult.Err("E_INVALID_ACTION", "交易已结束或正在核对，请稍后再试")
+                        else engine.undoLastGroupChange(id)
+                    }
+                }
+                if (activeSession.id.value != id) return@launch
+                when (result) {
+                    is EngineResult.Ok -> {
+                        groupJob?.cancel()
+                        tableJob?.cancel()
+                        mutableGroups.value = DataState(UiStatus.READY, result.data)
+                        mutableTable.value = DataState(UiStatus.EMPTY)
+                        refreshHistory()
+                        onSaved()
+                    }
+                    is EngineResult.Err -> mutableGroupError.value = result.userFacingMessage()
+                }
+            } finally {
+                mutableGroupSaving.value = false
+            }
+        }
+    }
+
+    /**
      * 改组名。和改归属一样先看交易是否已结束 / 正在核对；改过的组名由引擎标成 MANUAL，
      * 重新分组不会覆盖（见引擎 `renameGroup`）。
      */

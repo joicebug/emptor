@@ -37,6 +37,11 @@ import com.emptor.app.ui.components.EditPalette
 import com.emptor.engine.api.Anchor
 import com.emptor.engine.api.PriceComparison
 
+internal fun isUngroupedJourneyGroup(groupKey: String): Boolean = groupKey == "UNGROUPED"
+
+internal fun canConfirmOfferForGroup(group: JourneyGroup): Boolean =
+    !isUngroupedJourneyGroup(group.groupKey) && group.materialCount > 0
+
 /** Home of the purchase journey inside one trade: intent → tier → decision → checkout → history. */
 @Composable
 internal fun JourneyHomeScreen(
@@ -50,6 +55,8 @@ internal fun JourneyHomeScreen(
     onOpenCheckout: (String?) -> Unit,
     onOpenPurchase: (String) -> Unit,
     onAnchor: (Anchor) -> Unit,
+    onOpenGroupEditor: () -> Unit,
+    historical: Boolean = false,
 ) {
     val state by model.decision.collectAsState()
     val purchaseState by model.purchases.collectAsState()
@@ -143,22 +150,41 @@ internal fun JourneyHomeScreen(
                             }
                             state.groups.forEach { group ->
                                 val offer = state.offers.firstOrNull { it.groupKey == group.groupKey }
+                                val ungrouped = isUngroupedJourneyGroup(group.groupKey)
+                                val emptyGroup = !ungrouped && group.materialCount <= 0
                                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(group.title, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                                         CalmMeta(
-                                            "${group.materialCount} 份材料" +
-                                                (if (offer != null) " · 已确认 ${offerDisplayTitle(offer)}"
-                                                 else " · 尚未确认档位"),
+                                            when {
+                                                ungrouped -> "${group.materialCount} 份未归类材料 · 请先归入商品组或拆组，再确认档位"
+                                                emptyGroup -> "0 份材料 · 空组：旧组保留，不能报价或下单"
+                                                offer != null -> "${group.materialCount} 份材料 · 商家 " +
+                                                    (offer.merchant?.takeIf { it.isNotBlank() } ?: "未填写") +
+                                                    " · 已确认 ${offerDisplayTitle(offer)}"
+                                                else -> "${group.materialCount} 份材料 · 尚未确认档位"
+                                            },
                                         )
                                     }
-                                    EditAction(
-                                        if (offer == null) "确认档位" else "改档位",
-                                        onClick = { onOpenOffer(group.groupKey, group.title) },
-                                        secondary = offer != null,
-                                    )
+                                    if (canConfirmOfferForGroup(group)) {
+                                        EditAction(
+                                            if (offer == null) "确认档位" else "改档位",
+                                            onClick = { onOpenOffer(group.groupKey, group.title) },
+                                            secondary = offer != null,
+                                        )
+                                    }
                                 }
                             }
+                        }
+                        if (historical) {
+                            CalmMeta("历史交易 · 只读，不能拆组或修改商品归属。")
+                        } else {
+                            EditAction(
+                                "拆组 / 撤销",
+                                onClick = onOpenGroupEditor,
+                                secondary = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                 }
