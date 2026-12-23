@@ -549,11 +549,8 @@ internal class JourneyService(
         val others = snapshot.offers
             .filter { it.sessionId == sessionId && it.current && it.groupKey != offer.groupKey && it.groupKey in liveGroups }
             // P1-07：网课和充值（或实物/订阅）不是同一个购买目标，不能互相比价格、商家和期限。
-            // 两个都写了 comparisonKey 但不一样的，也不同口径；任一方没写时保持兼容，不擅自拒比。
-            .filter {
-                it.deliveryKind == offer.deliveryKind &&
-                    (offer.comparisonKey == null || it.comparisonKey == null || it.comparisonKey == offer.comparisonKey)
-            }
+            // 缺失 comparisonKey 不再当作「同目标」放行：要么双方同键，要么有同商品标题的兜底证据。
+            .filter { comparableTarget(offer, it) }
             .sortedBy { it.offerId }
         for (other in others) {
             for (field in DIFF_FIELDS) {
@@ -856,9 +853,8 @@ internal class JourneyService(
             DiffField.PRICE -> {
                 val minor = offer.payableMinor ?: return emptyList()
                 val target = BigDecimal.valueOf(minor).movePointLeft(2)
-                val tokens = Regex("\\d+(?:\\.\\d+)?")
                 offer.sources.filter { anchor ->
-                    tokens.findAll(anchor.quote).any { runCatching { BigDecimal(it.value).compareTo(target) == 0 }.getOrDefault(false) }
+                    priceTokensInContext(norm(anchor.quote), target)
                 }
             }
 
@@ -871,10 +867,12 @@ internal class JourneyService(
             DiffField.QUANTITY -> {
                 val value = offer.quantityValue ?: return emptyList()
                 val unit = offer.quantityUnit.orEmpty()
+                val target = runCatching { BigDecimal(value) }.getOrNull() ?: return emptyList()
                 offer.sources.filter { anchor ->
                     val quote = norm(anchor.quote)
-                    quote.contains(norm(value)) &&
-                        (unit.isBlank() || quote.contains(norm(unit)) || quote.contains(norm("$value $unit")))
+                    numericTokenRanges(quote, target).any { range ->
+                        unit.isBlank() || unitFollows(quote, range.last + 1, norm(unit))
+                    }
                 }
             }
 
@@ -895,6 +893,85 @@ internal class JourneyService(
                 offer.sources.filter { norm(it.quote).contains(norm(value)) }
             }.orEmpty()
         }
+    }
+
+    /**
+     * 能不能把两条 current 报价当成「同一购买目标」来对照（P1-07）。
+     *
+     * - 双方都写了 comparisonKey：必须一致（也仍要求同 deliveryKind）；
+     * - 只有一方写了：无法证明同目标，不比较（旧实现「任一方缺键就放行」会把蛋白粉和相机放一起）；
+     * - 双方都没写：退回商品标题证据。只有同款不同档位（标题同前缀）这种能确认同目标的才比，
+     *   标题给不出证据或两个商品名毫不相干，就不产生 DIFFERENCE。
+     */
+    private fun comparableTarget(offer: Offer, other: Offer): Boolean {
+        if (offer.deliveryKind != other.deliveryKind) return false
+        val a = offer.comparisonKey?.trim().orEmpty()
+        val b = other.comparisonKey?.trim().orEmpty()
+        if (a.isNotEmpty() || b.isNotEmpty()) return a.isNotEmpty() && a == b
+        val ta = offer.title?.trim().orEmpty()
+        val tb = other.title?.trim().orEmpty()
+        if (ta.isNotEmpty() || tb.isNotEmpty()) return sameOfferTitle(ta, tb)
+        // 旧用例里两者都没写标题时，退到档位名判断：基础班/进阶班这类共享词尾的档位名
+        // 仍视为同一商品的正常档位对照；毫无共同词干的（蛋白粉 / 相机）不进比较。
+        return sameSpecFamily(offer.selectedSpec, other.selectedSpec)
+    }
+
+    private fun sameOfferTitle(a: String?, b: String?): Boolean {
+        if (a.isNullOrBlank() || b.isNullOrBlank()) return false
+        val x = offerTitleKey(a)
+        val y = offerTitleKey(b)
+        if (x.isEmpty() || y.isEmpty()) return false
+        if (x == y || x.contains(y) || y.contains(x)) return true
+        val limit = minOf(x.length, y.length, 8)
+        var common = 0
+        while (common < limit && x[common] == y[common]) common++
+        return common >= 4
+    }
+
+    private fun offerTitleKey(text: String): String =
+        citations.normalize(text).lowercase(Locale.ROOT)
+            .replace(Regex("[【】\\[\\]（）()·|,，。；;:：/\\\\-]"), "")
+
+    private fun sameSpecFamily(a: String, b: String): Boolean {
+        val x = offerTitleKey(a)
+        val y = offerTitleKey(b)
+        if (x.isEmpty() || y.isEmpty()) return false
+        if (x == y || x.contains(y) || y.contains(x)) return true
+        val limit = minOf(x.length, y.length, 8)
+        var prefix = 0
+        while (prefix < limit && x[prefix] == y[prefix]) prefix++
+        if (prefix >= 4) return true
+        var suffix = 0
+        while (suffix < limit && x[x.length - 1 - suffix] == y[y.length - 1 - suffix]) suffix++
+        return suffix >= 1 && minOf(x.length, y.length) - suffix <= 2
+    }
+
+    /** 引文里数值等于 [target] 的独立数字 token；`11` 不会匹配 `1`。 */
+    private fun numericTokenRanges(text: String, target: BigDecimal): List<IntRange> =
+        NUMBER_TOKEN.findAll(text)
+            .filter { runCatching { BigDecimal(it.value).compareTo(target) == 0 }.getOrDefault(false) }
+            .map { it.range }
+            .toList()
+
+    private fun unitFollows(text: String, at: Int, unit: String): Boolean =
+        if (unit.isEmpty()) true else text.regionMatches(at, unit, 0, unit.length)
+
+    /**
+     * 价格引文必须同时满足「数值边界 + 货币单位 + 非赠送语境」。
+     *
+     * 「首充另赠 60 点券」里的 60 不是 60 元；「另赠 60 元」也不是应付。只有独立数字 token
+     * 后面紧跟元/人民币/CNY（或前面有 ¥）且前面一小段没有赠/送/返/奖等字样才算价格依据。
+     */
+    private fun priceTokensInContext(quote: String, target: BigDecimal): Boolean {
+        for (range in numericTokenRanges(quote, target)) {
+            val before = quote.substring(0, range.first)
+            if (GIFT_CONTEXT.containsMatchIn(before.takeLast(6))) continue
+            val after = quote.substring(range.last + 1)
+            val hasCurrency = CURRENCY_AFTER.containsMatchIn(after) ||
+                (range.first > 0 && quote[range.first - 1] in "¥￥")
+            if (hasCurrency) return true
+        }
+        return false
     }
 
     private fun deliveryText(kind: String): String = when (kind) {
@@ -955,6 +1032,9 @@ internal class JourneyService(
         val PREFERENCE_SCOPES = DELIVERY_KINDS + "ANY"
         val OUTCOME_STATUSES = setOf("PENDING", "FULFILLED", "DIFFERENT", "SUPPLEMENTED")
         val PROVENANCES = setOf("USER_NOTE", "OBSERVED", "SHARED")
+        val NUMBER_TOKEN = Regex("\\d+(?:\\.\\d+)?")
+        val CURRENCY_AFTER = Regex("^[(（]?(?:元|圆|块|人民币|CNY|RMB|¥|￥)", RegexOption.IGNORE_CASE)
+        val GIFT_CONTEXT = Regex("赠|送|返|奖|补贴|红包")
         val DIFF_FIELDS = listOf(
             DiffField.VALIDITY, DiffField.PRICE, DiffField.SPEC, DiffField.QUANTITY,
             DiffField.DELIVERY, DiffField.REGION, DiffField.MERCHANT, DiffField.CHANNEL,

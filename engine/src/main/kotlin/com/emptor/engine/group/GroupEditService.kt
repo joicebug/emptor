@@ -54,6 +54,7 @@ internal class GroupEditService(
      * - 材料已经是同一个 MANUAL 组（且该组没有别的成员）时，重复提交直接返回该组，幂等；
      * - 新组记录和材料 `productKeySource=MANUAL` 一起落盘；组名缺省取首份材料标题。
      */
+    @Synchronized
     fun createGroup(sessionId: String, materialIds: List<String>, title: String?): GroupEditOutcome {
         val ids = materialIds.distinct()
         if (ids.isEmpty()) throw EngineFailure(ErrorCode.INVALID_ACTION, "至少选择一份材料才能新建商品组")
@@ -104,6 +105,7 @@ internal class GroupEditService(
      * 把指定材料迁到已有组，或 `groupKey=null` 迁回未归类。等价于既有 setMaterialGroup 的
      * 写入，但把原归属/来源记进单步撤销记录。无实际变化时不写盘、也不覆盖上一条撤销。
      */
+    @Synchronized
     fun moveMaterials(sessionId: String, materialIds: List<String>, groupKey: String?): GroupEditOutcome {
         val ids = materialIds.distinct()
         if (ids.isEmpty()) return GroupEditOutcome(changed = false)
@@ -142,6 +144,7 @@ internal class GroupEditService(
      * 没有记录报 E_NOT_FOUND；撤销本身不写新的撤销记录，因此连续调用不会“撤回上上次”。
      * 历史报价/订单只由 JourneyService 读取时按 active group 过滤，这里不改写它们。
      */
+    @Synchronized
     fun undoLastGroupChange(sessionId: String): GroupEditOutcome {
         val record = journal.load(sessionId)
             ?: throw EngineFailure(ErrorCode.NOT_FOUND, "没有可撤销的商品组修改")
@@ -174,10 +177,9 @@ internal class GroupEditService(
     }
 
     private fun nextGroupKey(sessionId: String): String {
-        val used = existingGroupKeys(sessionId)
-        var n = used.size + 1
-        while ("g_${n.toString().padStart(4, '0')}" in used) n++
-        return "g_${n.toString().padStart(4, '0')}"
+        // 与自动分配共用 GroupStore.nextKey：人工建组同样要绕开仍被旧报价/订单快照
+        // 引用的历史组号，否则撤销后再拆组会把旧报价的 current 串到新组上。
+        return groups.nextKey(sessionId, emptyList(), existingGroupKeys(sessionId))
     }
 
     /**
@@ -192,16 +194,12 @@ internal class GroupEditService(
         beforeRecord: GroupEditRecord?,
         afterRecord: GroupEditRecord?,
     ) {
-        fun restoreAssignments(states: Map<String, GroupAssignmentState>) {
-            runCatching {
-                materials.restoreProductGroups(
-                    sessionId,
-                    states.mapValues { it.value.productKey to it.value.productKeySource },
-                )
-            }
-        }
-        fun restoreJournal(record: GroupEditRecord?) {
-            runCatching { journal.write(sessionId, record) }
+        fun applyAssignments(states: Map<String, GroupAssignmentState>) {
+            if (states.isEmpty()) return
+            materials.restoreProductGroups(
+                sessionId,
+                states.mapValues { it.value.productKey to it.value.productKeySource },
+            )
         }
 
         try {
@@ -210,16 +208,36 @@ internal class GroupEditService(
                 afterStep("groups")
             }
             if (afterAssignments != beforeAssignments) {
-                restoreAssignments(afterAssignments)
+                // 正常提交路径必须让写入失败冒泡到下面的 catch：旧实现用 runCatching 包住，
+                // 索引损坏被吞掉，组表已改却仍返回 changed=true。
+                applyAssignments(afterAssignments)
                 afterStep("materials")
             }
             journal.write(sessionId, afterRecord)
             afterStep("journal")
         } catch (failure: Throwable) {
-            restoreAssignments(beforeAssignments)
-            runCatching { groups.save(sessionId, beforeGroups) }
-            restoreJournal(beforeRecord)
-            throw failure
+            // 回滚三步各自兜底、互不打断；但如果哪一步回滚本身也失败，必须让调用方看见，
+            // 不能静默吞掉（否则用户会以为只是普通失败，实际盘上留有半状态）。
+            val rollbackFailures = ArrayList<Throwable>()
+            fun rollback(block: () -> Unit) {
+                try {
+                    block()
+                } catch (rollbackFailure: Throwable) {
+                    rollbackFailures += rollbackFailure
+                }
+            }
+            rollback { applyAssignments(beforeAssignments) }
+            rollback { groups.save(sessionId, beforeGroups) }
+            rollback { journal.write(sessionId, beforeRecord) }
+            if (rollbackFailures.isEmpty()) throw failure
+            val detail = rollbackFailures.joinToString("；") {
+                it.message ?: it.javaClass.simpleName
+            }
+            throw EngineFailure(
+                ErrorCode.STORAGE_FAILED,
+                "商品组写入失败，且回滚未完整完成（$detail）；原错误：${failure.message ?: failure.javaClass.simpleName}",
+                failure,
+            ).also { out -> rollbackFailures.forEach(out::addSuppressed) }
         }
     }
 }

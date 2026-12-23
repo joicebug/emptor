@@ -62,3 +62,23 @@
   `EngineApiContractTest.frozenEngineMethods`（期望名单少 `createGroup`、`undoLastGroupChange`
   两个新方法，交 A 更新）；`:app:assembleDebug` 成功；契约 1006 项通过。
   无真机/模拟器验收，真实模型与 C 三入口未测。
+
+## 2026-12-23 主模型复审 d530012 的二次返工
+
+- **P0-01**：`GroupStore.nextKey` 读取 `journey/state.json` 中本会话所有报价（含旧版本）与
+  订单快照引用的 `group_key`；撤销移除组表后旧键仍跳过，人工建组/自动重算/模型 plan 共用。
+- **P0-02**：MANUAL 组不再作为后续自动续组起点；重算保留人工拆分边界，真正新加入的
+  同档材料仍沿原 AUTO 组归组（重启、模型回退均复测）。
+- **P0-03**：`GroupEditService.write` 正常路径不再吞材料写入异常，失败回滚组表与撤销记录；
+  回滚也失败时抛 `E_STORAGE_FAILED`（message/suppressed 带原错误）。编辑方法与
+  `EngineApiImpl` 对应入口加 `@Synchronized`，同会话并发建组不撞号；撤销失败保留记录可重试。
+- **P0-04**：`ProductGrouper.assign` 相邻页接不上时，在本轮已归的 AUTO 组里找无冲突且
+  唯一的旧组回头；无候选/多候选不猜。reverse 002→001→003→004 得 ABAA，原十行回归和
+  不同商家/区服反例保持。
+- **P1-07**：缺失比较键不再当作同目标证明（双方同键或同标题/档位词干证据才比）；
+  价格引文要数值边界+货币单位+非赠送语境，数量引文要独立数字 token 且单位紧跟。
+- **验证**：外部 `ReviewProbe` 6/6 通过；新增 7 条回归（V3ManualGroupTest +5、
+  V3DecisionComparisonTest +2）；engine 50 suites / 382 tests / 0 failures / 2 skipped；
+  contracts 1006 项、边界检查 PASS、`:app:assembleDebug` 成功；app 143 tests / 1 failure
+  仍为 A 的冻结名单缺 `createGroup`、`undoLastGroupChange`。P1-04、P1-05 按指示未动。
+  未测：真机三入口、在线模型。

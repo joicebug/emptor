@@ -56,6 +56,8 @@ class ProductGrouper(
         }
         val takenKeys = HashSet<String>()
         val assignments = LinkedHashMap<String, String?>()
+        /** 本轮由规则自动归属的成员；只有这些组才允许被后面的同目标页「回头认领」。 */
+        val autoMembers = HashMap<String, MutableList<Material>>()
         var current: String? = null
         var prev: Material? = null
 
@@ -65,7 +67,6 @@ class ProductGrouper(
 
             if (row.productKeySource == SOURCE_MANUAL && row.productKey != null) {
                 val manualKey = row.productKey
-                current = manualKey
                 if (!known.containsKey(manualKey)) {
                     known[manualKey] = GroupRecord(
                         groupKey = manualKey,
@@ -78,6 +79,9 @@ class ProductGrouper(
                     if (record.title.isBlank()) known[manualKey] = record.copy(title = title.take(24))
                 }
                 assignments[row.materialId] = manualKey
+                // P0-2：人工组是用户划下的拆分边界，不能作为后面自动续组的起点；
+                // 否则人工只拆出 002 后，原来的同组 003 会被重算拉进 MANUAL 组。
+                current = null
                 prev = row
                 continue
             }
@@ -97,6 +101,7 @@ class ProductGrouper(
 
             if (continues(prev, current, row, anchors, titles, facts)) {
                 assignments[row.materialId] = current
+                current?.let { autoMembers.getOrPut(it) { mutableListOf() }.add(row) }
                 // 组名先到先得：老组名空着就把这一页读到的补上（已有名字不覆盖，用户改过的也不会丢）。
                 val key = current
                 if (key != null && !title.isNullOrBlank()) {
@@ -110,8 +115,12 @@ class ProductGrouper(
                 current = null
                 assignments[row.materialId] = null
             } else {
+                // P0-4：只比较前页会把「002 进阶 → 001 基础 → 003 进阶」的第三页当新目标。
+                // 若恰好有一个早先的 AUTO 组能无冲突地续上，就回到它；没有或多个候选都不猜。
+                val earlier = matchEarlierGroup(row, anchors, titles, facts, autoMembers)
                 val previousKey = priorAutoKeys[row.materialId]?.takeIf { it.isNotBlank() && it !in takenKeys }
-                val key = previousKey ?: groups.nextKey(known.values)
+                val key = earlier ?: previousKey
+                    ?: groups.nextKey(sessionId, known.values, rows.mapNotNull { it.productKey } + takenKeys)
                 takenKeys += key
                 val existing = known[key]
                 known[key] = if (existing == null) {
@@ -128,6 +137,7 @@ class ProductGrouper(
                 }
                 current = key
                 assignments[row.materialId] = key
+                autoMembers.getOrPut(key) { mutableListOf() }.add(row)
             }
             prev = row
         }
@@ -203,7 +213,8 @@ class ProductGrouper(
                     val row = byId.getValue(id)
                     if (row.productKeySource == SOURCE_AUTO) row.productKey else null
                 }.filter { it !in taken }
-                val key = reuse.minOrNull() ?: groups.nextKey(known.values)
+                val key = reuse.minOrNull()
+                    ?: groups.nextKey(sessionId, known.values, rows.mapNotNull { it.productKey } + taken)
                 taken += key
                 val fallbackTitle = chunk.firstNotNullOfOrNull { id ->
                     byId[id]?.let { materials.titleOf(it) }?.takeIf { it.isNotBlank() }?.take(24)
@@ -248,6 +259,31 @@ class ProductGrouper(
             if (hit != null) hit += id else chunks += mutableListOf(id)
         }
         return chunks
+    }
+
+    /**
+     * P0-4：在已经归好的 AUTO 组里找唯一的旧组。
+     *
+     * 只有「组里没有一份与本页明写冲突」且「至少有一份按同一套 [continues] 判据接得上」才
+     * 算候选；恰好一个才复用。候选为零或不止一个都不猜（宁可另起一组），并且 MANUAL 成员
+     * 从不进 [autoMembers]，所以回头认领不会越过用户的人工拆分边界。
+     */
+    private fun matchEarlierGroup(
+        row: Material,
+        anchors: Map<String, Set<String>>,
+        titles: Map<String, String?>,
+        facts: Map<String, PageFacts>,
+        autoMembers: Map<String, List<Material>>,
+    ): String? {
+        if (autoMembers.isEmpty()) return null
+        val rowFacts = facts[row.materialId] ?: PageFacts()
+        val matches = autoMembers.filter { (key, members) ->
+            // 组里有任一份与当前页明写冲突，就不能把这个组当作回头目标。
+            members.none { (facts[it.materialId] ?: PageFacts()).conflictsWith(rowFacts) } &&
+                members.any { continues(it, key, row, anchors, titles, facts) }
+        }
+        // 两个以上的旧组都像时无法确定，宁可另起一组，也不把两个购买目标误并。
+        return matches.keys.singleOrNull()
     }
 
     /** 这一份能不能接着上一份的组。间隔越短越敢用结构，间隔越长越只认标题。 */

@@ -401,13 +401,26 @@ schema 与版本。合成样例：
 - **契约版本**：本轮只增 `EngineApi` 方法、服务端规则与内部撤销记录文件；`Offer`/`Purchase`/
   `OutcomeEvent`/`Decision` 数据类字段、7 份 JSON schema、枚举与 fixture 都不变，故不升
   `schema_version`、不改 fixture；`tools/check_contracts.py` 仍为 1006 项。
+- **组号不回收（2026-12-23 复审返工）**：`GroupStore.nextKey` 除当前组表/材料归属外，还读
+  `journey/state.json` 中本会话所有报价版本（含 `current=false`）和订单快照仍引用的
+  `group_key`。撤销移除组表后这些旧键仍须跳过，人工 `createGroup` 与自动重算/模型 plan 共用
+  同一分配；只读历史，不删改报价/订单快照。`materials/<session>/group_edits.json` 仍是内部
+  文件，不改 schema 或契约字段。
+- **人工拆分边界与回看（复审返工）**：MANUAL 材料不再作为后续自动续组的起点，被拆出的
+  AUTO 成员留在自己的旧组。重算时相邻页接不上，只会在本轮已归的 AUTO 组里找「无明写冲突
+  且按同一判据接得上」的唯一旧组（例如 002 进阶→001 基础→003 进阶 回到原进阶组）；无候选
+  或多候选都不猜。人工拆分边界保持，真正新增、与 AUTO 成员同档相邻的页面仍沿 AUTO 链归组。
+- **写入失败可见（复审返工）**：`GroupEditService.write` 的正常提交路径直接传播材料索引等
+  异常；失败时回滚组表、材料归属与撤销记录。若回滚本身也不完整，抛 `E_STORAGE_FAILED`，
+  message 与 suppressed 都带出失败原因。`createGroup` / `setMaterialGroup` /
+  `undoLastGroupChange` 对同会话并发编辑串行化；撤销失败保留 `group_edits.json` 可重试。
 
 ### 三个规则点
 
 - **本次优先 / 偏好回流。** `getDecision.items` 已排好：`INTENT_CONFLICT`（超预算、用途门槛 BELOW、
   必需条件 ABSENT/UNVERIFIABLE，或原始 point 为 `NONE` 的明确否定）→
   `PREFERENCE`（只收 active、authorized 且 scope 匹配当前 `deliveryKind`；`ANY` 通吃）→
-  `DIFFERENCE`（只拿本次会话同 `deliveryKind`、`comparisonKey` 兼容的其他 current 报价比较，按 `selectedSpec` 标明归属，不继承同款别的档位期限；每条差异只挂支持该字段的引文，缺依据写「未附原文依据，可能为手填」）→
+  `DIFFERENCE`（只拿本次会话同 `deliveryKind` 且能证明是同一购买目标的其他 current 报价比较：双方都写 `comparisonKey` 时必须相等，只有一方写不算证明；双方都没写时用同商品标题或档位名共同词干兜底，无同目标证据就不比。按 `selectedSpec` 标明归属，不继承同款别的档位期限；每条差异只挂支持该字段的引文——价格要过数值边界、货币单位与「非赠/送/返/奖」语境，数量要独立数字 token 且单位紧跟——缺依据写「未附原文依据，可能为手填」）→
   `MISSING` / `ISSUE`（precaution 中材料未写/核不上/有问题）。`priority` 1–4 同序稳定；`items` 不截断，
   `hasMore=true` 表示超过默认首屏 3 条。`IntentDraft.usePersonalHistory=false` 时不展示偏好、不做历史对照，
   但不删除原始偏好。偏好是可解释的提醒，不改商品排名和事实。

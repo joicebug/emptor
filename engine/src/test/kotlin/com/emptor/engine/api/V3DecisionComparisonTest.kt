@@ -179,4 +179,114 @@ class V3DecisionComparisonTest {
         assertEquals(emptyList<Anchor>(), channel.anchors)
         assertTrue(items.getValue("价格").detail.contains("259.00 元"))
     }
+
+    @Test
+    fun `缺比较键不能把无关实物放一起_同款不同档位照常对照`() {
+        val root = tmp.newFolder("engine-p107-target")
+        val api = EngineApiImpl(root, { null })
+        val store = MaterialStore(root) { true }
+        fun material(sid: String, text: String) =
+            store.stageText(sid, "com.emptor.app", text, "USER_PASTE").materialId
+
+        // 同款（同标题）不同档位，双方都没写 comparisonKey：同目标证据成立，照常对照。
+        val sameSid = ok(api.createSession("同款不同档"))
+        val bm = material(sameSid, "周末写作课\n基础班 199 元")
+        val am = material(sameSid, "周末写作课\n进阶班 259 元，回放 90 天")
+        val bg = ok(api.createGroup(sameSid, listOf(bm), "基础班"))
+        val ag = ok(api.createGroup(sameSid, listOf(am), "进阶班"))
+        ok(api.confirmOffer(sameSid, bg.groupKey, OfferDraft(
+            selectedSpec = "基础班", deliveryKind = "COURSE", title = "周末写作课",
+            payableMinor = 19900, currency = "CNY", sources = listOf(Anchor(bm, null, "基础班 199 元")),
+        )))
+        val advanced = ok(api.confirmOffer(sameSid, ag.groupKey, OfferDraft(
+            selectedSpec = "进阶班", deliveryKind = "COURSE", title = "周末写作课",
+            validity = "回放 90 天", payableMinor = 25900, currency = "CNY",
+            sources = listOf(Anchor(am, null, "进阶班 259 元，回放 90 天")),
+        )))
+        val sameTargetDiff = ok(api.getDecision(sameSid, advanced.offerId, advanced.version))
+            .items.filter { it.kind == "DIFFERENCE" }
+        assertTrue("同目标不同档位必须保留价格对照", sameTargetDiff.any { it.title == "价格" })
+        assertTrue("同目标不同档位必须保留档位对照", sameTargetDiff.any { it.title == "档位" })
+
+        // 同为 PHYSICAL、都没写比较键，标题也毫无共同词：缺失比较键不是同目标证明。
+        val diffSid = ok(api.createSession("无关实物"))
+        val powder = material(diffSid, "原味蛋白粉\n39 元")
+        val camera = material(diffSid, "远帆 X6 微单\n980 元")
+        val pg = ok(api.createGroup(diffSid, listOf(powder), "原味蛋白粉"))
+        val cg = ok(api.createGroup(diffSid, listOf(camera), "远帆 X6 微单"))
+        ok(api.confirmOffer(diffSid, pg.groupKey, OfferDraft(
+            selectedSpec = "原味蛋白粉", deliveryKind = "PHYSICAL", title = "原味蛋白粉",
+            payableMinor = 3900, currency = "CNY", sources = listOf(Anchor(powder, null, "39 元")),
+        )))
+        val cam = ok(api.confirmOffer(diffSid, cg.groupKey, OfferDraft(
+            selectedSpec = "远帆 X6 微单", deliveryKind = "PHYSICAL", title = "远帆 X6 微单",
+            payableMinor = 98000, currency = "CNY", sources = listOf(Anchor(camera, null, "980 元")),
+        )))
+        assertTrue(
+            "缺失比较键 + 标题不同 = 不能证明同目标",
+            ok(api.getDecision(diffSid, cam.offerId, cam.version)).items.none { it.kind == "DIFFERENCE" },
+        )
+
+        // 只有一方写了比较键：也不能证明同目标，不比较。
+        val oneSid = ok(api.createSession("单边比较键"))
+        val om = material(oneSid, "周末写作课\n基础班 199 元\n进阶班 259 元")
+        val og = ok(api.createGroup(oneSid, listOf(om), "同一材料双组"))
+        // 同一材料不能同时属于两组；再补一份材料拆成两组，复用相同标题。
+        val om2 = material(oneSid, "周末写作课\n进阶班 259 元，回放 90 天")
+        val og2 = ok(api.createGroup(oneSid, listOf(om2), "第二组"))
+        ok(api.confirmOffer(oneSid, og2.groupKey, OfferDraft(
+            selectedSpec = "进阶班", deliveryKind = "COURSE", title = "周末写作课",
+            payableMinor = 25900, currency = "CNY", comparisonKey = "课|同口径",
+            sources = listOf(Anchor(om2, null, "进阶班 259 元，回放 90 天")),
+        )))
+        val oneKey = ok(api.confirmOffer(oneSid, og.groupKey, OfferDraft(
+            selectedSpec = "基础班", deliveryKind = "COURSE", title = "周末写作课",
+            payableMinor = 19900, currency = "CNY", sources = listOf(Anchor(om, null, "基础班 199 元")),
+        )))
+        assertTrue(
+            "只有一方有比较键，不能当作同目标",
+            ok(api.getDecision(oneSid, oneKey.offerId, oneKey.version)).items.none { it.kind == "DIFFERENCE" },
+        )
+    }
+
+    @Test
+    fun `价格与数量引文要过单位语境与数值边界`() {
+        val root = tmp.newFolder("engine-p107-anchor-boundary")
+        val api = EngineApiImpl(root, { null })
+        val sid = ok(api.createSession("引文边界"))
+        val store = MaterialStore(root) { true }
+        val aText = "周末写作进阶班\n首充另赠 60 元\n支付 60 元\n共 11 门\n实际 1 门"
+        val bText = "周末写作进阶班\n支付 70 元"
+        val am = store.stageText(sid, "com.emptor.app", aText, "USER_PASTE").materialId
+        val bm = store.stageText(sid, "com.emptor.app", bText, "USER_PASTE").materialId
+        val ag = ok(api.createGroup(sid, listOf(am), "A"))
+        val bg = ok(api.createGroup(sid, listOf(bm), "B"))
+        val a = ok(api.confirmOffer(sid, ag.groupKey, OfferDraft(
+            selectedSpec = "进阶班", deliveryKind = "COURSE", title = "周末写作课",
+            payableMinor = 6000, currency = "CNY", quantityValue = "1", quantityUnit = "门",
+            comparisonKey = "网课|同款",
+            sources = listOf(
+                Anchor(am, null, "首充另赠 60 元"),
+                Anchor(am, null, "支付 60 元"),
+                Anchor(am, null, "共 11 门"),
+                Anchor(am, null, "实际 1 门"),
+            ),
+        )))
+        ok(api.confirmOffer(sid, bg.groupKey, OfferDraft(
+            selectedSpec = "进阶班", deliveryKind = "COURSE", title = "周末写作课",
+            payableMinor = 7000, currency = "CNY", quantityValue = "11", quantityUnit = "门",
+            comparisonKey = "网课|同款", sources = listOf(Anchor(bm, null, "支付 70 元")),
+        )))
+        val items = ok(api.getDecision(sid, a.offerId, a.version)).items.filter { it.kind == "DIFFERENCE" }
+        val price = items.single { it.title == "价格" }
+        assertEquals(
+            "价格依据只含真正写应付的两句，不含同数的『另赠 60 元』",
+            setOf("支付 60 元", "支付 70 元"),
+            price.anchors.map { it.quote }.toSet(),
+        )
+        assertFalse("另赠 60 元不是应付 60 元的依据", price.anchors.any { it.quote == "首充另赠 60 元" })
+        val quantity = items.single { it.title == "数量" }
+        assertEquals("1 门只能挂 1 门的原文，不能挂 11 门", listOf("实际 1 门"), quantity.anchors.map { it.quote })
+        assertFalse("11 门的数字边界不能被 1 门命中", quantity.anchors.any { it.quote == "共 11 门" })
+    }
 }

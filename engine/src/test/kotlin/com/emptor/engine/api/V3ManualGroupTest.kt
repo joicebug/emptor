@@ -1,6 +1,7 @@
 package com.emptor.engine.api
 
 import com.emptor.engine.group.GroupEditJournal
+import com.emptor.engine.group.GroupEditOutcome
 import com.emptor.engine.group.GroupEditService
 import com.emptor.engine.group.GroupRecord
 import com.emptor.engine.group.GroupStore
@@ -27,6 +28,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * 2026-12-23 v3.0 复测 P0-03：人工拆组、撤销、重启/重算保留，以及旧空组与既有报价的边界。
@@ -341,6 +345,194 @@ class V3ManualGroupTest {
             val created = service.createGroup(sid, listOf(m1, m2), "成功组")
             assertEquals("g_0001", created.groupKey)
             assertEquals(2, store.bySession(sid).count { it.productKey == "g_0001" && it.productKeySource == SOURCE_MANUAL })
+        }
+    }
+
+    @Test
+    fun `撤销后旧报价组号不复用_重启再建组与自动分配都避开旧键`() = runBlocking {
+        val root = tmp.newFolder("engine-reuse-undo")
+        val api = buildApi(root)
+        val sid = ok(api.createSession("P0-01 撤销后组号"))
+        submitText(api, sid, page("023"))
+        submitText(api, sid, page("024"))
+        val ids = ok(api.getMaterials(sid)).sortedBy { it.seq }.map { it.materialId }
+        legacyMerge(root, sid, ids)
+
+        val advancedGroup = ok(api.createGroup(sid, listOf(ids[1]), "进阶班"))
+        assertEquals("g_0002", advancedGroup.groupKey)
+        val oldOffer = ok(api.confirmOffer(sid, advancedGroup.groupKey, advancedDraft(ids[1])))
+        ok(api.undoLastGroupChange(sid))
+        assertTrue(ok(api.listOffers(sid)).isEmpty())
+
+        // 重启后建基础班组：仍被旧报价的 g_0002 不能发给新组。
+        val restarted = buildApi(root)
+        val baseGroup = ok(restarted.createGroup(sid, listOf(ids[0]), "基础班"))
+        assertTrue("新组不能复用仍被旧报价引用的 g_0002：${baseGroup.groupKey}", baseGroup.groupKey != "g_0002")
+        assertEquals("g_0003", baseGroup.groupKey)
+        assertTrue(ok(restarted.listOffers(sid)).isEmpty())
+
+        // 旧报价不是删掉而是原样保留；只是它引用的组已经不 active，不能再当 live。
+        val state = JSONObject(File(root, "journey/state.json").readText(Charsets.UTF_8))
+        val offerRows = state.getJSONArray("offers")
+        val oldRow = (0 until offerRows.length()).map { offerRows.getJSONObject(it) }
+            .single { it.getString("offer_id") == oldOffer.offerId }
+        assertEquals("g_0002", oldRow.getString("group_key"))
+        assertTrue("旧报价快照必须保留，不能靠删历史修", oldRow.getBoolean("current"))
+        assertEquals("E_OFFER_CHANGED", (restarted.getDecision(sid, oldOffer.offerId, oldOffer.version) as EngineResult.Err).code)
+
+        val baseOffer = ok(restarted.confirmOffer(sid, baseGroup.groupKey, baseDraft(ids[0])))
+        assertEquals(listOf(baseOffer.offerId), ok(restarted.listOffers(sid)).map { it.offerId })
+
+        await(restarted, ok(restarted.retryAnalysis(sid)))
+        assertTrue("重算后不得出现 g_0002 的归属", ok(restarted.getMaterials(sid)).none { it.groupKey == "g_0002" })
+        assertTrue(ok(restarted.listOffers(sid)).none { it.offerId == oldOffer.offerId })
+
+        // 新加入一份不同商品，规则分配必须另起新键；历史里的 g_0002 仍要绕开。
+        submitText(restarted, sid, page("007"))
+        val afterNew = ok(restarted.getMaterials(sid))
+        assertTrue("自动分配不能领取仍被旧报价引用的 g_0002", afterNew.none { it.groupKey == "g_0002" })
+        assertTrue("新商品应分到避开历史键的新组 g_0004", afterNew.any { it.groupKey == "g_0004" })
+        assertTrue(ok(restarted.listOffers(sid)).none { it.offerId == oldOffer.offerId })
+    }
+
+    @Test
+    fun `人工拆组边界经重算重启与新增同档材料仍保留`() = runBlocking {
+        val root = tmp.newFolder("engine-manual-boundary")
+        val api = buildApi(root)
+        val sid = ok(api.createSession("P0-02 人工拆组边界"))
+        submitText(api, sid, page("002"))
+        submitText(api, sid, page("003"))
+        val ids = ok(api.getMaterials(sid)).sortedBy { it.seq }.map { it.materialId }
+        val old = storedMaterial(root, sid, ids[1]).productKey
+        assertEquals(old, storedMaterial(root, sid, ids[0]).productKey)
+
+        val split = ok(api.createGroup(sid, listOf(ids[0]), "separate"))
+        assertTrue(old != split.groupKey)
+        await(api, ok(api.retryAnalysis(sid)))
+        assertEquals("重算不得把 003 拉进人工组", old, storedMaterial(root, sid, ids[1]).productKey)
+        assertEquals(split.groupKey, storedMaterial(root, sid, ids[0]).productKey)
+
+        // 模拟重启（模型仍失败回退规则）再算一次：人工边界和 AUTO 归属都不变。
+        val restarted = buildApi(root)
+        await(restarted, ok(restarted.retryAnalysis(sid)))
+        assertEquals(old, storedMaterial(root, sid, ids[1]).productKey)
+        assertEquals(split.groupKey, storedMaterial(root, sid, ids[0]).productKey)
+        assertEquals(SOURCE_MANUAL, storedMaterial(root, sid, ids[0]).productKeySource)
+        assertEquals(SOURCE_AUTO, storedMaterial(root, sid, ids[1]).productKeySource)
+
+        // 真正新加入的同档材料 004：接着 003 回到原 AUTO 组，不被人组吸走，也不丢。
+        submitText(restarted, sid, page("004"))
+        val after = ok(restarted.getMaterials(sid)).associateBy { it.materialId }
+        val newId = after.keys.first { it != ids[0] && it != ids[1] }
+        assertEquals(old, after.getValue(ids[1]).groupKey)
+        assertEquals(old, after.getValue(newId).groupKey)
+        assertEquals(split.groupKey, after.getValue(ids[0]).groupKey)
+        assertEquals(setOf(old, split.groupKey), ok(restarted.listGroups(sid)).map { it.groupKey }.toSet())
+    }
+
+    @Test
+    fun `材料索引损坏让建组失败_回滚组表与撤销记录且回滚失败可见`() {
+        val root = tmp.newFolder("engine-index-broken")
+        val store = MaterialStore(root) { true }
+        val sid = "ses_review_regression"
+        val first = store.stageText(sid, "com.test", "基础班 199 元", "USER_PASTE")
+        val second = store.stageText(sid, "com.test", "进阶班 259 元，回放 90 天", "USER_PASTE")
+        val groups = GroupStore(root)
+        val journal = GroupEditJournal(root)
+        val seeded = GroupEditService(store, groups, journal).createGroup(sid, listOf(first.materialId), "已有组")
+        val beforeGroups = groups.load(sid)
+        val beforeRecord = journal.load(sid)
+        val beforeIndex = File(root, "index.json").readText(Charsets.UTF_8)
+
+        // 不是 afterStep 直接抛错：模拟组表写完后材料索引真的变成坏 JSON，正常提交路径要撞上它。
+        val service = GroupEditService(store, groups, journal) {
+            if (it == "groups") File(root, "index.json").writeText("broken")
+        }
+        val result = runCatching { service.createGroup(sid, listOf(second.materialId), "失败组") }
+
+        val failure = result.exceptionOrNull()
+        assertTrue("材料索引损坏时不能返回 changed=true：$result", result.isFailure)
+        assertTrue("回滚失败也必须可见：${failure?.message}", failure?.message.orEmpty().contains("回滚"))
+        assertTrue("回滚失败的原始错误应留在 suppressed", failure?.suppressed?.isNotEmpty() == true)
+        assertEquals("组表要回到操作前", beforeGroups, groups.load(sid))
+        assertEquals("上一次撤销记录不能被覆盖或清空", beforeRecord, journal.load(sid))
+        assertTrue(groups.load(sid).none { it.groupKey == "g_0002" })
+
+        File(root, "index.json").writeText(beforeIndex, Charsets.UTF_8)
+        val rows = store.bySession(sid).associateBy { it.materialId }
+        assertEquals(seeded.groupKey, rows.getValue(first.materialId).productKey)
+        assertNull("失败的材料不能只写一半归属", rows.getValue(second.materialId).productKey)
+        assertEquals(SOURCE_AUTO, rows.getValue(second.materialId).productKeySource)
+    }
+
+    @Test
+    fun `撤销写盘失败后撤销记录保留_重试可成功`() {
+        val root = tmp.newFolder("engine-undo-failure")
+        val store = MaterialStore(root) { true }
+        val sid = "ses_undo_retry"
+        val material = store.stageText(sid, "com.test", "待拆材料", "USER_PASTE")
+        val groups = GroupStore(root)
+        val journal = GroupEditJournal(root)
+        val created = GroupEditService(store, groups, journal).createGroup(sid, listOf(material.materialId), "新建组")
+        val groupsBefore = groups.load(sid)
+
+        var tripped = false
+        val failing = GroupEditService(store, groups, journal) { step ->
+            if (step == "journal" && !tripped) {
+                tripped = true
+                throw IOException("模拟撤销写盘失败")
+            }
+        }
+        val failed = runCatching { failing.undoLastGroupChange(sid) }
+        assertTrue(failed.isFailure)
+        assertEquals("撤销失败后组表保持原样", groupsBefore, groups.load(sid))
+        assertEquals("撤销记录必须还在，供重试", created.groupKey, journal.load(sid)?.createdGroupKey)
+        assertEquals(created.groupKey, store.bySession(sid).single().productKey)
+        assertEquals(SOURCE_MANUAL, store.bySession(sid).single().productKeySource)
+
+        GroupEditService(store, groups, journal).undoLastGroupChange(sid)
+        assertTrue(groups.load(sid).isEmpty())
+        assertNull(journal.load(sid))
+        val restored = store.bySession(sid).single()
+        assertNull(restored.productKey)
+        assertEquals(SOURCE_AUTO, restored.productKeySource)
+    }
+
+    @Test
+    fun `同会话并发建组串行落盘_组号唯一且成员不丢`() {
+        val root = tmp.newFolder("engine-concurrent-edit")
+        val store = MaterialStore(root) { true }
+        val sid = "ses_concurrent"
+        val ids = (1..6).map { i -> store.stageText(sid, "com.test", "并发材料 $i", "USER_PASTE").materialId }
+        val groups = GroupStore(root)
+        val journal = GroupEditJournal(root)
+        val service = GroupEditService(store, groups, journal) { Thread.sleep(3) }
+        val pool = Executors.newFixedThreadPool(ids.size)
+        val start = CountDownLatch(1)
+        val outcomes = ids.mapIndexed { i, id ->
+            pool.submit<GroupEditOutcome> {
+                start.await()
+                service.createGroup(sid, listOf(id), "并发组 $i")
+            }
+        }
+        start.countDown()
+        try {
+            val created = outcomes.map { it.get(30, TimeUnit.SECONDS) }
+            val keys = created.map { it.groupKey.orEmpty() }
+            assertTrue("每个并发建组都必须得到非空组号", keys.all { it.isNotBlank() })
+            assertEquals("并发建组不得撞号", ids.size, keys.toSet().size)
+            assertEquals("每个并发组都要落盘", ids.size, groups.load(sid).size)
+            val rows = store.bySession(sid).associateBy { it.materialId }
+            assertTrue(rows.values.all { it.productKeySource == SOURCE_MANUAL })
+            assertEquals(keys.toSet(), rows.values.mapNotNull { it.productKey }.toSet())
+            assertEquals("每个材料各自一组，不能丢成员", ids.size, rows.values.groupBy { it.productKey }.size)
+
+            // 最后一条完整记录可撤销：只撤回最后一组，其余组和成员不受影响。
+            service.undoLastGroupChange(sid)
+            assertEquals(ids.size - 1, groups.load(sid).size)
+            assertEquals(1, store.bySession(sid).count { it.productKey == null })
+        } finally {
+            pool.shutdownNow()
         }
     }
 }

@@ -227,6 +227,7 @@ class EngineApiImpl(
         listGroupsOf(sessionId)
     }
 
+    @Synchronized
     override fun setMaterialGroup(
         sessionId: String,
         materialIds: List<String>,
@@ -238,6 +239,7 @@ class EngineApiImpl(
         listGroupsOf(sessionId)
     }
 
+    @Synchronized
     override fun createGroup(
         sessionId: String,
         materialIds: List<String>,
@@ -250,6 +252,7 @@ class EngineApiImpl(
             ?: throw EngineFailure(ErrorCode.NOT_FOUND, "新建商品组不存在：$key")
     }
 
+    @Synchronized
     override fun undoLastGroupChange(sessionId: String): EngineResult<List<ProductGroup>> = guard {
         requireSession(sessionId)
         groupEditor.undoLastGroupChange(sessionId)
