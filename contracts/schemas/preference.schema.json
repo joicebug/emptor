@@ -18,7 +18,10 @@
   ],
   "properties": {
     "preference_id": { "type": "string", "pattern": "^pf_[0-9]{4}$" },
-    "session_id": { "type": "string", "minLength": 1 },
+    "session_id": {
+      "type": "string",
+      "description": "所属会话；正常订单非空，无会话补录旧单为空串。"
+    },
     "condition": { "type": "string", "minLength": 1, "maxLength": 60 },
     "reminder": { "type": "string", "minLength": 1, "maxLength": 200 },
     "scope": {
