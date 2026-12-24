@@ -1,0 +1,74 @@
+{
+  "root": {
+    "cls": "android.widget.LinearLayout",
+    "vid": "",
+    "text": "",
+    "desc": "",
+    "box": [
+      0,
+      0,
+      100,
+      100
+    ],
+    "click": false,
+    "children": [
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "写作课与配套教材",
+        "desc": "",
+        "box": [
+          6.67,
+          7.71,
+          51.11,
+          11.88
+        ],
+        "click": false,
+        "children": []
+      },
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "录播课 90 天",
+        "desc": "",
+        "box": [
+          6.67,
+          18.96,
+          32.22,
+          22.29
+        ],
+        "click": false,
+        "children": []
+      },
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "纸质教材另付运费 8 元",
+        "desc": "",
+        "box": [
+          6.67,
+          30.42,
+          51.81,
+          33.65
+        ],
+        "click": false,
+        "children": []
+      },
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "课程及教材 129 元",
+        "desc": "",
+        "box": [
+          6.67,
+          41.88,
+          43.75,
+          45.1
+        ],
+        "click": false,
+        "children": []
+      }
+    ]
+  },
+  "truncated": false
+}

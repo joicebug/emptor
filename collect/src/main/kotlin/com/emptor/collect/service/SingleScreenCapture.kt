@@ -30,7 +30,7 @@ internal class SingleScreenCapture(private val service: CaptureService, private 
 
     suspend fun capture(sourceApp: String, stillActive: () -> Boolean): CapturedScreen =
         withContext(Dispatchers.Main.immediate) {
-            if (Build.VERSION.SDK_INT < 30) throw failure("当前系统不支持单次抓屏，请使用系统截图后导入")
+            if (!supportsScreenshot()) throw failure("当前系统不支持单次抓屏，请使用系统截图后导入")
             if (!isExternalAppPackage(sourceApp, service.packageName) || sourceApp in setOf("android", "com.android.systemui")) {
                 throw failure("请选择要抓取的外部应用")
             }

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import jsonschema
 
+from replay import CASES, EXCLUDED, report
 from score import FIRST, normalize, prepare, score, table
 
 HERE = Path(__file__).parent
@@ -27,6 +28,41 @@ class EvaluationTest(unittest.TestCase):
             (pages / f"{i:03}.txt").write_text(f"sample {i}", encoding="utf-8")
         prepare(pages, self.run_dir, "debug", "emulator", "offline", 2000)
         self.first = self.run_dir / "first.tsv"
+
+    def test_sprint_inputs_are_aligned_and_unlabeled(self) -> None:
+        base = HERE / "sprint24"
+        key = table(base / "expectations.tsv", ("id", "scenario", "expected"))
+        self.assertEqual(set(key), {str(i) for i in range(401, 417)})
+        for i, row in key.items():
+            page = base / "inputs" / i
+            lines = page.with_suffix(".txt").read_text(encoding="utf-8").splitlines()
+            tree = json.loads(page.with_suffix(".json").read_text(encoding="utf-8"))
+            self.assertEqual(lines, [n["text"] for n in tree["root"]["children"]])
+            self.assertFalse(tree["truncated"])
+            self.assertNotIn(row["expected"], "\n".join(lines))
+            self.assertNotRegex(" ".join(lines), r"T[1-5]|正例|反例|预期|测试编号")
+            png = page.with_suffix(".png").read_bytes()
+            self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertTrue(png.endswith(b"IEND\xaeB`\x82"))
+
+    def test_replay_separates_group_selection_and_corrections(self) -> None:
+        facts = self.run_dir / "facts.tsv"
+        edits = self.run_dir / "edits.tsv"
+        records = ["id\tchannel\tcase\tpage\tgroup\tselected"]
+        for case, (pages, pattern) in {**CASES, **{k: (v, "-") for k, v in EXCLUDED.items()}}.items():
+            for page, group in zip(pages.split(), pattern, strict=True):
+                records.append(f"{case}_{page}\t{case[:-2]}\t{case[-2:]}\t{page}\t{group}\t")
+        facts.write_text("\n".join(records), encoding="utf-8")
+        self.assertIsNone(report(facts)["纠正后"])
+        edits.write_text("id\tgroup\tselected\tnote\nread07_030\tB\t基础班\t模拟更正", encoding="utf-8")
+        result = report(facts, edits)
+        self.assertEqual(result["首次"]["归组"], [7, 7])
+        self.assertEqual(result["首次"]["选档"], [0, 11])
+        self.assertEqual(result["纠正后"]["归组"], [6, 7])
+        self.assertEqual(result["纠正后"]["选档"], [1, 11])
+        facts.write_text("\n".join(records[:-1]), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            report(facts)
 
     def record(self, first: str) -> None:
         header = "\t".join(FIRST) + "\n"

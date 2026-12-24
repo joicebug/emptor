@@ -277,6 +277,17 @@ class CaptureBundleWriterTest {
         assertEquals("E_INVALID_ACTION", failure.code)
     }
 
+    @Test fun exactLimitIsAcceptedAndUtf8OverflowIsRejected() {
+        val bundle = writer.writeImage(source, "image/png", Trigger.USER_CAPTURE) {
+            ByteArray(MAX_CAPTURE_FILE_BYTES).apply { png.copyInto(this) }.inputStream()
+        }
+        assertEquals(MAX_CAPTURE_FILE_BYTES.toLong(), payload(metadata(bundle), "raw_path").length())
+        val failure = assertThrows(CaptureException::class.java) {
+            writer.writeText(source, "中".repeat(MAX_CAPTURE_FILE_BYTES / 3 + 1))
+        }
+        assertEquals("E_TOO_LARGE", failure.code)
+    }
+
     @Test fun oversizeOrFailedScreenshotLeavesNoBundleAndNoPartialRawFile() {
         val bytes = ByteArray(20 * 1024 * 1024 + 1)
         val failure = assertThrows(CaptureException::class.java) {

@@ -1,0 +1,74 @@
+{
+  "root": {
+    "cls": "android.widget.LinearLayout",
+    "vid": "",
+    "text": "",
+    "desc": "",
+    "box": [
+      0,
+      0,
+      100,
+      100
+    ],
+    "click": false,
+    "children": [
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "清禾燕麦片",
+        "desc": "",
+        "box": [
+          6.67,
+          7.71,
+          34.44,
+          11.88
+        ],
+        "click": false,
+        "children": []
+      },
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "可可配方",
+        "desc": "",
+        "box": [
+          6.67,
+          18.75,
+          24.44,
+          22.29
+        ],
+        "click": false,
+        "children": []
+      },
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "已选：800 克",
+        "desc": "",
+        "box": [
+          6.67,
+          30.42,
+          33.61,
+          33.65
+        ],
+        "click": false,
+        "children": []
+      },
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "应付 34 元",
+        "desc": "",
+        "box": [
+          6.67,
+          41.77,
+          27.78,
+          45.1
+        ],
+        "click": false,
+        "children": []
+      }
+    ]
+  },
+  "truncated": false
+}

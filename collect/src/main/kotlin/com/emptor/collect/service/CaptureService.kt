@@ -450,7 +450,7 @@ class CaptureService : AccessibilityService() {
                         if (token == readToken) postSample()
                     }
                     when {
-                        Build.VERSION.SDK_INT < 30 -> publish(ReadScreenshot(ReadScreenshotStatus.API_UNAVAILABLE))
+                        !supportsScreenshot() -> publish(ReadScreenshot(ReadScreenshotStatus.API_UNAVAILABLE))
                         passwordWindow -> publish(ReadScreenshot(ReadScreenshotStatus.PROTECTED_WINDOW))
                         content != contentRevision -> publish(ReadScreenshot(ReadScreenshotStatus.CONTENT_CHANGED))
                         captured == null || area == null || !samePage() ->
@@ -523,14 +523,15 @@ class CaptureService : AccessibilityService() {
     }
 
     // Read only the system setting for this component. A service can be enabled but unbound.
-    private fun logReadState(event: String) {
-        val enabled = runCatching {
-            val value = android.provider.Settings.Secure.getString(
-                contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-            )
-            val self = android.content.ComponentName(this, CaptureService::class.java)
-            value.orEmpty().split(':').any { android.content.ComponentName.unflattenFromString(it) == self }
-        }.getOrNull()
+    private fun accessibilityEnabled(): Boolean? = runCatching {
+        val value = android.provider.Settings.Secure.getString(
+            contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+        )
+        val self = android.content.ComponentName(this, CaptureService::class.java)
+        value.orEmpty().split(':').any { android.content.ComponentName.unflattenFromString(it) == self }
+    }.getOrNull()
+
+    private fun logReadState(event: String, enabled: Boolean? = accessibilityEnabled()) {
         android.util.Log.i(
             "EmptorCap",
             "event=$event enabled=$enabled reading=$isReading desired=${host?.desiredRead != null}",
@@ -538,18 +539,14 @@ class CaptureService : AccessibilityService() {
     }
 
     private fun disconnect() {
-        logReadState("disconnect")
+        val enabled = accessibilityEnabled()
+        logReadState("disconnect", enabled)
         singleCapture.cancel()
         if (live === this) live = null
         host?.let { owner ->
             if (owner.captureService === this) {
-                // 有未完成的读屏需求时这是「系统重启服务」，不是用户要停：交给宿主恢复。
-                val wanted = owner.desiredRead
-                stop(
-                    if (wanted != null) "无障碍服务被系统重启，正在恢复读屏"
-                    else "无障碍服务已断开，读屏已停止",
-                    recover = wanted != null,
-                )
+                val state = readDisconnect(enabled, owner.desiredRead != null)
+                stop(state.message, recover = state.recover)
                 owner.captureService = null
             }
         }

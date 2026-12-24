@@ -1,0 +1,74 @@
+{
+  "root": {
+    "cls": "android.widget.LinearLayout",
+    "vid": "",
+    "text": "",
+    "desc": "",
+    "box": [
+      0,
+      0,
+      100,
+      100
+    ],
+    "click": false,
+    "children": [
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "周末写作课",
+        "desc": "",
+        "box": [
+          6.67,
+          7.71,
+          34.44,
+          11.88
+        ],
+        "click": false,
+        "children": []
+      },
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "已选：基础班",
+        "desc": "",
+        "box": [
+          6.67,
+          18.96,
+          33.33,
+          22.19
+        ],
+        "click": false,
+        "children": []
+      },
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "网络不可用",
+        "desc": "",
+        "box": [
+          6.67,
+          30.21,
+          28.89,
+          33.65
+        ],
+        "click": false,
+        "children": []
+      },
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "材料已保存",
+        "desc": "",
+        "box": [
+          6.67,
+          41.88,
+          28.89,
+          45.1
+        ],
+        "click": false,
+        "children": []
+      }
+    ]
+  },
+  "truncated": false
+}
