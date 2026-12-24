@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://emptor.dev/schemas/province/price_comparison.schema.json",
   "title": "省赛 PriceComparison 本人同口径比价（M3）",
-  "description": "只在同币种、可换算同单位、同 comparison_key 时计算。金额用分存入；单位价与变化率由程序用十进制计算，末步舍入。comparable=false 时 reasons 必须非空，且所有计算字段为 null；零价基准、退款未结、缺数量/单位/同口径键、已关闭个人历史都拒算。",
+  "description": "只在同币种、可换算同单位、同 comparison_key 时计算。金额用分存入；单位价与变化率由程序用十进制计算，末步舍入。comparable=false 时 reasons 必须非空，且所有计算字段为 null；零价基准、未结清退款（存在 refund_minor>0 且 refund_settled=false 的最后一条退款事件）、已全额退款（净实付 ≤0）、缺数量/单位/同口径键、已关闭个人历史都拒算。refund_settled=true 的已结清退款恢复比价，且上次总价、单位价、总价差、涨跌幅都按净实付 paid_minor − 已结清退款额 计算（previous_total_minor 是净实付，不是原实付）；formula 写明原实付 / 已结清退款 / 净实付。",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -23,7 +23,7 @@
     },
     "currency": { "type": ["string", "null"], "pattern": "^[A-Z]{3}$" },
     "current_total_minor": { "type": ["integer", "null"], "minimum": 0 },
-    "previous_total_minor": { "type": ["integer", "null"], "minimum": 0 },
+    "previous_total_minor": { "type": ["integer", "null"], "minimum": 0, "description": "上次净实付 = paidMinor − 已结清退款额；没有已结清退款时等于 paidMinor，全额退款时为 0。" },
     "total_delta_minor": { "type": ["integer", "null"] },
     "current_unit_price": { "type": ["string", "null"] },
     "previous_unit_price": { "type": ["string", "null"] },

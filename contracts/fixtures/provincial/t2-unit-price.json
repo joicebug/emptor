@@ -5,7 +5,9 @@
     "purpose": "补货",
     "budget_minor": 5000,
     "currency": "CNY",
-    "required_conditions": ["同配方"],
+    "required_conditions": [
+      "同配方"
+    ],
     "use_personal_history": true,
     "updated_at": 1797919200000
   },
@@ -117,7 +119,9 @@
   },
   "comparison_after_recipe_change": {
     "comparable": false,
-    "reasons": ["同口径条件不同，不能比较"],
+    "reasons": [
+      "同口径条件不同，不能比较"
+    ],
     "session_id": "ses_20261222_t2demo",
     "offer_id": "of_0101",
     "offer_version": 1,
@@ -136,5 +140,86 @@
     "previous_quantity": null,
     "current_anchors": [],
     "previous_anchors": []
-  }
+  },
+  "manual_purchase": {
+    "purchase_id": "pu_0102",
+    "session_id": "",
+    "request_id": "req_t2_manual_0001",
+    "offer_snapshot": {
+      "offer_id": "of_0102",
+      "session_id": "",
+      "group_key": "MANUAL",
+      "version": 1,
+      "selected_spec": "原味 800 克",
+      "delivery_kind": "PHYSICAL",
+      "title": "原味蛋白粉 800 克",
+      "merchant": "清溪营养",
+      "channel": null,
+      "region": null,
+      "validity": null,
+      "payable_minor": 3400,
+      "currency": "CNY",
+      "quantity_value": "800",
+      "quantity_unit": "克",
+      "quantity_count": 1,
+      "comparison_key": "原味配方|含运费",
+      "sources": [],
+      "captured_at": 1797919200000,
+      "created_at": 1797919200000,
+      "updated_at": 1797919200000,
+      "current": true,
+      "pass_plan": null,
+      "recharge": null
+    },
+    "paid_minor": 3400,
+    "currency": "CNY",
+    "quantity_value": "800",
+    "quantity_unit": "克",
+    "quantity_count": 1,
+    "comparison_key": "原味配方|含运费",
+    "fee_scope": "实付含运费",
+    "purchased_at": 1797919200000,
+    "source_order_no": null,
+    "source_line_no": null,
+    "evidence": [],
+    "note": "无会话补录旧单：用户自述，无原文与购买凭据",
+    "created_at": 1797919200000,
+    "duplicate_of": null,
+    "source_available": false,
+    "manual": true
+  },
+  "refund_outcomes": [
+    {
+      "outcome_id": "oe_0101",
+      "purchase_id": "pu_0101",
+      "request_id": "req_t2_refund_0001",
+      "commitment": "未写退换条件",
+      "actual_result": "商家同意退款 5 元，尚未到账",
+      "status": "DIFFERENT",
+      "occurred_at": 1797987600000,
+      "refund_minor": 500,
+      "provenance": "USER_NOTE",
+      "note": "未结清：comparePaid 应拒算单位价",
+      "evidence": [],
+      "created_at": 1797987600000,
+      "corrects_outcome_id": null,
+      "refund_settled": false
+    },
+    {
+      "outcome_id": "oe_0102",
+      "purchase_id": "pu_0101",
+      "request_id": "req_t2_refund_0002",
+      "commitment": "未写退换条件",
+      "actual_result": "商家已退款 5 元，退款到账",
+      "status": "DIFFERENT",
+      "occurred_at": 1797991200000,
+      "refund_minor": 500,
+      "provenance": "USER_NOTE",
+      "note": "已结清：按规则恢复同口径比价",
+      "evidence": [],
+      "created_at": 1797991200000,
+      "corrects_outcome_id": null,
+      "refund_settled": true
+    }
+  ]
 }

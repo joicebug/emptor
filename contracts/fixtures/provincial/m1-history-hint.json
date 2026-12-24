@@ -1,0 +1,218 @@
+{
+  "fixture": "M1 购物前同类有效权益 / 疑似重复已购提示：use_personal_history=true 才出，关闭时一条不漏（合成样例，不是实测）",
+  "intent": {
+    "session_id": "ses_20261224_m1demo",
+    "purpose": "再学一门周末写作课",
+    "budget_minor": 30000,
+    "currency": "CNY",
+    "required_conditions": [],
+    "use_personal_history": true,
+    "updated_at": 1798041600000
+  },
+  "offers": [
+    {
+      "offer_id": "of_0503",
+      "session_id": "ses_20261224_m1demo",
+      "group_key": "g_0503",
+      "version": 1,
+      "selected_spec": "进阶班",
+      "delivery_kind": "COURSE",
+      "title": "周末写作进阶班",
+      "merchant": "清溪学堂",
+      "channel": "课程页",
+      "region": "全国",
+      "validity": "回放 90 天",
+      "payable_minor": 25900,
+      "currency": "CNY",
+      "quantity_value": "1",
+      "quantity_unit": "门",
+      "quantity_count": 1,
+      "comparison_key": null,
+      "sources": [
+        { "material_id": "mt_9503", "box": null, "quote": "进阶班 259 元，回放 90 天" }
+      ],
+      "captured_at": 1798041600000,
+      "created_at": 1798041600000,
+      "updated_at": 1798041600000,
+      "current": true,
+      "pass_plan": null,
+      "recharge": null
+    }
+  ],
+  "purchases": [
+    {
+      "purchase_id": "pu_0501",
+      "session_id": "ses_20261201_m1prev",
+      "request_id": "req_m1_prev_basic",
+      "offer_snapshot": {
+        "offer_id": "of_0501",
+        "session_id": "ses_20261201_m1prev",
+        "group_key": "g_0501",
+        "version": 1,
+        "selected_spec": "基础班",
+        "delivery_kind": "COURSE",
+        "title": "周末写作基础班",
+        "merchant": "清溪学堂",
+        "channel": "课程页",
+        "region": "全国",
+        "validity": "回放 90 天",
+        "payable_minor": 19900,
+        "currency": "CNY",
+        "quantity_value": "1",
+        "quantity_unit": "门",
+        "quantity_count": 1,
+        "comparison_key": null,
+        "sources": [
+          { "material_id": "mt_9501", "box": null, "quote": "基础班 199 元，回放 90 天" }
+        ],
+        "captured_at": 1796090400000,
+        "created_at": 1796090400000,
+        "updated_at": 1796090400000,
+        "current": true,
+        "pass_plan": null,
+        "recharge": null
+      },
+      "paid_minor": 19900,
+      "currency": "CNY",
+      "quantity_value": "1",
+      "quantity_unit": "门",
+      "quantity_count": 1,
+      "comparison_key": null,
+      "fee_scope": null,
+      "purchased_at": 1796090400000,
+      "source_order_no": null,
+      "source_line_no": null,
+      "evidence": [],
+      "note": null,
+      "created_at": 1796090400000,
+      "duplicate_of": null,
+      "source_available": true,
+      "manual": false
+    },
+    {
+      "purchase_id": "pu_0502",
+      "session_id": "ses_20261101_m1prev",
+      "request_id": "req_m1_prev_advanced",
+      "offer_snapshot": {
+        "offer_id": "of_0502",
+        "session_id": "ses_20261101_m1prev",
+        "group_key": "g_0502",
+        "version": 1,
+        "selected_spec": "进阶班",
+        "delivery_kind": "COURSE",
+        "title": "周末写作进阶班",
+        "merchant": "清溪学堂",
+        "channel": "课程页",
+        "region": "全国",
+        "validity": "回放 90 天",
+        "payable_minor": 25900,
+        "currency": "CNY",
+        "quantity_value": "1",
+        "quantity_unit": "门",
+        "quantity_count": 1,
+        "comparison_key": null,
+        "sources": [
+          { "material_id": "mt_9502", "box": null, "quote": "进阶班 259 元，回放 90 天" }
+        ],
+        "captured_at": 1793498400000,
+        "created_at": 1793498400000,
+        "updated_at": 1793498400000,
+        "current": true,
+        "pass_plan": null,
+        "recharge": null
+      },
+      "paid_minor": 25900,
+      "currency": "CNY",
+      "quantity_value": "1",
+      "quantity_unit": "门",
+      "quantity_count": 1,
+      "comparison_key": null,
+      "fee_scope": null,
+      "purchased_at": 1793498400000,
+      "source_order_no": null,
+      "source_line_no": null,
+      "evidence": [],
+      "note": null,
+      "created_at": 1793498400000,
+      "duplicate_of": null,
+      "source_available": true,
+      "manual": false
+    }
+  ],
+  "decision": {
+    "session_id": "ses_20261224_m1demo",
+    "offer_id": "of_0503",
+    "offer_version": 1,
+    "group_key": "g_0503",
+    "intent": {
+      "session_id": "ses_20261224_m1demo",
+      "purpose": "再学一门周末写作课",
+      "budget_minor": 30000,
+      "currency": "CNY",
+      "required_conditions": [],
+      "use_personal_history": true,
+      "updated_at": 1798041600000
+    },
+    "items": [
+      {
+        "item_id": "di_0001",
+        "kind": "ACTIVE_BENEFIT",
+        "priority": 2,
+        "title": "已有同类有效权益",
+        "detail": "你此前买过同款「周末写作基础班」的另一档位「基础班」，期限「回放 90 天」，实付 199.00 元。本次所选为「进阶班」，请确认旧权益是否仍在有效期。",
+        "anchors": [
+          { "material_id": "mt_9501", "box": null, "quote": "基础班 199 元，回放 90 天" }
+        ],
+        "suggestion": "确认旧权益是否仍在有效期，再决定是否重复购买",
+        "preference_id": null,
+        "group_key": "g_0503",
+        "related_purchase_id": "pu_0501"
+      },
+      {
+        "item_id": "di_0002",
+        "kind": "REPEAT_PURCHASE",
+        "priority": 2,
+        "title": "疑似重复已购",
+        "detail": "你此前买过同一档位「周末写作进阶班」（进阶班），实付 259.00 元。请先核对旧订单是否仍可用，避免重复购买。",
+        "anchors": [
+          { "material_id": "mt_9502", "box": null, "quote": "进阶班 259 元，回放 90 天" }
+        ],
+        "suggestion": "核对旧订单是否仍有效，再决定是否重复购买",
+        "preference_id": null,
+        "group_key": "g_0503",
+        "related_purchase_id": "pu_0502"
+      }
+    ],
+    "has_more": false,
+    "comparison": null,
+    "pass_estimate": null
+  },
+  "intent_history_off": {
+    "session_id": "ses_20261224_m1demo",
+    "purpose": "帮朋友买，不看个人历史",
+    "budget_minor": 30000,
+    "currency": "CNY",
+    "required_conditions": [],
+    "use_personal_history": false,
+    "updated_at": 1798041700000
+  },
+  "decision_history_off": {
+    "session_id": "ses_20261224_m1demo",
+    "offer_id": "of_0503",
+    "offer_version": 1,
+    "group_key": "g_0503",
+    "intent": {
+      "session_id": "ses_20261224_m1demo",
+      "purpose": "帮朋友买，不看个人历史",
+      "budget_minor": 30000,
+      "currency": "CNY",
+      "required_conditions": [],
+      "use_personal_history": false,
+      "updated_at": 1798041700000
+    },
+    "items": [],
+    "has_more": false,
+    "comparison": null,
+    "pass_estimate": null
+  }
+}

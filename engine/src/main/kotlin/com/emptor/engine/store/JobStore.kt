@@ -26,6 +26,11 @@ data class Job(
      * A 用它提示「本次新增 0 份，已存在 1 份」，别让用户以为图丢了。
      */
     val duplicates: List<String> = emptyList(),
+    /**
+     * 本轮分组来源（AI / RULE_FALLBACK / RULE_UNKNOWN / RULE_ONLY / NONE）；没跑 pipeline 时 null。
+     * 进入 RULE_FALLBACK 时材料原文仍保留，恢复后可 retryAnalysis，不会重复入库。
+     */
+    val groupingSource: String? = null,
 )
 
 /**
@@ -85,6 +90,7 @@ class JobStore(private val dir: File) {
         skipped: List<String> = emptyList(),
         truncated: List<String> = emptyList(),
         duplicates: List<String> = emptyList(),
+        groupingSource: String? = null,
         now: Long = System.currentTimeMillis(),
     ): Job = update(jobId) {
         it.copy(
@@ -94,12 +100,19 @@ class JobStore(private val dir: File) {
             skipped = skipped,
             truncated = truncated,
             duplicates = duplicates,
+            groupingSource = groupingSource,
         )
     }
 
     @Synchronized
-    fun failed(jobId: String, code: String, now: Long = System.currentTimeMillis()): Job =
-        update(jobId) { it.copy(state = STATE_FAILED, error = code, updatedAt = now) }
+    fun failed(
+        jobId: String,
+        code: String,
+        groupingSource: String? = null,
+        now: Long = System.currentTimeMillis(),
+    ): Job = update(jobId) {
+        it.copy(state = STATE_FAILED, error = code, groupingSource = groupingSource, updatedAt = now)
+    }
 
     /** 进程重启后调用：所有还挂在 QUEUED / RUNNING 的任务都算没做完。 */
     @Synchronized
@@ -154,6 +167,7 @@ class JobStore(private val dir: File) {
                         skipped = row.optJSONArray("skipped").toStringList(),
                         truncated = row.optJSONArray("truncated").toStringList(),
                         duplicates = row.optJSONArray("duplicates").toStringList(),
+                        groupingSource = row.optString("grouping_source").takeIf { it.isNotEmpty() },
                     ),
                 )
             }
@@ -183,7 +197,8 @@ class JobStore(private val dir: File) {
                     .put("updated_at", row.updatedAt)
                     .put("skipped", JSONArray(row.skipped))
                     .put("truncated", JSONArray(row.truncated))
-                    .put("duplicates", JSONArray(row.duplicates)),
+                    .put("duplicates", JSONArray(row.duplicates))
+                    .put("grouping_source", row.groupingSource ?: ""),
             )
         }
         dir.mkdirs()

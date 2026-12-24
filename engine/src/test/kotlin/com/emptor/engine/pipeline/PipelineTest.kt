@@ -117,6 +117,30 @@ class PipelineTest {
     }
 
     @Test
+    fun `AI 归组与规则兜底都失败时 failure 串仍保留模型错误码`() = runBlocking {
+        store.stageText("ses_gf", "com.emptor.app", "联想 R7000 商品页\n价格 6999", "USER_PASTE")
+        val broken = object : com.emptor.engine.group.MaterialGrouper {
+            override suspend fun reassign(sessionId: String): com.emptor.engine.group.GroupAssignment =
+                throw EngineFailure(ErrorCode.MODEL_QUOTA, "模型调用失败（HTTP 402，余额或额度不足）：quota")
+        }
+        val brokenFallback = object : com.emptor.engine.group.MaterialGrouper {
+            override suspend fun reassign(sessionId: String): com.emptor.engine.group.GroupAssignment =
+                throw IllegalStateException("规则兜底也失败")
+        }
+
+        val report = pipeline(grouper = broken, fallback = brokenFallback, grouperIsModel = true)
+            .run("ses_gf", "job_gf")
+
+        assertFalse(report.ok)
+        assertEquals(1, report.failures.size)
+        assertTrue(
+            "归组失败的 failure 串要带 E_MODEL_QUOTA，codeOf 才能透传：${report.failures}",
+            report.failures.single().contains(ErrorCode.MODEL_QUOTA),
+        )
+        assertEquals(Pipeline.GROUPING_NONE, report.groupingSource)
+    }
+
+    @Test
     fun `规则兜底也没分出组：报告标 RULE_UNKNOWN，不装成降级成功`() = runBlocking {
         store.stageText("ses_u", "com.emptor.app", "某商品\n价格 100", "USER_PASTE")
         val broken = object : com.emptor.engine.group.MaterialGrouper {

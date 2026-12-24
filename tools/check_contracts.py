@@ -377,6 +377,121 @@ def main() -> int:
                       "delta_percent", "total_delta_minor"):
                 need(after[k] is None, f"t2/{after.get('offer_id')}: 拒算时 {k} 应为 null")
 
+        # T2 增量：无会话补录旧单（manual=true）与 refund_settled
+        mp = t2.get("manual_purchase")
+        if mp is not None:
+            validate(mp, "purchase.schema.json", "t2/manual_purchase")
+            need(mp.get("manual") is True, "t2/manual_purchase: manual 应为 true")
+            need(mp["session_id"] == "", "t2/manual_purchase: 无会话补录的 session_id 应为空串")
+            need(mp["offer_snapshot"].get("group_key") == "MANUAL",
+                 "t2/manual_purchase: 补录快照 group_key 应为 MANUAL")
+            need(mp["source_available"] is False and mp["evidence"] == [],
+                 "t2/manual_purchase: 补录旧单没有原文凭据，source_available 应为 false、evidence 为空")
+            need(mp["comparison_key"] == cur["comparison_key"],
+                 "t2/manual_purchase: 应能按 comparison_key 参与同口径比价")
+        for idx, outcome in enumerate(t2.get("refund_outcomes", [])):
+            validate(outcome, "outcome.schema.json", f"t2/refund_outcomes[{idx}]")
+            need(outcome.get("refund_minor", 0) > 0, f"t2/refund_outcomes[{idx}]: 应展示退款金额")
+            need(isinstance(outcome.get("refund_settled"), bool),
+                 f"t2/refund_outcomes[{idx}]: 应显式带 refund_settled")
+        ro = t2.get("refund_outcomes", [])
+        if len(ro) >= 2:
+            need(ro[0]["refund_settled"] is False and ro[-1]["refund_settled"] is True,
+                 "t2/refund_outcomes: 应同时有未结清与已结清两态（最后一条已结清）")
+
+    # ---- 省赛 2026-12-24 增量：T3 充值、T4 次卡、M1 购物前历史提示 ----
+    t3_path = provincial / "t3-recharge.json"
+    if t3_path.exists():
+        t3 = load(t3_path)
+        validate(t3["intent"], "intent.schema.json", "t3/intent")
+        for o in t3["offers"]:
+            validate(o, "offer.schema.json", f"t3/{o['offer_id']}@{o['version']}")
+            need(o["delivery_kind"] == "RECHARGE", f"t3/{o['offer_id']}: delivery_kind 应为 RECHARGE")
+            rec = o.get("recharge") or {}
+            need(rec.get("base_credit") and rec.get("first_top_up_bonus"),
+                 f"t3/{o['offer_id']}: 应分列基础到账与首充赠送")
+            need("bonus_condition" in rec and rec["bonus_condition"] is None,
+                 f"t3/{o['offer_id']}: 资格未写明必须为 null（待核）")
+        validate(t3["decision"], "decision.schema.json", "t3/decision")
+        items = t3["decision"]["items"]
+        kinds = {it["kind"] for it in items}
+        need("RECHARGE_CREDIT" in kinds, "t3/decision: 应单列基础到账条目")
+        need("RECHARGE_BONUS_PENDING" in kinds, "t3/decision: 应单列首充赠送待核条目")
+        credit = next((it for it in items if it["kind"] == "RECHARGE_CREDIT"), None)
+        bonus = next((it for it in items if it["kind"] == "RECHARGE_BONUS_PENDING"), None)
+        if credit and bonus:
+            need("600" in credit["detail"], "t3/decision: 基础到账应写 600")
+            need("60" in bonus["detail"] and "待核" in bonus["detail"] and "资格" in bonus["detail"],
+                 "t3/decision: 首充赠送应写 60、资格未写明、待核")
+            need(credit["detail"] != bonus["detail"], "t3/decision: 到账与赠送不得合并成一条")
+        joined = "\n".join((it.get("detail") or "") + (it.get("suggestion") or "") for it in items)
+        for word in ("运费", "物流", "发货", "快递", "保修", "成色", "少发"):
+            need(word not in joined, f"t3/decision: 充值决策不应出现「{word}」")
+        need(all(it["kind"] != "PREFERENCE" for it in items),
+             "t3/decision: 充值不应触发网课/课程范围偏好")
+
+    t4_path = provincial / "t4-pass.json"
+    if t4_path.exists():
+        t4 = load(t4_path)
+        validate(t4["intent"], "intent.schema.json", "t4/intent")
+        for o in t4["offers"]:
+            validate(o, "offer.schema.json", f"t4/{o['offer_id']}@{o['version']}")
+            plan = o.get("pass_plan") or {}
+            need(plan.get("remaining_uses") == 8 and plan.get("remaining_weeks") == "4"
+                 and plan.get("planned_per_week") == "1", "t4: 主样例的次卡输入应为 8 次 / 4 周 / 每周 1 次")
+            need(plan.get("started_at") and plan.get("valid_until"), "t4: 主样例应写明显起算日与到期日")
+        main = t4["decision"]
+        validate(main, "decision.schema.json", "t4/decision")
+        est = main.get("pass_estimate") or {}
+        need(est.get("computable") is True, "t4: 全量输入应可算")
+        need(est.get("weekly_required") == "2", "t4: 平均每周需用次数应为 2")
+        need(est.get("planned_remaining") == "4", "t4: 按计划约余次数应为 4")
+        need(est.get("planned_uses") == "4" and est.get("reasons") == [],
+             "t4: 按计划用 4 次、可算时 reasons 应为空")
+        need(est.get("formula") is not None, "t4: 应给可展示的计算过程")
+        for offer_key, decision_key, keyword in (
+            ("missing_start_offer", "missing_start_decision", "起算日"),
+            ("missing_deadline_offer", "missing_deadline_decision", "到期日"),
+        ):
+            variant = t4.get(offer_key)
+            if variant is None:
+                continue
+            validate(variant, "offer.schema.json", f"t4/{offer_key}")
+            d = t4.get(decision_key)
+            if d is None:
+                continue
+            validate(d, "decision.schema.json", f"t4/{decision_key}")
+            e = d.get("pass_estimate") or {}
+            need(e.get("computable") is False, f"t4/{decision_key}: 缺期限应拒算")
+            need(bool(e.get("reasons")) and any(keyword in r for r in e["reasons"]),
+                 f"t4/{decision_key}: 拒算原因应写明「{keyword}」")
+            need(all(e.get(k) is None for k in ("weekly_required", "planned_uses", "planned_remaining", "formula")),
+                 f"t4/{decision_key}: 拒算时不得给估算数字")
+
+    m1_path = provincial / "m1-history-hint.json"
+    if m1_path.exists():
+        m1 = load(m1_path)
+        validate(m1["intent"], "intent.schema.json", "m1/intent")
+        for o in m1["offers"]:
+            validate(o, "offer.schema.json", f"m1/{o['offer_id']}@{o['version']}")
+        for p in m1["purchases"]:
+            validate(p, "purchase.schema.json", f"m1/{p['purchase_id']}")
+        validate(m1["decision"], "decision.schema.json", "m1/decision")
+        items = m1["decision"]["items"]
+        kinds = {it["kind"] for it in items}
+        need({"ACTIVE_BENEFIT", "REPEAT_PURCHASE"} <= kinds,
+             "m1/decision: 应同时有同类有效权益与疑似重复已购提示")
+        pids = {p["purchase_id"] for p in m1["purchases"]}
+        for it in items:
+            if it["kind"] in ("ACTIVE_BENEFIT", "REPEAT_PURCHASE"):
+                need(it.get("related_purchase_id") in pids,
+                     f"m1/decision/{it['item_id']}: history hint 应指向存在的历史订单")
+                need(it["priority"] == 2, f"m1/decision/{it['item_id']}: 历史提示 priority 应为 2")
+        validate(m1["decision_history_off"], "decision.schema.json", "m1/decision_history_off")
+        need(all(it["kind"] not in ("ACTIVE_BENEFIT", "REPEAT_PURCHASE")
+                 for it in m1["decision_history_off"]["items"]),
+             "m1/decision_history_off: 关闭个人历史时不得出现历史提示")
+
     if errors:
         print(f"FAIL: {len(errors)} 处不一致（共 {checks} 项检查）", file=sys.stderr)
         for e in errors:

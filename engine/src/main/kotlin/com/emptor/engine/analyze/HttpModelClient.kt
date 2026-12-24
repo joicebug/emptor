@@ -10,16 +10,25 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
 /**
  * OpenAI 兼容的 `/chat/completions` 客户端（DeepSeek / Moonshot / 自建 vLLM 都是这个形状）。
  *
- * 失败口径（契约错误码里没有「调用失败」这一项，这里全部归到 `E_SCHEMA_INVALID`）：
- * - 网络不通 / 超时 / 非 2xx：`E_SCHEMA_INVALID`，message 以「模型调用失败」开头，带 HTTP 状态或异常摘要
- * - 输出被截断（`finish_reason=length`）：同样报 `E_SCHEMA_INVALID`
- * - 输出不是 JSON：交给 [Analyzer] 的 schema 校验兜底
+ * 失败口径（P1-05，2026-12-24 起把「调用失败」和「输出格式不对」分开）：
+ * - 连不上 / DNS / TLS / 读写异常：`E_MODEL_NETWORK`，message 带异常摘要（HTTP 已知时带状态码）
+ * - 超时（OkHttp timeout / SocketTimeoutException / InterruptedIOException / HTTP 408、504）：
+ *   `E_MODEL_TIMEOUT`
+ * - HTTP 401、403：`E_MODEL_AUTH`；HTTP 402、429：`E_MODEL_QUOTA`
+ * - 其它非 2xx（400 / 404 / 5xx…）：`E_MODEL_NETWORK`，message 带 HTTP 状态码
+ * - 2xx 但不是 chat/completions 形状、空内容、翻倍到上限仍 `finish_reason=length`：`E_SCHEMA_INVALID`
+ * - 输出不是 JSON / 不合 schema：交给 [Analyzer] 的 schema 校验兜底（`E_SCHEMA_INVALID`）
+ *
+ * 调用失败的消息统一以「模型调用失败（…）」开头，带 HTTP 状态码或异常摘要：用户据此判断是
+ * 稍后重试（网络 / 超时）、去改凭据（鉴权）还是等额度（余额 / 限流）。
  *
  * 这层**不重试**：重试一次的策略在 [Analyzer]，否则一次调用会放大成四次。
  */
@@ -136,23 +145,62 @@ class HttpModelClient(
         val response = try {
             http.newCall(request).execute()
         } catch (broken: Exception) {
-            throw EngineFailure(
-                ErrorCode.SCHEMA_INVALID,
-                "模型调用失败（网络）：${broken.javaClass.simpleName}: ${broken.message}",
-                broken,
-            )
+            // 还没拿到响应（连接被拒 / DNS / TLS / 连接超时 / 整体调用超时）都走这里。
+            throw transportFailure(broken)
         }
 
         return response.use { result ->
-            val body = result.body?.string().orEmpty()
-            if (!result.isSuccessful) {
-                throw EngineFailure(
-                    ErrorCode.SCHEMA_INVALID,
-                    "模型调用失败（HTTP ${result.code}）：${body.take(200)}",
-                )
+            // body.string() 自己会抛 IOException（读 body 超时、连接中途断开、响应被截短…）。
+            // 不接住它会变成未映射的原始 IOException，直接穿透 Pipeline 的 EngineFailure 分支。
+            val body = try {
+                result.body?.string().orEmpty()
+            } catch (broken: Exception) {
+                // 状态行已经拿到时，HTTP 状态比「读 body 时断了」更能说明该怎么处置（401 去改 key、
+                // 429 等额度）；异常摘要仍然写进 message，方便排查。2xx 的 body 读失败按 I/O 性质分。
+                if (!result.isSuccessful) throw httpFailure(result.code, broken = broken)
+                throw transportFailure(broken, httpCode = result.code)
             }
+            if (!result.isSuccessful) throw httpFailure(result.code, body = body)
             readContent(body)
         }
+    }
+
+    /**
+     * 连接 / 读取响应时的异常 → 错误码。
+     *
+     * `SocketTimeoutException` 与 `InterruptedIOException` 都是 OkHttp 的「超时」出口
+     * （前者是读写 / 连接超时，后者还兜住 CallTimeoutException 一类）；其余 IOException 与
+     * 其它调用异常一律按网络失败处置。
+     */
+    private fun transportFailure(broken: Exception, httpCode: Int? = null): EngineFailure {
+        val timedOut = broken is SocketTimeoutException || broken is InterruptedIOException
+        val code = if (timedOut) ErrorCode.MODEL_TIMEOUT else ErrorCode.MODEL_NETWORK
+        val what = if (timedOut) "超时" else "网络"
+        val status = httpCode?.let { "，HTTP $it 响应未读完" }.orEmpty()
+        val summary = "${broken.javaClass.simpleName}: ${broken.message ?: "无详细信息"}"
+        return EngineFailure(code, "模型调用失败（$what$status）：$summary", broken)
+    }
+
+    /**
+     * HTTP 非 2xx → 错误码。
+     *
+     * 401/403 → 鉴权；402/429 → 额度；408/504 → 超时；其余（含 400/404/5xx）→ 网络。
+     * 消息里一定带 HTTP 状态码与响应体摘要（若 body 没读成功则带异常摘要）。
+     */
+    private fun httpFailure(status: Int, body: String? = null, broken: Exception? = null): EngineFailure {
+        val (code, what) = when (status) {
+            401, 403 -> ErrorCode.MODEL_AUTH to "鉴权失败"
+            402 -> ErrorCode.MODEL_QUOTA to "余额或额度不足"
+            429 -> ErrorCode.MODEL_QUOTA to "请求过于频繁或额度不足"
+            408, 504 -> ErrorCode.MODEL_TIMEOUT to "请求超时"
+            else -> ErrorCode.MODEL_NETWORK to "服务不可用或响应异常"
+        }
+        val detail = if (broken != null) {
+            "读取响应失败（${broken.javaClass.simpleName}: ${broken.message ?: "无详细信息"}）"
+        } else {
+            body.orEmpty().trim().replace(WHITESPACE, " ").take(200).ifEmpty { "响应体为空" }
+        }
+        return EngineFailure(code, "模型调用失败（HTTP $status，$what）：$detail", broken)
     }
 
     /**
@@ -197,6 +245,7 @@ class HttpModelClient(
     private companion object {
         const val MAX_TOKENS_CAP = 32768
         val JSON = "application/json; charset=utf-8".toMediaType()
+        val WHITESPACE = Regex("\\s+")
 
         fun defaultClient(config: ModelConfig): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)

@@ -1,0 +1,193 @@
+{
+  "fixture": "T4 次卡周频次：剩 8 次 / 4 周 / 计划每周 1 次 → 每周需 2 次、按计划约余 4 次；缺起算日或到期日一律拒算（合成样例，不是实测）",
+  "intent": {
+    "session_id": "ses_20261224_t4demo",
+    "purpose": "周末游泳，确认这张次卡够不够用",
+    "budget_minor": null,
+    "currency": "CNY",
+    "required_conditions": [],
+    "use_personal_history": true,
+    "updated_at": 1798041600000
+  },
+  "offers": [
+    {
+      "offer_id": "of_0401",
+      "session_id": "ses_20261224_t4demo",
+      "group_key": "g_0401",
+      "version": 1,
+      "selected_spec": "滨江店十次卡",
+      "delivery_kind": "SERVICE",
+      "title": "游泳次卡",
+      "merchant": "水岸运动",
+      "channel": "到店页",
+      "region": "滨江店",
+      "validity": "有效期还剩 4 周",
+      "payable_minor": null,
+      "currency": "CNY",
+      "quantity_value": null,
+      "quantity_unit": null,
+      "quantity_count": 1,
+      "comparison_key": null,
+      "sources": [
+        { "material_id": "mt_9401", "box": null, "quote": "当前卡种：滨江店十次卡" },
+        { "material_id": "mt_9401", "box": null, "quote": "剩余 8 次" },
+        { "material_id": "mt_9401", "box": null, "quote": "有效期还剩 4 周" }
+      ],
+      "captured_at": 1798041600000,
+      "created_at": 1798041600000,
+      "updated_at": 1798041600000,
+      "current": true,
+      "pass_plan": {
+        "remaining_uses": 8,
+        "remaining_weeks": "4",
+        "planned_per_week": "1",
+        "started_at": 1798041600000,
+        "valid_until": 1800460800000
+      },
+      "recharge": null
+    }
+  ],
+  "selected_offer": { "offer_id": "of_0401", "version": 1 },
+  "decision": {
+    "session_id": "ses_20261224_t4demo",
+    "offer_id": "of_0401",
+    "offer_version": 1,
+    "group_key": "g_0401",
+    "intent": {
+      "session_id": "ses_20261224_t4demo",
+      "purpose": "周末游泳，确认这张次卡够不够用",
+      "budget_minor": null,
+      "currency": "CNY",
+      "required_conditions": [],
+      "use_personal_history": true,
+      "updated_at": 1798041600000
+    },
+    "items": [],
+    "has_more": false,
+    "comparison": null,
+    "pass_estimate": {
+      "computable": true,
+      "reasons": [],
+      "weekly_required": "2",
+      "planned_uses": "4",
+      "planned_remaining": "4",
+      "formula": "剩余 8 次 ÷ 剩余 4 周 = 每周需用 2 次；按每周 1 次的计划，4 周约用 4 次，剩余 8 − 4 = 4 次。",
+      "remaining_uses": 8,
+      "remaining_weeks": "4",
+      "planned_per_week": "1"
+    }
+  },
+  "missing_start_offer": {
+    "offer_id": "of_0402",
+    "session_id": "ses_20261224_t4nostart",
+    "group_key": "g_0402",
+    "version": 1,
+    "selected_spec": "滨江店十次卡",
+    "delivery_kind": "SERVICE",
+    "title": "游泳次卡",
+    "merchant": "水岸运动",
+    "channel": "到店页",
+    "region": "滨江店",
+    "validity": "有效期还剩 4 周",
+    "payable_minor": null,
+    "currency": "CNY",
+    "quantity_value": null,
+    "quantity_unit": null,
+    "quantity_count": 1,
+    "comparison_key": null,
+    "sources": [
+      { "material_id": "mt_9402", "box": null, "quote": "剩余 8 次" },
+      { "material_id": "mt_9402", "box": null, "quote": "有效期还剩 4 周" }
+    ],
+    "captured_at": 1798041600000,
+    "created_at": 1798041600000,
+    "updated_at": 1798041600000,
+    "current": true,
+    "pass_plan": {
+      "remaining_uses": 8,
+      "remaining_weeks": "4",
+      "planned_per_week": "1",
+      "started_at": null,
+      "valid_until": 1800460800000
+    },
+    "recharge": null
+  },
+  "missing_start_decision": {
+    "session_id": "ses_20261224_t4nostart",
+    "offer_id": "of_0402",
+    "offer_version": 1,
+    "group_key": "g_0402",
+    "items": [],
+    "has_more": false,
+    "comparison": null,
+    "pass_estimate": {
+      "computable": false,
+      "reasons": ["缺少起算日，无法估算每周需用次数"],
+      "weekly_required": null,
+      "planned_uses": null,
+      "planned_remaining": null,
+      "formula": null,
+      "remaining_uses": 8,
+      "remaining_weeks": "4",
+      "planned_per_week": "1"
+    }
+  },
+  "missing_deadline_offer": {
+    "offer_id": "of_0403",
+    "session_id": "ses_20261224_t4nodue",
+    "group_key": "g_0403",
+    "version": 1,
+    "selected_spec": "滨江店十次卡",
+    "delivery_kind": "SERVICE",
+    "title": "游泳次卡",
+    "merchant": "水岸运动",
+    "channel": "到店页",
+    "region": "滨江店",
+    "validity": null,
+    "payable_minor": null,
+    "currency": "CNY",
+    "quantity_value": null,
+    "quantity_unit": null,
+    "quantity_count": 1,
+    "comparison_key": null,
+    "sources": [
+      { "material_id": "mt_9403", "box": null, "quote": "当前卡种：滨江店十次卡" },
+      { "material_id": "mt_9403", "box": null, "quote": "剩余 8 次" }
+    ],
+    "captured_at": 1798041600000,
+    "created_at": 1798041600000,
+    "updated_at": 1798041600000,
+    "current": true,
+    "pass_plan": {
+      "remaining_uses": 8,
+      "remaining_weeks": null,
+      "planned_per_week": "1",
+      "started_at": 1798041600000,
+      "valid_until": null
+    },
+    "recharge": null
+  },
+  "missing_deadline_decision": {
+    "session_id": "ses_20261224_t4nodue",
+    "offer_id": "of_0403",
+    "offer_version": 1,
+    "group_key": "g_0403",
+    "items": [],
+    "has_more": false,
+    "comparison": null,
+    "pass_estimate": {
+      "computable": false,
+      "reasons": [
+        "缺少剩余周数（剩余期限）",
+        "缺少剩余期限的到期日，无法估算每周需用次数"
+      ],
+      "weekly_required": null,
+      "planned_uses": null,
+      "planned_remaining": null,
+      "formula": null,
+      "remaining_uses": 8,
+      "remaining_weeks": null,
+      "planned_per_week": "1"
+    }
+  }
+}

@@ -53,6 +53,26 @@ internal object PageFactsExtractor {
     private val LOADING = Regex("(?:正在加载|加载中|稍后重试)")
     private val PENDING_SELECTION = Regex("(?:请选择|请先选择|选择后继续)")
 
+    /**
+     * OCR 形近字 / 繁体归一到常用简体，只用于「有没有待选提示行」的容错判断：
+     * 不改原文，也不参与 selected / merchant / region 的抽取。
+     *
+     * 实样（candidate-2d7afdb image/07、image/08）：「请选择班型」被读成「靖选择班型」
+     * 「靖选擇班型」「靖选译班型」。`清→请` 之后「清除选择」只是「请除选择」，
+     * 中间隔着「除」，不会命中 `请选择`——清除选择的按钮文案不会被当成待选。
+     */
+    private val OCR_FOLD = mapOf(
+        '請' to '请', '靖' to '请', '清' to '请', '情' to '请',
+        '選' to '选',
+        '擇' to '择', '譯' to '择', '译' to '择', '釋' to '择', '释' to '择',
+        '泽' to '择', '搔' to '择',
+        '後' to '后', '繼' to '继', '續' to '续',
+    )
+
+    private fun foldOcr(text: String): String = buildString(text.length) {
+        for (ch in text) append(OCR_FOLD[ch] ?: ch)
+    }
+
     fun extract(lines: List<String>): PageFacts {
         val trimmed = lines.map { it.trim() }.filter { it.isNotEmpty() }
         var explicitSelected: String? = null
@@ -81,7 +101,7 @@ internal object PageFactsExtractor {
         // 不依赖两类来源在平铺文本里的先后顺序。
         val selected = explicitSelected ?: controlSelected
         val joined = trimmed.joinToString("\n")
-        val awaiting = selected == null && PENDING_SELECTION.containsMatchIn(joined)
+        val awaiting = selected == null && PENDING_SELECTION.containsMatchIn(foldOcr(joined))
         val noTarget = selected == null && !awaiting && (
             RECOMMEND.containsMatchIn(joined) ||
                 EMPTY_CART.containsMatchIn(joined) ||

@@ -4,8 +4,10 @@ import com.emptor.engine.api.Anchor
 import com.emptor.engine.api.Intent
 import com.emptor.engine.api.Offer
 import com.emptor.engine.api.OutcomeEvent
+import com.emptor.engine.api.PassPlan
 import com.emptor.engine.api.Preference
 import com.emptor.engine.api.Purchase
+import com.emptor.engine.api.RechargeInfo
 import com.emptor.engine.store.EngineFailure
 import com.emptor.engine.store.ErrorCode
 import org.json.JSONArray
@@ -155,6 +157,8 @@ internal class JourneyStore(rootDir: File) {
         createdAt = o.optLong("created_at", 0L),
         updatedAt = o.optLong("updated_at", 0L),
         current = o.optBoolean("current", false),
+        passPlan = o.optJSONObject("pass_plan")?.let(::parsePassPlan),
+        recharge = o.optJSONObject("recharge")?.let(::parseRecharge),
     )
 
     private fun offerJson(o: Offer) = JSONObject().apply {
@@ -180,6 +184,36 @@ internal class JourneyStore(rootDir: File) {
         put("created_at", o.createdAt)
         put("updated_at", o.updatedAt)
         put("current", o.current)
+        put("pass_plan", o.passPlan?.let(::passPlanJson) ?: JSONObject.NULL)
+        put("recharge", o.recharge?.let(::rechargeJson) ?: JSONObject.NULL)
+    }
+
+    private fun parsePassPlan(o: JSONObject) = PassPlan(
+        remainingUses = if (!o.has("remaining_uses") || o.isNull("remaining_uses")) null else o.optInt("remaining_uses"),
+        remainingWeeks = o.stringOrNull("remaining_weeks"),
+        plannedPerWeek = o.stringOrNull("planned_per_week"),
+        startedAt = o.longOrNull("started_at"),
+        validUntil = o.longOrNull("valid_until"),
+    )
+
+    private fun passPlanJson(p: PassPlan) = JSONObject().apply {
+        put("remaining_uses", p.remainingUses ?: JSONObject.NULL)
+        putNullable("remaining_weeks", p.remainingWeeks)
+        putNullable("planned_per_week", p.plannedPerWeek)
+        put("started_at", p.startedAt ?: JSONObject.NULL)
+        put("valid_until", p.validUntil ?: JSONObject.NULL)
+    }
+
+    private fun parseRecharge(o: JSONObject) = RechargeInfo(
+        baseCredit = o.stringOrNull("base_credit"),
+        firstTopUpBonus = o.stringOrNull("first_top_up_bonus"),
+        bonusCondition = o.stringOrNull("bonus_condition"),
+    )
+
+    private fun rechargeJson(r: RechargeInfo) = JSONObject().apply {
+        putNullable("base_credit", r.baseCredit)
+        putNullable("first_top_up_bonus", r.firstTopUpBonus)
+        putNullable("bonus_condition", r.bonusCondition)
     }
 
     private fun parsePurchase(o: JSONObject) = Purchase(
@@ -202,6 +236,7 @@ internal class JourneyStore(rootDir: File) {
         createdAt = o.optLong("created_at", 0L),
         duplicateOf = o.stringOrNull("duplicate_of"),
         sourceAvailable = o.optBoolean("source_available", true),
+        manual = o.optBoolean("manual", false),
     )
 
     private fun purchaseJson(p: Purchase) = JSONObject().apply {
@@ -224,6 +259,7 @@ internal class JourneyStore(rootDir: File) {
         put("created_at", p.createdAt)
         putNullable("duplicate_of", p.duplicateOf)
         put("source_available", p.sourceAvailable)
+        put("manual", p.manual)
     }
 
     private fun parseOutcome(o: JSONObject) = OutcomeEvent(
@@ -240,6 +276,7 @@ internal class JourneyStore(rootDir: File) {
         evidence = parseAnchors(o.optJSONArray("evidence")),
         createdAt = o.optLong("created_at", 0L),
         correctsOutcomeId = o.stringOrNull("corrects_outcome_id"),
+        refundSettled = o.optBoolean("refund_settled", false),
     )
 
     private fun outcomeJson(e: OutcomeEvent) = JSONObject().apply {
@@ -256,6 +293,7 @@ internal class JourneyStore(rootDir: File) {
         put("evidence", JSONArray(e.evidence.map(::anchorJson)))
         put("created_at", e.createdAt)
         putNullable("corrects_outcome_id", e.correctsOutcomeId)
+        put("refund_settled", e.refundSettled)
     }
 
     private fun parsePreference(o: JSONObject) = Preference(

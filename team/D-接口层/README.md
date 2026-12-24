@@ -113,3 +113,32 @@
   View/PageFacts/归组 `AB-`；横向 selected 合成样例同样 `AB-`）；全量 engine 51 suites /
   389 tests / 0 failures / 2 skipped；前轮外部 10/0；app 143 全过；assembleDebug、契约
   1006、边界 PASS。未改 schema/fixture，未上真机/在线模型。
+
+## 2026-12-24 全功能收口（D1 冻结 + D2—D5）
+
+- **D1 契约冻结**：`contracts/README.md` §13.1 / 待决问题 P101。新增可选字段与枚举，7 份 schema
+  `schema_version` 不升；新样例 `t3-recharge.json`、`t4-pass.json`、`m1-history-hint.json`，并给
+  `t2-unit-price.json` 加 `manual_purchase` / `refund_outcomes`；`tools/check_contracts.py` 1070 项通过。
+  A 需接：`OfferDraft.passPlan` / `recharge`、`Decision.passEstimate`、新 `DecisionItem.kind`
+  （`RECHARGE_CREDIT` / `RECHARGE_BONUS_PENDING` / `ACTIVE_BENEFIT` / `REPEAT_PURCHASE`）与
+  `relatedPurchaseId`、`JobStatus.groupingSource`、`OutcomeDraft/OutcomeEvent.refundSettled`、
+  `Purchase.manual`；新方法 `recordManualPurchase(ManualPurchaseDraft)`（`EngineApiContractTest` 冻结名单已补）。
+- **D2 P1-04**：T4 `PassEstimator`（8 次 ÷ 4 周 → 每周 2 次；按每周 1 次计划约余 4 次；缺起算日/到期日/周数
+  拒算）；T3 `getDecision` 分列基础到账与首充赠送待核，不断言少发；充值过滤运费等实体维度、不触发课程偏好。
+- **D3 P1-05**：`HttpModelClient` 映射 `E_MODEL_NETWORK` / `E_MODEL_TIMEOUT` / `E_MODEL_AUTH` /
+  `E_MODEL_QUOTA`，格式错仍 `E_SCHEMA_INVALID`；`ModelClient → Pipeline → JobStatus.error` 透传；
+  `JobStatus.groupingSource` 暴露 `RULE_FALLBACK`；断网原文保留，恢复 `retryAnalysis` 不重复入库。
+- **D4**：`recordManualPurchase` 无会话补录（同一 state、`manual=true`、`sessionId=""`、`groupKey="MANUAL"`）、
+  `refundSettled`（最后一条退款事件未结清才拒算，追加结清即恢复比价）、M1 `ACTIVE_BENEFIT` / `REPEAT_PURCHASE`
+  （仅 `usePersonalHistory != false`，关闭一条不出；`relatedPurchaseId` 指回旧单）。
+- **D5 OCR 容错**：`MaterialStore.pickTitle` 剥离首部状态栏时间（030 的 `615` 不再占首行，标题回「周末写作课」）；
+  `GroupingFacts` 对 `靖选择班型` / `靖选擇班型` 等形近错字归一，`awaitingSelection` 正确；`清除选择` 不误判。
+- **验证（本机离线）**：契约 1070；`:engine:testDebugUnitTest` 55 suites / 436 tests / 0 failures /
+  0 errors / 2 skipped；外挂 `Review38` 3/3；`:app` 30 suites / 151 / 0；`:collect` 8 suites / 43 / 0；
+  `collect/evaluation` 10/10；`:app:assembleDebug` 通过（`app-arm64-v8a-debug.apk`、`app-x86_64-debug.apk`）。
+  **未做**：真机/模拟器，在线真实模型，A 第二波 UI 与 B 新提示词；D6 全功能封板待 A/B/C 本轮 PR 齐备后统一合并重跑。
+- **2026-12-24 晚评审返工（P102）**：`EngineApiImpl.savePreference` 允许 `sessionId=""`（补录旧单）或已删会话
+  旧单在带有效 `sourcePurchaseId` / `sourceOutcomeId` 时保存提醒（无来源仍 `E_SESSION_MISSING`）；
+  `comparePaid` 对已结清退款按**净实付** `paidMinor − 已结清退款额` 算上次总价 / 单位价 / 涨跌幅，
+  全额退款拒算并写「已全额退款」。返工后 `:engine` **55 suites / 437 tests / 0 failures / 0 errors / 2 skipped**
+  （`V3ManualHistoryTest` 6）、`Review38` 3/3、`:app` 151、`:collect` 43、契约 1070、assembleDebug 通过。

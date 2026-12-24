@@ -635,6 +635,10 @@ class EngineApiImpl(
         journey.savePurchase(sessionId, draft)
     }
 
+    override fun recordManualPurchase(draft: ManualPurchaseDraft): EngineResult<Purchase> = guard {
+        journey.recordManualPurchase(draft)
+    }
+
     override fun listPurchases(sessionId: String?): EngineResult<List<Purchase>> = guard {
         if (sessionId != null) requireSession(sessionId)
         journey.listPurchases(sessionId)
@@ -661,7 +665,13 @@ class EngineApiImpl(
     }
 
     override fun savePreference(sessionId: String, draft: PreferenceDraft): EngineResult<Preference> = guard {
-        requireSession(sessionId)
+        // 无会话补录旧单（sessionId=""）与原会话已删除的旧单：A 会把 purchase.sessionId
+        // 原样传进来；只要 draft 能指回一个现存订单/事件就放行，由 JourneyService 校验来源。
+        // 既没有有效会话、又没有来源的调用仍保持原来的 E_SESSION_MISSING。
+        if (sessionId.isBlank() || !sessions.exists(sessionId)) {
+            val hasSource = !draft.sourcePurchaseId.isNullOrBlank() || !draft.sourceOutcomeId.isNullOrBlank()
+            if (!hasSource) requireSession(sessionId)
+        }
         journey.savePreference(sessionId, draft)
     }
 
@@ -743,6 +753,7 @@ class EngineApiImpl(
             duplicates = duplicates,
             problemMaterials = materials.size,
             problemReasons = materialSkips.size + truncated.size,
+            groupingSource = groupingSource,
         )
     }
 
@@ -793,13 +804,18 @@ class EngineApiImpl(
                 if (force) throw EngineFailure(ErrorCode.NOT_FOUND, "没有可核对的材料")
                 val previous = jobs.forSession(sessionId).filterNot { it.jobId == job.jobId }.lastOrNull()
                 if (previous?.state == "FAILED") {
-                    jobs.failed(job.jobId, previous.error ?: ErrorCode.INVALID_ACTION)
+                    jobs.failed(
+                        job.jobId,
+                        previous.error ?: ErrorCode.INVALID_ACTION,
+                        groupingSource = previous.groupingSource,
+                    )
                 } else {
                     jobs.done(
                         job.jobId,
                         skipped = previous?.skipped.orEmpty(),
                         truncated = previous?.truncated.orEmpty(),
                         duplicates = duplicates,
+                        groupingSource = previous?.groupingSource,
                     )
                 }
                 return
@@ -808,13 +824,14 @@ class EngineApiImpl(
             if (runtimePipeline != null && chain == null) {
                 val report = pipeline?.run(sessionId, job.jobId, ingested)
                 if (report != null && !report.ok) {
-                    jobs.failed(job.jobId, codeOf(report.failures.first()))
+                    jobs.failed(job.jobId, codeOf(report.failures.first()), report.groupingSource)
                 } else {
                     jobs.done(
                         job.jobId,
                         skipped = report?.skipped.orEmpty() + ingested.map { "$it: 尚未配置模型，原始材料已保存" },
                         truncated = report?.truncated.orEmpty(),
                         duplicates = duplicates,
+                        groupingSource = report?.groupingSource,
                     )
                 }
                 return
@@ -834,10 +851,11 @@ class EngineApiImpl(
                     skipped = report.skipped,
                     truncated = report.truncated,
                     duplicates = duplicates,
+                    groupingSource = report.groupingSource,
                 )
             } else {
                 // 失败码从第一条例外里捞：report 里存的是给人看的「材料号: 码 消息」
-                jobs.failed(job.jobId, codeOf(report.failures.first()))
+                jobs.failed(job.jobId, codeOf(report.failures.first()), report.groupingSource)
             }
         } catch (failure: EngineFailure) {
             jobs.failed(job.jobId, failure.code)

@@ -57,7 +57,7 @@
 | `listUnverifiedLeads(sessionId)` | 会话 ID | `List<UnverifiedLead>`：本轮没通过校验的候选（`kind`=SPEC/WEB，`hard`=HARD/SOFT，`scope`=IN_GROUP/UNGROUPED/CROSS_GROUP，`refs[]` 带材料/引文/网页地址）。每轮覆盖，**不进确认点、不计入 `has_more`** | 「未核实线索」区：A 单独展示、可展开看出处 |
 | `submitMaterials(sessionId, items)` | 会话 ID ＋ `List<SubmitItem>`（可带 `groupKey`） | `jobId`（立刻返回，解析异步） | 用户送料 |
 | `recordAction(pointId, action)` | 确认点 ID ＋ 动作 | 更新后的 `ConfirmPoint` | 确认 / 跳过 / 误报 / 补充 |
-| `getJobStatus(jobId)` | job ID | `JobStatus{state, error?, skipped[], notices[], truncated[], duplicates[], problemMaterials, problemReasons}`；`duplicates` 是「字节已存在、没重复入库」（≠ skipped）；`notices[]` 是全局提示（如「查证丢弃 1 条候选」），**不属于任何材料**，不能算成「材料未分析」；`problemMaterials` / `problemReasons` 是抬头口径（N 份材料、M 条原因） | 送料进度 |
+| `getJobStatus(jobId)` | job ID | `JobStatus{state, error?, skipped[], notices[], truncated[], duplicates[], problemMaterials, problemReasons, groupingSource?}`；`duplicates` 是「字节已存在、没重复入库」（≠ skipped）；`notices[]` 是全局提示（如「查证丢弃 1 条候选」），**不属于任何材料**，不能算成「材料未分析」；`problemMaterials` / `problemReasons` 是抬头口径（N 份材料、M 条原因）；`groupingSource` 是 `AI` / `RULE_FALLBACK` / `RULE_UNKNOWN` / `RULE_ONLY` / `NONE`（无 pipeline 报告时为 null），`RULE_FALLBACK` 表示本轮用本地规则分组；`error` 可为 P1-05 四个 `E_MODEL_*` 或 `E_SCHEMA_INVALID` | 送料进度、失败提示与规则回退提示 |
 | `listSessions()` / `endSession(sessionId)` | 无 / 会话 ID | 历史会话及结束时间 / Unit | 交易历史与只读归档；`SessionInfo` 带 `groupCount` / `pendingCount` 供首页目录直接显示 |
 | `deleteSession(sessionId)` | 会话 ID | `Unit` | 用户主动删除整笔交易：硬删会话行、材料索引与原文、任务行、视图、核对报告与抓屏交接包；有处理中任务回 `E_JOB_BUSY`，不存在回 `E_SESSION_MISSING`，不可恢复 |
 | `listGroups(sessionId)` / `setMaterialGroup(sessionId, materialIds, groupKey?)` | 会话 ID（＋材料列表与目标组；`groupKey` 空 = 未归类） | `List<ProductGroup>`（含 `materialCount` / `pendingCount`，未归类以 `UNGROUPED` 行返回）/ 更新后的 `List<ProductGroup>` | 商品目录、改归属；未知组或跨会话材料 `E_NOT_FOUND`；成功调用记录最近一步撤销 |
@@ -139,6 +139,15 @@
 | `E_OFFER_CHANGED` | 所选 `offer_id + version` 已是旧版：不能拿旧价下单或继续对照 | `savePurchase` / `getDecision` / `comparePaid` |
 | `E_PREFERENCE_UNAUTHORIZED` | 用户没有明确选择「以后提醒」，不能保存长期偏好 | `savePreference` |
 | `E_STORAGE_FAILED` | 省赛快照写入失败；旧快照仍在，可重试 | `JourneyStore` 写盘 |
+| `E_MODEL_NETWORK` | 连不上模型服务（DNS/TLS/连接失败）或其它非 2xx（5xx 等，message 带 HTTP 状态码） | `HttpModelClient` → `Pipeline` → `JobStatus.error` |
+| `E_MODEL_TIMEOUT` | 模型调用超时（连接/读取/整体 timeout；HTTP 408/504） | 同上 |
+| `E_MODEL_AUTH` | 模型鉴权失败（HTTP 401/403：key 错误、过期、无权限） | 同上 |
+| `E_MODEL_QUOTA` | 模型余额/额度不足或被限流（HTTP 402/429） | 同上 |
+
+`E_SCHEMA_INVALID` 仍只表示模型**输出**不合结构（含空内容、`finish_reason=length` 重试后仍截断）。
+`HttpModelClient` 按上面的表把异常翻成 `EngineFailure(code)`；`Analyzer` / `SessionExtractionService`
+把 `e.code` 原样写进 failure，`PipelineReport.failures` → `EngineApiImpl.codeOf` → `JobStatus.error`。
+失败材料原文保留；恢复后 `retryAnalysis` 只重跑分析，不重复入库。
 
 ## 7. fixture（并行的前提）
 
@@ -348,8 +357,9 @@
 新数据只经 `EngineApi` 的 `JourneyModels.kt` 数据类交给 A；落盘在应用私有的
 `journey/state.json`（`schema_version=1`），不把文件路径或 JSON 交给 A。不改既有接口①②③④的
 schema 与版本。合成样例：
-`fixtures/provincial/t1-course.json`（T1 网课闭环）、`fixtures/provincial/t2-unit-price.json`（T2 同口径比价）；
-`tools/check_contracts.py` 会验证 schema 与 T1/T2 的数字/引用关系。
+`fixtures/provincial/t1-course.json`（T1 网课闭环）、`fixtures/provincial/t2-unit-price.json`（T2 同口径比价、
+无会话补录旧单与退款结清样例）、`t3-recharge.json`（T3 到账/首充待核）、`t4-pass.json`（T4 次卡周频次及缺日期反例）、
+`m1-history-hint.json`（M1 购物前权益/重复提示及关闭历史反例）；`tools/check_contracts.py` 会验证 schema 与这些样例的数字/引用关系。
 
 **同款多档先拆组。** `confirmOffer` 的版本链按 `(sessionId, groupKey)` 维护：同一个 `groupKey` 再选别的档位
 只是同一 `offerId` 的新 `version`（旧版 `current=false`，不再参与并列差异）。所以要让 `getDecision` 里出现
@@ -363,15 +373,16 @@ schema 与版本。合成样例：
 | `saveIntent(sessionId, IntentDraft)` | → `Intent` | 一个会话一份本次需求（用途/预算/必需条件/是否用个人历史）。只属于本次，不生成偏好。空用途或空预算可保存（用户跳过）。 |
 | `confirmOffer(sessionId, groupKey, OfferDraft)` | → `Offer` | 没选 `selectedSpec` 报 `E_OFFER_TIER_REQUIRED`；同内容重叫返回原 `offer_id + version`；内容变了 version+1，旧版 `current=false` 仍保留。`sources[].quote` 必须是本会话材料原文的严格子串（`E_QUOTE_MISS`）。 |
 | `listOffers(sessionId)` | → `List<Offer>` | 只列每个 `offer_id` 的 current 版本。 |
-| `getDecision(sessionId, offerId?, offerVersion?, purchaseId?)` | → `Decision` | 不给 `offerId` 用该会话最近修改的 current 报价；没有报价报 `E_OFFER_TIER_REQUIRED`。`purchaseId` 有值时把 `comparePaid` 的结果或拒算原因放进 `comparison`。差异只拿**不同 `groupKey`** 的 current 报价比。 |
-| `comparePaid(sessionId, offerId, offerVersion, purchaseId?)` | → `PriceComparison` | 只比本人授权历史实付与本次应付。`purchaseId` 为空时只自动找最近一条同 `comparisonKey` 的订单；找不到返回 `暂无同口径历史订单`，不会拿无关品类订单兜底。金额用分；同币种、同可换算单位维度、同 `comparisonKey` 才计算，否则 `comparable=false` 且 `reasons` 非空、单位价字段全 null。订单有 `refundMinor>0` 的履约事件时也拒算。 |
+| `getDecision(sessionId, offerId?, offerVersion?, purchaseId?)` | → `Decision` | 不给 `offerId` 用该会话最近修改的 current 报价；没有报价报 `E_OFFER_TIER_REQUIRED`。`purchaseId` 有值时把 `comparePaid` 的结果或拒算原因放进 `comparison`。差异只拿**不同 `groupKey`** 的 current 报价比。`usePersonalHistory != false` 时追加 `ACTIVE_BENEFIT` / `REPEAT_PURCHASE` 历史提示；`deliveryKind=RECHARGE` 时追加 `RECHARGE_CREDIT` / `RECHARGE_BONUS_PENDING`；报价带 `passPlan` 时 `passEstimate` 给 T4 估算或拒算原因。 |
+| `comparePaid(sessionId, offerId, offerVersion, purchaseId?)` | → `PriceComparison` | 只比本人授权历史实付与本次应付。`purchaseId` 为空时只自动找最近一条同 `comparisonKey` 的订单（含无会话补录旧单）；找不到返回 `暂无同口径历史订单`，不会拿无关品类订单兜底。金额用分；同币种、同可换算单位维度、同 `comparisonKey` 才计算，否则 `comparable=false` 且 `reasons` 非空、单位价字段全 null。仅当最后一条与退款有关的事件为 `refundMinor>0` 且 `refundSettled=false`（未结清）时拒算；已结清后按**净实付** `paidMinor − settledRefundMinor` 计算上次总价、单位价、总价差与涨跌幅，`previousTotalMinor` 也是净实付；净实付 ≤ 0 时拒算并写「该订单已全额退款，不能再比较单位价」。`settledRefundMinor` 取最后一条带 `refundMinor>0` 的退款事件金额（多次退款在新事件里填累计额，不累加旧事件）。 |
 | `savePurchase(sessionId, PurchaseDraft)` | → `Purchase` | 只有用户明确确认已购才调用。必须引用 **current** 的 `offerId + offerVersion`（过期报 `E_OFFER_CHANGED`）。`requestId` 必填，同请求重试返回原 `purchase_id`；同 ID 改实付/报价版本报 `E_INVALID_ACTION`。 |
+| `recordManualPurchase(ManualPurchaseDraft)` | → `Purchase` | M4 无会话补录旧单：`requestId` 必填幂等；`title` 必填（≤120 字），`paidMinor≥0`、`deliveryKind` 同枚举、`currency` 默认 CNY、数量/同口径键/期限/备注可选。落进同一份 `journey/state.json` 的 `purchases`：`manual=true`、`sessionId=""`、`offerSnapshot.groupKey="MANUAL"`、`sourceAvailable=false`、`evidence=[]`，`offerSnapshot` 由补录字段生成（`offerId` 不占正式报价号）。可 `getPurchase` / `appendOutcome` / `deletePurchase`、参与 `comparePaid` 与历史提示；删除时事件与派生偏好一并清理。同 `requestId` 改内容报 `E_INVALID_ACTION`。 |
 | `listPurchases(sessionId? = null)` / `getPurchase(purchaseId)` | → `List<Purchase>` / `Purchase` | `sessionId=null` 列全部本人历史；默认按 `purchasedAt` 降序。 |
 | `appendOutcome(purchaseId, OutcomeDraft)` | → `OutcomeEvent` | 追加履约事件，不改订单报价快照。`status`: PENDING / FULFILLED / DIFFERENT / SUPPLEMENTED；`provenance`: USER_NOTE / OBSERVED / SHARED；`requestId` 相同重试返回原事件。退款金额、补交付只是备注，不自动售后。 |
 | `listOutcomes(purchaseId)` | → `List<OutcomeEvent>` | 按写入顺序列出该订单的事件。 |
 | `deletePurchase(purchaseId)` | → `Unit` | 删订单及其全部履约事件，并删除 `sourcePurchaseId` / `sourceOutcomeId` 指向它们的长久偏好。 |
 | `listPreferences(includeRevoked = false)` | → `List<Preference>` | 默认只给 `active && authorized`；`includeRevoked=true` 可看到已撤销。长期偏好跨会话生效。 |
-| `savePreference(sessionId, PreferenceDraft)` | → `Preference` | 必须 `authorized=true`，否则 `E_PREFERENCE_UNAUTHORIZED`；必须能指回来源订单/事件；同一来源、条件、scope、提醒内容重复保存返回原偏好。`scope=ANY` 或某个交付方式（COURSE / PHYSICAL / ...）。 |
+| `savePreference(sessionId, PreferenceDraft)` | → `Preference` | 必须 `authorized=true`，否则 `E_PREFERENCE_UNAUTHORIZED`；必须能指回来源订单/事件；同一来源、条件、scope、提醒内容重复保存返回原偏好。`scope=ANY` 或某个交付方式（COURSE / PHYSICAL / ...）。**无会话补录旧单**（`sessionId=""`）或**原会话已删除的旧单**（`sessionId` 非空但会话不存在）只要 `draft.sourcePurchaseId` / `sourceOutcomeId` 能指回现存来源即放行，`Preference.sessionId` 保留调用方传入值；既无有效会话又无来源仍报 `E_SESSION_MISSING`，来源不存在报 `E_NOT_FOUND`。 |
 | `revokePreference(preferenceId)` | → `Preference` | 只置 `active=false`、`revokedAt`/`updatedAt`，原始材料与订单事实不改；`getDecision` 每次从有效偏好重算。 |
 
 旧 `EngineApi` 实现未覆盖这些方法时，默认返回 `E_INVALID_ACTION` 的「当前引擎不支持…」，
@@ -438,8 +449,10 @@ schema 与版本。合成样例：
   涨跌幅 = 单位价差 ÷ 上次单位价，差值与百分比都用未舍入的原值计算。`PriceCalculator` 把 `toBase` 与
   `displayFactor` 分开：g/克 = 1g，kg/千克/公斤 = 1000g，mg/毫克 = 0.001g（统一展示元/千克）；
   ml/毫升 = 1ml，l/升 = 1000ml（统一展示元/升）；其余单位只按原文精确同单位，不跨维度换算。
-  上次单位价为 0、缺数量/单位/同口径键/币种、币种或口径不同、`usePersonalHistory=false` 一律拒算，
-  不编一个 `0.00%`。订单有 `OutcomeEvent.refundMinor>0` 的退款记录时同样拒算（首版没有独立的「退款已结清」状态）。
+   上次单位价为 0、缺数量/单位/同口径键/币种、币种或口径不同、`usePersonalHistory=false` 一律拒算，
+   不编一个 `0.00%`。订单存在未结清退款（按写入顺序最后一条与退款有关的事件为 `refundMinor>0` 且
+   `refundSettled=false`）时同样拒算；追加 `refundSettled=true` 的已结清事件后按**净实付**
+   （`paidMinor − settledRefundMinor`）恢复比价，全额退款（净实付 ≤0）仍拒算（见 §13.1）。
   `IntentDraft.requiredConditions` 的硬冲突与 `PRESENT` 否定的判定见下节；离线/无 `Precaution` 时只回传
   `intent` 原文给 A 展示，不把条件当作已满足，也不凭空报冲突。
 - **版本与删除。** `offer_id` 稳定、`version` 递增；`Purchase.offerSnapshot` 是选中时的报价副本，
@@ -449,7 +462,7 @@ schema 与版本。合成样例：
   `ATOMIC_MOVE` 替换；读到坏 JSON / 更高 `schema_version` 抛 `E_SCHEMA_INVALID` 并停止写入，不覆盖旧文件；
   写失败抛 `E_STORAGE_FAILED`，旧快照保留。`deleteSession` 先写省赛快照：失败时会话、材料和其他索引都还没动，
   可重试，不会留下悬空引用。首版所有写为同一把 JVM 锁串行（单写者），不迁移旧会话为订单。
-  跨存储「待清理标记」在首版单快照原子写下不适用；T4 次卡周频次估算未实现（D2 待做）。
+   跨存储「待清理标记」在首版单快照原子写下不适用。T4 次卡周频次估算见 §13.1（2026-12-24 落地）。
 
 ### Precaution 输入接线与 `PRESENT` 否定（2026-12-22 裁决，D → B）
 
@@ -465,9 +478,111 @@ schema 与版本。合成样例：
 `required_conditions` 只用于让 B 挑维度、定优先级，不是事实；`delivery_kind` 的权威是 current 报价，
 `state` 的权威是抽取层 point，B 不能另改。
 
-`getDecision` 的必需条件判定：`ABSENT` / `UNVERIFIABLE` 仍加 `INTENT_CONFLICT`；
+   `getDecision` 的必需条件判定：`ABSENT` / `UNVERIFIABLE` 仍加 `INTENT_CONFLICT`；
 `PRESENT` 只有在 check 的 `(material_id, quote)` 能于同一会话同一材料的原始 points 中找到
 同引文点且匹配点全部为 `NONE` 时，才加 `INTENT_CONFLICT`（detail 写“材料明确否定”）。
 同一句如“支持回放，不提供讲义”同时对应 `VALUE` 和 `NONE` 时，仅凭引文无法确定否定对象，不据此判冲突。`PRESENT` + `VALUE`
 或找不到对应 point 不判冲突；**不按 `actual_value` / `quote` 的“不/无/仅”等字面猜**。
 无 Precaution / 无命中维度不编冲突，只回传 intent 原文。仍不加 `N/A` 等新状态。
+
+### 2026-12-24 全功能收口增量契约（D1 冻结）
+
+本轮只**新增可选字段、新枚举值、新错误码和新方法**；已有字段、语义与既有 fixture 保持兼容，7 份 JSON schema 的
+`schema_version` 不升（也不改既有 `journey/state.json` 的 `schema_version=1`，新增字段缺省按旧值读）。
+`tools/check_contracts.py` 现为 **1070** 项检查（新增 `t3-recharge.json`、`t4-pass.json`、`m1-history-hint.json`
+与 `t2-unit-price.json` 的 `manual_purchase` / `refund_outcomes` 样例）。
+
+#### 1. P1-05 模型 / 网络错误码与分组来源
+
+- `ErrorCode` 新增 `E_MODEL_NETWORK`、`E_MODEL_TIMEOUT`、`E_MODEL_AUTH`、`E_MODEL_QUOTA`（错误码含义见 §6）。
+  `HttpModelClient` 的映射：连接失败 / DNS / TLS / 其余非 2xx（5xx 等）→ `E_MODEL_NETWORK`；超时（连接 / 读 / 整体，
+  SocketTimeout / InterruptedIOException / HTTP 408 / 504）→ `E_MODEL_TIMEOUT`；401 / 403 → `E_MODEL_AUTH`；
+  402 / 429 → `E_MODEL_QUOTA`；输出不是 chat/completions 形状、空内容、`finish_reason=length` 重试后仍截断、
+  `Analyzer` 输出不合 points schema 仍为 `E_SCHEMA_INVALID`。message 保持「模型调用失败（…）」并带 HTTP 状态或异常摘要。
+- `JobStatus` 末尾新增可选 `groupingSource: String? = null`，取值 `AI` / `RULE_FALLBACK` / `RULE_UNKNOWN` /
+  `RULE_ONLY` / `NONE`（与 `PipelineReport.groupingSource` 同值），来自本轮报告；无 pipeline 报告时为 null。
+  `RULE_FALLBACK` = 模型归组失败、已用本地规则；原文保留，恢复后 `retryAnalysis` 只重跑分析不重复入库。
+  回退成功且无其它失败时 `state=DONE, error=null, groupingSource=RULE_FALLBACK`；模型调用失败同时进 `failures` 时
+  `state=FAILED, error` 为第一个 `E_MODEL_*` / `E_SCHEMA_INVALID` 码。
+
+#### 2. P1-04 · T4 次卡周频次
+
+- `OfferDraft` / `Offer` 末尾加 `passPlan: PassPlan? = null`；JSON 字段 `pass_plan`。`PassPlan` 五个字段全可空：
+  `remainingUses: Int?`（剩余次数，>0）、`remainingWeeks: String?`（剩余周数，>0 的十进制字符串）、
+  `plannedPerWeek: String?`（计划每周次数，非负十进制字符串）、`startedAt: Long?`（起算日，毫秒时间戳）、
+  `validUntil: Long?`（剩余期限的到期日，毫秒时间戳）。
+- `Decision` 末尾加 `passEstimate: PassEstimate? = null`；JSON 字段 `pass_estimate`。仅当 `Offer.passPlan != null`
+  时非 null。`PassEstimate{computable, reasons[], weekly_required?, planned_uses?, planned_remaining?, formula?,
+  remaining_uses?, remaining_weeks?, planned_per_week?}`：
+  `weekly_required = remainingUses ÷ remainingWeeks`；`planned_uses = plannedPerWeek × remainingWeeks`；
+  `planned_remaining = remainingUses − planned_uses`（可为负，表示按计划不够）；全部 `BigDecimal`，中间 DECIMAL128，
+  最后展示 `setScale(2, HALF_UP)` 并去尾零（如 `"2"`、`"2.67"`、`"-4"`）。
+- **可算条件**：五个字段全部有效（剩余次数 >0，周数 >0，计划 ≥0，起算日 / 到期日都存在且到期日 > 起算日）。
+  **缺起算日或剩余期限（缺 `remainingWeeks` 或 `validUntil`）一律 `computable=false`、`reasons` 非空且所有数字字段
+  null**，不编频次；不合法数值同理。`formula` 为可展示过程（可算时）。
+- 样例：`t4-pass.json`（8 次 / 4 周 / 每周 1 次 → `weekly_required="2"`、`planned_remaining="4"`；缺起算日、缺到期日
+  两个拒算反例）。
+
+#### 3. P1-04 · T3 充值专项条目
+
+- `OfferDraft` / `Offer` 末尾加 `recharge: RechargeInfo? = null`；JSON `recharge`：
+  `baseCredit: String?`（付费基础到账原文，如「600 点券」）、`firstTopUpBonus: String?`（首充/新用户赠送原文，
+  如「60 点券」）、`bonusCondition: String?`（资格条件原文，如「仅新用户」；**未写明为 null → 待核**）。
+- `getDecision` 在 `deliveryKind == "RECHARGE"` 且 `Offer.recharge != null` 时追加（priority 3）：
+  - `RECHARGE_CREDIT`：`title="基础到账"`，detail 写「付费基础到账：<base>；实付 <金额>」。锚点取自能支持该值的
+    `Offer.sources`（quote 含 base 或「到账」）。
+  - `RECHARGE_BONUS_PENDING`：`title="首充赠送待核"`，detail 写「另有首充赠送：<bonus>；材料没有写明赠送资格…
+    是否到账待核，请向商家确认」；有条件时写「资格条件：<condition>…是否满足资格、是否到账待核」。不合并为
+    一个到账数、**不断言少发**、`suggestion` 只问首充资格与到账时间。锚点取含 bonus /「首充」/「赠」的来源。
+  - 对充值，`getDecision` 过滤提示层中「运费 / 物流 / 发货 / 快递 / 配送 / 保修 / 质保 / 成色」维度；偏好仍按
+    §13 的 `scope` 过滤（`COURSE` 范围偏好不会出现在充值）。
+- 样例：`t3-recharge.json`。
+
+#### 4. M4 无会话补录旧单、`refundSettled`
+
+- 新方法 `recordManualPurchase(draft: ManualPurchaseDraft): EngineResult<Purchase>`（名字为冻结名）。
+  `ManualPurchaseDraft{requestId, title, merchant?, selectedSpec?, deliveryKind="UNKNOWN", paidMinor, currency="CNY",
+  quantityValue?, quantityUnit?, quantityCount=1, comparisonKey?, feeScope?, validity?, purchasedAt?, sourceOrderNo?,
+  sourceLineNo?, note?}`；`title` 必填（≤120），`paidMinor≥0`，`deliveryKind` 同既有枚举，`currency` 3 位大写，
+  `quantityValue` 同十进制规则。`requestId` 幂等：同内容重试返回原单，同 ID 改内容 `E_INVALID_ACTION`。
+- 落盘为同一份 `journey/state.json` 的 `purchases`（**不新建独立文件**），新增 `Purchase.manual: Boolean = false`：
+  补录时 `manual=true`、`sessionId=""`、`offerSnapshot.groupKey="MANUAL"`、`offerSnapshot.sources=[]`、
+  `sourceAvailable=false`、`evidence=[]`；`offerSnapshot` 为补录时生成的独立快照（`offerId` 避让正式报价与旧快照）。
+  补录订单进入 `listPurchases(null)`，不混入任何会话列表；`comparePaid` 可按 `comparisonKey` 自动选中或显式
+  `purchaseId` 指定它；`appendOutcome` / `savePreference` / `getPurchase` 正常；`deletePurchase` 同样级联删除
+  事件与派生偏好；`deleteSession` 不会碰它（`sessionId=""`）。
+- `OutcomeDraft` / `OutcomeEvent` 末尾新增 `refundSettled: Boolean = false`；JSON `refund_settled`（outcome schema
+  可选，缺省 false）。`comparePaid` 的退款拒算改为：按写入顺序（`createdAt`，同时间按 `outcomeId`）取最后一条与
+  退款有关的事件（`refundMinor>0` 或 `refundSettled=true`）；若它仍 `refundMinor>0 && !refundSettled` → 拒算并写
+  `该订单有退款记录，退款未结清前暂不比较单位价`；否则（无退款、或最后一条已 `refundSettled=true`，可以只追加
+  结清事件而不带 `refundMinor`）恢复按规则比价。旧事件保留不改写。`OutcomeDraft.refundSettled=true` 且
+  `refundMinor=null` 合法（标记结清），评审不得把它当负金额或新退款。
+- **已结清后的净实付口径（2026-12-24 晚评审返工）**：`settledRefundMinor` = 最后一条带 `refundMinor>0` 的退款
+  事件金额（多次退款在新事件里填累计额，不把旧记录金额重复累加；纯结清事件不带金额时沿用之前的退款额）。
+  `netPaid = paidMinor − settledRefundMinor`；`PriceComparison.previousTotalMinor`、`previousUnitPrice`、
+  `totalDeltaMinor`、`deltaPercent` 与 `formula` 都用净实付（`previousTotalMinor` 不再等于原 `paidMinor`）。
+  净实付 ≤ 0（全额退款已结清）→ `comparable=false`，reason `该订单已全额退款，不能再比较单位价`；公式中写清
+  「原实付 X、已结清退款 Y、净实付 Z」。剩余未结清退款仍按上一条拒算。
+- **无会话 / 已删会话旧单保存提醒**：`EngineApiImpl.savePreference` 不再一律 `requireSession`。当
+  `sessionId.isBlank()` 或 `sessions.exists(sessionId)==false` 时，只有 `draft.sourcePurchaseId` /
+  `sourceOutcomeId` 至少一个非空才放行，并由 `JourneyService.savePreference` 校验来源订单 / 事件确实存在
+  （来源不存在 `E_NOT_FOUND`）；两者都没有仍 `E_SESSION_MISSING`。`recordManualPurchase`（`sessionId=""`）
+  与 `deleteSession` 后保留的旧单都能从订单详情页保存「下次提醒」；偏好按既有 scope / active / authorized 规则参与下一次
+  `getDecision`。
+- 样例：`t2-unit-price.json` 的 `manual_purchase`、`refund_outcomes`（一条未结清、一条已结清）。
+
+#### 5. M1 购物前同类有效权益 / 疑似重复已购提示
+
+`DecisionItem.kind` 新增两个值（priority 2，排在 `PREFERENCE` 之后、`DIFFERENCE` 之前）：
+
+- `REPEAT_PURCHASE`（title「疑似重复已购」）：存在**其他会话**的历史订单（含无会话补录），同 `deliveryKind`，
+  同目标（双方 `comparisonKey` 非空且相等，或 `sameOfferTitle` 判同款），且同 `selectedSpec`。
+- `ACTIVE_BENEFIT`（title「已有同类有效权益」）：同 `deliveryKind`、同目标但 `selectedSpec` 不同，旧订单
+  `validity` 非空且按购买时间 + 可解析期限（N 天/周/月/年；永久/长期/终身）未过期（解析不到期限则交用户核对）；
+  旧订单有 `refundMinor>0` 或已过期时不产生。
+- 两者均须 `Intent.usePersonalHistory != false`（缺省 intent 沿用 true）；**`usePersonalHistory=false` 时一条都不出**，
+  不写盘、不改原始事实，重新打开后从当前 intent 重算。最多最近 3 条（按 `purchasedAt` 降序）。
+- 每条带 `relatedPurchaseId`（新可选字段 `related_purchase_id`，指向旧 `purchase_id`，A 可跳转旧单）与可用原文
+  `anchors`（旧快照 `sources` + `evidence`，`sourceAvailable=false` 时为空）。不改变订单、偏好和排名。
+- 样例：`m1-history-hint.json`（同款不同档 → `ACTIVE_BENEFIT`；同档位 → `REPEAT_PURCHASE`；`decision_history_off`
+  的 `items=[]`）。

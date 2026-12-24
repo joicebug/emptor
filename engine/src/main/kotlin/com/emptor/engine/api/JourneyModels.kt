@@ -55,6 +55,10 @@ data class OfferDraft(
     /** 报价对应的材料原句；quote 必须是该会话材料原文的严格子串。 */
     val sources: List<Anchor> = emptyList(),
     val capturedAt: Long? = null,
+    /** T4 次卡周频次的最小输入；不是次卡时 null。 */
+    val passPlan: PassPlan? = null,
+    /** T3 充值：基础到账与首充赠送分开记；不是充值或未填时 null。 */
+    val recharge: RechargeInfo? = null,
 )
 
 data class Offer(
@@ -81,6 +85,10 @@ data class Offer(
     val updatedAt: Long = 0L,
     /** 同一 offerId 只有最新版本为 true；旧版本保留。 */
     val current: Boolean = true,
+    /** T4 次卡周频次的最小输入（随报价版本快照保存）。 */
+    val passPlan: PassPlan? = null,
+    /** T3 充值：基础到账与首充赠送分开记。 */
+    val recharge: RechargeInfo? = null,
 )
 
 /* ---------- M4 已购与履约 ---------- */
@@ -132,6 +140,11 @@ data class Purchase(
     val duplicateOf: String? = null,
     /** 原会话被删后，快照里的必要自填事实保留，但出处不可再回看。 */
     val sourceAvailable: Boolean = true,
+    /**
+     * true = 无会话补录的历史旧单：没有来源会话/报价版本/原文，`sessionId=""`、
+     * `offerSnapshot.groupKey="MANUAL"`、`sourceAvailable=false`、`evidence` 为空。
+     */
+    val manual: Boolean = false,
 )
 
 data class OutcomeDraft(
@@ -151,6 +164,13 @@ data class OutcomeDraft(
     val requestId: String? = null,
     /** 纠正某个旧事件时指向它；旧事件仍保留。 */
     val correctsOutcomeId: String? = null,
+    /**
+     * 截至本事件，退款是否已结清（默认 false）。
+     *
+     * 按写入顺序，最后一个与退款有关的事件（`refundMinor > 0` 或 `refundSettled = true`）决定
+     * 当前状态：它仍未结清时 comparePaid 拒算；追加一条 `refundSettled = true` 的事件后恢复比价。
+     */
+    val refundSettled: Boolean = false,
 )
 
 data class OutcomeEvent(
@@ -167,6 +187,8 @@ data class OutcomeEvent(
     val evidence: List<Anchor> = emptyList(),
     val createdAt: Long = 0L,
     val correctsOutcomeId: String? = null,
+    /** 截至本事件退款是否已结清；见 [OutcomeDraft.refundSettled]。 */
+    val refundSettled: Boolean = false,
 )
 
 /* ---------- M5 偏好 ---------- */
@@ -205,7 +227,12 @@ data class Preference(
 
 data class DecisionItem(
     val itemId: String,
-    /** INTENT_CONFLICT / PREFERENCE / DIFFERENCE / MISSING / REQUIREMENT / ISSUE。 */
+    /**
+     * INTENT_CONFLICT / PREFERENCE / DIFFERENCE / MISSING / REQUIREMENT / ISSUE，
+     * 以及 T3/T4 与购物前历史的专项条目：
+     * RECHARGE_CREDIT（基础到账）、RECHARGE_BONUS_PENDING（首充赠送待核）、
+     * REPEAT_PURCHASE（疑似重复已购）、ACTIVE_BENEFIT（已有同类有效权益）。
+     */
     val kind: String,
     /** 1 = 本次硬条件冲突，2 = 已授权偏好，3 = 关键差异，4 = 通用缺项/问题。 */
     val priority: Int,
@@ -215,6 +242,8 @@ data class DecisionItem(
     val suggestion: String? = null,
     val preferenceId: String? = null,
     val groupKey: String? = null,
+    /** 历史提示对应的旧订单 ID（REPEAT_PURCHASE / ACTIVE_BENEFIT），A 可跳转旧单；其它类型 null。 */
+    val relatedPurchaseId: String? = null,
 )
 
 data class Decision(
@@ -227,8 +256,110 @@ data class Decision(
     val items: List<DecisionItem> = emptyList(),
     val hasMore: Boolean = false,
     val comparison: PriceComparison? = null,
+    /** T4 次卡周频次只读估算；仅当报价带 passPlan（或旧数据保留）时非 null。 */
+    val passEstimate: PassEstimate? = null,
 )
 
+/* ---------- T3/T4 专项与 M4 补录 ---------- */
+
+/**
+ * T4 次卡周频次的最小输入。全部可空：只填了部分字段时，getDecision 的 passEstimate
+ * 返回可读的不可算原因，不编数字。
+ *
+ * 可算要求：剩余次数、剩余周数、计划每周次数、起算日、到期日（剩余期限）全部有效；
+ * 缺任一项（含缺起算日 / 到期日）一律拒算。
+ */
+data class PassPlan(
+    /** 剩余可用次数，≥1。 */
+    val remainingUses: Int? = null,
+    /** 剩余有效周数，> 0 的十进制字符串，如 "4" 或 "4.5"。 */
+    val remainingWeeks: String? = null,
+    /** 计划每周使用次数，≥ 0 的十进制字符串，如 "1"。 */
+    val plannedPerWeek: String? = null,
+    /** 起算日（毫秒时间戳）。 */
+    val startedAt: Long? = null,
+    /** 剩余期限的到期日（毫秒时间戳），必须晚于起算日。 */
+    val validUntil: Long? = null,
+)
+
+/**
+ * T4 次卡周频次的只读估算结果。
+ *
+ * 数值用 BigDecimal 计算，只有最终展示字符串按最多两位小数 HALF_UP（去尾零）；
+ * `computable=false` 时 `reasons` 非空、所有数值字段为 null。
+ */
+data class PassEstimate(
+    val computable: Boolean,
+    /** 不可算原因（缺起算日 / 到期日 / 剩余次数 / 剩余周数 / 计划每周次数、数值无效等）。 */
+    val reasons: List<String> = emptyList(),
+    /** 平均每周需用次数 = 剩余次数 ÷ 剩余周数，如 "2"。 */
+    val weeklyRequired: String? = null,
+    /** 按计划周期内会用的次数 = 计划每周次数 × 剩余周数，如 "4"。 */
+    val plannedUses: String? = null,
+    /** 按计划约余次数 = 剩余次数 − 计划周期内会用次数（可为负，表示按计划不够），如 "4"。 */
+    val plannedRemaining: String? = null,
+    /** 展示用公式；不可算时为 null。 */
+    val formula: String? = null,
+    /** 输入回显，便于 A 只读展示。 */
+    val remainingUses: Int? = null,
+    val remainingWeeks: String? = null,
+    val plannedPerWeek: String? = null,
+)
+
+/**
+ * T3 充值专项信息：付费基础到账与首充/新用户赠送分开记，不合并成一个数。
+ *
+ * 资格条件未写明时 `bonusCondition` 留 null（待核），不得推定已满足；赠送是否到账待核，
+ * 不能据此认定少发。没有赠送时 `firstTopUpBonus` 为 null。
+ */
+data class RechargeInfo(
+    /** 付费基础到账原文，如 "600 点券"。 */
+    val baseCredit: String? = null,
+    /** 首充 / 新用户赠送原文，如 "60 点券"。 */
+    val firstTopUpBonus: String? = null,
+    /** 赠送资格条件原文，如 "仅新用户"；未写明为 null。 */
+    val bonusCondition: String? = null,
+)
+
+/**
+ * M4 无会话补录旧单：没有来源会话 / 报价版本 / 原文，只收用户自述的购买事实。
+ *
+ * 金额用分；`comparisonKey` 与数量决定它能否参与 T2 同口径比价。补录订单 `manual=true`、
+ * `sourceAvailable=false`，`evidence` 恒为空。`requestId` 用于幂等重试。
+ */
+data class ManualPurchaseDraft(
+    /** 幂等请求 ID；同 ID 同内容重试返回原单，同 ID 改内容报 E_INVALID_ACTION。 */
+    val requestId: String,
+    /** 商品 / 服务标题（必填，≤120 字）。 */
+    val title: String,
+    /** 商家（可选）。 */
+    val merchant: String? = null,
+    /** 档位 / 规格自述（可选；为空时快照用 title 代替）。 */
+    val selectedSpec: String = "",
+    /** PHYSICAL / COURSE / SUBSCRIPTION / RECHARGE / SERVICE / COMBO / UNKNOWN。 */
+    val deliveryKind: String = "UNKNOWN",
+    /** 实付，分。 */
+    val paidMinor: Long,
+    val currency: String = "CNY",
+    /** 数量与单位；T2 同口径比价必须两边都有有效数量。 */
+    val quantityValue: String? = null,
+    val quantityUnit: String? = null,
+    val quantityCount: Int = 1,
+    /** 同口径键（属性 + 权益 / 费用范围），T2 比价按它自动挑历史订单。 */
+    val comparisonKey: String? = null,
+    val feeScope: String? = null,
+    /** 期限 / 有效期原文，如 "回放 90 天"；可空。 */
+    val validity: String? = null,
+    val purchasedAt: Long? = null,
+    val sourceOrderNo: String? = null,
+    val sourceLineNo: String? = null,
+    val note: String? = null,
+)
+
+/**
+ * 同口径单位价对照。`comparable=true` 时「上次」按净实付
+ * `paidMinor − 已结清退款额` 计算，总价差、涨跌幅同步用净额；未结清退款或已全额退款拒算。
+ */
 data class PriceComparison(
     val comparable: Boolean,
     /** comparable=false 时必非空：为什么不能算（缺条件/不同口径/单位不可换算/零价基准等）。 */
@@ -238,11 +369,17 @@ data class PriceComparison(
     val offerVersion: Int,
     val purchaseId: String? = null,
     val currency: String? = null,
+    /** 本次应付（分）。 */
     val currentTotalMinor: Long? = null,
+    /**
+     * 上次净实付（分）= 原实付 paidMinor − 已结清退款额。
+     *
+     * 没有已结清退款时等于 paidMinor；全额退款时拒算且此处为 0（公式里保留原实付与退款额）。
+     */
     val previousTotalMinor: Long? = null,
-    /** 总价差：本次应付 - 上次实付（分，可为负）。 */
+    /** 总价差：本次应付 - 上次净实付（分，可为负）。 */
     val totalDeltaMinor: Long? = null,
-    /** 同口径单位价，已按展示单位换好，两位小数的字符串。 */
+    /** 同口径单位价，已按展示单位换好，两位小数的字符串；上次单位价用净实付算。 */
     val currentUnitPrice: String? = null,
     val previousUnitPrice: String? = null,
     val deltaUnitPrice: String? = null,
