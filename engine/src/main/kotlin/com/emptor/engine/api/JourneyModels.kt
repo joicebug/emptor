@@ -356,6 +356,10 @@ data class ManualPurchaseDraft(
     val note: String? = null,
 )
 
+/**
+ * 同口径单位价对照。`comparable=true` 时「上次」按净实付
+ * `paidMinor − 已结清退款额` 计算，总价差、涨跌幅同步用净额；未结清退款或已全额退款拒算。
+ */
 data class PriceComparison(
     val comparable: Boolean,
     /** comparable=false 时必非空：为什么不能算（缺条件/不同口径/单位不可换算/零价基准等）。 */
@@ -365,11 +369,17 @@ data class PriceComparison(
     val offerVersion: Int,
     val purchaseId: String? = null,
     val currency: String? = null,
+    /** 本次应付（分）。 */
     val currentTotalMinor: Long? = null,
+    /**
+     * 上次净实付（分）= 原实付 paidMinor − 已结清退款额。
+     *
+     * 没有已结清退款时等于 paidMinor；全额退款时拒算且此处为 0（公式里保留原实付与退款额）。
+     */
     val previousTotalMinor: Long? = null,
-    /** 总价差：本次应付 - 上次实付（分，可为负）。 */
+    /** 总价差：本次应付 - 上次净实付（分，可为负）。 */
     val totalDeltaMinor: Long? = null,
-    /** 同口径单位价，已按展示单位换好，两位小数的字符串。 */
+    /** 同口径单位价，已按展示单位换好，两位小数的字符串；上次单位价用净实付算。 */
     val currentUnitPrice: String? = null,
     val previousUnitPrice: String? = null,
     val deltaUnitPrice: String? = null,

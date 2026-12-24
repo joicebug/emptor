@@ -665,7 +665,13 @@ class EngineApiImpl(
     }
 
     override fun savePreference(sessionId: String, draft: PreferenceDraft): EngineResult<Preference> = guard {
-        requireSession(sessionId)
+        // 无会话补录旧单（sessionId=""）与原会话已删除的旧单：A 会把 purchase.sessionId
+        // 原样传进来；只要 draft 能指回一个现存订单/事件就放行，由 JourneyService 校验来源。
+        // 既没有有效会话、又没有来源的调用仍保持原来的 E_SESSION_MISSING。
+        if (sessionId.isBlank() || !sessions.exists(sessionId)) {
+            val hasSource = !draft.sourcePurchaseId.isNullOrBlank() || !draft.sourceOutcomeId.isNullOrBlank()
+            if (!hasSource) requireSession(sessionId)
+        }
         journey.savePreference(sessionId, draft)
     }
 

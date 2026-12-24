@@ -819,21 +819,28 @@ internal class JourneyService(
                 .filter { it.comparisonKey != null && it.comparisonKey == offer.comparisonKey }
                 .maxWithOrNull(compareBy<Purchase> { it.purchasedAt }.thenBy { it.purchaseId })
         }
+        val refund = chosen?.let { refundState(snapshot, it.purchaseId) }
+        // 已结清退款从上次实付中扣除，后续单位价 / 总价差 / 涨跌幅都用净实付算。
+        val netPaid: Long? = chosen?.let { p -> maxOf(0L, p.paidMinor - (refund?.settledRefundMinor ?: 0L)) }
 
         fun refuse(reason: String): PriceComparison = PriceComparison(
             comparable = false, reasons = listOf(reason),
             sessionId = sessionId, offerId = offer.offerId, offerVersion = offer.version,
             purchaseId = chosen?.purchaseId, currency = offer.currency ?: chosen?.currency,
-            currentTotalMinor = offer.payableMinor, previousTotalMinor = chosen?.paidMinor,
+            currentTotalMinor = offer.payableMinor, previousTotalMinor = netPaid,
             currentAnchors = offer.sources, previousAnchors = chosen?.evidence.orEmpty(),
         )
 
         if (intent?.usePersonalHistory == false) return refuse("已关闭个人历史对照")
         if (chosen == null) return refuse(if (purchaseId == null) "暂无同口径历史订单" else "没有可比较的本人历史订单")
+        val previousPaid = netPaid ?: chosen.paidMinor
         val reasons = mutableListOf<String>()
-        if (hasUnsettledRefund(snapshot, chosen.purchaseId)) {
+        if (refund?.unsettled == true) {
             // 只有 refundMinor>0 且仍未结清的退款才拒算；追加 refundSettled=true 的结清事件后恢复比价。
             reasons += "该订单有退款记录，退款未结清前暂不比较单位价"
+        }
+        if (refund != null && refund.settledRefundMinor > 0L && chosen.paidMinor - refund.settledRefundMinor <= 0L) {
+            reasons += "该订单已全额退款，不能再比较单位价"
         }
         val curKey = offer.comparisonKey?.trim()
         val prevKey = chosen.comparisonKey?.trim()
@@ -860,7 +867,7 @@ internal class JourneyService(
                 comparable = false, reasons = reasons,
                 sessionId = sessionId, offerId = offer.offerId, offerVersion = offer.version,
                 purchaseId = chosen.purchaseId, currency = curCurrency ?: prevCurrency,
-                currentTotalMinor = offer.payableMinor, previousTotalMinor = chosen.paidMinor,
+                currentTotalMinor = offer.payableMinor, previousTotalMinor = previousPaid,
                 currentAnchors = offer.sources, previousAnchors = chosen.evidence,
             )
         }
@@ -868,14 +875,14 @@ internal class JourneyService(
         // 到这里 curQty / prevQty 都有效，且同币种同口径同单位维度。
         val curSpec = curQty.spec!!
         val currentAmount = offer.payableMinor!!
-        val calc = PriceCalculator.compare(currentAmount, curQty, chosen.paidMinor, prevQty)
+        val calc = PriceCalculator.compare(currentAmount, curQty, previousPaid, prevQty)
             ?: return refuse("上次单位价为 0，不能计算涨跌幅")
         val moneyWord = currencyText(curCurrency!!)
         val unitLabel = "$moneyWord/${curSpec.displayName}"
         val curQtyText = quantityText(offer.quantityValue!!, offer.quantityUnit!!, offer.quantityCount)
         val prevQtyText = quantityText(chosen.quantityValue!!, chosen.quantityUnit!!, chosen.quantityCount)
         val curText = yuan(currentAmount)
-        val prevText = yuan(chosen.paidMinor)
+        val prevText = yuan(previousPaid)
         val deltaAbs = calc.deltaRaw.abs().setScale(2, RoundingMode.HALF_UP).toPlainString()
         val pctAbs = calc.percentRaw.abs().setScale(2, RoundingMode.HALF_UP).toPlainString()
         val move = when {
@@ -883,8 +890,14 @@ internal class JourneyService(
             calc.deltaRaw.signum() < 0 -> "单位价少 $deltaAbs $moneyWord，下降 $pctAbs%。"
             else -> "单位价持平。"
         }
+        val previousLine = if (refund != null && refund.settledRefundMinor > 0L) {
+            "上次原实付 ${yuan(chosen.paidMinor)} ${moneyWord}，已结清退款 ${yuan(refund.settledRefundMinor)} ${moneyWord}，" +
+                "净实付 ${prevText} ${moneyWord} ÷ (${prevQtyText}) = ${calc.previousText} ${unitLabel}"
+        } else {
+            "上次 ${prevText} ${moneyWord} ÷ (${prevQtyText}) = ${calc.previousText} ${unitLabel}"
+        }
         val formula = "本次 ${curText} ${moneyWord} ÷ ${curQtyText} = ${calc.currentText} ${unitLabel}；" +
-            "上次 ${prevText} ${moneyWord} ÷ (${prevQtyText}) = ${calc.previousText} ${unitLabel}；$move"
+            "$previousLine；$move"
         return PriceComparison(
             comparable = true,
             reasons = emptyList(),
@@ -894,8 +907,8 @@ internal class JourneyService(
             purchaseId = chosen.purchaseId,
             currency = curCurrency,
             currentTotalMinor = currentAmount,
-            previousTotalMinor = chosen.paidMinor,
-            totalDeltaMinor = currentAmount - chosen.paidMinor,
+            previousTotalMinor = previousPaid,
+            totalDeltaMinor = currentAmount - previousPaid,
             currentUnitPrice = calc.currentText,
             previousUnitPrice = calc.previousText,
             deltaUnitPrice = calc.deltaText,
@@ -988,18 +1001,31 @@ internal class JourneyService(
     }
 
     /**
-     * 是否有「未结清退款」导致 comparePaid 拒算。
+     * 一笔订单的退款状态（comparePaid 的拒算与净实付口径共用）。
      *
-     * 按写入顺序取最后一条与退款有关的事件（`refundMinor>0` 或 `refundSettled=true`）：
-     * 它仍是 refundMinor>0 且 refundSettled=false → 未结清；否则（含追加 refundSettled=true 的结清
-     * 事件、或只剩已结清的旧记录）视为已结清，允许按规则比价。
+     * 按写入顺序（`createdAt`，同时间按 `outcomeId`）看最后一条与退款有关的事件（`refundMinor>0`
+     * 或 `refundSettled=true`）：
+     * - 它仍是 `refundMinor>0 && !refundSettled` → [unsettled]=true，拒算；
+     * - 否则视为已结清；[settledRefundMinor] 取最后一条带 `refundMinor>0` 的退款事件金额
+     *   （单条事件填当前累计退款额，不把旧记录的金额重复累加；纯结清事件不带金额时沿用之前的退款额）。
      */
-    private fun hasUnsettledRefund(snapshot: JourneySnapshot, purchaseId: String): Boolean {
-        val last = snapshot.outcomes
+    private data class RefundState(
+        val unsettled: Boolean,
+        val settledRefundMinor: Long = 0L,
+    )
+
+    private fun refundState(snapshot: JourneySnapshot, purchaseId: String): RefundState {
+        val events = snapshot.outcomes
             .filter { it.purchaseId == purchaseId && ((it.refundMinor ?: 0L) > 0L || it.refundSettled) }
-            .maxWithOrNull(compareBy<OutcomeEvent> { it.createdAt }.thenBy { it.outcomeId })
-            ?: return false
-        return (last.refundMinor ?: 0L) > 0L && !last.refundSettled
+            .sortedWith(compareBy<OutcomeEvent> { it.createdAt }.thenBy { it.outcomeId })
+        val last = events.lastOrNull() ?: return RefundState(unsettled = false)
+        if ((last.refundMinor ?: 0L) > 0L && !last.refundSettled) {
+            return RefundState(unsettled = true)
+        }
+        val amount = last.refundMinor?.takeIf { it > 0L }
+            ?: events.asReversed().firstOrNull { (it.refundMinor ?: 0L) > 0L }?.refundMinor
+            ?: 0L
+        return RefundState(unsettled = false, settledRefundMinor = amount)
     }
 
     private fun pickOffer(snapshot: JourneySnapshot, sessionId: String, offerId: String?, version: Int?): Offer {

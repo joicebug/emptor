@@ -141,6 +141,68 @@ class V3ManualHistoryTest {
         assertFalse(File(root, "journey/state.json").isFile)
     }
 
+    @Test
+    fun `无会话补录旧单与原会话已删旧单都能保存为下次提醒`() {
+        // 1) 无会话补录旧单：A 会把 purchase.sessionId="" 原样传给 savePreference；
+        //    只要 sourcePurchaseId 指向现存订单就应放行，而不是报 E_SESSION_MISSING。
+        val manual = ok(api.recordManualPurchase(ManualPurchaseDraft(
+            requestId = "pref-manual-purchase", title = "旧网课 进阶班", merchant = "清溪学堂",
+            selectedSpec = "进阶班", deliveryKind = "COURSE", paidMinor = 25900,
+            currency = "CNY", quantityValue = "1", quantityUnit = "门", validity = "回放 90 天",
+            purchasedAt = 1798027200000L,
+        )))
+        val prefManual = ok(api.savePreference("", PreferenceDraft(
+            condition = "回放期限", reminder = "以后买网课先看回放期限", scope = "COURSE",
+            sourcePurchaseId = manual.purchaseId, authorized = true, requestId = "pref-manual-1",
+        )))
+        assertEquals("", prefManual.sessionId)
+        assertTrue(ok(api.listPreferences()).any { it.preferenceId == prefManual.preferenceId })
+
+        // 带来源履约事件（sourceOutcomeId）也放行。
+        val manualOutcome = ok(api.appendOutcome(manual.purchaseId, OutcomeDraft(
+            commitment = "回放 90 天", actualResult = "实际 30 天", status = "DIFFERENT",
+            requestId = "pref-manual-outcome",
+        )))
+        val prefManualOutcome = ok(api.savePreference("", PreferenceDraft(
+            condition = "回放期限", reminder = "回放多久要问清", scope = "COURSE",
+            sourcePurchaseId = manual.purchaseId, sourceOutcomeId = manualOutcome.outcomeId,
+            authorized = true, requestId = "pref-manual-2",
+        )))
+        assertTrue(ok(api.listPreferences()).any { it.preferenceId == prefManualOutcome.preferenceId })
+
+        // 2) 原会话已被删除，订单自填快照还在；sessionId 非空但已不存在，带有效来源同样放行。
+        val deletedSid = createSession("将被删除的旧会话")
+        val dm = stageText(deletedSid, "周末写作进阶班 259 元，回放 90 天", "g_old")
+        val deletedOffer = ok(api.confirmOffer(deletedSid, "g_old", OfferDraft(
+            selectedSpec = "进阶班", deliveryKind = "COURSE", title = "周末写作进阶班",
+            validity = "回放 90 天", payableMinor = 25900, currency = "CNY",
+            sources = listOf(Anchor(dm, null, "周末写作进阶班 259 元，回放 90 天")),
+        )))
+        val oldPurchase = ok(api.savePurchase(deletedSid, PurchaseDraft(
+            requestId = "pref-deleted-purchase", offerId = deletedOffer.offerId,
+            offerVersion = deletedOffer.version, paidMinor = 25900, purchasedAt = 1798027200000L,
+        )))
+        ok(api.deleteSession(deletedSid))
+        val prefDeleted = ok(api.savePreference(deletedSid, PreferenceDraft(
+            condition = "回放期限", reminder = "此后先看期限", scope = "COURSE",
+            sourcePurchaseId = oldPurchase.purchaseId, authorized = true, requestId = "pref-deleted-1",
+        )))
+        assertEquals(deletedSid, prefDeleted.sessionId)
+        assertTrue(ok(api.listPreferences()).any { it.preferenceId == prefDeleted.preferenceId })
+
+        // 3) 既无有效会话、又无来源：仍按原语义报 E_SESSION_MISSING；来源不存在报 E_NOT_FOUND。
+        val noSessionNoSource = api.savePreference("", PreferenceDraft(
+            condition = "回放期限", reminder = "没有来源", scope = "ANY",
+            authorized = true, requestId = "pref-no-source",
+        ))
+        assertEquals("E_SESSION_MISSING", (noSessionNoSource as EngineResult.Err).code)
+        val badSource = api.savePreference("", PreferenceDraft(
+            condition = "回放期限", reminder = "来源不存在", scope = "ANY",
+            sourcePurchaseId = "pu_9999", authorized = true, requestId = "pref-bad-source",
+        ))
+        assertEquals("E_NOT_FOUND", (badSource as EngineResult.Err).code)
+    }
+
     // ------------------------------------------------------------------ refundSettled
 
     @Test
@@ -185,9 +247,16 @@ class V3ManualHistoryTest {
         assertTrue(settled.refundSettled)
         val after = ok(api.comparePaid(curSid, cur.offerId, cur.version, p.purchaseId))
         assertTrue("已结清应按规则允许比价：${after.reasons}", after.comparable)
+        // 上次原实付 39.00 元，已结清退款 5.00 元 → 净实付 34.00 元 ÷ 1000 克 = 34.00 元/千克。
+        assertEquals(3400L, after.previousTotalMinor)
+        assertEquals(0L, after.totalDeltaMinor)
         assertEquals("42.50", after.currentUnitPrice)
-        assertEquals("39.00", after.previousUnitPrice)
-        assertEquals("8.97%", after.deltaPercent)
+        assertEquals("34.00", after.previousUnitPrice)
+        assertEquals("8.50", after.deltaUnitPrice)
+        assertEquals("25.00%", after.deltaPercent)
+        assertTrue(after.formula!!.contains("原实付 39.00 元"))
+        assertTrue(after.formula!!.contains("已结清退款 5.00 元"))
+        assertTrue(after.formula!!.contains("净实付 34.00 元"))
 
         // 重启后结清状态仍生效（refund_settled 已落盘）。
         val restarted = EngineApiImpl(root, uriReader = { null })
@@ -199,7 +268,21 @@ class V3ManualHistoryTest {
             commitment = "未写退换", actualResult = "再次确认退款已到账", status = "DIFFERENT",
             refundSettled = true, requestId = "refund-settled-again",
         )))
-        assertTrue(ok(api.comparePaid(curSid, cur.offerId, cur.version, p.purchaseId)).comparable)
+        val afterMarker = ok(api.comparePaid(curSid, cur.offerId, cur.version, p.purchaseId))
+        assertTrue(afterMarker.comparable)
+        assertEquals("34.00", afterMarker.previousUnitPrice) // 纯结清事件沿用之前的 5 元退款额
+
+        // 全额退款已结清：净实付 0 → 拒算并明确说「已全额退款」，不给单位价。
+        ok(api.appendOutcome(p.purchaseId, OutcomeDraft(
+            commitment = "未写退换", actualResult = "剩余货款已全部退回", status = "DIFFERENT",
+            refundMinor = 3900, refundSettled = true, requestId = "refund-full-settled",
+        )))
+        val fullRefund = ok(api.comparePaid(curSid, cur.offerId, cur.version, p.purchaseId))
+        assertFalse(fullRefund.comparable)
+        assertTrue("全额退款应明确拒算：${fullRefund.reasons}", fullRefund.reasons.any { it.contains("全额退款") })
+        assertNull(fullRefund.deltaPercent)
+        assertNull(fullRefund.previousUnitPrice)
+        assertEquals(0L, fullRefund.previousTotalMinor)
     }
 
     // ------------------------------------------------------------------ M1 history hints

@@ -479,6 +479,7 @@ interface EngineApi {
     /**
      * 只拿本人授权的历史实付与本次应付做同口径对照；不涉及市场行情、排名或砍价目标。
      * `purchaseId` 为空时，在本机历史订单里自动挑最近一条同 comparisonKey 的订单。
+     * 已结清退款按净实付（`paidMinor − 已结清退款额`）计算；全额退款（净实付 ≤0）拒算。
      */
     fun comparePaid(
         sessionId: String,
@@ -526,7 +527,12 @@ interface EngineApi {
     fun listPreferences(includeRevoked: Boolean = false): EngineResult<List<Preference>> =
         EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛偏好接口")
 
-    /** 保存用户明确授权的长期条件。authorized=false 不落盘；没有来源事件或没有授权都会报错。 */
+    /**
+     * 保存用户明确授权的长期条件。authorized=false 不落盘；没有来源事件或没有授权都会报错。
+     *
+     * `sessionId` 可为空串（无会话补录旧单）或原会话已删除；只要 `draft.sourcePurchaseId` /
+     * `sourceOutcomeId` 能指回现存来源，仍可保存并从下一次 `getDecision` 生效。
+     */
     fun savePreference(sessionId: String, draft: PreferenceDraft): EngineResult<Preference> =
         EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛偏好接口")
 

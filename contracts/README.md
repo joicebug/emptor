@@ -374,7 +374,7 @@ schema 与版本。合成样例：
 | `confirmOffer(sessionId, groupKey, OfferDraft)` | → `Offer` | 没选 `selectedSpec` 报 `E_OFFER_TIER_REQUIRED`；同内容重叫返回原 `offer_id + version`；内容变了 version+1，旧版 `current=false` 仍保留。`sources[].quote` 必须是本会话材料原文的严格子串（`E_QUOTE_MISS`）。 |
 | `listOffers(sessionId)` | → `List<Offer>` | 只列每个 `offer_id` 的 current 版本。 |
 | `getDecision(sessionId, offerId?, offerVersion?, purchaseId?)` | → `Decision` | 不给 `offerId` 用该会话最近修改的 current 报价；没有报价报 `E_OFFER_TIER_REQUIRED`。`purchaseId` 有值时把 `comparePaid` 的结果或拒算原因放进 `comparison`。差异只拿**不同 `groupKey`** 的 current 报价比。`usePersonalHistory != false` 时追加 `ACTIVE_BENEFIT` / `REPEAT_PURCHASE` 历史提示；`deliveryKind=RECHARGE` 时追加 `RECHARGE_CREDIT` / `RECHARGE_BONUS_PENDING`；报价带 `passPlan` 时 `passEstimate` 给 T4 估算或拒算原因。 |
-| `comparePaid(sessionId, offerId, offerVersion, purchaseId?)` | → `PriceComparison` | 只比本人授权历史实付与本次应付。`purchaseId` 为空时只自动找最近一条同 `comparisonKey` 的订单（含无会话补录旧单）；找不到返回 `暂无同口径历史订单`，不会拿无关品类订单兜底。金额用分；同币种、同可换算单位维度、同 `comparisonKey` 才计算，否则 `comparable=false` 且 `reasons` 非空、单位价字段全 null。仅当最后一条与退款有关的事件为 `refundMinor>0` 且 `refundSettled=false`（未结清）时拒算；追加 `refundSettled=true` 的已结清事件后恢复比价。 |
+| `comparePaid(sessionId, offerId, offerVersion, purchaseId?)` | → `PriceComparison` | 只比本人授权历史实付与本次应付。`purchaseId` 为空时只自动找最近一条同 `comparisonKey` 的订单（含无会话补录旧单）；找不到返回 `暂无同口径历史订单`，不会拿无关品类订单兜底。金额用分；同币种、同可换算单位维度、同 `comparisonKey` 才计算，否则 `comparable=false` 且 `reasons` 非空、单位价字段全 null。仅当最后一条与退款有关的事件为 `refundMinor>0` 且 `refundSettled=false`（未结清）时拒算；已结清后按**净实付** `paidMinor − settledRefundMinor` 计算上次总价、单位价、总价差与涨跌幅，`previousTotalMinor` 也是净实付；净实付 ≤ 0 时拒算并写「该订单已全额退款，不能再比较单位价」。`settledRefundMinor` 取最后一条带 `refundMinor>0` 的退款事件金额（多次退款在新事件里填累计额，不累加旧事件）。 |
 | `savePurchase(sessionId, PurchaseDraft)` | → `Purchase` | 只有用户明确确认已购才调用。必须引用 **current** 的 `offerId + offerVersion`（过期报 `E_OFFER_CHANGED`）。`requestId` 必填，同请求重试返回原 `purchase_id`；同 ID 改实付/报价版本报 `E_INVALID_ACTION`。 |
 | `recordManualPurchase(ManualPurchaseDraft)` | → `Purchase` | M4 无会话补录旧单：`requestId` 必填幂等；`title` 必填（≤120 字），`paidMinor≥0`、`deliveryKind` 同枚举、`currency` 默认 CNY、数量/同口径键/期限/备注可选。落进同一份 `journey/state.json` 的 `purchases`：`manual=true`、`sessionId=""`、`offerSnapshot.groupKey="MANUAL"`、`sourceAvailable=false`、`evidence=[]`，`offerSnapshot` 由补录字段生成（`offerId` 不占正式报价号）。可 `getPurchase` / `appendOutcome` / `deletePurchase`、参与 `comparePaid` 与历史提示；删除时事件与派生偏好一并清理。同 `requestId` 改内容报 `E_INVALID_ACTION`。 |
 | `listPurchases(sessionId? = null)` / `getPurchase(purchaseId)` | → `List<Purchase>` / `Purchase` | `sessionId=null` 列全部本人历史；默认按 `purchasedAt` 降序。 |
@@ -382,7 +382,7 @@ schema 与版本。合成样例：
 | `listOutcomes(purchaseId)` | → `List<OutcomeEvent>` | 按写入顺序列出该订单的事件。 |
 | `deletePurchase(purchaseId)` | → `Unit` | 删订单及其全部履约事件，并删除 `sourcePurchaseId` / `sourceOutcomeId` 指向它们的长久偏好。 |
 | `listPreferences(includeRevoked = false)` | → `List<Preference>` | 默认只给 `active && authorized`；`includeRevoked=true` 可看到已撤销。长期偏好跨会话生效。 |
-| `savePreference(sessionId, PreferenceDraft)` | → `Preference` | 必须 `authorized=true`，否则 `E_PREFERENCE_UNAUTHORIZED`；必须能指回来源订单/事件；同一来源、条件、scope、提醒内容重复保存返回原偏好。`scope=ANY` 或某个交付方式（COURSE / PHYSICAL / ...）。 |
+| `savePreference(sessionId, PreferenceDraft)` | → `Preference` | 必须 `authorized=true`，否则 `E_PREFERENCE_UNAUTHORIZED`；必须能指回来源订单/事件；同一来源、条件、scope、提醒内容重复保存返回原偏好。`scope=ANY` 或某个交付方式（COURSE / PHYSICAL / ...）。**无会话补录旧单**（`sessionId=""`）或**原会话已删除的旧单**（`sessionId` 非空但会话不存在）只要 `draft.sourcePurchaseId` / `sourceOutcomeId` 能指回现存来源即放行，`Preference.sessionId` 保留调用方传入值；既无有效会话又无来源仍报 `E_SESSION_MISSING`，来源不存在报 `E_NOT_FOUND`。 |
 | `revokePreference(preferenceId)` | → `Preference` | 只置 `active=false`、`revokedAt`/`updatedAt`，原始材料与订单事实不改；`getDecision` 每次从有效偏好重算。 |
 
 旧 `EngineApi` 实现未覆盖这些方法时，默认返回 `E_INVALID_ACTION` 的「当前引擎不支持…」，
@@ -451,7 +451,8 @@ schema 与版本。合成样例：
   ml/毫升 = 1ml，l/升 = 1000ml（统一展示元/升）；其余单位只按原文精确同单位，不跨维度换算。
    上次单位价为 0、缺数量/单位/同口径键/币种、币种或口径不同、`usePersonalHistory=false` 一律拒算，
    不编一个 `0.00%`。订单存在未结清退款（按写入顺序最后一条与退款有关的事件为 `refundMinor>0` 且
-   `refundSettled=false`）时同样拒算；追加 `refundSettled=true` 的已结清事件后恢复比价（见 §13.1）。
+   `refundSettled=false`）时同样拒算；追加 `refundSettled=true` 的已结清事件后按**净实付**
+   （`paidMinor − settledRefundMinor`）恢复比价，全额退款（净实付 ≤0）仍拒算（见 §13.1）。
   `IntentDraft.requiredConditions` 的硬冲突与 `PRESENT` 否定的判定见下节；离线/无 `Precaution` 时只回传
   `intent` 原文给 A 展示，不把条件当作已满足，也不凭空报冲突。
 - **版本与删除。** `offer_id` 稳定、`version` 递增；`Purchase.offerSnapshot` 是选中时的报价副本，
@@ -556,6 +557,18 @@ schema 与版本。合成样例：
   `该订单有退款记录，退款未结清前暂不比较单位价`；否则（无退款、或最后一条已 `refundSettled=true`，可以只追加
   结清事件而不带 `refundMinor`）恢复按规则比价。旧事件保留不改写。`OutcomeDraft.refundSettled=true` 且
   `refundMinor=null` 合法（标记结清），评审不得把它当负金额或新退款。
+- **已结清后的净实付口径（2026-12-24 晚评审返工）**：`settledRefundMinor` = 最后一条带 `refundMinor>0` 的退款
+  事件金额（多次退款在新事件里填累计额，不把旧记录金额重复累加；纯结清事件不带金额时沿用之前的退款额）。
+  `netPaid = paidMinor − settledRefundMinor`；`PriceComparison.previousTotalMinor`、`previousUnitPrice`、
+  `totalDeltaMinor`、`deltaPercent` 与 `formula` 都用净实付（`previousTotalMinor` 不再等于原 `paidMinor`）。
+  净实付 ≤ 0（全额退款已结清）→ `comparable=false`，reason `该订单已全额退款，不能再比较单位价`；公式中写清
+  「原实付 X、已结清退款 Y、净实付 Z」。剩余未结清退款仍按上一条拒算。
+- **无会话 / 已删会话旧单保存提醒**：`EngineApiImpl.savePreference` 不再一律 `requireSession`。当
+  `sessionId.isBlank()` 或 `sessions.exists(sessionId)==false` 时，只有 `draft.sourcePurchaseId` /
+  `sourceOutcomeId` 至少一个非空才放行，并由 `JourneyService.savePreference` 校验来源订单 / 事件确实存在
+  （来源不存在 `E_NOT_FOUND`）；两者都没有仍 `E_SESSION_MISSING`。`recordManualPurchase`（`sessionId=""`）
+  与 `deleteSession` 后保留的旧单都能从订单详情页保存「下次提醒」；偏好按既有 scope / active / authorized 规则参与下一次
+  `getDecision`。
 - 样例：`t2-unit-price.json` 的 `manual_purchase`、`refund_outcomes`（一条未结清、一条已结清）。
 
 #### 5. M1 购物前同类有效权益 / 疑似重复已购提示

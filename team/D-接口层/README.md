@@ -137,3 +137,8 @@
   0 errors / 2 skipped；外挂 `Review38` 3/3；`:app` 30 suites / 151 / 0；`:collect` 8 suites / 43 / 0；
   `collect/evaluation` 10/10；`:app:assembleDebug` 通过（`app-arm64-v8a-debug.apk`、`app-x86_64-debug.apk`）。
   **未做**：真机/模拟器，在线真实模型，A 第二波 UI 与 B 新提示词；D6 全功能封板待 A/B/C 本轮 PR 齐备后统一合并重跑。
+- **2026-12-24 晚评审返工（P102）**：`EngineApiImpl.savePreference` 允许 `sessionId=""`（补录旧单）或已删会话
+  旧单在带有效 `sourcePurchaseId` / `sourceOutcomeId` 时保存提醒（无来源仍 `E_SESSION_MISSING`）；
+  `comparePaid` 对已结清退款按**净实付** `paidMinor − 已结清退款额` 算上次总价 / 单位价 / 涨跌幅，
+  全额退款拒算并写「已全额退款」。返工后 `:engine` **55 suites / 437 tests / 0 failures / 0 errors / 2 skipped**
+  （`V3ManualHistoryTest` 6）、`Review38` 3/3、`:app` 151、`:collect` 43、契约 1070、assembleDebug 通过。
