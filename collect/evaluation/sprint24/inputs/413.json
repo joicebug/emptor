@@ -1,0 +1,74 @@
+{
+  "root": {
+    "cls": "android.widget.LinearLayout",
+    "vid": "",
+    "text": "",
+    "desc": "",
+    "box": [
+      0,
+      0,
+      100,
+      100
+    ],
+    "click": false,
+    "children": [
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "周末写作课",
+        "desc": "",
+        "box": [
+          6.67,
+          7.71,
+          34.44,
+          11.88
+        ],
+        "click": false,
+        "children": []
+      },
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "回放期限 30 天",
+        "desc": "",
+        "box": [
+          6.67,
+          18.96,
+          36.67,
+          22.19
+        ],
+        "click": false,
+        "children": []
+      },
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "管理购买记录",
+        "desc": "",
+        "box": [
+          6.67,
+          30.31,
+          33.33,
+          33.65
+        ],
+        "click": false,
+        "children": []
+      },
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "删除来源",
+        "desc": "",
+        "box": [
+          6.67,
+          41.88,
+          24.44,
+          45.21
+        ],
+        "click": false,
+        "children": []
+      }
+    ]
+  },
+  "truncated": false
+}

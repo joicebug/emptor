@@ -1,0 +1,74 @@
+{
+  "root": {
+    "cls": "android.widget.LinearLayout",
+    "vid": "",
+    "text": "",
+    "desc": "",
+    "box": [
+      0,
+      0,
+      100,
+      100
+    ],
+    "click": false,
+    "children": [
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "星河点券",
+        "desc": "",
+        "box": [
+          6.67,
+          7.71,
+          28.89,
+          11.77
+        ],
+        "click": false,
+        "children": []
+      },
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "已选：600 点券",
+        "desc": "",
+        "box": [
+          6.67,
+          18.96,
+          38.06,
+          22.19
+        ],
+        "click": false,
+        "children": []
+      },
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "首充赠送 60 点券",
+        "desc": "",
+        "box": [
+          6.67,
+          30.42,
+          41.11,
+          33.75
+        ],
+        "click": false,
+        "children": []
+      },
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "首充资格待确认",
+        "desc": "",
+        "box": [
+          6.67,
+          41.77,
+          37.78,
+          45.21
+        ],
+        "click": false,
+        "children": []
+      }
+    ]
+  },
+  "truncated": false
+}

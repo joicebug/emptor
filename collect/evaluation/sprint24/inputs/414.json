@@ -1,0 +1,74 @@
+{
+  "root": {
+    "cls": "android.widget.LinearLayout",
+    "vid": "",
+    "text": "",
+    "desc": "",
+    "box": [
+      0,
+      0,
+      100,
+      100
+    ],
+    "click": false,
+    "children": [
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "山海云盘会员",
+        "desc": "",
+        "box": [
+          6.67,
+          7.6,
+          40.0,
+          11.77
+        ],
+        "click": false,
+        "children": []
+      },
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "已选：月付",
+        "desc": "",
+        "box": [
+          6.67,
+          19.06,
+          28.89,
+          22.19
+        ],
+        "click": false,
+        "children": []
+      },
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "首月 6 元",
+        "desc": "",
+        "box": [
+          6.67,
+          30.42,
+          25.14,
+          33.65
+        ],
+        "click": false,
+        "children": []
+      },
+      {
+        "cls": "android.widget.TextView",
+        "vid": "",
+        "text": "次月起每月自动续费 18 元",
+        "desc": "",
+        "box": [
+          6.67,
+          41.77,
+          58.89,
+          45.21
+        ],
+        "click": false,
+        "children": []
+      }
+    ]
+  },
+  "truncated": false
+}
