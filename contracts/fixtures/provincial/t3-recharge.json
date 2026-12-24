@@ -1,0 +1,97 @@
+{
+  "fixture": "T3 充值：基础到账 600 点券与首充赠送 60 点券待核分列，不合并、不推断少发、不问运费（合成样例，不是实测）",
+  "intent": {
+    "session_id": "ses_20261224_t3demo",
+    "purpose": "给游戏账号充值 600 点券",
+    "budget_minor": 10000,
+    "currency": "CNY",
+    "required_conditions": ["区服"],
+    "use_personal_history": true,
+    "updated_at": 1798041600000
+  },
+  "offers": [
+    {
+      "offer_id": "of_0301",
+      "session_id": "ses_20261224_t3demo",
+      "group_key": "g_0301",
+      "version": 1,
+      "selected_spec": "600 点券",
+      "delivery_kind": "RECHARGE",
+      "title": "星河点券",
+      "merchant": "星河直充",
+      "channel": "充值页",
+      "region": "安卓星湾一区",
+      "validity": null,
+      "payable_minor": 6000,
+      "currency": "CNY",
+      "quantity_value": "600",
+      "quantity_unit": "点券",
+      "quantity_count": 1,
+      "comparison_key": "星河点券|安卓星湾一区",
+      "sources": [
+        { "material_id": "mt_9301", "box": null, "quote": "已选：600 点券" },
+        { "material_id": "mt_9301", "box": null, "quote": "首充另赠 60 点券" },
+        { "material_id": "mt_9301", "box": null, "quote": "支付 60 元" }
+      ],
+      "captured_at": 1798041600000,
+      "created_at": 1798041600000,
+      "updated_at": 1798041600000,
+      "current": true,
+      "pass_plan": null,
+      "recharge": {
+        "base_credit": "600 点券",
+        "first_top_up_bonus": "60 点券",
+        "bonus_condition": null
+      }
+    }
+  ],
+  "selected_offer": { "offer_id": "of_0301", "version": 1 },
+  "decision": {
+    "session_id": "ses_20261224_t3demo",
+    "offer_id": "of_0301",
+    "offer_version": 1,
+    "group_key": "g_0301",
+    "intent": {
+      "session_id": "ses_20261224_t3demo",
+      "purpose": "给游戏账号充值 600 点券",
+      "budget_minor": 10000,
+      "currency": "CNY",
+      "required_conditions": ["区服"],
+      "use_personal_history": true,
+      "updated_at": 1798041600000
+    },
+    "items": [
+      {
+        "item_id": "di_0001",
+        "kind": "RECHARGE_CREDIT",
+        "priority": 3,
+        "title": "基础到账",
+        "detail": "付费基础到账：600 点券；实付 60.00 元。",
+        "anchors": [
+          { "material_id": "mt_9301", "box": null, "quote": "已选：600 点券" }
+        ],
+        "suggestion": null,
+        "preference_id": null,
+        "group_key": "g_0301",
+        "related_purchase_id": null
+      },
+      {
+        "item_id": "di_0002",
+        "kind": "RECHARGE_BONUS_PENDING",
+        "priority": 3,
+        "title": "首充赠送待核",
+        "detail": "另有首充赠送：60 点券。材料没有写明赠送资格（如首充或新用户），是否到账待核，请向商家确认。",
+        "anchors": [
+          { "material_id": "mt_9301", "box": null, "quote": "首充另赠 60 点券" }
+        ],
+        "suggestion": "首充赠送需要什么资格？赠送的60 点券什么时候到账？",
+        "preference_id": null,
+        "group_key": "g_0301",
+        "related_purchase_id": null
+      }
+    ],
+    "has_more": false,
+    "comparison": null,
+    "pass_estimate": null
+  }
+}

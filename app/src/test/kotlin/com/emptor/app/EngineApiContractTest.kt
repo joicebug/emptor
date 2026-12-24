@@ -23,6 +23,7 @@ import org.junit.Test
  * A 侧已按该交接接入，冻结集同步扩充。
  * 2026-12-23：P0-03 误合并后人工拆组与撤销（A/D 联调，contracts/README §10），
  * 加 `createGroup`（返回新建的 ProductGroup，title 可空）与 `undoLastGroupChange`。
+ * 2026-12-24：M4 无会话补录旧单（contracts/README §13.1）加 `recordManualPurchase(ManualPurchaseDraft)`。
  */
 class EngineApiContractTest {
     @Test
@@ -37,7 +38,7 @@ class EngineApiContractTest {
                 "listPrecautions", "setUseCase", "deleteSession",
                 // 省赛 M1—M5（contracts/README §13）：需求、报价、决策对照、已购履约、偏好。
                 "saveIntent", "listOffers", "confirmOffer", "getDecision", "comparePaid",
-                "savePurchase", "listPurchases", "getPurchase", "deletePurchase",
+                "savePurchase", "recordManualPurchase", "listPurchases", "getPurchase", "deletePurchase",
                 "appendOutcome", "listOutcomes",
                 "listPreferences", "savePreference", "revokePreference"),
             EngineApi::class.java.declaredMethods.map { it.name }.toSet(),

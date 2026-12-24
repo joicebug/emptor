@@ -211,10 +211,10 @@ class Pipeline(
                         val fb = fallbackGrouper.reassign(sessionId)
                         groupingSource = if (fb.groups.isEmpty()) GROUPING_RULE_UNKNOWN else GROUPING_RULE_FALLBACK
                     } catch (inner: Exception) {
-                        failures += "group: ${e.message}; group-fallback: ${inner.message}"
+                        failures += "group: ${failureLabel(e)}; group-fallback: ${failureLabel(inner)}"
                     }
                 } else {
-                    failures += "group: ${e.message}"
+                    failures += "group: ${failureLabel(e)}"
                 }
             }
         } else if (fallbackGrouper != null) {
@@ -222,7 +222,7 @@ class Pipeline(
                 val fb = fallbackGrouper.reassign(sessionId)
                 groupingSource = if (fb.groups.isEmpty()) GROUPING_RULE_UNKNOWN else GROUPING_RULE_ONLY
             } catch (e: Exception) {
-                failures += "group: ${e.message}"
+                failures += "group: ${failureLabel(e)}"
             }
         }
 
@@ -340,6 +340,13 @@ class Pipeline(
             tmp.delete()
         }
     }
+
+    /**
+     * 归组失败的 failure 串要保留错误码：否则「模型归组失败且规则兜底也失败」时
+     * `EngineApiImpl.codeOf` 找不到 `E_*`，会把模型网络 / 额度错误误报成 `E_INVALID_ACTION`。
+     */
+    private fun failureLabel(e: Exception): String =
+        if (e is EngineFailure) "${e.code} ${e.message.orEmpty()}" else "${e.javaClass.simpleName}: ${e.message.orEmpty()}"
 
     /**
      * View 落盘（审查 A05）：A 要看「逐行 + 坐标」时直接读这份，不再跑一次 OCR。

@@ -5,16 +5,19 @@ import com.emptor.engine.api.Decision
 import com.emptor.engine.api.DecisionItem
 import com.emptor.engine.api.Intent
 import com.emptor.engine.api.IntentDraft
+import com.emptor.engine.api.ManualPurchaseDraft
 import com.emptor.engine.api.Offer
 import com.emptor.engine.api.OfferDraft
 import com.emptor.engine.api.OutcomeDraft
 import com.emptor.engine.api.OutcomeEvent
+import com.emptor.engine.api.PassPlan
 import com.emptor.engine.api.Precaution
 import com.emptor.engine.api.Preference
 import com.emptor.engine.api.PreferenceDraft
 import com.emptor.engine.api.PriceComparison
 import com.emptor.engine.api.Purchase
 import com.emptor.engine.api.PurchaseDraft
+import com.emptor.engine.api.RechargeInfo
 import com.emptor.engine.analyze.PointsDoc
 import com.emptor.engine.group.GroupStore
 import com.emptor.engine.store.EngineFailure
@@ -95,6 +98,8 @@ internal class JourneyService(
         if (count < 1) invalid("数量份数必须大于 0")
         if (draft.capturedAt != null && draft.capturedAt < 0) invalid("报价时间不能为负")
         val anchors = validatedAnchors(sessionId, draft.sources, "报价来源")
+        val passPlan = draft.passPlan?.let(::normalizedPassPlan)
+        val recharge = draft.recharge?.let(::normalizedRecharge)
 
         val snapshot = store.load()
         val now = clock()
@@ -102,8 +107,10 @@ internal class JourneyService(
             .filter { it.sessionId == sessionId && it.groupKey == groupKey }
             .sortedBy { it.version }
             .lastOrNull()
+        val usedOfferIds = snapshot.offers.map { it.offerId } +
+            snapshot.purchases.map { it.offerSnapshot.offerId }
         val candidate = Offer(
-            offerId = earlier?.offerId ?: nextId("of_", snapshot.offers.map { it.offerId }),
+            offerId = earlier?.offerId ?: nextId("of_", usedOfferIds),
             sessionId = sessionId,
             groupKey = groupKey,
             version = (earlier?.version ?: 0) + 1,
@@ -125,6 +132,8 @@ internal class JourneyService(
             createdAt = now,
             updatedAt = now,
             current = true,
+            passPlan = passPlan,
+            recharge = recharge,
         )
         if (earlier != null) {
             val unchanged = candidate.copy(
@@ -219,6 +228,105 @@ internal class JourneyService(
         return purchase
     }
 
+    /**
+     * M4 无会话补录旧单：不关联任何会话 / 报价版本，只保存用户自述的购买事实快照。
+     *
+     * 写进同一份 `journey/state.json` 的 `purchases`：`manual=true`、`sessionId=""`、
+     * `offerSnapshot.groupKey="MANUAL"`、`sourceAvailable=false`、`evidence` 为空。
+     * 因为共用 purchases 列表，T2 同口径比价（[comparePaid]）、[deletePurchase] 的级联删除、
+     * 履约 [appendOutcome]、[getDecision] 的历史提示都自然适用。
+     */
+    @Synchronized
+    fun recordManualPurchase(draft: ManualPurchaseDraft): Purchase {
+        val requestId = draft.requestId.trim()
+        if (requestId.isEmpty() || requestId.length > MAX_REQUEST_ID) {
+            invalid("requestId 不能为空且最多 $MAX_REQUEST_ID 字")
+        }
+        val snapshot = store.load()
+        val existing = snapshot.purchases.firstOrNull { it.requestId == requestId }
+        if (existing != null) {
+            if (!sameManualContent(existing, draft)) invalid("同一 requestId 已用于不同的订单内容")
+            return existing
+        }
+
+        val title = clean(draft.title, "商品或服务标题", 120) ?: invalid("补录旧单必须填写商品或服务标题")
+        val merchant = cleanOptional(draft.merchant, "商家", 120)
+        val spec = cleanOptional(draft.selectedSpec, "档位或规格", 120) ?: title
+        val deliveryKind = draft.deliveryKind.trim().uppercase(Locale.ROOT).ifEmpty { "UNKNOWN" }
+        if (deliveryKind !in DELIVERY_KINDS) invalid("不认识的交付方式：$deliveryKind")
+        val currency = draft.currency.trim().uppercase(Locale.ROOT).ifEmpty { "CNY" }
+        if (!CURRENCY.matches(currency)) invalid("币种要是 3 位大写字母，例如 CNY")
+        if (draft.paidMinor < 0) invalid("实付不能为负")
+        val purchasedAt = draft.purchasedAt ?: clock()
+        if (purchasedAt < 0) invalid("购买时间不能为负")
+        val qtyValue = cleanOptional(draft.quantityValue, "数量", 40)
+        if (qtyValue != null && !QUANTITY.matches(qtyValue)) invalid("数量格式必须是非负十进制数，例如 800 或 0.5")
+        val qtyUnit = cleanOptional(draft.quantityUnit, "数量单位", 20)
+        if (draft.quantityCount < 1) invalid("数量份数必须大于 0")
+        val key = cleanOptional(draft.comparisonKey, "同口径条件", 200)
+        val feeScope = cleanOptional(draft.feeScope, "费用范围", 120)
+        val validity = cleanOptional(draft.validity, "期限", 200)
+        val orderNo = cleanOptional(draft.sourceOrderNo, "来源订单号", 120)
+        val lineNo = cleanOptional(draft.sourceLineNo, "来源订单行号", 60)
+        val note = cleanOptional(draft.note, "订单备注", 500)
+        val now = clock()
+
+        val usedOfferIds = snapshot.offers.map { it.offerId } +
+            snapshot.purchases.map { it.offerSnapshot.offerId }
+        val manualSnapshot = Offer(
+            offerId = nextId("of_", usedOfferIds),
+            sessionId = "",
+            groupKey = "MANUAL",
+            version = 1,
+            selectedSpec = spec,
+            deliveryKind = deliveryKind,
+            title = title,
+            merchant = merchant,
+            channel = null,
+            region = null,
+            validity = validity,
+            payableMinor = draft.paidMinor,
+            currency = currency,
+            quantityValue = qtyValue,
+            quantityUnit = qtyUnit,
+            quantityCount = draft.quantityCount,
+            comparisonKey = key,
+            sources = emptyList(),
+            capturedAt = purchasedAt,
+            createdAt = now,
+            updatedAt = now,
+            current = true,
+        )
+        val duplicate = possibleDuplicate(
+            snapshot, manualSnapshot, purchasedAt, draft.paidMinor, qtyValue, qtyUnit,
+            draft.quantityCount, orderNo, lineNo,
+        )
+        val purchase = Purchase(
+            purchaseId = nextId("pu_", snapshot.purchases.map { it.purchaseId }),
+            sessionId = "",
+            requestId = requestId,
+            offerSnapshot = manualSnapshot,
+            paidMinor = draft.paidMinor,
+            currency = currency,
+            quantityValue = qtyValue,
+            quantityUnit = qtyUnit,
+            quantityCount = draft.quantityCount,
+            comparisonKey = key,
+            feeScope = feeScope,
+            purchasedAt = purchasedAt,
+            sourceOrderNo = orderNo,
+            sourceLineNo = lineNo,
+            evidence = emptyList(),
+            note = note,
+            createdAt = now,
+            duplicateOf = duplicate?.purchaseId,
+            sourceAvailable = false,
+            manual = true,
+        )
+        store.save(snapshot.copy(purchases = snapshot.purchases + purchase))
+        return purchase
+    }
+
     @Synchronized
     fun listPurchases(sessionId: String?): List<Purchase> {
         val purchases = store.load().purchases
@@ -279,6 +387,7 @@ internal class JourneyService(
             evidence = evidence,
             createdAt = now,
             correctsOutcomeId = corrected,
+            refundSettled = draft.refundSettled,
         )
         store.save(snapshot.copy(outcomes = snapshot.outcomes + event))
         return event
@@ -464,6 +573,8 @@ internal class JourneyService(
             val dims = precaution.sessionDimensions.associateBy { it.dimId }
             for (check in pg.checks) {
                 val dim = dims[check.dimId] ?: continue
+                // T3 充值不问运费/物流/保修/成色：即使模型提示层多给了这类维度，也不出条。
+                if (offer.deliveryKind == "RECHARGE" && NON_RECHARGE_DIM.containsMatchIn(dim.name)) continue
                 val anchors = anchorsOf(check.materialId, check.quote, check.box)
                 if (check.requirement?.verdict == "BELOW") {
                     val r = check.requirement
@@ -490,6 +601,7 @@ internal class JourneyService(
                 }
             }
             for (extra in pg.extraChecks) {
+                if (offer.deliveryKind == "RECHARGE" && NON_RECHARGE_DIM.containsMatchIn(extra.name)) continue
                 val anchors = anchorsOf(extra.materialId, extra.quote, extra.box)
                 if (!extra.issue.isNullOrBlank()) {
                     addOnce("ISSUE|EXTRA|${extra.name}", DecisionItem(
@@ -544,6 +656,100 @@ internal class JourneyService(
                 }
         }
 
+        // 2.5) 购物前个人历史提示：同交付方式、同购买目标的历史订单才提示。
+        // 关闭个人历史（usePersonalHistory=false）时一条都不给；从未保存过 Intent 时沿用默认 true。
+        if (intent?.usePersonalHistory != false) {
+            val nowMs = clock()
+            val prior = snapshot.purchases
+                .filter {
+                    it.sessionId != offer.sessionId &&
+                        it.offerSnapshot.deliveryKind == offer.deliveryKind &&
+                        snapshot.outcomes.none { o -> o.purchaseId == it.purchaseId && (o.refundMinor ?: 0L) > 0L }
+                }
+                .sortedWith(compareByDescending<Purchase> { it.purchasedAt }.thenByDescending { it.purchaseId })
+            var hinted = 0
+            for (priorPurchase in prior) {
+                if (hinted >= MAX_HISTORY_HINTS) break
+                val history = priorPurchase.offerSnapshot
+                val sameKey = offer.comparisonKey?.trim().orEmpty().let {
+                    it.isNotEmpty() && it == history.comparisonKey?.trim().orEmpty()
+                }
+                val sameTitle = sameOfferTitle(offer.title, offer.selectedSpec, history.title, history.selectedSpec)
+                if (!sameKey && !sameTitle) continue
+                val sameSpec = citations.normalize(offer.selectedSpec) == citations.normalize(history.selectedSpec)
+                val anchors = if (priorPurchase.sourceAvailable) {
+                    (history.sources + priorPurchase.evidence).distinct()
+                } else {
+                    emptyList()
+                }
+                if (sameSpec) {
+                    addOnce("REPEAT_PURCHASE|${priorPurchase.purchaseId}", DecisionItem(
+                        itemId = "", kind = "REPEAT_PURCHASE", priority = 2,
+                        title = "疑似重复已购",
+                        detail = "你此前买过同一档位「${history.title ?: history.selectedSpec}」" +
+                            "（${history.selectedSpec}），实付 ${money(priorPurchase.paidMinor, priorPurchase.currency)}。" +
+                            "请先核对旧订单是否仍可用，避免重复购买。",
+                        anchors = anchors,
+                        suggestion = "核对旧订单是否仍有效，再决定是否重复购买",
+                        groupKey = offer.groupKey,
+                        relatedPurchaseId = priorPurchase.purchaseId,
+                    ))
+                    hinted++
+                } else if (benefitStillValid(history.validity, priorPurchase.purchasedAt, nowMs)) {
+                    addOnce("ACTIVE_BENEFIT|${priorPurchase.purchaseId}", DecisionItem(
+                        itemId = "", kind = "ACTIVE_BENEFIT", priority = 2,
+                        title = "已有同类有效权益",
+                        detail = "你此前买过同款「${history.title ?: history.selectedSpec}」的另一档位" +
+                            "「${history.selectedSpec}」，期限「${history.validity}」，" +
+                            "实付 ${money(priorPurchase.paidMinor, priorPurchase.currency)}。" +
+                            "本次所选为「${offer.selectedSpec}」，请确认旧权益是否仍在有效期。",
+                        anchors = anchors,
+                        suggestion = "确认旧权益是否仍在有效期，再决定是否重复购买",
+                        groupKey = offer.groupKey,
+                        relatedPurchaseId = priorPurchase.purchaseId,
+                    ))
+                    hinted++
+                }
+            }
+        }
+
+        // 2.6) T3 充值专项：基础到账与首充赠送待核分列，绝不合并成一个到账数；
+        // 资格未写明时只标待核，不推断赠送已满足或未到账。
+        if (offer.deliveryKind == "RECHARGE") {
+            val r = offer.recharge
+            if (r != null) {
+                val base = r.baseCredit?.trim().orEmpty()
+                if (base.isNotEmpty()) {
+                    val paid = offer.payableMinor?.let { "；实付 ${money(it, offer.currency)}" }.orEmpty()
+                    addOnce("RECHARGE_CREDIT", DecisionItem(
+                        itemId = "", kind = "RECHARGE_CREDIT", priority = 3,
+                        title = "基础到账",
+                        detail = "付费基础到账：$base$paid。",
+                        anchors = sourceAnchors(offer, base, "到账"),
+                        suggestion = null,
+                        groupKey = offer.groupKey,
+                    ))
+                }
+                val bonus = r.firstTopUpBonus?.trim().orEmpty()
+                if (bonus.isNotEmpty()) {
+                    val condition = r.bonusCondition?.trim().orEmpty()
+                    val detail = if (condition.isEmpty()) {
+                        "另有首充赠送：$bonus。材料没有写明赠送资格（如首充或新用户），是否到账待核，请向商家确认。"
+                    } else {
+                        "另有首充赠送：$bonus；资格条件：$condition。是否符合资格、是否到账待核，请向商家确认。"
+                    }
+                    addOnce("RECHARGE_BONUS_PENDING", DecisionItem(
+                        itemId = "", kind = "RECHARGE_BONUS_PENDING", priority = 3,
+                        title = "首充赠送待核",
+                        detail = detail,
+                        anchors = sourceAnchors(offer, bonus, "首充", "赠"),
+                        suggestion = "首充赠送需要什么资格？赠送的${bonus}什么时候到账？",
+                        groupKey = offer.groupKey,
+                    ))
+                }
+            }
+        }
+
         // 3) 关键差异：只拿本次会话的 other current 报价比，不跨会话串承诺。
         val liveGroups = activeGroupKeys(sessionId)
         val others = snapshot.offers
@@ -589,6 +795,7 @@ internal class JourneyService(
             items = finalItems,
             hasMore = finalItems.size > 3,
             comparison = comparison,
+            passEstimate = offer.passPlan?.let(PassEstimator::estimate),
         )
     }
 
@@ -624,8 +831,8 @@ internal class JourneyService(
         if (intent?.usePersonalHistory == false) return refuse("已关闭个人历史对照")
         if (chosen == null) return refuse(if (purchaseId == null) "暂无同口径历史订单" else "没有可比较的本人历史订单")
         val reasons = mutableListOf<String>()
-        if (snapshot.outcomes.any { it.purchaseId == chosen.purchaseId && (it.refundMinor ?: 0L) > 0L }) {
-            // 首版没有独立的「退款已结清」状态：只要这笔订单有退款记录，就保守地不做单位价结论。
+        if (hasUnsettledRefund(snapshot, chosen.purchaseId)) {
+            // 只有 refundMinor>0 且仍未结清的退款才拒算；追加 refundSettled=true 的结清事件后恢复比价。
             reasons += "该订单有退款记录，退款未结清前暂不比较单位价"
         }
         val curKey = offer.comparisonKey?.trim()
@@ -703,6 +910,97 @@ internal class JourneyService(
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /** 只做去空白：剩余周数 / 计划每周次数是否可算由 [PassEstimator] 给原因，不在保存报价时拒。 */
+    private fun normalizedPassPlan(p: PassPlan): PassPlan {
+        if ((p.remainingWeeks?.length ?: 0) > 24 || (p.plannedPerWeek?.length ?: 0) > 24) {
+            invalid("剩余周数或计划每周次数过长")
+        }
+        return p.copy(
+            remainingWeeks = p.remainingWeeks?.trim()?.takeIf { it.isNotEmpty() },
+            plannedPerWeek = p.plannedPerWeek?.trim()?.takeIf { it.isNotEmpty() },
+        )
+    }
+
+    private fun normalizedRecharge(r: RechargeInfo): RechargeInfo = RechargeInfo(
+        baseCredit = cleanOptional(r.baseCredit, "基础到账", 120),
+        firstTopUpBonus = cleanOptional(r.firstTopUpBonus, "首充赠送", 120),
+        bonusCondition = cleanOptional(r.bonusCondition, "赠送资格", 200),
+    )
+
+    /**
+     * 同一 requestId 的补录内容是否完全相同（逐项按落盘口径比较，不含自动生成的 id / 时间）。
+     *
+     * 用于幂等：同内容重试返回原单；同 ID 改内容报 E_INVALID_ACTION（与 savePurchase 一致）。
+     */
+    private fun sameManualContent(existing: Purchase, draft: ManualPurchaseDraft): Boolean {
+        if (!existing.manual) return false
+        val snap = existing.offerSnapshot
+        fun opt(raw: String?): String? = raw?.trim()?.takeIf { it.isNotEmpty() }
+        val title = draft.title.trim()
+        val expectedPaidAt = draft.purchasedAt ?: existing.purchasedAt
+        return existing.paidMinor == draft.paidMinor &&
+            existing.currency == draft.currency.trim().uppercase(Locale.ROOT).ifEmpty { "CNY" } &&
+            snap.title == title &&
+            snap.merchant == opt(draft.merchant) &&
+            snap.selectedSpec == (opt(draft.selectedSpec) ?: title) &&
+            snap.deliveryKind == draft.deliveryKind.trim().uppercase(Locale.ROOT).ifEmpty { "UNKNOWN" } &&
+            existing.quantityValue == opt(draft.quantityValue) &&
+            existing.quantityUnit == opt(draft.quantityUnit) &&
+            existing.quantityCount == draft.quantityCount &&
+            existing.comparisonKey == opt(draft.comparisonKey) &&
+            existing.feeScope == opt(draft.feeScope) &&
+            snap.validity == opt(draft.validity) &&
+            existing.purchasedAt == expectedPaidAt &&
+            existing.sourceOrderNo == opt(draft.sourceOrderNo) &&
+            existing.sourceLineNo == opt(draft.sourceLineNo) &&
+            existing.note == opt(draft.note)
+    }
+
+    /**
+     * 上一笔同类权益是否还可能有效：优先按 `validity` 里可解析的「N 天/周/月/年」从购买时间起算；
+     * 解析不到期限词时只能交给用户核对（返回 true，详情里已提示确认旧权益）。
+     * 永久 / 长期 / 终身直接算仍有效。
+     */
+    private fun benefitStillValid(validity: String?, purchasedAt: Long, now: Long): Boolean {
+        if (validity.isNullOrBlank()) return false
+        if (Regex("永久|长期|终身").containsMatchIn(validity)) return true
+        val hit = Regex("(\\d+)\\s*(天|日|周|个月|月|年)").find(validity) ?: return true
+        val n = hit.groupValues[1].toLongOrNull() ?: return true
+        val days = when (hit.groupValues[2]) {
+            "天", "日" -> n
+            "周" -> n * 7
+            "个月", "月" -> n * 30
+            "年" -> n * 365
+            else -> return true
+        }
+        return purchasedAt + days * 86_400_000L >= now
+    }
+
+    /** 报价来源里能支持某个专项条目的原文块：至少一个关键词（归一化后）出现在 quote 中。 */
+    private fun sourceAnchors(offer: Offer, vararg needles: String): List<Anchor> {
+        val wanted = needles.filter { it.isNotBlank() }.map { citations.normalize(it) }
+        if (wanted.isEmpty()) return emptyList()
+        return offer.sources.filter { a ->
+            val quote = citations.normalize(a.quote)
+            wanted.any { quote.contains(it) }
+        }.distinct()
+    }
+
+    /**
+     * 是否有「未结清退款」导致 comparePaid 拒算。
+     *
+     * 按写入顺序取最后一条与退款有关的事件（`refundMinor>0` 或 `refundSettled=true`）：
+     * 它仍是 refundMinor>0 且 refundSettled=false → 未结清；否则（含追加 refundSettled=true 的结清
+     * 事件、或只剩已结清的旧记录）视为已结清，允许按规则比价。
+     */
+    private fun hasUnsettledRefund(snapshot: JourneySnapshot, purchaseId: String): Boolean {
+        val last = snapshot.outcomes
+            .filter { it.purchaseId == purchaseId && ((it.refundMinor ?: 0L) > 0L || it.refundSettled) }
+            .maxWithOrNull(compareBy<OutcomeEvent> { it.createdAt }.thenBy { it.outcomeId })
+            ?: return false
+        return (last.refundMinor ?: 0L) > 0L && !last.refundSettled
+    }
 
     private fun pickOffer(snapshot: JourneySnapshot, sessionId: String, offerId: String?, version: Int?): Offer {
         val liveGroups = activeGroupKeys(sessionId)
@@ -1050,5 +1348,9 @@ internal class JourneyService(
             DiffField.VALIDITY, DiffField.PRICE, DiffField.SPEC, DiffField.QUANTITY,
             DiffField.DELIVERY, DiffField.REGION, DiffField.MERCHANT, DiffField.CHANNEL,
         )
+        /** 购物前历史提示最多给最近 3 条，避免旧订单多时淹没决策列表。 */
+        const val MAX_HISTORY_HINTS = 3
+        /** T3 充值不适用的实体商品维度：即使提示层给了，也不进入 getDecision。 */
+        val NON_RECHARGE_DIM = Regex("运费|物流|发货|快递|配送|保修|质保|成色")
     }
 }

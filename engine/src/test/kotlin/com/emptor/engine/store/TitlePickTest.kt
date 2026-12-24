@@ -2,6 +2,7 @@ package com.emptor.engine.store
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -86,5 +87,37 @@ class TitlePickTest {
         )
         assertEquals("周末写作课", store.pickTitle(lines))
         assertTrue(store.scoreTitle("松林夜校") < store.scoreTitle("周末写作课"))
+    }
+
+    @Test
+    fun statusBarClockAboveTitleGivesTitleFirstLineBonus() {
+        // 030 截图 OCR（image/07/mt_0037.view.json）首行「615」是状态栏时间（原图 6:15），
+        // 不是页面内容。剥掉后「周末写作课」才是首行，拿得到首行先验，压过带数字的错读行。
+        val lines = listOf(
+            "615", "周末写作课", "清溪学堂", "周六直播擇·共8节", "靖选译班型",
+            "基础班 199元", "支持回放", "进阶班 259 元", "回放 90天", "请除选择", "分亨",
+        )
+        assertEquals("周末写作课", store.pickTitle(lines))
+        for (clock in listOf("6:15", "06:15", "6：15", " 6:15 ")) {
+            val withColon = lines.toMutableList().also { it[0] = clock }
+            assertEquals("带冒号的时间：$clock", "周末写作课", store.pickTitle(withColon))
+        }
+    }
+
+    @Test
+    fun ordinaryNumericLinesAreNotTreatedAsStatusBarClock() {
+        // 首行是普通纯数字「1999」（不是合法时刻）时照旧占第 0 行：后面的短标题拿不到首行加分。
+        // 过滤的是「首部状态栏样式时间」，不是把所有纯数字行一律删掉。
+        assertNull(store.pickTitle(listOf("1999", "周末写作课")))
+        // 正文里的纯数字 / 时间样式内容不参与首部过滤，结果与未加过滤时一致。
+        assertEquals("周末写作课", store.pickTitle(listOf("周末写作课", "615", "6:15", "1999")))
+        assertFalse(store.isStatusBarTime("1999"))
+        assertFalse(store.isStatusBarTime("12345"))
+        assertFalse(store.isStatusBarTime("615元"))
+        assertFalse(store.isStatusBarTime("价格 615"))
+        assertFalse(store.isStatusBarTime("周末写作课"))
+        assertTrue(store.isStatusBarTime("615"))
+        assertTrue(store.isStatusBarTime("6:15"))
+        assertTrue(store.isStatusBarTime("23:59"))
     }
 }

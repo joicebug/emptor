@@ -568,7 +568,12 @@ class MaterialStore(
      * 既超 40 字、又整串带价格，于是一路 null，组名全空、界面上全叫「商品」。
      */
     internal fun pickTitle(texts: List<String>): String? {
-        val candidates = texts.withIndex().asSequence()
+        // 截图最上面是系统状态栏：时间正常读成 `6:15`，OCR 也常把冒号吞掉读成 `615`。
+        // 它不是页面内容，不能占首行先验——030 的「周末写作课」就因此丢了加分，
+        // 组名被带数字的「周六直播擇·共8节」抢走。只在最前面剥时间行（见
+        // [withoutLeadingStatusBarTime]），正文里的纯数字行原样保留。
+        val content = withoutLeadingStatusBarTime(texts)
+        val candidates = content.withIndex().asSequence()
             .map { (line, raw) -> line to cleanTitle(raw) }
             .filter { (_, text) -> text.length in 4..40 }
             .filterNot { (_, text) -> TITLE_NOISE.any { text.contains(it) } }
@@ -586,7 +591,7 @@ class MaterialStore(
         // 给首行一个先验，而不是要求标题必须带数字；型号匹配仍由 normalizeTitle 单独加权。
         // 横向布局把商家名放在标题前（松林夜校 / 周末写作课）：商家行被噪掉后，把原先的
         // 首行先验补给剩下的第一条候选，不然 4–5 字真标题连 MIN_TITLE_SCORE 都够不到。
-        val leadingMerchant = texts.firstOrNull()?.let(::cleanTitle)?.let {
+        val leadingMerchant = content.firstOrNull()?.let(::cleanTitle)?.let {
             it.isNotEmpty() && it.none { c -> c.isDigit() } && MERCHANT_SUFFIX.containsMatchIn(it)
         } == true
         val firstLine = if (leadingMerchant) candidates.first().first else 0
@@ -602,6 +607,28 @@ class MaterialStore(
         // 但带「Apple/苹果…手机」这类品牌前缀与泛词的串，还是裁到型号更好认。
         val keepWhole = best.length <= 24 && !GENERIC_WORD.containsMatchIn(best) && model.length < best.length
         return (if (keepWhole) best else model).take(24)
+    }
+
+    /**
+     * 文本是不是首部状态栏时间样式：`6:15` / `06:15`（半角或全角冒号），
+     * 或 OCR 吞掉冒号的 `615` / `0615`。时 0–23、分 00–59；
+     * `1999`、`12345` 这类普通纯数字不算。
+     */
+    internal fun isStatusBarTime(text: String): Boolean = STATUS_BAR_TIME.matches(cleanTitle(text))
+
+    /**
+     * 去掉截图首部的状态栏时间行：只跳过文本最前面（允许空行）的那一行时间。
+     * 正文中间的时间样式行、以及首行不是合法时刻的普通纯数字都原样保留——
+     * 过滤只发生在首部，且只认「时间样式」，不是把所有纯数字行删掉。
+     */
+    private fun withoutLeadingStatusBarTime(texts: List<String>): List<String> {
+        var start = 0
+        while (start < texts.size && texts[start].isBlank()) start++
+        if (start < texts.size && isStatusBarTime(texts[start])) {
+            start++
+            while (start < texts.size && texts[start].isBlank()) start++
+        }
+        return if (start == 0) texts else texts.subList(start, texts.size)
     }
 
     /** 去掉促前缀、价格、付款人数、markup 与多余空白：`【下单立发】苹果iPhone 17 …5771.00元 6人付款` → `苹果iPhone 17 …`。 */
@@ -1062,6 +1089,12 @@ class MaterialStore(
 
         /** 第一行是标题的先验分：4–5 字中文商品名也能被认出，不再奖励明细数字行。 */
         private const val TITLE_FIRST_LINE_BONUS = 10
+
+        /**
+         * 截图首部状态栏时间：`6:15` / `06:15`，或 OCR 把冒号读没了的 `615` / `0615`。
+         * 只在 [pickTitle] 的最前面一行用；正文和普通纯数字不走这个正则。
+         */
+        private val STATUS_BAR_TIME = Regex("^(?:[01]?\\d|2[0-3])\\s*[:：]?\\s*[0-5]\\d$")
 
         const val STATE_STAGING = "STAGING"
         const val STATE_PROMOTED = "PROMOTED"

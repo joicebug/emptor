@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://emptor.dev/schemas/province/decision.schema.json",
   "title": "省赛 Decision 购物决策提示（M3）",
-  "description": "getDecision 的返回：本次需求；按「本次硬条件冲突 → 已授权偏好 → 关键差异 → 通用缺项」排序的条目（priority 1 最高，同 priority 稳定）；每条带来源或 preference_id。items 不截断；has_more=true 表示超过默认首屏 3 条。comparison 可带 comparePaid 的结果或拒算原因。它只影响提醒顺序与追问，不改商品排名和事实。",
+  "description": "getDecision 的返回：本次需求；按「本次硬条件冲突 → 已授权偏好 / 个人历史提示 → 关键差异与 T3 充值专项 → 通用缺项」排序的条目（priority 1 最高，同 priority 稳定）；每条带来源或 preference_id。items 不截断；has_more=true 表示超过默认首屏 3 条。comparison 可带 comparePaid 的结果或拒算原因；pass_estimate 可带 T4 次卡周频次估算或拒算原因。它只影响提醒顺序与追问，不改商品排名和事实。",
   "type": "object",
   "additionalProperties": false,
   "required": ["session_id", "items", "has_more"],
@@ -14,9 +14,29 @@
     "intent": { "type": ["object", "null"] },
     "items": { "type": "array", "items": { "$ref": "#/$defs/item" } },
     "has_more": { "type": "boolean" },
-    "comparison": { "type": ["object", "null"] }
+    "comparison": { "type": ["object", "null"] },
+    "pass_estimate": {
+      "anyOf": [{ "$ref": "#/$defs/pass_estimate" }, { "type": "null" }],
+      "description": "T4 次卡周频次只读估算；报价带 pass_plan 时必非 null（可算或拒算），否则 null。"
+    }
   },
   "$defs": {
+    "pass_estimate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["computable", "reasons"],
+      "properties": {
+        "computable": { "type": "boolean" },
+        "reasons": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "weekly_required": { "type": ["string", "null"], "description": "平均每周需用次数 = 剩余次数 ÷ 剩余周数；最多两位小数，去尾零。" },
+        "planned_uses": { "type": ["string", "null"], "description": "计划每周次数 × 剩余周数；最多两位小数，去尾零。" },
+        "planned_remaining": { "type": ["string", "null"], "description": "按计划约余次数 = 剩余次数 − 计划周期内会用次数，可为负；最多两位小数，去尾零。" },
+        "formula": { "type": ["string", "null"] },
+        "remaining_uses": { "type": ["integer", "null"] },
+        "remaining_weeks": { "type": ["string", "null"] },
+        "planned_per_week": { "type": ["string", "null"] }
+      }
+    },
     "item": {
       "type": "object",
       "additionalProperties": false,
@@ -24,7 +44,10 @@
       "properties": {
         "item_id": { "type": "string", "pattern": "^di_[0-9]{4}$" },
         "kind": {
-          "enum": ["INTENT_CONFLICT", "PREFERENCE", "DIFFERENCE", "MISSING", "REQUIREMENT", "ISSUE"]
+          "enum": [
+            "INTENT_CONFLICT", "PREFERENCE", "DIFFERENCE", "MISSING", "REQUIREMENT", "ISSUE",
+            "RECHARGE_CREDIT", "RECHARGE_BONUS_PENDING", "REPEAT_PURCHASE", "ACTIVE_BENEFIT"
+          ]
         },
         "priority": { "type": "integer", "minimum": 1, "maximum": 4 },
         "title": { "type": "string", "minLength": 1, "maxLength": 120 },
@@ -43,7 +66,11 @@
         },
         "suggestion": { "type": ["string", "null"], "maxLength": 200 },
         "preference_id": { "type": ["string", "null"] },
-        "group_key": { "type": ["string", "null"] }
+        "group_key": { "type": ["string", "null"] },
+        "related_purchase_id": {
+          "anyOf": [{ "type": "string", "pattern": "^pu_[0-9]{4}$" }, { "type": "null" }],
+          "description": "历史提示对应的旧订单（REPEAT_PURCHASE / ACTIVE_BENEFIT）；其它 kind 为 null。"
+        }
       }
     }
   }

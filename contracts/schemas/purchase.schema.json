@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://emptor.dev/schemas/province/purchase.schema.json",
   "title": "省赛 Purchase 已购订单行与报价快照（M4）",
-  "description": "只有用户明确确认实际付款后才保存。offer_snapshot 保存选定报价当时的副本，之后报价出新版也不改这里；更正、退款、补交付走追加的 Outcome 事件。request_id 相同且内容相同时重试必须返回同一 purchase_id。duplicate_of 只提示可能重复，不自动合并。source_available=false 表示原会话已删除，快照里只保留必要的自填事实和失效标记。",
+  "description": "只有用户明确确认实际付款后才保存。offer_snapshot 保存选定报价当时的副本，之后报价出新版也不改这里；更正、退款、补交付走追加的 Outcome 事件。request_id 相同且内容相同时重试必须返回同一 purchase_id。duplicate_of 只提示可能重复，不自动合并。source_available=false 表示原会话已删除，快照里只保留必要的自填事实和失效标记。manual=true 表示 M4 无会话补录旧单（recordManualPurchase）：session_id 为空串、offer_snapshot.group_key 固定 MANUAL、source_available=false、evidence 为空；补录订单同样参与 comparePaid 与删除级联。",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -19,7 +19,10 @@
   ],
   "properties": {
     "purchase_id": { "type": "string", "pattern": "^pu_[0-9]{4}$" },
-    "session_id": { "type": "string", "minLength": 1 },
+    "session_id": {
+      "type": "string",
+      "description": "所属会话；正常订单非空，manual=true 的无会话补录旧单为空串。"
+    },
     "request_id": { "type": "string", "minLength": 1, "maxLength": 120 },
     "offer_snapshot": {
       "type": "object",
@@ -58,6 +61,11 @@
         { "type": "null" }
       ]
     },
-    "source_available": { "type": "boolean" }
+    "source_available": { "type": "boolean" },
+    "manual": {
+      "type": "boolean",
+      "default": false,
+      "description": "true = 无会话补录旧单：没有来源会话、报价版本或原文，用户自述快照；缺省 false。"
+    }
   }
 }

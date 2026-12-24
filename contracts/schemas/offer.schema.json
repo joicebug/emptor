@@ -18,8 +18,15 @@
   ],
   "properties": {
     "offer_id": { "type": "string", "pattern": "^of_[0-9]{4}$" },
-    "session_id": { "type": "string", "minLength": 1 },
-    "group_key": { "type": "string", "pattern": "^g_[0-9]{4}$" },
+    "session_id": {
+      "type": "string",
+      "description": "所属会话；正常报价非空，无会话补录旧单的只读 offer_snapshot 为空串。"
+    },
+    "group_key": {
+      "type": "string",
+      "pattern": "^(?:g_[0-9]{4}|MANUAL)$",
+      "description": "商品组键；人工补录旧单的只读 offer_snapshot 固定 MANUAL，不进入 offers 列表。"
+    },
     "version": { "type": "integer", "minimum": 1 },
     "selected_spec": { "type": "string", "minLength": 1, "maxLength": 120 },
     "delivery_kind": {
@@ -62,6 +69,14 @@
     "current": {
       "type": "boolean",
       "description": "同一 offer_id 只有最新 version 为 true。"
+    },
+    "pass_plan": {
+      "anyOf": [{ "$ref": "#/$defs/pass_plan" }, { "type": "null" }],
+      "description": "T4 次卡周频次的最小输入（随报价版本快照）。缺起算日 / 到期日 / 剩余次数 / 剩余周数 / 计划每周次数时 getDecision.passEstimate 拒算并给原因。"
+    },
+    "recharge": {
+      "anyOf": [{ "$ref": "#/$defs/recharge" }, { "type": "null" }],
+      "description": "T3 充值：基础到账与首充赠送分开记；不合并，bonus_condition 未写明为 null（待核）。"
     }
   },
   "$defs": {
@@ -83,6 +98,47 @@
           ]
         },
         "quote": { "type": "string", "minLength": 1 }
+      }
+    },
+    "pass_plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["remaining_uses", "remaining_weeks", "planned_per_week", "started_at", "valid_until"],
+      "properties": {
+        "remaining_uses": {
+          "type": ["integer", "null"],
+          "description": "剩余可用次数；可算要求 > 0。"
+        },
+        "remaining_weeks": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9]+(\\.[0-9]+)?$",
+          "description": "剩余有效周数；可算要求 > 0 的十进制字符串。"
+        },
+        "planned_per_week": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9]+(\\.[0-9]+)?$",
+          "description": "计划每周使用次数；非负十进制字符串。"
+        },
+        "started_at": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "起算日（毫秒时间戳）。"
+        },
+        "valid_until": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "剩余期限的到期日（毫秒时间戳），必须晚于 started_at。"
+        }
+      }
+    },
+    "recharge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["base_credit", "first_top_up_bonus", "bonus_condition"],
+      "properties": {
+        "base_credit": { "type": ["string", "null"], "maxLength": 120, "description": "付费基础到账原文，如「600 点券」。" },
+        "first_top_up_bonus": { "type": ["string", "null"], "maxLength": 120, "description": "首充 / 新用户赠送原文，如「60 点券」；没有赠送为 null。" },
+        "bonus_condition": { "type": ["string", "null"], "maxLength": 200, "description": "赠送资格条件原文，如「仅新用户」；未写明为 null，表示待核。" }
       }
     }
   }

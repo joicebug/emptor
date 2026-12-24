@@ -56,4 +56,21 @@ object ErrorCode {
 
     /** 省赛快照写入失败（旧快照仍在盘上，可以重试）。 */
     const val STORAGE_FAILED = "E_STORAGE_FAILED"
+
+    // ---- P1-05 模型调用错误细分（2026-12-24）----
+    //
+    // 以前网络、鉴权、余额、超时与格式错误全归 E_SCHEMA_INVALID，用户分不清是：
+    // 网络恢复后重试即可、要去改凭据、还是等额度，亦或模型真吐了坏 JSON。
+
+    /** 连不上模型服务 / DNS / TLS / 5xx 等其它 HTTP 非 2xx（消息里带状态码）。 */
+    const val MODEL_NETWORK = "E_MODEL_NETWORK"
+
+    /** 连上了但读/写/整体调用超时（OkHttp timeout、SocketTimeoutException、HTTP 408/504）。 */
+    const val MODEL_TIMEOUT = "E_MODEL_TIMEOUT"
+
+    /** 鉴权失败：HTTP 401/403（key 错误、过期、无权限）。 */
+    const val MODEL_AUTH = "E_MODEL_AUTH"
+
+    /** 余额/额度不足或限流：HTTP 402/429。 */
+    const val MODEL_QUOTA = "E_MODEL_QUOTA"
 }

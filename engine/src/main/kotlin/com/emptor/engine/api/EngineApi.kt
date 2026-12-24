@@ -257,6 +257,14 @@ data class JobStatus(
     val problemMaterials: Int = 0,
     /** 问题**原因条数**：`skipped` 里能认出材料号的行 + `truncated`。全局信息行不计。 */
     val problemReasons: Int = 0,
+    /**
+     * 本轮分组的来源：`AI` / `RULE_FALLBACK` / `RULE_UNKNOWN` / `RULE_ONLY` / `NONE`。
+     *
+     * 来自本轮 PipelineReport；没跑过 pipeline（没有报告）时为 null。`RULE_FALLBACK` 表示模型
+     * 归组失败、已使用本地规则：原文仍在，可稍后 [retryAnalysis]；若同时有模型错误，`error`
+     * 会带 `E_MODEL_NETWORK` / `E_MODEL_TIMEOUT` / `E_MODEL_AUTH` / `E_MODEL_QUOTA`。
+     */
+    val groupingSource: String? = null,
 )
 
 data class SessionInfo(
@@ -483,6 +491,17 @@ interface EngineApi {
     /** 用户明确确认实际付款后保存订单；必须引用当前报价版本。相同 requestId 重试返回原 ID。 */
     fun savePurchase(sessionId: String, draft: PurchaseDraft): EngineResult<Purchase> =
         EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛订单接口")
+
+    /**
+     * 无会话补录历史旧单（M4）：没有来源会话、报价版本或原文，只保存用户自述的购买快照。
+     *
+     * 写入同一份 `journey/state.json` 的 `purchases`（`manual=true`、`sessionId=""`、`sourceAvailable=false`），
+     * 拿到 `Purchase.purchaseId`；可以像普通订单一样 [getPurchase]、[appendOutcome]、[deletePurchase]，
+     * 也参与 [comparePaid] 的同口径历史比价与 [getDecision] 的历史提示。相同 `requestId` 且内容相同
+     * 重试返回原单，同 ID 改内容报 `E_INVALID_ACTION`。没有可校验的原文，`evidence` 为空。
+     */
+    fun recordManualPurchase(draft: ManualPurchaseDraft): EngineResult<Purchase> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持无会话补录旧单")
 
     /** 列出全部购买历史（`sessionId` 为空）或某个会话的购买历史。 */
     fun listPurchases(sessionId: String? = null): EngineResult<List<Purchase>> =
