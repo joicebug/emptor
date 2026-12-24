@@ -524,12 +524,12 @@ class CaptureService : AccessibilityService() {
 
     // Read only the system setting for this component. A service can be enabled but unbound.
     private fun accessibilityEnabled(): Boolean? = runCatching {
-            val value = android.provider.Settings.Secure.getString(
-                contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-            )
-            val self = android.content.ComponentName(this, CaptureService::class.java)
-            value.orEmpty().split(':').any { android.content.ComponentName.unflattenFromString(it) == self }
-        }.getOrNull()
+        val value = android.provider.Settings.Secure.getString(
+            contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+        )
+        val self = android.content.ComponentName(this, CaptureService::class.java)
+        value.orEmpty().split(':').any { android.content.ComponentName.unflattenFromString(it) == self }
+    }.getOrNull()
 
     private fun logReadState(event: String, enabled: Boolean? = accessibilityEnabled()) {
         android.util.Log.i(

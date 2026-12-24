@@ -125,3 +125,5 @@ python -X utf8 collect/evaluation/score.py prepare collect/evaluation/pages out/
 - `prepare` 只读数字编号的 txt，生成页面哈希、`first.tsv` 和 `corrections.tsv`，已有目录不会被覆盖。标准答案另存 TSV，列名为 `id category target spec`，用制表符分隔。保留编号的前导零。
 - 每个编号的首次结果只填一次。`ok` 表示系统自动给出目标，正确性由计分程序核对。`no_target` 为明确无目标。`missed / timeout / ungrouped / untitled / manual / error` 分别表示漏采、超时、未归类、组名空白、需手选、错误。耗时填非负整数毫秒。纠正操作另填完整的纠正结果和依据。
 - 用 `score.py score <记录目录> <标准答案.tsv>` 统计。品类与商品以全部有目标任务为分母。预标规格非空的任务才计档位，必须商品与档位同时正确。无目标误报独立计算。超时、漏采、未归类与手选不计自动命中。缺行、重号或未录完时拒绝出分。只统一全半角与空白，不做语义猜测。
+
+[12 月 24 日 C1—C4 离线验收、回放命令与盲测建表](sprint24/README.md)
