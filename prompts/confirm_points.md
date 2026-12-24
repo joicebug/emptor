@@ -60,8 +60,9 @@
 
 - **永远只输出一个合法 JSON 对象**：外层只有 `confirm_points` 数组；不要 Markdown 围栏、解释、道歉、注释、
   尾逗号或前后缀。没有可出的确认点时输出 `{"confirm_points":[]}`，**不要省略外层键**、不要输出 `null`。
-- 每条必须带齐 `session_id`（照抄输入或留空由 D 补，见原文示例）/`title`/`dim`/`risk`/`severity`/
-  `suggestion`/`anchors`；`anchors` 必须是 1–3 条（没有合规锚点的候选整条不出，不能输出空锚点或半截对象）。
+- 每条必须带齐 D 的解析器读取的 `title`/`dim`/`risk`/`severity`/`suggestion`/`anchors` 六个字段（§2 示例中的
+  `session_id` 照示例给，不是 D 的解析依据）；`anchors` 必须是 1–3 条（没有合规锚点的候选整条不出，不能
+  输出空锚点或半截对象）。
   不确定某候选时宁可删掉整条，也不要保留缺字段、错字段或空 `anchors` 的对象。
 - **无 findings、字段残缺、只有无目标/推荐位/空页材料、或所有候选都被减法规则淘汰**：交 `{"confirm_points":[]}`；
   不输出「没有发现」「无法判断」等自由文本，不为了凑数编候选或造锚点。不得输出超出 schema 的键（如
