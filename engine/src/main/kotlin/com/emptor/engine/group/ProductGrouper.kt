@@ -49,7 +49,12 @@ class ProductGrouper(
             anchors[row.materialId] = materials.anchorsOf(row)
         }
         val facts = HashMap<String, PageFacts>(rows.size)
-        rows.forEach { row -> facts[row.materialId] = PageFactsExtractor.extract(materials.linesOf(row)) }
+        rows.forEach { row ->
+            facts[row.materialId] = PageFactsExtractor.extract(
+                materials.linesOf(row),
+                materials.visualSelectionOf(row),
+            )
+        }
         // 重算沿用材料已有的 AUTO 组号；这是 P0-02 的根因修复：不能每次 assign 都从下一个空号开始。
         val priorAutoKeys = rows.associate { row ->
             row.materialId to if (row.productKeySource == SOURCE_AUTO) row.productKey else null
@@ -207,7 +212,9 @@ class ProductGrouper(
             .sortedBy { it.seq }
         val byId = rows.associateBy { it.materialId }
         val known = groups.load(sessionId).associateBy { it.groupKey }.toMutableMap()
-        val facts = rows.associate { it.materialId to PageFactsExtractor.extract(materials.linesOf(it)) }
+        val facts = rows.associate {
+            it.materialId to PageFactsExtractor.extract(materials.linesOf(it), materials.visualSelectionOf(it))
+        }
         val assignments = LinkedHashMap<String, String?>()
         rows.forEach { assignments[it.materialId] = it.productKey }
         rows.forEach { row ->

@@ -56,11 +56,17 @@ class ViewBuilder(
                     ErrorCode.NO_IMAGE,
                     "图片材料需要 OCR 引擎：ViewBuilder 没有配置 OcrEngine",
                 )
-                ImageViewBuilder.build(
+                val built = ImageViewBuilder.build(
                     materialId = material.materialId,
                     pageKind = pageKind,
                     ocr = engine.recognize(raw),
                 )
+                val visual = ImageSelectionDetector.detect(
+                    materialId = material.materialId,
+                    imageFile = raw,
+                    items = built.items,
+                )
+                built.copy(visualSelection = visual)
             }
 
             else -> throw EngineFailure(

@@ -46,6 +46,11 @@ data class ViewDoc(
      * 只在引擎内部往下传：⑤ 据此在摘要里注明「可能漏看」，失败与否不受影响。
      */
     val truncated: Boolean = false,
+    /**
+     * 截图原图单选/勾选视觉选档证据（引擎内部伴随字段）。不写进 `view.json`、不污染 OCR 原文，
+     * 由 Pipeline 单独落盘至 `views/<session>/<id>.selection.json` 供归组与追溯读取。
+     */
+    val visualSelection: VisualSelectionEvidence? = null,
 ) {
 
     fun toJson(): JSONObject {

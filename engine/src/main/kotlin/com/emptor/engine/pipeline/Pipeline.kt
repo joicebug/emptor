@@ -359,6 +359,13 @@ class Pipeline(
             val dir = File(reportDir, "views/$sessionId").apply { mkdirs() }
             File(dir, "${view.materialId}.view.json")
                 .writeText(view.toJsonString(), Charsets.UTF_8)
+            val selectionFile = File(dir, "${view.materialId}.selection.json")
+            val visual = view.visualSelection
+            if (visual != null) {
+                selectionFile.writeText(visual.toJsonString(), Charsets.UTF_8)
+            } else if (selectionFile.isFile) {
+                selectionFile.delete()
+            }
         }
     }
 }

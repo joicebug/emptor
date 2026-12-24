@@ -142,3 +142,17 @@
   `comparePaid` 对已结清退款按**净实付** `paidMinor − 已结清退款额` 算上次总价 / 单位价 / 涨跌幅，
   全额退款拒算并写「已全额退款」。返工后 `:engine` **55 suites / 437 tests / 0 failures / 0 errors / 2 skipped**
   （`V3ManualHistoryTest` 6）、`Review38` 3/3、`:app` 151、`:collect` 43、契约 1070、assembleDebug 通过。
+- **2026-12-25 C 组离线联调反馈修复（P103，已合入 PR #42 并推进 `v3.0`）**：
+  - **P0（分享多档未选档误归组，方案 A）**：`GroupingFacts.kt` 新增同族带价互斥选项识别并排除订单/结算/组合单/分期费用词，
+    无选中态且无结算语境的多档候选页一律判 `awaitingSelection = true` 保持未归类；`share/07` 030→031→032 正反序均为 `AB-`、
+    单导 032 为 `-`，`share/09` 033 因文本无选档诚实落 `A-`，单规格/组合单/订阅分期/结算页/人工组均不误拦。
+  - **P1（截图原图视觉选档）**：新增 `VisualSelection.kt`、`ImageSelectionDetector.kt`，在 `ViewBuilder.build(IMAGE)` 依据 OCR 行框
+    左邻区域检测单选圆点（`RADIO_DOT`）与勾选徽章（`CHECK_BADGE`），证据落盘至引擎内部 `views/<session>/<id>.selection.json`
+    （不改 `view.schema.json`、不污染 `.view.json` 原文），`ProductGrouper` 经 `MaterialStore.visualSelectionOf` 读取。
+    6 张真实原图（07 纵向 + 08 横向）经完整 `Pipeline` 识别均得 `AB-`（选档 4/4），低清/模糊/仅高亮/多选/图文冲突全部保持待确认，
+    旧 View 无 `.selection.json` 时自动回退。
+  - **回归命令与结果**：`gradle :engine:testDebugUnitTest :app:testDebugUnitTest :collect:testDebugUnitTest :app:assembleDebug`
+    （`:engine` **56 suites / 443 tests / 0 fail / 2 skipped**，含 `V3SelectionAndVisualTest` 6 项；`:app` 151 / 0；`:collect` 47 / 0；
+    Debug APK 通过）；`python collect/evaluation/replay.py`（17 项回归全过，`share07` `ABB`→`AB-`，读屏 4/4、分享 3/3、旧 View 截图回退保持）；
+    `python -m unittest discover -s collect/evaluation -p "test_*.py"`（14/14）；`python tools/check_contracts.py`（1070 项 OK）。
+  - **未覆盖项**：真机/模拟器实时 ML Kit OCR 端到端重跑、非圆点/非圆环样式的异形选框、A 组第二波 UI 与在线真实模型封板验收。

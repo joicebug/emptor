@@ -553,6 +553,21 @@ class MaterialStore(
     }
 
     /**
+     * 读取截图伴随视觉选档证据（`views/<session>/<id>.selection.json`）。
+     *
+     * 旧留档 View 或非图片材料没有该伴随文件时返回 null，回退到纯文本事实抽取，
+     * 绝不把视觉推断写回 OCR 原文 `view.json`。
+     */
+    fun visualSelectionOf(material: Material): com.emptor.engine.view.VisualSelectionEvidence? {
+        if (material.sourceKind != KIND_IMAGE) return null
+        val file = File(materialsDir, "views/${material.sessionId}/${material.materialId}.selection.json")
+        if (!file.isFile) return null
+        return runCatching {
+            com.emptor.engine.view.VisualSelectionEvidence.fromJson(JSONObject(file.readText(Charsets.UTF_8)))
+        }.getOrNull()
+    }
+
+    /**
      * 材料标题（尽力而为，生成组名用）：文字取非空行，读屏树取 text 与 desc 两个字段。
      *
      * 淘宝把商品名放在 `desc` 里（`text` 是空的），而且是「商品名 + 价格 + N人付款」拼成的一长串，

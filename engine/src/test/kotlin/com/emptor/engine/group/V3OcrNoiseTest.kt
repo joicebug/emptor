@@ -149,7 +149,8 @@ class V3OcrNoiseTest {
 
     @Test
     fun `清除选择与请除选择都不算待选提示`() {
-        val base = listOf("周末写作课", "清溪学堂", "基础班 199 元", "进阶班 259 元，回放 90 天", "分享")
+        // 单规格正文 + 操作按钮「清除选择」/ OCR 错读「请除选择」：按钮文案本身不得触发 awaitingSelection。
+        val base = listOf("周末写作课", "清溪学堂", "基础班 199 元", "支持回放", "分享")
         val clear = PageFactsExtractor.extract(base + listOf("清除选择"))
         assertNull(clear.selected)
         assertFalse("清除选择是操作按钮，不是待选提示", clear.awaitingSelection)
@@ -211,9 +212,9 @@ class V3OcrNoiseTest {
 
     @Test
     fun `普通正文没有待选提示行时不触发 awaitingSelection`() {
-        // 与真实 View 同结构的正常文案（没有「请选择…」提示）：没有 selected 也不该判待选。
+        // 单规格正常文案（没有「请选择…」提示，也不是多档互斥列价）：没有 selected 也不该判待选。
         val facts = PageFactsExtractor.extract(
-            listOf("周末写作课", "清溪学堂", "周六直播 · 共 8 节", "基础班 199 元", "进阶班 259 元，回放 90 天"),
+            listOf("周末写作课", "清溪学堂", "周六直播 · 共 8 节", "进阶班 259 元，回放 90 天"),
         )
         assertNull(facts.selected)
         assertFalse(facts.awaitingSelection)
