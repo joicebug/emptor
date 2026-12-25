@@ -442,7 +442,9 @@ internal fun JourneyPurchaseDetailScreen(
                         enabled = !state.savingOutcome,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    if (parseMoneyToMinor(refundText) != null) {
+                    val refundMinor = refundText.trim().takeIf { it.isNotEmpty() }?.let(::parseMoneyToMinor)
+                    val showRefundSettled = refundMinor != null || hasUnsettledRefundOutcome(outcomeOptions)
+                    if (showRefundSettled) {
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -450,7 +452,10 @@ internal fun JourneyPurchaseDetailScreen(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text("退款已结清")
-                                CalmMeta("勾选后比价按净实付恢复计算；不勾视为未结清，拒算。")
+                                CalmMeta(
+                                    if (refundMinor != null) "勾选后比价按净实付恢复计算；不勾视为未结清，拒算。"
+                                    else "可不重填金额，直接追加纯结清事件，沿用前一条退款额按净实付比价。",
+                                )
                             }
                             Switch(
                                 checked = refundSettled,
@@ -480,7 +485,6 @@ internal fun JourneyPurchaseDetailScreen(
                         value = outcomeNote, onValueChange = { outcomeNote = it },
                         label = { Text("备注（可选）") }, modifier = Modifier.fillMaxWidth(),
                     )
-                    val refundMinor = refundText.trim().takeIf { it.isNotEmpty() }?.let(::parseMoneyToMinor)
                     EditAction(
                         if (state.savingOutcome) "追加中…" else "追加履约记录",
                         onClick = {
@@ -491,7 +495,7 @@ internal fun JourneyPurchaseDetailScreen(
                                     actualResult = actual.trim(),
                                     status = status,
                                     refundMinor = refundMinor,
-                                    refundSettled = refundSettled,
+                                    refundSettled = showRefundSettled && refundSettled,
                                     correctsOutcomeId = correctsOutcomeId.takeIf { id ->
                                         id.isNotBlank() && outcomeOptions.any { it.outcomeId == id }
                                     },

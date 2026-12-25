@@ -52,6 +52,7 @@ class JourneyViewModelTest {
         val savedRequestIds = mutableListOf<String>()
         val savedPurchaseDrafts = mutableListOf<PurchaseDraft>()
         val appendedOutcomeRequestIds = mutableListOf<String?>()
+        val materialReadSessionIds = mutableListOf<String>()
         var failNextSave = false
         var failNextManualPurchase = false
         val manualPurchaseDrafts = mutableListOf<com.emptor.engine.api.ManualPurchaseDraft>()
@@ -90,7 +91,11 @@ class JourneyViewModelTest {
 
         override fun createSession(title: String) = EngineResult.Ok("ses_new")
         override fun setScreenRead(sessionId: String, enabled: Boolean) = EngineResult.Ok(Unit)
-        override fun getMaterials(sessionId: String): EngineResult<List<MaterialInfo>> = EngineResult.Ok(emptyList())
+        override fun getMaterials(sessionId: String): EngineResult<List<MaterialInfo>> {
+            materialReadSessionIds += sessionId
+            if (sessionId.isBlank()) return EngineResult.Err("E_SESSION_MISSING", "会话不存在")
+            return EngineResult.Ok(emptyList())
+        }
         override fun listSessions(): EngineResult<List<SessionInfo>> =
             EngineResult.Ok(listOf(SessionInfo(SES, "网课补基础", 0L, null)))
         override fun getAnalysisStatus(sessionId: String) =
@@ -231,7 +236,7 @@ class JourneyViewModelTest {
         }
 
         override fun getPurchase(purchaseId: String): EngineResult<Purchase> =
-            purchases.firstOrNull { it.purchaseId == purchaseId }
+            (purchases + manualPurchases).firstOrNull { it.purchaseId == purchaseId }
                 ?.let { EngineResult.Ok(it) }
                 ?: EngineResult.Err("E_NOT_FOUND", "")
 
@@ -884,5 +889,61 @@ class JourneyViewModelTest {
         model.recordManualPurchase(input)
         awaitUntil { !model.purchases.value.savingManual }
         assertEquals(1, engine.manualPurchases.size)
+    }
+
+    /** A4/P102：补录旧单（sessionId=""）与原会话已删旧单（sourceAvailable=false）打开详情时不调 getMaterials。 */
+    @Test
+    fun manualAndDeletedSessionPurchasesSkipGetMaterials() {
+        val model = model()
+        model.loadPurchases(null)
+        awaitUntil { !model.purchases.value.loading }
+        model.recordManualPurchase(
+            com.emptor.app.ui.journey.ManualPurchaseInput(
+                title = "补录旧网课", merchant = "清溪学堂", paidMinor = 19900,
+            ),
+        )
+        awaitUntil { model.purchases.value.savedManual != null }
+        val manual = model.purchases.value.savedManual!!
+        assertEquals("", manual.sessionId)
+        assertFalse(manual.sourceAvailable)
+
+        model.loadPurchaseDetail(manual.purchaseId)
+        awaitUntil { !model.purchaseDetail.value.loading }
+        val manualState = model.purchaseDetail.value
+        assertEquals(UiStatus.READY, manualState.purchase.status)
+        assertEquals(UiStatus.EMPTY, manualState.materials.status)
+        assertTrue("补录旧单不应调用 getMaterials：${engine.materialReadSessionIds}", engine.materialReadSessionIds.isEmpty())
+
+        // 原会话已删旧单（sessionId 非空但 sourceAvailable=false）同样跳过。
+        val deletedSessionPurchase = seedPurchase().copy(
+            purchaseId = "pu_deleted_src",
+            sourceAvailable = false,
+        )
+        engine.purchases += deletedSessionPurchase
+        model.loadPurchaseDetail(deletedSessionPurchase.purchaseId)
+        awaitUntil { !model.purchaseDetail.value.loading }
+        assertEquals(UiStatus.READY, model.purchaseDetail.value.purchase.status)
+        assertEquals(UiStatus.EMPTY, model.purchaseDetail.value.materials.status)
+        assertTrue(engine.materialReadSessionIds.isEmpty())
+    }
+
+    /** A4：纯结清事件（refundMinor=null, refundSettled=true）完整透传给引擎。 */
+    @Test
+    fun pureSettlementOutcomeForwardsNullRefundMinorWithSettledTrue() {
+        val purchase = seedPurchase()
+        val model = model()
+        model.loadPurchaseDetail(purchase.purchaseId)
+        awaitUntil { !model.purchaseDetail.value.loading }
+        model.appendOutcome(
+            purchase.purchaseId,
+            com.emptor.app.ui.journey.OutcomeInput(
+                commitment = "退款已到账", actualResult = "原 5 元退款已结清",
+                status = "DIFFERENT", refundMinor = null, refundSettled = true,
+            ),
+        )
+        awaitUntil { model.purchaseDetail.value.savedOutcome != null }
+        val saved = model.purchaseDetail.value.savedOutcome!!
+        assertNull(saved.refundMinor)
+        assertTrue(saved.refundSettled)
     }
 }

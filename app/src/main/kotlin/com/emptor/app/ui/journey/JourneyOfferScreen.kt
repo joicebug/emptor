@@ -115,8 +115,9 @@ internal fun JourneyOfferScreen(
     val count = parseOptionalInt(quantityCountRaw)
     val countValid = count != null && count >= 1
     val passUsesValid = passRemainingUses.isBlank() || parseOptionalInt(passRemainingUses)?.let { it >= 1 } == true
-    val passWeeksValid = passRemainingWeeks.isBlank() || Regex("^\\d+(\\.\\d+)?$", RegexOption.IGNORE_CASE).matches(passRemainingWeeks.trim())
-    val passPlanValid = passUsesValid && passWeeksValid &&
+    val passWeeksValid = isOptionalNonNegativeDecimal(passRemainingWeeks)
+    val passPlannedValid = isOptionalNonNegativeDecimal(passPlannedPerWeek)
+    val passPlanValid = passUsesValid && passWeeksValid && passPlannedValid &&
         (passStartedAt.isBlank() || parseDayToMillis(passStartedAt) != null) &&
         (passValidUntil.isBlank() || parseDayToMillis(passValidUntil) != null)
     val passInputsPresent = passRemainingUses.isNotBlank() || passRemainingWeeks.isNotBlank() ||
@@ -341,7 +342,8 @@ internal fun JourneyOfferScreen(
                     onValueChange = { passPlannedPerWeek = it; edited = true },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("计划每周使用次数（选填）") },
-                    supportingText = { Text("你自己的使用计划，不是材料事实；不填则只算平均每周需用次数。") },
+                    supportingText = { Text(if (passPlannedValid) "你自己的使用计划，不是材料事实；不填则只算平均每周需用次数。" else "请输入非负数字（如 1 或 1.5）。") },
+                    isError = !passPlannedValid,
                     singleLine = true,
                     enabled = !state.saving,
                 )

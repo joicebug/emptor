@@ -140,6 +140,30 @@ class JourneyPresentationTest {
         assertNull(JourneyPresentationTestHelper.day("2026-13-45"))
         assertEquals("", JourneyPresentationTestHelper.dayBack(null))
     }
+
+    /** A3：次卡周数与计划每周次数选填十进制校验。 */
+    @Test
+    fun optionalNonNegativeDecimalValidation() {
+        assertTrue(com.emptor.app.ui.journey.isOptionalNonNegativeDecimal(""))
+        assertTrue(com.emptor.app.ui.journey.isOptionalNonNegativeDecimal("1"))
+        assertTrue(com.emptor.app.ui.journey.isOptionalNonNegativeDecimal("1.5"))
+        assertTrue(com.emptor.app.ui.journey.isOptionalNonNegativeDecimal("0"))
+        assertFalse(com.emptor.app.ui.journey.isOptionalNonNegativeDecimal("-1"))
+        assertFalse(com.emptor.app.ui.journey.isOptionalNonNegativeDecimal("abc"))
+        assertFalse(com.emptor.app.ui.journey.isOptionalNonNegativeDecimal("1.2.3"))
+    }
+
+    /** A4：纯结清开关显隐随最后一条退款事件状态变化（不替代引擎裁定）。 */
+    @Test
+    fun unsettledRefundOutcomeVisibilityMatchesLastRefundEvent() {
+        val o1 = com.emptor.engine.api.OutcomeEvent("oe_1", "pu_1", commitment = "退款", refundMinor = 500, refundSettled = false)
+        val o2 = com.emptor.engine.api.OutcomeEvent("oe_2", "pu_1", commitment = "到账", refundMinor = null, refundSettled = true)
+        val o3 = com.emptor.engine.api.OutcomeEvent("oe_3", "pu_1", commitment = "追加退款", refundMinor = 800, refundSettled = false)
+        assertFalse(com.emptor.app.ui.journey.hasUnsettledRefundOutcome(emptyList()))
+        assertTrue(com.emptor.app.ui.journey.hasUnsettledRefundOutcome(listOf(o1)))
+        assertFalse(com.emptor.app.ui.journey.hasUnsettledRefundOutcome(listOf(o1, o2)))
+        assertTrue(com.emptor.app.ui.journey.hasUnsettledRefundOutcome(listOf(o1, o2, o3)))
+    }
 }
 
 /** 测试模块与生产代码同为 app，internal 函数经由此桥接暴露给同模块测试。 */

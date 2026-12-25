@@ -100,11 +100,16 @@ class ManualCapture(private val app: EmptorApplication) {
     fun hasReturnableCapture(id: String?): Boolean = id != null && id == sessionId &&
         id == previewSessionId && (reading || recovering || recoveryNeedsSettings || busy || pages.isNotEmpty() || shots.isNotEmpty())
 
+    private val pauseGate = AutoCapturePauseGate()
+
     fun bind(id: String?) {
         if (sessionId == id) return
         stop()
-        // 切换/清空目标交易时解除目录暂停态；新交易里需用户明确开始监听才写材料。
-        autoSuspended = false
+        // P0-01：切换/新建/恢复交易时默认保持暂停态，只有用户在该交易里明确点击开始监听才解除。
+        pauseGate.bind(id)
+        autoSuspended = pauseGate.autoSuspended
+        autoWindow = null
+        lastAutoKey = null
         previewSessionId = null
         sessionId = id
         gate.onSessionChanged(id)
@@ -125,7 +130,8 @@ class ManualCapture(private val app: EmptorApplication) {
         if (reading || busy) return
         bind(id)
         // 用户在这笔交易里明确点了开始监听：解除目录暂停态，后续自动采集只写这笔。
-        autoSuspended = false
+        pauseGate.start(id)
+        autoSuspended = pauseGate.autoSuspended
         if ((pages.isNotEmpty() || shots.isNotEmpty()) && target != pkg) {
             notice = "请先保存已读材料，再切换目标应用。"
             return
@@ -209,15 +215,16 @@ class ManualCapture(private val app: EmptorApplication) {
         private set
 
     /**
-     * P0-01：返回目录即暂停自动采集。没有明确目标交易时，新页面带来的材料与任务增量必须为 0；
-     * 重新进入交易并开始监听（或在新交易里明确开始读取）后才恢复。
+     * P0-01：默认暂停、返回目录即暂停自动采集。没有明确目标交易或尚未在当前交易点开始监听时，
+     * 新页面带来的材料与任务增量必须为 0；在当前交易显式点开始监听（[start]）后才解除暂停。
      */
-    var autoSuspended by mutableStateOf(false)
+    var autoSuspended by mutableStateOf(true)
         private set
 
     fun pauseAutoReading() {
         if (autoSuspended) return
-        autoSuspended = true
+        pauseGate.pauseOnDirectory()
+        autoSuspended = pauseGate.autoSuspended
         autoWindow = null
         lastAutoKey = null
         notice = "已回到交易目录，自动读取已暂停；进入交易并开始监听后才会继续。"
@@ -505,7 +512,7 @@ class ManualCapture(private val app: EmptorApplication) {
         stillActive: () -> Boolean = { true },
     ) {
         val id = sessionId ?: return
-        if (autoSuspended || !stillActive()) return
+        if (!pauseGate.canAccept(id, stillActive())) return
         if (fingerprint == lastAutoKey) return
         lastAutoKey = fingerprint
         val window = autoWindow ?: gate.start(id).also { autoWindow = it }
@@ -519,10 +526,10 @@ class ManualCapture(private val app: EmptorApplication) {
                 return@launch
             }
             // 写盘后目标交易可能已切走或已回目录：增量记账归新会话，不给旧交易启动核对。
-            if (sessionId != id || autoSuspended || !stillActive()) return@launch
+            if (!pauseGate.canAccept(id, stillActive())) return@launch
             notice = "自动读取：已存下一页，正在核对"
             withContext(Dispatchers.IO) { app.engine.analyzeCapturedMaterials(id) }
-            if (sessionId != id || autoSuspended || !stillActive()) return@launch
+            if (!pauseGate.canAccept(id, stillActive())) return@launch
             notice = "自动读取：已存下一页并核对完"
         }
     }
@@ -535,4 +542,36 @@ class ManualCapture(private val app: EmptorApplication) {
             notice = "自动读取已暂停；已读材料保留，可回交易保存。"
         }
     }
+}
+
+/**
+ * P0-01 自动采集暂停门禁的纯状态校验（与 [ManualCapture] 的 `autoSuspended` 转换规则一致）：
+ * 默认暂停；切换/新建/恢复交易与返回目录均进入暂停态；只有在该交易显式开始监听后才放行。
+ */
+internal class AutoCapturePauseGate(
+    sessionId: String? = null,
+    autoSuspended: Boolean = true,
+) {
+    var sessionId: String? = sessionId
+        private set
+    var autoSuspended: Boolean = autoSuspended
+        private set
+
+    fun bind(id: String?) {
+        if (sessionId == id) return
+        autoSuspended = true
+        sessionId = id
+    }
+
+    fun start(id: String) {
+        bind(id)
+        autoSuspended = false
+    }
+
+    fun pauseOnDirectory() {
+        autoSuspended = true
+    }
+
+    fun canAccept(targetSessionId: String?, stillActive: Boolean): Boolean =
+        !targetSessionId.isNullOrBlank() && targetSessionId == sessionId && !autoSuspended && stillActive
 }

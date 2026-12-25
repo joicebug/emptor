@@ -133,6 +133,16 @@ internal fun parseConditions(raw: String): List<String> =
 internal fun parseOptionalInt(raw: String): Int? =
     raw.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
 
+/** 非负十进制数校验（供次卡剩余周数、计划每周次数共用；空串视为有效选填）。 */
+internal fun isOptionalNonNegativeDecimal(raw: String): Boolean =
+    raw.isBlank() || Regex("^\\d+(\\.\\d+)?$").matches(raw.trim())
+
+/** 仅用于决定履约表单是否常显「退款已结清」开关（纯 UI 显隐，不参与业务比价结论）。 */
+internal fun hasUnsettledRefundOutcome(outcomes: List<com.emptor.engine.api.OutcomeEvent>): Boolean {
+    val last = outcomes.lastOrNull { (it.refundMinor ?: 0L) > 0L || it.refundSettled } ?: return false
+    return (last.refundMinor ?: 0L) > 0L && !last.refundSettled
+}
+
 private val dayFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT)
 
 /** T4 次卡日期输入：只认 yyyy-MM-dd；解析不了返回 null，不自作主张补日期。 */

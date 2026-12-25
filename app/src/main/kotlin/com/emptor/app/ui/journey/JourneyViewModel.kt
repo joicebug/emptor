@@ -449,7 +449,9 @@ internal class JourneyViewModel(
             val outcomesResult = withContext(Dispatchers.IO) { engine.listOutcomes(purchaseId) }
             // 详情页只展示仍生效的授权提醒；已撤销记录归“下次提醒”管理页。
             val preferencesResult = withContext(Dispatchers.IO) { engine.listPreferences(false) }
-            val materialsResult = withContext(Dispatchers.IO) { engine.getMaterials(purchase.sessionId) }
+            // 无会话补录旧单（sessionId=""）或原会话已删除旧单没有可拉取的原会话材料，跳过以免报 E_SESSION_MISSING。
+            val materialsResult = if (purchase.sessionId.isBlank() || !purchase.sourceAvailable) null
+            else withContext(Dispatchers.IO) { engine.getMaterials(purchase.sessionId) }
             if (token != detailToken) return@launch
             mutablePurchaseDetail.value = PurchaseDetailUiState(
                 purchaseId = purchaseId, loading = false,
@@ -467,6 +469,7 @@ internal class JourneyViewModel(
                     "提醒读取失败：${it.userFacingMessage()}"
                 },
                 materials = when (materialsResult) {
+                    null -> DataState(UiStatus.EMPTY, emptyList())
                     is EngineResult.Ok -> DataState(UiStatus.READY, materialsResult.data)
                     is EngineResult.Err -> DataState(UiStatus.ERROR, message = materialsResult.userFacingMessage())
                 },
