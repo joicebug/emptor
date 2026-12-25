@@ -58,6 +58,16 @@ internal fun JourneyOfferScreen(
     var quantityCountRaw by rememberSaveable(sessionId, groupKey) { mutableStateOf("1") }
     var comparisonKey by rememberSaveable(sessionId, groupKey) { mutableStateOf("") }
     var sources by remember(sessionId, groupKey) { mutableStateOf<List<Anchor>>(emptyList()) }
+    // T4 次卡周频次的最小输入；只读估算由引擎 getDecision 给，这里不自算。
+    var passRemainingUses by rememberSaveable(sessionId, groupKey) { mutableStateOf("") }
+    var passRemainingWeeks by rememberSaveable(sessionId, groupKey) { mutableStateOf("") }
+    var passPlannedPerWeek by rememberSaveable(sessionId, groupKey) { mutableStateOf("") }
+    var passStartedAt by rememberSaveable(sessionId, groupKey) { mutableStateOf("") }
+    var passValidUntil by rememberSaveable(sessionId, groupKey) { mutableStateOf("") }
+    // T3 充值：基础到账与首充赠送分开记，不合并。
+    var rechargeBase by rememberSaveable(sessionId, groupKey) { mutableStateOf("") }
+    var rechargeBonus by rememberSaveable(sessionId, groupKey) { mutableStateOf("") }
+    var rechargeCondition by rememberSaveable(sessionId, groupKey) { mutableStateOf("") }
     var seededKey by rememberSaveable(sessionId, groupKey) { mutableStateOf<String?>(null) }
     var edited by rememberSaveable(sessionId, groupKey) { mutableStateOf(false) }
     var localError by rememberSaveable(sessionId, groupKey) { mutableStateOf<String?>(null) }
@@ -81,6 +91,18 @@ internal fun JourneyOfferScreen(
                 quantityCountRaw = existing.quantityCount.toString()
                 comparisonKey = existing.comparisonKey.orEmpty()
                 sources = existing.sources
+                existing.passPlan?.let { plan ->
+                    passRemainingUses = plan.remainingUses?.toString().orEmpty()
+                    passRemainingWeeks = plan.remainingWeeks.orEmpty()
+                    passPlannedPerWeek = plan.plannedPerWeek.orEmpty()
+                    passStartedAt = formatMillisToDay(plan.startedAt)
+                    passValidUntil = formatMillisToDay(plan.validUntil)
+                }
+                existing.recharge?.let { recharge ->
+                    rechargeBase = recharge.baseCredit.orEmpty()
+                    rechargeBonus = recharge.firstTopUpBonus.orEmpty()
+                    rechargeCondition = recharge.bonusCondition.orEmpty()
+                }
             }
             seededKey = existing?.let { "${it.offerId}:${it.version}" } ?: "NEW"
         }
@@ -92,12 +114,21 @@ internal fun JourneyOfferScreen(
     val quantityValueValid = quantityValue.isBlank() || Regex("^\\d+(\\.\\d+)?$").matches(quantityValue.trim())
     val count = parseOptionalInt(quantityCountRaw)
     val countValid = count != null && count >= 1
+    val passUsesValid = passRemainingUses.isBlank() || parseOptionalInt(passRemainingUses)?.let { it >= 1 } == true
+    val passWeeksValid = passRemainingWeeks.isBlank() || Regex("^\\d+(\\.\\d+)?$", RegexOption.IGNORE_CASE).matches(passRemainingWeeks.trim())
+    val passPlanValid = passUsesValid && passWeeksValid &&
+        (passStartedAt.isBlank() || parseDayToMillis(passStartedAt) != null) &&
+        (passValidUntil.isBlank() || parseDayToMillis(passValidUntil) != null)
+    val passInputsPresent = passRemainingUses.isNotBlank() || passRemainingWeeks.isNotBlank() ||
+        passPlannedPerWeek.isNotBlank() || passStartedAt.isNotBlank() || passValidUntil.isNotBlank()
     val shortFieldsValid = validity.trim().length <= 200 && comparisonKey.trim().length <= 200 &&
         title.trim().length <= 120 && merchant.trim().length <= 120 &&
         channel.trim().length <= 120 && region.trim().length <= 120 &&
-        quantityUnit.trim().length <= 20 && quantityValue.trim().length <= 40
+        quantityUnit.trim().length <= 20 && quantityValue.trim().length <= 40 &&
+        rechargeBase.trim().length <= 120 && rechargeBonus.trim().length <= 120 &&
+        rechargeCondition.trim().length <= 120
     val inputValid = specValid && payableValid && currencyValid && quantityValueValid &&
-        countValid && shortFieldsValid
+        countValid && shortFieldsValid && passPlanValid
     val scopeMatch = state.sessionId == sessionId && state.groupKey == groupKey && !state.loading
 
     Column(
@@ -189,7 +220,7 @@ internal fun JourneyOfferScreen(
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("本档位应付金额（元，未知可留空）") },
                 placeholder = { Text("例如：199") },
-                supportingText = { Text(if (payableValid) "只填当前档位的应付金额；未知留空。" else "请输入非负金额，最多两位小数。") },
+                supportingText = { Text(if (payableValid) "只填当前档位实付的应付；页面同时有原价、补贴价、以旧换新价时，这里填本次真要付的那个数，价格类型与适用条件写进档位或期限原文，不默认享受补贴、不取最低数字。" else "请输入非负金额，最多两位小数。") },
                 isError = !payableValid,
                 singleLine = true,
                 enabled = !state.saving,
@@ -283,6 +314,91 @@ internal fun JourneyOfferScreen(
                 enabled = !state.saving,
             )
 
+            if (deliveryKind != "RECHARGE" && (passInputsPresent || deliveryKind in listOf("COURSE", "SUBSCRIPTION", "SERVICE"))) {
+                CalmSection("T4 次卡周频次", "只填材料写明的事实；缺起算日或到期日引擎一律拒算")
+                OutlinedTextField(
+                    value = passRemainingUses,
+                    onValueChange = { passRemainingUses = it; edited = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("剩余可用次数（≥1 的整数）") },
+                    supportingText = { Text(if (passUsesValid) "材料写明还剩多少次；没写留空。" else "请输入大于等于 1 的整数。") },
+                    isError = !passUsesValid,
+                    singleLine = true,
+                    enabled = !state.saving,
+                )
+                OutlinedTextField(
+                    value = passRemainingWeeks,
+                    onValueChange = { passRemainingWeeks = it; edited = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("剩余有效周数（如 4 或 4.5）") },
+                    supportingText = { Text(if (passWeeksValid) "材料写明的剩余期限换算成周；没写留空。" else "周数只能是非负数字，可带一位小数。") },
+                    isError = !passWeeksValid,
+                    singleLine = true,
+                    enabled = !state.saving,
+                )
+                OutlinedTextField(
+                    value = passPlannedPerWeek,
+                    onValueChange = { passPlannedPerWeek = it; edited = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("计划每周使用次数（选填）") },
+                    supportingText = { Text("你自己的使用计划，不是材料事实；不填则只算平均每周需用次数。") },
+                    singleLine = true,
+                    enabled = !state.saving,
+                )
+                OutlinedTextField(
+                    value = passStartedAt,
+                    onValueChange = { passStartedAt = it; edited = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("起算日（yyyy-MM-dd，可算必填）") },
+                    supportingText = { Text(if (passStartedAt.isBlank() || parseDayToMillis(passStartedAt) != null) "材料写明的生效/起算日期；没写留空，引擎会拒算。" else "日期格式应为 yyyy-MM-dd。") },
+                    isError = passStartedAt.isNotBlank() && parseDayToMillis(passStartedAt) == null,
+                    singleLine = true,
+                    enabled = !state.saving,
+                )
+                OutlinedTextField(
+                    value = passValidUntil,
+                    onValueChange = { passValidUntil = it; edited = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("到期日（yyyy-MM-dd，可算必填）") },
+                    supportingText = { Text("剩余期限的截止日；必须晚于起算日，否则引擎拒算。") },
+                    isError = passValidUntil.isNotBlank() && parseDayToMillis(passValidUntil) == null,
+                    singleLine = true,
+                    enabled = !state.saving,
+                )
+                CalmMeta("保存后到完整对照页看引擎返回的每周需用频次与按计划余次；缺字段时只列拒算原因，不自己估。")
+            }
+
+            if (deliveryKind == "RECHARGE") {
+                CalmSection("T3 充值口径", "基础到账与首充赠送分开记，不合并")
+                OutlinedTextField(
+                    value = rechargeBase,
+                    onValueChange = { rechargeBase = it; edited = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("付费基础到账原文（如 600 点券）") },
+                    supportingText = { Text("逐字摘录材料写明的基础到账；没写留空。") },
+                    singleLine = true,
+                    enabled = !state.saving,
+                )
+                OutlinedTextField(
+                    value = rechargeBonus,
+                    onValueChange = { rechargeBonus = it; edited = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("首充 / 新用户赠送原文（无赠送留空）") },
+                    supportingText = { Text("赠送是否到账待核；不据此认定少发。") },
+                    singleLine = true,
+                    enabled = !state.saving,
+                )
+                OutlinedTextField(
+                    value = rechargeCondition,
+                    onValueChange = { rechargeCondition = it; edited = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("赠送资格条件原文（未写明留空）") },
+                    supportingText = { Text("如「仅新用户」；未写明保持待核，不推定已满足。") },
+                    singleLine = true,
+                    enabled = !state.saving,
+                )
+            }
+
             AnchorEditor(
                 materials = state.materials,
                 anchors = sources,
@@ -325,6 +441,20 @@ internal fun JourneyOfferScreen(
                             quantityCount = count ?: 1,
                             comparisonKey = comparisonKey.trim().takeIf { it.isNotEmpty() },
                             sources = sources,
+                            passPlan = if (passInputsPresent) com.emptor.engine.api.PassPlan(
+                                remainingUses = parseOptionalInt(passRemainingUses),
+                                remainingWeeks = passRemainingWeeks.trim().takeIf { it.isNotEmpty() },
+                                plannedPerWeek = passPlannedPerWeek.trim().takeIf { it.isNotEmpty() },
+                                startedAt = parseDayToMillis(passStartedAt),
+                                validUntil = parseDayToMillis(passValidUntil),
+                            ) else null,
+                            recharge = if (deliveryKind == "RECHARGE" &&
+                                (rechargeBase.isNotBlank() || rechargeBonus.isNotBlank() || rechargeCondition.isNotBlank())
+                            ) com.emptor.engine.api.RechargeInfo(
+                                baseCredit = rechargeBase.trim().takeIf { it.isNotEmpty() },
+                                firstTopUpBonus = rechargeBonus.trim().takeIf { it.isNotEmpty() },
+                                bonusCondition = rechargeCondition.trim().takeIf { it.isNotEmpty() },
+                            ) else null,
                         ),
                     )
                 },

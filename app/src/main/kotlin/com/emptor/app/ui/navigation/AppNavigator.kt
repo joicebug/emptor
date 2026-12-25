@@ -114,6 +114,10 @@ class AppNavigator {
         if (tab == MainTab.SESSION) myPage(page) else reviewPage(page)
     }
     val productOrigin: AppPage.ProductDetail? get() = trail.filterIsInstance<AppPage.ProductDetail>().lastOrNull()
+
+    /** 当前页的前一页：原文页据此按入口生成返回文案，页头与系统返回落点一致（P2-01）。 */
+    val previousPage: AppPage? get() = trail.getOrNull(trail.size - 2)
+
     fun openMaterials() = reviewPage(AppPage.SessionMaterials)
     fun openDialogue() = reviewPage(AppPage.TradeDialogue)
     fun openLegacyReview() = reviewPage(AppPage.LegacyReview)

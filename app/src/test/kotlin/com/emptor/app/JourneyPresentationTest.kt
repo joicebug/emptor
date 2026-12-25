@@ -95,6 +95,51 @@ class JourneyPresentationTest {
         assertTrue(decodeAnchors("").isEmpty())
         assertTrue(decodeAnchors("not-json").isEmpty())
     }
+
+    /** 12-24 T3/T4/M1 专项条目的中文标签；未知类型不吞掉原值。 */
+    @Test
+    fun provincialDecisionKindsHaveLabels() {
+        assertEquals("充值基础到账", com.emptor.app.ui.journey.decisionKindLabel("RECHARGE_CREDIT"))
+        assertEquals("首充赠送待核", com.emptor.app.ui.journey.decisionKindLabel("RECHARGE_BONUS_PENDING"))
+        assertEquals("疑似重复已购", com.emptor.app.ui.journey.decisionKindLabel("REPEAT_PURCHASE"))
+        assertEquals("已有同类有效权益", com.emptor.app.ui.journey.decisionKindLabel("ACTIVE_BENEFIT"))
+        assertEquals("CUSTOM", com.emptor.app.ui.journey.decisionKindLabel("CUSTOM"))
+    }
+
+    /** P1-03：待办与资料缺失分开计数；MISSING / ISSUE 不计入待办。 */
+    @Test
+    fun reminderSplitSeparatesTodosFromMaterialIssues() {
+        val split = com.emptor.app.ui.journey.splitDecisionReminders(
+            listOf("INTENT_CONFLICT", "MISSING", "ISSUE", "REPEAT_PURCHASE", "RECHARGE_BONUS_PENDING"),
+        )
+        assertEquals(3, split.todos)
+        assertEquals(2, split.materialIssues)
+        val none = com.emptor.app.ui.journey.splitDecisionReminders(emptyList())
+        assertEquals(0, none.todos)
+        assertEquals(0, none.materialIssues)
+    }
+
+    /** P1-08：识别/资料类提示按类型给动作；普通待办不硬加提示。 */
+    @Test
+    fun actionHintsOnlyForIssueLikeKinds() {
+        assertTrue(com.emptor.app.ui.journey.decisionItemActionHint("MISSING").isNotEmpty())
+        assertTrue(com.emptor.app.ui.journey.decisionItemActionHint("ISSUE").isNotEmpty())
+        assertTrue(com.emptor.app.ui.journey.decisionItemActionHint("REPEAT_PURCHASE").contains("误重录"))
+        assertEquals("", com.emptor.app.ui.journey.decisionItemActionHint("DIFFERENCE"))
+        assertEquals("", com.emptor.app.ui.journey.decisionItemActionHint(null))
+    }
+
+    /** T4 日期输入：只认 yyyy-MM-dd，解析不了就拒，不自作主张补日期。 */
+    @Test
+    fun dayInputParsesStrictly() {
+        val parsed = JourneyPresentationTestHelper.day("2026-12-24")
+        assertTrue(parsed != null && parsed > 0)
+        assertEquals("2026-12-24", JourneyPresentationTestHelper.dayBack(parsed))
+        assertNull(JourneyPresentationTestHelper.day("2026/12/24"))
+        assertNull(JourneyPresentationTestHelper.day("12-24"))
+        assertNull(JourneyPresentationTestHelper.day("2026-13-45"))
+        assertEquals("", JourneyPresentationTestHelper.dayBack(null))
+    }
 }
 
 /** 测试模块与生产代码同为 app，internal 函数经由此桥接暴露给同模块测试。 */
@@ -105,4 +150,6 @@ internal object JourneyPresentationTestHelper {
         com.emptor.app.ui.journey.tierScopedFieldsNeedReset(existing, next)
     fun purchaseSummary(purchase: Purchase): String =
         com.emptor.app.ui.journey.purchaseSnapshotSummary(purchase)
+    fun day(raw: String): Long? = com.emptor.app.ui.journey.parseDayToMillis(raw)
+    fun dayBack(millis: Long?): String = com.emptor.app.ui.journey.formatMillisToDay(millis)
 }

@@ -212,6 +212,10 @@ internal fun DecisionApp(
             }
         }
         LaunchedEffect(page, sessionUi.sessionId, materialUi.analysis.value?.phase, groupSaving) { refreshPrecaution() }
+        // P0-01：返回目录即暂停该交易的自动采集；无明确目标时新页面不得写入旧交易。
+        LaunchedEffect(page) {
+            if (page == AppPage.Root) app?.manualCapture?.pauseAutoReading()
+        }
         LaunchedEffect(tab, page) { pullLogoState.reset() }
         val finishedJob = materialUi.job?.value
         LaunchedEffect(finishedJob?.jobId, finishedJob?.state) {
@@ -491,6 +495,7 @@ internal fun DecisionApp(
                                 onModelSettings = navigator::openReviewModel,
                                 legacyReadOnly = navigator.productOrigin == null || ended || processing || groupSaving,
                                 expectedGroupKey = navigator.productOrigin?.groupKey,
+                                evidenceBackLabel = evidenceBackLabelFor(navigator.previousPage),
                             )
                             AppPage.SessionMaterials, is AppPage.Material -> MaterialsRoute(
                                 screen = if (page is AppPage.Material) MaterialsScreen.Preview(page.id) else MaterialsScreen.List,
@@ -571,6 +576,7 @@ internal fun DecisionApp(
                                 onBack = { navigator.back() },
                                 onSaved = { purchaseId -> navigator.openJourneyPurchase(purchaseId) },
                                 onOfferEditor = { navigator.openJourneyDecision(page.sessionId) },
+                                onOpenPurchase = { purchaseId -> navigator.openJourneyPurchase(purchaseId) },
                                 onAnchor = { anchor ->
                                     decisions.loadAnchor(anchor, verified = false)
                                     navigator.openEvidence()

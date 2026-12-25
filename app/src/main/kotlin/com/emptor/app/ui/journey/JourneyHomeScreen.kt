@@ -205,7 +205,21 @@ internal fun JourneyHomeScreen(
                         enabled = !state.loading,
                     )
                     state.decision?.let { decision ->
-                        CalmMeta("本次共 ${decision.items.size} 条提醒" + if (decision.hasMore) "（只列前 3 条）" else "。")
+                        // P1-03：待办与资料缺失分开计数；0 件待办不等于信息完整。
+                        val split = splitDecisionReminders(decision.items.map { it.kind })
+                        CalmMeta(
+                            "本次待办 ${split.todos} 件" +
+                                if (decision.hasMore) "（完整对照里可展开）" else "",
+                        )
+                        CalmMeta(
+                            when {
+                                split.materialIssues > 0 ->
+                                    "另有 ${split.materialIssues} 项材料未写明或读不清；待办为 0 也不代表资料完整，缺失项在完整对照里可查。"
+                                split.todos == 0 ->
+                                    "没有待办；资料覆盖情况仍可在完整对照与横向对照里核对，不代表条件都已满足。"
+                                else -> "没有发现材料缺失；仍以原文为准。"
+                            },
+                        )
                     }
                     EditAction(
                         "查看完整对照",

@@ -51,6 +51,7 @@ fun DecisionRoute(
     onModelSettings: () -> Unit = onSession,
     legacyReadOnly: Boolean = false,
     expectedGroupKey: String? = null,
+    evidenceBackLabel: String = "确认点",
 ) {
     val ui by model.ui.collectAsState()
     val sessionId by session.id.collectAsState()
@@ -117,15 +118,15 @@ fun DecisionRoute(
             }
         }
             DecisionScreen.Evidence -> Column(Modifier.fillMaxSize()) {
-            // BackRow 自己会在前面加「返回」，这里只写目标页名，否则会出现「返回返回」。
-            BackRow("确认点", onBack = onBack)
+            // BackRow 自己会在前面加「返回」，这里只写目标页名；文案按入口生成（P2-01）。
+            BackRow(evidenceBackLabel, onBack = onBack)
             Box(Modifier.weight(1f)) {
                 val anchor = ui.anchor
                 if (anchor != null) {
                     EvidenceScreen(anchor, ui.image, ui.anchorText, verified = ui.anchorVerified)
                 } else {
                     com.emptor.app.ui.components.CalmNote(
-                        "暂无原文信息", "请返回确认点详情，重新选择出处。",
+                        "暂无原文信息", "请返回${evidenceBackLabel}，重新选择出处。",
                     )
                 }
             }

@@ -103,6 +103,8 @@ class EmptorApplication : Application(), CaptureServiceHost {
 
     override fun onCaptureStopped(reason: String?, recover: Boolean) = manualCapture.onStopped(reason, recover)
 
+    override fun onAutomaticCapturePaused() = manualCapture.onAutoPaused()
+
     override fun onReadStarted(desired: DesiredRead) {
         desiredRead = desired
         if (!desired.automatic) manualCapture.onReadStarted(desired)
@@ -113,9 +115,8 @@ class EmptorApplication : Application(), CaptureServiceHost {
     }
 
     override fun onManualFrame(frame: CaptureFrame?) = manualCapture.onFrame(frame)
-    override fun onAutomaticCapturePaused() = Unit
     override fun onAutomaticFrame(target: AutoTarget, frame: CaptureFrame, fingerprint: String, stillActive: () -> Boolean) =
-        manualCapture.onAutoFrame(target, frame, fingerprint)
+        manualCapture.onAutoFrame(target, frame, fingerprint, stillActive)
 
     @Volatile
     private var cached: EngineApi? = null

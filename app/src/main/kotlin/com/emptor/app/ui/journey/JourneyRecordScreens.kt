@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -19,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -92,6 +94,7 @@ internal fun JourneyCheckoutScreen(
     onBack: () -> Unit,
     onSaved: (String) -> Unit,
     onOfferEditor: () -> Unit,
+    onOpenPurchase: (String) -> Unit,
     onAnchor: (Anchor) -> Unit,
 ) {
     LaunchedEffect(sessionId, initialOfferId) { model.loadCheckout(sessionId, initialOfferId) }
@@ -100,6 +103,8 @@ internal fun JourneyCheckoutScreen(
     var paidText by rememberSaveable(state.sessionId, state.requestedOfferId) { mutableStateOf("") }
     var paidTouched by remember(state.sessionId, state.requestedOfferId) { mutableStateOf(false) }
     var note by rememberSaveable(state.sessionId, state.requestedOfferId) { mutableStateOf("") }
+    // A2：选填的来源订单号，只登记不校验；重复判定由引擎的 duplicateOf 给出。
+    var sourceOrderNo by rememberSaveable(state.sessionId, state.requestedOfferId) { mutableStateOf("") }
     // 报价引文是选档时的依据，购买凭据必须由用户另行选择；默认留空表示本人登记。
     var evidence by rememberSaveable(
         state.sessionId, state.requestedOfferId, offer?.offerId, offer?.version,
@@ -156,6 +161,14 @@ internal fun JourneyCheckoutScreen(
                     label = { Text("备注（可选）") },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                OutlinedTextField(
+                    value = sourceOrderNo,
+                    onValueChange = { sourceOrderNo = it },
+                    label = { Text("来源订单号（选填）") },
+                    supportingText = { Text("只用于你自己核对；不影响比价与履约记录。") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 AnchorEditor(
                     materials = state.materials,
                     anchors = evidence,
@@ -191,6 +204,7 @@ internal fun JourneyCheckoutScreen(
                                 comparisonKey = offer.comparisonKey,
                                 currency = offer.currency,
                                 feeScope = null,
+                                sourceOrderNo = sourceOrderNo.trim().takeIf { it.isNotEmpty() },
                                 note = note.trim().takeIf { it.isNotEmpty() },
                                 evidence = evidence,
                             ),
@@ -205,6 +219,20 @@ internal fun JourneyCheckoutScreen(
         state.saved?.let { purchase ->
             CalmNote("已登记这笔购买", purchaseSnapshotSummary(purchase)) {
                 EditAction("查看履约与提醒", onClick = { onSaved(purchase.purchaseId) }, modifier = Modifier.fillMaxWidth())
+            }
+            // A2：引擎判定的重复提示；不自动合并，由用户决定是否误重录。
+            purchase.duplicateOf?.let { duplicateId ->
+                CalmNote(
+                    "疑似与已有订单重复",
+                    "引擎发现这笔与已有订单相似，请核对是否误重录；系统未自动合并，两条记录都在。",
+                ) {
+                    EditAction(
+                        "查看疑似重复的旧单",
+                        onClick = { onOpenPurchase(duplicateId) },
+                        modifier = Modifier.fillMaxWidth(),
+                        secondary = true,
+                    )
+                }
             }
         }
     }
@@ -228,6 +256,13 @@ internal fun JourneyPurchaseDetailScreen(
     var status by rememberSaveable(purchaseId) { mutableStateOf("PENDING") }
     var outcomeNote by rememberSaveable(purchaseId) { mutableStateOf("") }
     var outcomeFormOpen by rememberSaveable(purchaseId) { mutableStateOf(true) }
+    // A2/A4：履约表单补齐退款金额、结清开关、更正旧事件与履约依据。
+    var refundText by rememberSaveable(purchaseId) { mutableStateOf("") }
+    var refundSettled by rememberSaveable(purchaseId) { mutableStateOf(false) }
+    var correctsOutcomeId by rememberSaveable(purchaseId) { mutableStateOf("") }
+    var outcomeEvidence by rememberSaveable(
+        purchaseId, stateSaver = AnchorListSaver,
+    ) { mutableStateOf<List<Anchor>>(emptyList()) }
     var confirmDelete by remember { mutableStateOf(false) }
     var prefCondition by rememberSaveable(purchaseId) { mutableStateOf("") }
     var prefReminder by rememberSaveable(purchaseId) { mutableStateOf("") }
@@ -263,6 +298,10 @@ internal fun JourneyPurchaseDetailScreen(
             actual = ""
             outcomeNote = ""
             status = "PENDING"
+            refundText = ""
+            refundSettled = false
+            correctsOutcomeId = ""
+            outcomeEvidence = emptyList()
             outcomeFormOpen = false
         }
     }
@@ -329,7 +368,16 @@ internal fun JourneyPurchaseDetailScreen(
                                 )
                             }
                             if (outcome.actualResult.isNotBlank()) CalmMeta("实际：${outcome.actualResult}")
-                            outcome.refundMinor?.let { CalmMeta("退款 " + formatMoney(it, purchase.currency)) }
+                            outcome.refundMinor?.let {
+                                CalmMeta(
+                                    "退款 " + formatMoney(it, purchase.currency) +
+                                        if (outcome.refundSettled) "（已结清，比价按净实付）" else "（未结清，暂拒比价）",
+                                )
+                            }
+                            outcome.correctsOutcomeId?.let { correctsId ->
+                                val target = state.outcomes.value.orEmpty().firstOrNull { it.outcomeId == correctsId }
+                                CalmMeta("更正自：${target?.commitment ?: correctsId}（旧记录仍保留）")
+                            }
                             CalmMeta("${outcomeStatusLabel(outcome.status)} · ${journeyTime(outcome.occurredAt)} · ${provenanceLabel(outcome.provenance)}")
                             outcome.note?.takeIf { it.isNotBlank() }?.let { CalmMeta(it) }
                             outcome.evidence.forEach { anchor ->
@@ -361,6 +409,10 @@ internal fun JourneyPurchaseDetailScreen(
                                 actual = ""
                                 outcomeNote = ""
                                 status = "PENDING"
+                                refundText = ""
+                                refundSettled = false
+                                correctsOutcomeId = ""
+                                outcomeEvidence = emptyList()
                                 outcomeFormOpen = true
                             },
                             modifier = Modifier.fillMaxWidth(),
@@ -382,9 +434,53 @@ internal fun JourneyPurchaseDetailScreen(
                         enabled = !state.savingOutcome,
                     )
                     OutlinedTextField(
+                        value = refundText, onValueChange = { refundText = it },
+                        label = { Text("退款金额（元，选填）") },
+                        supportingText = { Text(if (refundText.isBlank() || parseMoneyToMinor(refundText) != null) "本条履约涉及的退款；未结清时比价拒算。" else "请输入非负金额，最多两位小数。") },
+                        isError = refundText.isNotBlank() && parseMoneyToMinor(refundText) == null,
+                        singleLine = true,
+                        enabled = !state.savingOutcome,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (parseMoneyToMinor(refundText) != null) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("退款已结清")
+                                CalmMeta("勾选后比价按净实付恢复计算；不勾视为未结清，拒算。")
+                            }
+                            Switch(
+                                checked = refundSettled,
+                                onCheckedChange = { refundSettled = it },
+                                enabled = !state.savingOutcome,
+                            )
+                        }
+                    }
+                    if (outcomeOptions.isNotEmpty()) {
+                        CalmMeta("更正哪条旧履约（可选；旧记录仍保留）")
+                        ChoiceChips(
+                            options = listOf("" to "不更正，追加新事件") +
+                                outcomeOptions.map { it.outcomeId to it.commitment },
+                            selected = correctsOutcomeId,
+                            onSelect = { correctsOutcomeId = it },
+                            enabled = !state.savingOutcome,
+                        )
+                    }
+                    AnchorEditor(
+                        materials = state.materials,
+                        anchors = outcomeEvidence,
+                        onAnchorsChange = { outcomeEvidence = it },
+                        enabled = !state.savingOutcome,
+                        title = "履约依据（选填：退款、补交付等凭据原句）",
+                    )
+                    OutlinedTextField(
                         value = outcomeNote, onValueChange = { outcomeNote = it },
                         label = { Text("备注（可选）") }, modifier = Modifier.fillMaxWidth(),
                     )
+                    val refundMinor = refundText.trim().takeIf { it.isNotEmpty() }?.let(::parseMoneyToMinor)
                     EditAction(
                         if (state.savingOutcome) "追加中…" else "追加履约记录",
                         onClick = {
@@ -394,11 +490,18 @@ internal fun JourneyPurchaseDetailScreen(
                                     commitment = commitment.trim(),
                                     actualResult = actual.trim(),
                                     status = status,
+                                    refundMinor = refundMinor,
+                                    refundSettled = refundSettled,
+                                    correctsOutcomeId = correctsOutcomeId.takeIf { id ->
+                                        id.isNotBlank() && outcomeOptions.any { it.outcomeId == id }
+                                    },
+                                    evidence = outcomeEvidence,
                                     note = outcomeNote.trim().takeIf { it.isNotEmpty() },
                                 ),
                             )
                         },
-                        enabled = !state.savingOutcome && commitment.isNotBlank() && commitment.length <= 200,
+                        enabled = !state.savingOutcome && commitment.isNotBlank() && commitment.length <= 200 &&
+                            (refundText.isBlank() || refundMinor != null),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -530,7 +633,7 @@ internal fun JourneyPurchaseDetailScreen(
     LaunchedEffect(state.deleted) { if (state.deleted) onDeleted() }
 }
 
-/** 本交易已购列表：按交易过滤；删除后联动刷新。 */
+/** 本交易已购列表：按交易过滤；删除后联动刷新；A4 提供无会话补录旧单入口。 */
 @Composable
 internal fun JourneyPurchasesScreen(
     sessionId: String? = null,
@@ -541,6 +644,7 @@ internal fun JourneyPurchasesScreen(
 ) {
     LaunchedEffect(sessionId) { model.loadPurchases(sessionId) }
     val scoped = state.purchases.value.orEmpty()
+    var manualOpen by rememberSaveable { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -557,13 +661,150 @@ internal fun JourneyPurchasesScreen(
                 else -> scoped.forEach { purchase ->
                     CalmRow(
                         purchaseDisplayTitle(purchase),
-                        "${purchaseSnapshotSummary(purchase)} · ${journeyTime(purchase.purchasedAt)}",
+                        "${purchaseSnapshotSummary(purchase)} · ${journeyTime(purchase.purchasedAt)}" +
+                            if (purchase.manual) " · 补录旧单" else "",
                         onClick = { onOpen(purchase.purchaseId) },
                         leading = "✓",
                     )
                 }
             }
             state.notice?.let { CalmMeta(it) }
+            EditAction(
+                if (manualOpen) "收起补录表单" else "补录历史旧单（无当前交易）",
+                onClick = { manualOpen = !manualOpen },
+                modifier = Modifier.fillMaxWidth(),
+                secondary = true,
+            )
+            if (manualOpen) ManualPurchaseForm(state = state, model = model, onOpenDetail = onOpen)
+        }
+    }
+}
+
+/** A4 无会话补录：只收用户自述事实；金额、比价归引擎，这里不计算。 */
+@Composable
+private fun ManualPurchaseForm(
+    state: PurchasesUiState,
+    model: JourneyViewModel,
+    onOpenDetail: (String) -> Unit,
+) {
+    var title by rememberSaveable { mutableStateOf("") }
+    var merchant by rememberSaveable { mutableStateOf("") }
+    var selectedSpec by rememberSaveable { mutableStateOf("") }
+    var deliveryKind by rememberSaveable { mutableStateOf("UNKNOWN") }
+    var paidText by rememberSaveable { mutableStateOf("") }
+    var currency by rememberSaveable { mutableStateOf("CNY") }
+    var quantityValue by rememberSaveable { mutableStateOf("") }
+    var quantityUnit by rememberSaveable { mutableStateOf("") }
+    var comparisonKey by rememberSaveable { mutableStateOf("") }
+    var validity by rememberSaveable { mutableStateOf("") }
+    var sourceOrderNo by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
+    val titleValid = title.trim().isNotEmpty() && title.trim().length <= 120
+    val paidMinor = paidText.trim().takeIf { it.isNotEmpty() }?.let(::parseMoneyToMinor)
+    val paidValid = paidText.isBlank() || paidMinor != null
+    val currencyValid = currency.isBlank() || Regex("^[A-Za-z]{3}$").matches(currency.trim())
+    val valid = titleValid && paidValid && currencyValid && !state.savingManual && paidText.isNotBlank()
+    CalmNote(
+        "补录历史旧单",
+        "没有当前交易也能登记：只记你自述的事实，无原文出处；填同口径条件后才能参与比价。",
+    )
+    OutlinedTextField(
+        value = title, onValueChange = { title = it },
+        label = { Text("商品 / 服务标题（必填，≤120 字）") }, isError = !titleValid,
+        singleLine = true, enabled = !state.savingManual, modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = merchant, onValueChange = { merchant = it },
+        label = { Text("商家（选填）") }, singleLine = true,
+        enabled = !state.savingManual, modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = selectedSpec, onValueChange = { selectedSpec = it },
+        label = { Text("档位 / 规格自述（选填）") },
+        enabled = !state.savingManual, modifier = Modifier.fillMaxWidth(),
+    )
+    CalmMeta("交付方式")
+    ChoiceChips(
+        options = DELIVERY_KINDS.map { it to deliveryKindLabel(it) },
+        selected = deliveryKind, onSelect = { deliveryKind = it },
+        enabled = !state.savingManual,
+    )
+    OutlinedTextField(
+        value = paidText, onValueChange = { paidText = it },
+        label = { Text("实付金额（元，必填）") },
+        supportingText = { Text(if (paidValid) "金额用你当时实付的数字。" else "请输入非负金额，最多两位小数。") },
+        isError = !paidValid, singleLine = true,
+        enabled = !state.savingManual, modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = currency, onValueChange = { currency = it.uppercase() },
+        label = { Text("币种") }, isError = !currencyValid, singleLine = true,
+        enabled = !state.savingManual, modifier = Modifier.fillMaxWidth(),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = quantityValue, onValueChange = { quantityValue = it },
+            label = { Text("数量（选填）") },
+            enabled = !state.savingManual, modifier = Modifier.weight(1f),
+        )
+        OutlinedTextField(
+            value = quantityUnit, onValueChange = { quantityUnit = it },
+            label = { Text("单位（如 g、课时）") },
+            enabled = !state.savingManual, modifier = Modifier.weight(1f),
+        )
+    }
+    OutlinedTextField(
+        value = comparisonKey, onValueChange = { comparisonKey = it },
+        label = { Text("同口径条件（选填）") },
+        supportingText = { Text("同属性 + 同权益/费用范围；比价自动挑历史单靠它。") },
+        enabled = !state.savingManual, modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = validity, onValueChange = { validity = it },
+        label = { Text("期限 / 有效期原文（选填）") },
+        enabled = !state.savingManual, modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = sourceOrderNo, onValueChange = { sourceOrderNo = it },
+        label = { Text("来源订单号（选填）") }, singleLine = true,
+        enabled = !state.savingManual, modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = note, onValueChange = { note = it },
+        label = { Text("备注（选填）") },
+        enabled = !state.savingManual, modifier = Modifier.fillMaxWidth(),
+    )
+    EditAction(
+        if (state.savingManual) "补录中…" else "补录这笔旧单",
+        onClick = {
+            model.recordManualPurchase(
+                ManualPurchaseInput(
+                    title = title.trim(),
+                    merchant = merchant.trim().takeIf { it.isNotEmpty() },
+                    selectedSpec = selectedSpec.trim(),
+                    deliveryKind = deliveryKind,
+                    paidMinor = paidMinor ?: 0L,
+                    currency = currency.trim().ifBlank { "CNY" }.uppercase(),
+                    quantityValue = quantityValue.trim().takeIf { it.isNotEmpty() },
+                    quantityUnit = quantityUnit.trim().takeIf { it.isNotEmpty() },
+                    comparisonKey = comparisonKey.trim().takeIf { it.isNotEmpty() },
+                    validity = validity.trim().takeIf { it.isNotEmpty() },
+                    sourceOrderNo = sourceOrderNo.trim().takeIf { it.isNotEmpty() },
+                    note = note.trim().takeIf { it.isNotEmpty() },
+                ),
+            )
+        },
+        enabled = valid, modifier = Modifier.fillMaxWidth(),
+    )
+    state.manualError?.let { CalmMeta(it) }
+    state.savedManual?.let { saved ->
+        CalmNote("已补录这笔旧单", purchaseSnapshotSummary(saved)) {
+            EditAction(
+                "查看补录详情",
+                onClick = { onOpenDetail(saved.purchaseId) },
+                modifier = Modifier.fillMaxWidth(),
+                secondary = true,
+            )
         }
     }
 }

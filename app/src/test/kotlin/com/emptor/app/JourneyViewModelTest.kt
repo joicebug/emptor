@@ -34,6 +34,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -52,6 +53,8 @@ class JourneyViewModelTest {
         val savedPurchaseDrafts = mutableListOf<PurchaseDraft>()
         val appendedOutcomeRequestIds = mutableListOf<String?>()
         var failNextSave = false
+        var failNextManualPurchase = false
+        val manualPurchaseDrafts = mutableListOf<com.emptor.engine.api.ManualPurchaseDraft>()
         var purchaseDelayMs = 0L
         var failPurchases = false
         var failPreferences = false
@@ -80,6 +83,7 @@ class JourneyViewModelTest {
             ProductGroup("g_0002", "周末写作进阶班", 1, 0),
         )
         val purchases = mutableListOf<Purchase>()
+        val manualPurchases = mutableListOf<Purchase>()
         val outcomes = mutableListOf<OutcomeEvent>()
         val preferences = mutableListOf<Preference>()
         var intent: Intent? = null
@@ -244,9 +248,41 @@ class JourneyViewModelTest {
                 requestId = draft.requestId, commitment = draft.commitment,
                 actualResult = draft.actualResult, status = draft.status,
                 occurredAt = 1_797_919_600_000, provenance = draft.provenance,
+                refundMinor = draft.refundMinor, refundSettled = draft.refundSettled,
+                correctsOutcomeId = draft.correctsOutcomeId, evidence = draft.evidence,
+                note = draft.note,
             )
             outcomes += event
             return EngineResult.Ok(event)
+        }
+
+        override fun recordManualPurchase(
+            draft: com.emptor.engine.api.ManualPurchaseDraft,
+        ): EngineResult<Purchase> {
+            manualPurchaseDrafts += draft
+            if (failNextManualPurchase) {
+                failNextManualPurchase = false
+                return EngineResult.Err("E_NOT_CONNECTED", "网络中断")
+            }
+            manualPurchases.firstOrNull { it.requestId == draft.requestId }?.let { return EngineResult.Ok(it) }
+            val purchase = Purchase(
+                purchaseId = "pu_manual_${manualPurchases.size + 1}",
+                sessionId = "", requestId = draft.requestId,
+                offerSnapshot = Offer(
+                    offerId = "", sessionId = "", groupKey = "MANUAL", version = 1,
+                    selectedSpec = draft.selectedSpec.ifBlank { draft.title },
+                    deliveryKind = draft.deliveryKind, title = draft.title,
+                    merchant = draft.merchant, validity = draft.validity,
+                ),
+                paidMinor = draft.paidMinor, currency = draft.currency,
+                quantityValue = draft.quantityValue, quantityUnit = draft.quantityUnit,
+                quantityCount = draft.quantityCount, comparisonKey = draft.comparisonKey,
+                feeScope = draft.feeScope, sourceOrderNo = draft.sourceOrderNo, note = draft.note,
+                purchasedAt = 1_797_919_800_000,
+                manual = true, sourceAvailable = false,
+            )
+            manualPurchases += purchase
+            return EngineResult.Ok(purchase)
         }
 
         override fun listOutcomes(purchaseId: String): EngineResult<List<OutcomeEvent>> =
@@ -758,5 +794,95 @@ class JourneyViewModelTest {
         val state = model.preferences.value
         assertTrue(state.purchasesError != null)
         assertEquals("pf_active", state.preferences.value?.single()?.preferenceId)
+    }
+
+    /** A1：「仅本次忽略」只进当前会话视图，引擎存储与提醒列表不变。 */
+    @Test
+    fun ignorePreferenceIsViewOnlyAndDoesNotTouchEngine() {
+        val purchase = seedPurchase()
+        val pref = seedPreference("pf_view", purchase.purchaseId)
+        val model = model()
+        model.loadDecision(FakeJourneyEngine.SES)
+        awaitUntil { model.decision.value.decision != null && !model.decision.value.loading }
+        assertTrue(model.decision.value.preferences.any { it.preferenceId == "pf_view" })
+
+        model.ignorePreferenceForSession("pf_view")
+        assertTrue("pf_view" in model.decision.value.ignoredPreferenceIds)
+        // 引擎侧仍是生效提醒；重新加载后视图层也不持久化忽略。
+        assertEquals(1, engine.preferences.count { it.active && it.authorized })
+        model.loadDecision(FakeJourneyEngine.SES)
+        awaitUntil { model.decision.value.decision != null && !model.decision.value.loading }
+        assertTrue(model.decision.value.ignoredPreferenceIds.isEmpty())
+        assertTrue(purchase.purchaseId.isNotBlank())
+        assertTrue(pref.preferenceId == "pf_view")
+    }
+
+    /** A1：展开/收起只是视图开关，不碰引擎。 */
+    @Test
+    fun decisionExpandedToggleIsViewOnly() {
+        val model = model()
+        model.loadDecision(FakeJourneyEngine.SES)
+        awaitUntil { model.decision.value.decision != null }
+        assertFalse(model.decision.value.expanded)
+        model.toggleDecisionExpanded()
+        assertTrue(model.decision.value.expanded)
+        model.toggleDecisionExpanded()
+        assertFalse(model.decision.value.expanded)
+    }
+
+    /** A2/A4：履约表单的退款、结清、更正与依据都原样交给引擎。 */
+    @Test
+    fun appendOutcomeForwardsRefundCorrectionAndEvidence() {
+        val purchase = seedPurchase()
+        val model = model()
+        model.loadPurchaseDetail(purchase.purchaseId)
+        awaitUntil { !model.purchaseDetail.value.loading }
+        engine.outcomes += OutcomeEvent("oc_base", purchase.purchaseId, commitment = "回放 90 天")
+        val evidence = listOf(Anchor("mt_9101", null, "退款 30 元已原路退回"))
+        model.appendOutcome(
+            purchase.purchaseId,
+            com.emptor.app.ui.journey.OutcomeInput(
+                commitment = "退款进度", actualResult = "已退回 30 元", status = "SUPPLEMENTED",
+                refundMinor = 3000, refundSettled = true, evidence = evidence,
+                correctsOutcomeId = "oc_base",
+            ),
+        )
+        awaitUntil { model.purchaseDetail.value.savedOutcome != null }
+        val saved = model.purchaseDetail.value.savedOutcome!!
+        assertEquals(3000L, saved.refundMinor)
+        assertTrue(saved.refundSettled)
+        assertEquals("oc_base", saved.correctsOutcomeId)
+        assertEquals(evidence, saved.evidence)
+    }
+
+    /** A4：无会话补录旧单幂等：失败重试复用请求号，成功后只有一笔。 */
+    @Test
+    fun manualPurchaseReusesRequestIdOnRetryAndSavesOnce() {
+        val model = model()
+        model.loadPurchases(null)
+        awaitUntil { !model.purchases.value.loading }
+        val input = com.emptor.app.ui.journey.ManualPurchaseInput(
+            title = "旧耳机", merchant = "某店", paidMinor = 19900,
+            comparisonKey = "耳机+两年保修", quantityValue = "1", quantityUnit = "副",
+        )
+        engine.failNextManualPurchase = true
+        model.recordManualPurchase(input)
+        awaitUntil { model.purchases.value.manualError != null }
+        assertEquals(1, engine.manualPurchaseDrafts.size)
+        assertTrue(engine.manualPurchases.isEmpty())
+
+        model.recordManualPurchase(input)
+        awaitUntil { model.purchases.value.savedManual != null }
+        assertEquals(2, engine.manualPurchaseDrafts.size)
+        assertEquals(
+            engine.manualPurchaseDrafts[0].requestId,
+            engine.manualPurchaseDrafts[1].requestId,
+        )
+        assertEquals(1, engine.manualPurchases.size)
+        assertTrue(engine.manualPurchases.single().manual)
+        // 同草稿再点：被 saving/幂等拦住，不产生第二笔。
+        model.recordManualPurchase(input)
+        awaitUntil { !model.purchases.value.savingManual }
+        assertEquals(1, engine.manualPurchases.size)
     }
 }

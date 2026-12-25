@@ -13,6 +13,7 @@ import com.emptor.engine.api.EngineResult
 import com.emptor.engine.api.Intent
 import com.emptor.engine.api.IntentDraft
 import com.emptor.engine.api.MaterialInfo
+import com.emptor.engine.api.ManualPurchaseDraft
 import com.emptor.engine.api.Offer
 import com.emptor.engine.api.OfferDraft
 import com.emptor.engine.api.OutcomeDraft
@@ -202,6 +203,18 @@ internal class JourneyViewModel(
 
     fun toggleDecisionExpanded() {
         mutableDecision.value = mutableDecision.value.copy(expanded = !mutableDecision.value.expanded)
+    }
+
+    /**
+     * A1「仅本次忽略」：只在当前会话视图内隐藏这条已授权偏好及其提醒条目。
+     * 不写引擎存储；重新加载对照或换会话后恢复显示。
+     */
+    fun ignorePreferenceForSession(preferenceId: String) {
+        val current = mutableDecision.value
+        if (preferenceId.isBlank() || preferenceId in current.ignoredPreferenceIds) return
+        mutableDecision.value = current.copy(
+            ignoredPreferenceIds = current.ignoredPreferenceIds + preferenceId,
+        )
     }
 
     private fun startDecisionLoad(
@@ -466,7 +479,7 @@ internal class JourneyViewModel(
         if (current.savingOutcome || current.purchaseId != purchaseId) return
         val fingerprint = listOf(
             input.commitment, input.actualResult, input.status, input.refundMinor,
-            input.provenance, input.note, input.correctsOutcomeId,
+            input.provenance, input.note, input.correctsOutcomeId, input.refundSettled,
             input.evidence.joinToString(",") { "${it.materialId}:${it.quote}" },
         ).joinToString("|")
         val requestId = if (current.pendingOutcomeFingerprint == fingerprint && current.pendingOutcomeRequestId != null)
@@ -483,6 +496,7 @@ internal class JourneyViewModel(
                     status = input.status, refundMinor = input.refundMinor,
                     provenance = input.provenance, note = input.note, evidence = input.evidence,
                     requestId = requestId, correctsOutcomeId = input.correctsOutcomeId,
+                    refundSettled = input.refundSettled,
                 ))
             }
             val latest = mutablePurchaseDetail.value
@@ -648,6 +662,61 @@ internal class JourneyViewModel(
                         },
                     )
                 }
+            }
+        }
+    }
+
+    /**
+     * M4 无会话补录历史旧单：调 D 的 recordManualPurchase；同一草稿重试复用请求号（幂等）。
+     * 补录单没有来源会话与原文，不进当前交易的订单列表展示逻辑。
+     */
+    fun recordManualPurchase(input: ManualPurchaseInput) {
+        val current = mutablePurchases.value
+        if (current.savingManual) return
+        val fingerprint = listOf(
+            input.title, input.merchant, input.selectedSpec, input.deliveryKind,
+            input.paidMinor, input.currency, input.quantityValue, input.quantityUnit,
+            input.quantityCount, input.comparisonKey, input.feeScope, input.validity,
+            input.sourceOrderNo, input.note,
+        ).joinToString("|")
+        val requestId = if (current.pendingManualFingerprint == fingerprint && current.pendingManualRequestId != null)
+            current.pendingManualRequestId else idFactory()
+        mutablePurchases.value = current.copy(
+            savingManual = true, manualError = null, savedManual = null,
+            pendingManualRequestId = requestId, pendingManualFingerprint = fingerprint,
+        )
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                engine.recordManualPurchase(ManualPurchaseDraft(
+                    requestId = requestId, title = input.title, merchant = input.merchant,
+                    selectedSpec = input.selectedSpec, deliveryKind = input.deliveryKind,
+                    paidMinor = input.paidMinor, currency = input.currency,
+                    quantityValue = input.quantityValue, quantityUnit = input.quantityUnit,
+                    quantityCount = input.quantityCount, comparisonKey = input.comparisonKey,
+                    feeScope = input.feeScope, validity = input.validity,
+                    sourceOrderNo = input.sourceOrderNo, note = input.note,
+                ))
+            }
+            val latest = mutablePurchases.value
+            mutablePurchases.value = when (result) {
+                is EngineResult.Ok -> {
+                    val remaining = latest.purchases.value.orEmpty()
+                    val merged = if (result.data.sessionId == latest.sessionFilter || latest.sessionFilter == null) {
+                        (remaining.filterNot { it.purchaseId == result.data.purchaseId } + result.data)
+                    } else remaining
+                    latest.copy(
+                        savingManual = false, savedManual = result.data, manualError = null,
+                        purchases = DataState(
+                            if (merged.isEmpty()) UiStatus.EMPTY else UiStatus.READY, merged,
+                        ),
+                        notice = "已补录这笔历史旧单；没有来源会话与原文，可按自填事实参与同口径比价。",
+                        // 成功后保留同一草稿的请求号：误触重发命中幂等，不产生第二笔补录。
+                        pendingManualRequestId = requestId, pendingManualFingerprint = fingerprint,
+                    )
+                }
+                is EngineResult.Err -> latest.copy(
+                    savingManual = false, manualError = result.userFacingMessage(),
+                )
             }
         }
     }

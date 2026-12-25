@@ -86,12 +86,12 @@ internal fun CaptureSettingsScreen(app: EmptorApplication?, onBack: () -> Unit) 
     LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { BackRow("我的", onBack) }
         item { EditHeadline("采集设置") }
-        item { VisualBanner("页面读取偏好","在具体交易中开始监听，由系统权限控制采集范围。",EvidenceMotif.SCAN) }
+        item { VisualBanner("页面读取偏好","在具体交易中开始监听，由系统权限控制采集范围。回到交易目录会自动暂停，新页面不会写入旧交易。",EvidenceMotif.SCAN) }
         item {
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("自动读取")
-                    CalmMeta("开启后切到目标应用自动读取；监听仍需在具体交易中开始。")
+                    CalmMeta("开启后仅在当前监听的交易里自动读取；回到交易目录自动暂停，进入新交易并开始后只写新交易。")
                 }
                 Switch(checked = app?.autoCapture?.enabled == true, enabled = app != null,
                     onCheckedChange = { app?.setAutoRead(it) })

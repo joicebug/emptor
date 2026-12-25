@@ -103,6 +103,8 @@ class ManualCapture(private val app: EmptorApplication) {
     fun bind(id: String?) {
         if (sessionId == id) return
         stop()
+        // 切换/清空目标交易时解除目录暂停态；新交易里需用户明确开始监听才写材料。
+        autoSuspended = false
         previewSessionId = null
         sessionId = id
         gate.onSessionChanged(id)
@@ -122,6 +124,8 @@ class ManualCapture(private val app: EmptorApplication) {
     fun start(id: String, pkg: String) {
         if (reading || busy) return
         bind(id)
+        // 用户在这笔交易里明确点了开始监听：解除目录暂停态，后续自动采集只写这笔。
+        autoSuspended = false
         if ((pages.isNotEmpty() || shots.isNotEmpty()) && target != pkg) {
             notice = "请先保存已读材料，再切换目标应用。"
             return
@@ -203,6 +207,21 @@ class ManualCapture(private val app: EmptorApplication) {
     /** 本次监听读到的页面；去重后攒着，用户点「保存本次所有材料」才一起入库并停止。 */
     var pages by mutableStateOf<List<CaptureFrame>>(emptyList())
         private set
+
+    /**
+     * P0-01：返回目录即暂停自动采集。没有明确目标交易时，新页面带来的材料与任务增量必须为 0；
+     * 重新进入交易并开始监听（或在新交易里明确开始读取）后才恢复。
+     */
+    var autoSuspended by mutableStateOf(false)
+        private set
+
+    fun pauseAutoReading() {
+        if (autoSuspended) return
+        autoSuspended = true
+        autoWindow = null
+        lastAutoKey = null
+        notice = "已回到交易目录，自动读取已暂停；进入交易并开始监听后才会继续。"
+    }
 
     fun onFrame(value: CaptureFrame?) {
         if (!reading || busy) return
@@ -475,20 +494,45 @@ class ManualCapture(private val app: EmptorApplication) {
     /**
      * 自动读取：用户显式打开开关后，切到目标应用就由系统事件推来一页。
      * 同一页（指纹相同）只存一次；存完直接跑一次核对，让结论自己出来。
+     *
+     * P0-01 三道门：目录暂停态、会话未变、[stillActive] 仍成立（含写盘后、触发核对前各查一次）。
+     * 任一不成立就丢弃本页，不写入旧交易、不启动核对。
      */
-    fun onAutoFrame(target: AutoTarget, frame: CaptureFrame, fingerprint: String) {
+    fun onAutoFrame(
+        target: AutoTarget,
+        frame: CaptureFrame,
+        fingerprint: String,
+        stillActive: () -> Boolean = { true },
+    ) {
         val id = sessionId ?: return
+        if (autoSuspended || !stillActive()) return
         if (fingerprint == lastAutoKey) return
         lastAutoKey = fingerprint
         val window = autoWindow ?: gate.start(id).also { autoWindow = it }
         scope.launch {
             val saved = withContext(Dispatchers.IO) {
+                if (!stillActive()) return@withContext null
                 gate.onTreeCaptured(window, target.pkg, frame.capturedAt, frame.tree)
             }
-            if (saved == null) { notice = "自动读取：这一页没能存下来"; return@launch }
+            if (saved == null) {
+                if (!autoSuspended) notice = "自动读取：这一页没能存下来"
+                return@launch
+            }
+            // 写盘后目标交易可能已切走或已回目录：增量记账归新会话，不给旧交易启动核对。
+            if (sessionId != id || autoSuspended || !stillActive()) return@launch
             notice = "自动读取：已存下一页，正在核对"
             withContext(Dispatchers.IO) { app.engine.analyzeCapturedMaterials(id) }
+            if (sessionId != id || autoSuspended || !stillActive()) return@launch
             notice = "自动读取：已存下一页并核对完"
+        }
+    }
+
+    /** C 报告自动采集被暂停（目标切换/服务停止）；同步 UI 状态，不把后续页面归给旧交易。 */
+    fun onAutoPaused() {
+        autoWindow = null
+        lastAutoKey = null
+        if (!autoSuspended && (reading || pages.isNotEmpty() || shots.isNotEmpty())) {
+            notice = "自动读取已暂停；已读材料保留，可回交易保存。"
         }
     }
 }
