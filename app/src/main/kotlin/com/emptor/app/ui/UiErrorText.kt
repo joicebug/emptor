@@ -34,7 +34,20 @@ fun EngineResult.Err.userFacingError(): UiErrorPresentation = when (code) {
         "原文未能核实", "引用内容没有在材料中得到验证。", "可补充更清晰的原始截图或文字。",
     )
     "E_SCHEMA_INVALID" -> UiErrorPresentation(
-        "内容暂时无法分析", "当前材料未能生成可核验的结果。", "原始材料仍可保留，稍后再试。",
+        "内容暂时无法分析", "模型返回的格式没有通过校验，当前使用本地规则处理。", "恢复后可重试且不重复导入；原始材料仍会保留。",
+    )
+    // 2026-12-24 P1-05 冻结契约：模型故障四个码分开提示，不再与格式错（E_SCHEMA_INVALID）混在一起。
+    "E_MODEL_NETWORK" -> UiErrorPresentation(
+        "模型服务连不上", "当前无法连接到模型服务（网络、地址或证书问题）。", "已改用本地规则处理；网络恢复后可重试，不会重复导入材料。",
+    )
+    "E_MODEL_TIMEOUT" -> UiErrorPresentation(
+        "模型服务响应超时", "这次分析等待模型返回超时了。", "已改用本地规则处理；稍后重试不会重复导入材料。",
+    )
+    "E_MODEL_AUTH" -> UiErrorPresentation(
+        "模型服务鉴权失败", "模型服务拒绝了本次请求（密钥无效或无权限）。", "请在模型设置里核对密钥；已改用本地规则处理，恢复后重试不会重复导入。",
+    )
+    "E_MODEL_QUOTA" -> UiErrorPresentation(
+        "模型服务额度不足", "模型服务报告配额用尽或欠费。", "请检查模型服务账单或配额；已改用本地规则处理，恢复后重试不会重复导入。",
     )
     "E_NOT_FOUND" -> UiErrorPresentation(
         "记录暂不可用", "这条记录可能已过期或被移除。", "请返回所属页面并刷新。",

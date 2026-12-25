@@ -53,4 +53,23 @@ class UiErrorTextTest {
         val message = EngineResult.Err("E_SESSION_MISSING", "internal").userFacingMessage()
         assertTrue(message.contains("创建交易会话"))
     }
+
+    /** 2026-12-24 P1-05 冻结契约：模型故障四类与格式错分开提示，且都说明本地规则可重试。 */
+    @Test
+    fun modelFailureCodesAreDistinctAndMentionRuleFallback() {
+        val network = EngineResult.Err("E_MODEL_NETWORK", "connect refused").userFacingError()
+        val timeout = EngineResult.Err("E_MODEL_TIMEOUT", "read timed out").userFacingError()
+        val auth = EngineResult.Err("E_MODEL_AUTH", "HTTP 401").userFacingError()
+        val quota = EngineResult.Err("E_MODEL_QUOTA", "HTTP 402").userFacingError()
+        val schema = EngineResult.Err("E_SCHEMA_INVALID", "bad json").userFacingError()
+        val titles = setOf(network.title, timeout.title, auth.title, quota.title, schema.title)
+        assertTrue("五个错码的提示不能重复", titles.size == 5)
+        listOf(network, timeout, auth, quota).forEach { copy ->
+            assertTrue(copy.message.contains("本地规则"))
+            assertTrue(copy.message.contains("不"))
+            assertTrue(copy.message.contains("重复"))
+        }
+        assertFalse(network.message.contains("401"))
+        assertFalse(auth.message.contains("E_MODEL"))
+    }
 }
