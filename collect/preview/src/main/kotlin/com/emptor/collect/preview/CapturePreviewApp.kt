@@ -73,8 +73,7 @@ class CapturePreviewApp : Application(), CaptureServiceHost {
                 sessions = restored
                 materials = items
                 gate.onSessionChanged(current?.id)
-                autoCapture = options
-                captureService?.refreshOptions()
+                autoCapture = options.copy(enabled = false)
             } catch (_: IOException) {
                 message = "材料目录读取失败"
             } catch (_: JSONException) {
@@ -91,7 +90,7 @@ class CapturePreviewApp : Application(), CaptureServiceHost {
         if (autoCapture == chosen) return
         autoCapture = chosen
         store.saveAutoCaptureOptions(chosen)
-        captureService?.stop(null)
+        captureService?.refreshOptions()
         message = if (chosen.enabled) "自动采集已开启" else "自动采集已暂停"
     }
 

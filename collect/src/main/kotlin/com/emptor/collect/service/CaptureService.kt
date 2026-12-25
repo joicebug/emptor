@@ -28,6 +28,7 @@ import androidx.core.content.ContextCompat
 import com.emptor.collect.capture.CaptureNode
 import com.emptor.collect.capture.ReadScreenshot
 import com.emptor.collect.capture.ReadScreenshotStatus
+import com.emptor.collect.capture.requireSessionId
 import com.emptor.collect.R
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -41,28 +42,25 @@ class CaptureService : AccessibilityService() {
     private val singleCapture by lazy { SingleScreenCapture(this, worker) }
     private val pageScreenshot = ReadPageScreenshot(this, worker, handler)
     private val timeout = Runnable {
-        val inactive = if (automatic) target else null
-        if (automatic) host?.onAutomaticCapturePaused()
         stop("10 分钟未操作，读屏已关闭。会话仍可继续使用。")
-        idleTarget = inactive
     }
     private val sample = Runnable(::sampleWindow)
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            singleCapture.cancel()
-            if (readToken != null) stop("屏幕已关闭，读屏已停止")
+            stop("屏幕已关闭，读屏已停止")
         }
     }
 
     @Volatile private var readToken: String? = null
     @Volatile private var eventWindow = 0
     @Volatile private var pageRevision = 0L
-    private var contentRevision = 0L
-    @Volatile private var shadeOpen = false
+    @Volatile private var contentRevision = 0L
     private var target: String? = null
     private var automatic = false
-    private var automaticSessionId: String? = null
-    private var idleTarget: String? = null
+    private var round: ReadRound? = null
+    private var armedSession: String? = null
+    private var enteredTarget = false
+    private var armedAt = 0L
     private var startedAt = 0L
     private var lastInteraction = 0L
     private val samples = SampleSchedule()
@@ -96,27 +94,8 @@ class CaptureService : AccessibilityService() {
             )
             receiverRegistered = true
         }
-        // 系统重建服务（切前台、权限弹窗、uiautomator 抓界面都会）后，把用户还在用的读屏续上；
-        // 没有可续的就保持空闲。不能无条件 stop：那样每次重建都会把正在进行的监听停掉。
-        val wanted = host?.desiredRead
-        if (wanted != null && wanted.sessionId != null && wanted.sessionId == host?.captureSessionId &&
-            isExternalAppPackage(wanted.target, packageName) && canNotify()
-        ) {
-            try {
-                begin(wanted.target, wanted.automatic)
-                android.util.Log.w("EmptorCap", "resume read target=${wanted.target} auto=${wanted.automatic}")
-            } catch (_: RuntimeException) {
-                android.util.Log.w("EmptorCap", "resume failed target=${wanted.target}")
-                stop(null)
-            }
-        } else {
-            android.util.Log.w(
-                "EmptorCap",
-                "no resume wanted=$wanted session=${host?.captureSessionId} " +
-                    "external=${wanted?.let { isExternalAppPackage(it.target, packageName) }} notify=${canNotify()}",
-            )
-            stop(null)
-        }
+        // A saved preference or DesiredRead never authorizes a new connection.
+        stop(null)
     }
 
     fun canNotify(): Boolean = (Build.VERSION.SDK_INT < 33 ||
@@ -128,7 +107,12 @@ class CaptureService : AccessibilityService() {
 
     @SuppressLint("MissingPermission") // canNotify checks the runtime permission before enabling any reads.
     private fun begin(target: String, auto: Boolean) {
-        checkNotNull(host)
+        val owner = checkNotNull(host)
+        val session = checkNotNull(owner.captureSessionId)
+        requireSessionId(session)
+        if (auto) check(armedSession == session)
+        if (isReading) stop(null)
+        armedSession = null
         require(isExternalAppPackage(target, packageName))
         check(canNotify())
         val token = UUID.randomUUID().toString()
@@ -163,69 +147,73 @@ class CaptureService : AccessibilityService() {
         resetSamples()
         this.target = target
         automatic = auto
-        automaticSessionId = if (auto) host?.captureSessionId else null
+        round = ReadRound(session, target, owner.autoCapture.takeIf { auto })
+        enteredTarget = false
         readToken = token
         startedAt = SystemClock.uptimeMillis()
-        refreshOptions()
+        applyOptions()
         restartTimeout()
-        host?.onReadStarted(DesiredRead(host?.captureSessionId, target, auto))
+        host?.onReadStarted(DesiredRead(session, target, auto))
         logReadState("started")
     }
 
-    /**
-     * @param recover true only for a system rebuild (`onUnbind`/`onDestroy`); the host keeps the
-     * intent and resumes when the service comes back instead of telling the user the read stopped.
-     */
-    fun stop(reason: String? = null, recover: Boolean = false) {
-        singleCapture.cancel()
+    fun stop(reason: String? = null) {
+        round?.invalidate()
+        round = null
+        armedSession = null
         val wasReading = readToken != null
+        val wasAutomatic = automatic
         readToken = null
+        singleCapture.cancel()
         target = null
         automatic = false
-        automaticSessionId = null
-        idleTarget = null
-        shadeOpen = false
         resetSamples()
         handler.removeCallbacks(timeout)
-        if (wasReading) host?.onCaptureStopped(reason, recover)
-        if (!recover) host?.onReadCleared()
-        if (wasReading) logReadState(if (recover) "awaiting_reconnect" else "stopped")
+        host?.onReadCleared()
+        if (wasReading) host?.onCaptureStopped(reason, false)
+        if (wasAutomatic) host?.onAutomaticCapturePaused()
+        if (wasReading) logReadState("stopped")
         notifications.cancel(NOTIFICATION_ID)
-        refreshOptions()
+        applyOptions()
     }
 
     internal fun stopFromNotification(token: String?) {
         if (singleCapture.cancel(token)) return
         if (token == null || token != readToken) return
-        if (automatic) {
-            host?.onAutomaticCapturePaused()
-            if (readToken == token) stop("自动采集已暂停")
-        }
-        else stop("读屏已关闭")
+        stop(if (automatic) "自动采集已暂停" else "读屏已关闭")
     }
 
     fun checkNotificationSetting() {
-        if (!canNotify()) singleCapture.cancel()
-        if (readToken != null && !canNotify()) stop("采集通知已关闭，读屏已停止")
+        if (canNotify()) return
+        if (readToken != null || armedSession != null) stop("采集通知已关闭，读屏已停止")
+        else singleCapture.cancel()
     }
 
+    /** Only the explicit settings action arms idle automatic capture. */
     fun refreshOptions() {
-        if (automatic && (host?.autoCapture?.canStartAutomatically(host?.captureSessionId, false) != true ||
-                automaticSessionId != host?.captureSessionId)
-        ) {
-            stop("当前会话的自动采集已停止")
+        val owner = host ?: return
+        if (isReading) {
+            if (automatic || round?.session != owner.captureSessionId) stop("采集设置已变更")
             return
         }
+        armedAt = SystemClock.uptimeMillis()
+        armedSession = owner.captureSessionId?.takeIf { owner.autoCapture.canStartAutomatically(it, false) }
+        applyOptions()
+    }
+
+    private fun applyOptions() {
         serviceInfo?.let { info ->
             val pkg = target
-            val autoEnabled = host?.autoCapture?.canStartAutomatically(host?.captureSessionId, false) == true
-            info.packageNames = if (autoEnabled || pkg == null) emptyArray() else arrayOf(pkg)
+            // Observe departures too. Only the bound package can reach the tree reader.
+            info.packageNames = emptyArray()
+            // Coalescing state events can hide a short trip to Home. Debounce only sampling.
+            info.notificationTimeout = 0L
             // The production host supplies its own service XML, so enable window geometry here.
             val windowFlag = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             info.flags = if (pkg == null) info.flags and windowFlag.inv() else info.flags or windowFlag
             info.eventTypes = when {
                 target != null -> ACTIVE_EVENTS
-                autoEnabled -> AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                armedSession != null -> AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 else -> 0
             }
             serviceInfo = info
@@ -234,64 +222,61 @@ class CaptureService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         checkNotificationSetting()
-        val owner = event.packageName?.toString() ?: return
+        val owner = event.packageName?.toString().orEmpty()
         val options = host?.autoCapture ?: return
-        if (automatic && (automaticSessionId != host?.captureSessionId ||
-                !options.canStartAutomatically(host?.captureSessionId, false))
-        ) {
-            stop("当前会话的自动采集已停止")
+        val state = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        val cls = event.className?.toString().orEmpty()
+        if (!isUnlocked() || !canNotify()) {
+            stop("屏幕已锁定或权限已关闭")
             return
         }
-        // Idle automatic mode may start, but it must not take over an active manual read.
-        if (options.canStartAutomatically(host?.captureSessionId, readToken != null && !automatic)) {
-            onAutomaticEvent(owner, event, options)
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            val focusChanges = AccessibilityEvent.WINDOWS_CHANGE_ACTIVE or AccessibilityEvent.WINDOWS_CHANGE_FOCUSED
+            if (enteredTarget && isReading && event.windowChanges and focusChanges != 0) {
+                val pkg = target ?: return
+                if (activeWindowFor(pkg) == null) stop("前台窗口已切换，读屏已停止")
+            }
             return
         }
-        val pkg = target ?: return
-        if (owner != pkg || event.eventTime < startedAt || !isUnlocked()) return
-        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
-            event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
-        ) restartTimeout()
-        onTargetPageEvent(event)
-    }
+        if (!isReading) {
+            val session = armedSession ?: return
+            if (session != host?.captureSessionId || !options.enabled) return stop(null)
+            if (event.eventTime < armedAt || !state || !options.acceptsWindow(owner, cls, packageName)) return
+            if (privateClass(cls) || event.isPassword) return stop(null)
+            try {
+                begin(owner, auto = true)
+            } catch (_: RuntimeException) {
+                stop("自动采集未能启动，请检查权限")
+                return
+            }
+        } else if (event.eventTime < startedAt) return
 
-    private fun onAutomaticEvent(owner: String, event: AccessibilityEvent, options: AutoCaptureOptions) {
-        if (!isUnlocked() || !canNotify()) return
-        val type = event.eventType
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            if (owner == "com.android.systemui") {
-                // Leave the stop action available while the user is interacting with the notification shade.
-                if (automatic) shadeOpen = true
-                return
-            }
-            if (!options.acceptsWindow(owner, event.className?.toString().orEmpty(), packageName)) {
-                if (automatic) stop(null)
-                else if (owner != idleTarget) idleTarget = null
-                return
-            }
-            if (owner == idleTarget) return
-            if (!automatic || target != owner) {
-                stop(null)
-                try {
-                    begin(owner, auto = true)
-                } catch (_: RuntimeException) {
-                    stop("自动采集未能启动，请检查通知权限")
-                    return
-                }
-            }
-            shadeOpen = false
+        if (round?.accepts(host?.captureSessionId, target.orEmpty(), options) != true) {
+            stop("当前交易或授权已变更")
+            return
+        }
+        if (owner != target) {
+            // Allow the user to navigate to the chosen app before its first window appears.
+            if (state && enteredTarget) stop("已离开目标应用，读屏已停止")
+            return
+        }
+        if (owner == WECHAT && !enteredTarget && !state) return
+        if (event.isPassword || privateClass(cls) || (state && event.text.any(::privateText)) ||
+            (state && owner == WECHAT && !isMiniProgramWindow(cls))
+        ) {
+            stop("已离开允许采集的页面")
+            return
+        }
+        if (!enteredTarget && !state && activeWindowFor(owner) == null) return
+        enteredTarget = true
+        if (state || event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
+        ) {
             lastInteraction = SystemClock.uptimeMillis()
             restartTimeout()
-        } else {
-            if (!automatic || owner != target || event.windowId != eventWindow) return
-            shadeOpen = false
-            val now = SystemClock.uptimeMillis()
-            if (type == AccessibilityEvent.TYPE_VIEW_CLICKED || type == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
-                lastInteraction = now
-                restartTimeout()
-            } else if (now - lastInteraction > 6_000L) {
-                return
-            }
+        } else if (automatic && SystemClock.uptimeMillis() - lastInteraction > 6_000L && !sampleInProgress) {
+            contentRevision++
+            return
         }
         onTargetPageEvent(event)
     }
@@ -324,7 +309,7 @@ class CaptureService : AccessibilityService() {
     }
 
     private fun scheduleSample(trigger: SampleTrigger) {
-        if (readToken == null || shadeOpen) return
+        if (readToken == null) return
         val previous = samples.due
         samples.request(SystemClock.uptimeMillis(), automatic, trigger)
         if (!sampleInProgress && previous != samples.due) postSample()
@@ -337,28 +322,47 @@ class CaptureService : AccessibilityService() {
     }
 
     @Suppress("DEPRECATION")
-    private fun sampleWindow() {
-        if (shadeOpen) {
-            resetSamples()
-            return
+    private fun activeWindowFor(pkg: String): Int? {
+        val root = try {
+            rootInActiveWindow
+        } catch (_: SecurityException) {
+            stop("读屏权限已关闭")
+            return null
+        } ?: return null
+        return try {
+            root.windowId.takeIf { root.packageName?.toString() == pkg }
+        } finally {
+            root.recycle()
         }
-        if (!canNotify()) {
-            stop("采集通知已关闭，读屏已停止")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun sampleWindow() {
+        if (!canNotify() || !isUnlocked()) {
+            stop("已锁屏或采集通知已关闭，读屏已停止")
             return
         }
         val token = readToken ?: return
         val pkg = target ?: return
+        if (round?.accepts(host?.captureSessionId, pkg, host?.autoCapture) != true) return stop(null)
+        // An outgoing window can send the last content event during a task transition.
+        // Resolve the foreground window before binding BOTH the tree and the screenshot.
+        val activeWindow = activeWindowFor(pkg)
+        if (activeWindow != null && activeWindow != eventWindow) {
+            eventWindow = activeWindow
+            pageRevision++
+        }
         val window = eventWindow
         val revision = pageRevision
         val content = contentRevision
         val auto = automatic
-        val session = if (auto) automaticSessionId else null
+        val currentRound = round ?: return
         val wechatNames = if (auto && pkg == WECHAT) host?.autoCapture?.wechatMiniPrograms.orEmpty() else emptySet()
         val stillActive: () -> Boolean = {
-            readToken == token && eventWindow == window && !shadeOpen &&
-                (!auto || (session != null && host?.captureSessionId == session && host?.autoCapture?.enabled == true))
+            readToken == token && eventWindow == window &&
+                currentRound.accepts(host?.captureSessionId, pkg, host?.autoCapture)
         }
-        val samePage: () -> Boolean = { stillActive() && revision == pageRevision }
+        val samePage: () -> Boolean = { stillActive() && revision == pageRevision && content == contentRevision }
         val screen = screenBounds()
         val area = runCatching { pageScreenshot.viewport(window, screen) }.getOrNull()
         val now = SystemClock.uptimeMillis()
@@ -392,17 +396,17 @@ class CaptureService : AccessibilityService() {
                                 if (!auto || observed != null) {
                                     val capturedAt = System.currentTimeMillis()
                                     val reader = AccessibilityTreeReader(
-                                        pkg, bounds, skipPasswordWindows = auto,
+                                        pkg, bounds, skipPasswordWindows = true,
                                         windowCoordinates = area != null && Build.VERSION.SDK_INT >= 34,
                                     )
-                                    val tree = reader.read(root, stillActive)
-                                    passwordWindow = reader.containsPassword
+                                    val tree = reader.read(root, samePage)
+                                    passwordWindow = reader.containsPassword || reader.sensitive
                                     val summary = tree?.root?.let(::previewSummary)
                                     if (tree != null && summary != null &&
                                         (observed == null || confirmWindow(observed, window, bounds, samePage))
                                     ) {
                                         frame = CaptureFrame(tree, capturedAt, summary)
-                                        if (auto) fingerprint = frameFingerprint(tree.root)
+                                        fingerprint = frameFingerprint(tree.root)
                                     }
                                 }
                             }
@@ -414,10 +418,14 @@ class CaptureService : AccessibilityService() {
             } catch (_: IllegalStateException) {
                 relevant = false
             } catch (_: SecurityException) {
-                relevant = false
+                passwordWindow = true
             } finally {
                 handler.post deliver@{
                     if (token != readToken) return@deliver
+                    if (passwordWindow || (relevant && auto && pkg == WECHAT && observed == null && samePage())) {
+                        stop("页面受保护，已停止读屏")
+                        return@deliver
+                    }
                     val resolved = observed
                     val captured = frame
                     val stamp = fingerprint
@@ -440,18 +448,21 @@ class CaptureService : AccessibilityService() {
                             postSample()
                             return
                         }
-                        if (relevant && samePage() && isUnlocked() && canNotify()) {
-                            captured?.tree?.readScreenshot = screenshot
-                            if (!auto) host?.onManualFrame(captured)
-                            else if (resolved != null && captured != null && stamp != null) {
-                                host?.onAutomaticFrame(resolved, captured, stamp, stillActive)
+                        if (relevant && isForegroundPage()) {
+                            if (captured == null || stamp == null) {
+                                if (!auto) host?.onManualFrame(null)
+                            } else if (currentRound.distinct(stamp, screenshot.png != null)) {
+                                captured.tree.readScreenshot = screenshot
+                                captured.tree.round = currentRound
+                                captured.tree.mayPublish = { samePage() && isUnlocked() && canNotify() }
+                                if (!auto) host?.onManualFrame(captured)
+                                else if (resolved != null) host?.onAutomaticFrame(resolved, captured, stamp, samePage)
                             }
                         }
                         if (token == readToken) postSample()
                     }
                     when {
                         !supportsScreenshot() -> publish(ReadScreenshot(ReadScreenshotStatus.API_UNAVAILABLE))
-                        passwordWindow -> publish(ReadScreenshot(ReadScreenshotStatus.PROTECTED_WINDOW))
                         content != contentRevision -> publish(ReadScreenshot(ReadScreenshotStatus.CONTENT_CHANGED))
                         captured == null || area == null || !samePage() ->
                             publish(ReadScreenshot(ReadScreenshotStatus.WINDOW_UNAVAILABLE))
@@ -541,12 +552,13 @@ class CaptureService : AccessibilityService() {
     private fun disconnect() {
         val enabled = accessibilityEnabled()
         logReadState("disconnect", enabled)
+        round?.invalidate()
         singleCapture.cancel()
         if (live === this) live = null
         host?.let { owner ->
             if (owner.captureService === this) {
-                val state = readDisconnect(enabled, owner.desiredRead != null)
-                stop(state.message, recover = state.recover)
+                val state = readDisconnect(enabled)
+                stop(state.message)
                 owner.captureService = null
             }
         }
@@ -564,7 +576,8 @@ class CaptureService : AccessibilityService() {
         internal const val EXTRA_TOKEN = "com.emptor.collect.READ_TOKEN"
         private const val CHANNEL = "capture-session"
         private const val NOTIFICATION_ID = 1
-        private const val ACTIVE_EVENTS = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
+        private const val ACTIVE_EVENTS = AccessibilityEvent.TYPE_WINDOWS_CHANGED or
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or AccessibilityEvent.TYPE_VIEW_CLICKED or
             AccessibilityEvent.TYPE_VIEW_SCROLLED
     }
@@ -585,7 +598,10 @@ private fun nodeText(node: CaptureNode): Sequence<String> = sequence {
     for (child in node.children) yieldAll(nodeText(child))
 }
 
-private fun previewSummary(root: CaptureNode): String? =
-    redactPreview(nodeText(root).distinct().take(12).joinToString("\n"))
+private fun previewSummary(root: CaptureNode): String? {
+    val text = nodeText(root).distinct()
+    if (navigationOnly(text)) return null
+    return redactPreview(text.take(12).joinToString("\n"))
         .lineSequence().filter(String::isNotBlank).take(3).joinToString("\n") { it.take(100) }
         .takeIf(String::isNotBlank)
+}

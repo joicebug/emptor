@@ -148,7 +148,7 @@ class CaptureBundleWriter(private val privateRoot: File) {
         val captured = observed.readScreenshot
         val screenshot = openScreenshot ?: captured?.png?.let { png -> { png.inputStream() } }
         val bundle = try {
-            writeBundle(source, SourceKind.A11Y_TREE, trigger, Provenance.OBSERVED, "json", screenshot) { raw ->
+            writeBundle(source, SourceKind.A11Y_TREE, trigger, Provenance.OBSERVED, "json", screenshot, observed) { raw ->
                 val tree = CaptureTreeJson().serialize(observed.root)
                 if (observed.truncated) tree.put("truncated", true)
                 writeUtf8(raw, tree.toString())
@@ -159,6 +159,7 @@ class CaptureBundleWriter(private val privateRoot: File) {
             throw failure
         } finally {
             observed.readScreenshot = null
+            observed.mayPublish = null
         }
         if (captured != null) reportScreenshot(source.capturedAt, captured.status)
         return bundle
@@ -171,6 +172,7 @@ class CaptureBundleWriter(private val privateRoot: File) {
         provenance: Provenance,
         extension: String,
         openScreenshot: (() -> InputStream)? = null,
+        observed: CaptureTree? = null,
         writeRaw: (File) -> Boolean,
     ): CaptureBundle {
         val sessionId = requireSessionId(source.sessionId)
@@ -211,7 +213,18 @@ class CaptureBundleWriter(private val privateRoot: File) {
                 published.add(target)
             }
             val result = File(sessionDir, bundle.name)
-            Files.move(bundle.toPath(), result.toPath(), ATOMIC_MOVE)
+            val round = observed?.round
+            if (round == null) {
+                Files.move(bundle.toPath(), result.toPath(), ATOMIC_MOVE)
+            } else {
+                val allowed = observed.mayPublish?.invoke() == true
+                synchronized(round) {
+                    if (!allowed || !round.accepts(sessionId, source.sourceApp, round.options)) {
+                        throw CaptureException("E_READ_STOPPED", "采集轮次已结束")
+                    }
+                    Files.move(bundle.toPath(), result.toPath(), ATOMIC_MOVE)
+                }
+            }
             return CaptureBundle(result, truncated)
         } catch (failure: Exception) {
             published.forEach { it.delete() }

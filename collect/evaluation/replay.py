@@ -20,12 +20,12 @@ CASES = {
     "read07": ("030 031 032", "AB-"),
     "read08": ("034 033 035", "AB-"),
     "share07": ("030 031 032", "AB-"),
-    "share09": ("031 033", "AB"),
+    "share09": ("031 033", "A-"),
     "image07": ("030 031 032", "AB-"),
     "image08": ("034 033 035", "AB-"),
 }
 EXCLUDED = {"share08": "034/033/035", "image10": "007"}
-SUITES = ("SelectionFactsReplay", "V3OcrNoiseTest", "V3PassRechargeTest")
+SUITES = ("V3SelectionAndVisualTest", "SelectionFactsReplay", "V3OcrNoiseTest", "V3PassRechargeTest")
 
 
 def metrics(rows: dict[str, dict[str, str]]) -> dict:
@@ -99,7 +99,10 @@ def main() -> None:
         if args.facts:
             with args.facts.open("xb") as out:
                 out.write(facts.read_bytes())
-        print(json.dumps({"单测": counts, **report(facts, args.corrections)}, ensure_ascii=False, indent=2))
+        result = report(facts, args.corrections)
+        print(json.dumps({"单测": counts, **result}, ensure_ascii=False, indent=2))
+        if result["首次"]["归组明细"]["share09"] != "A-":
+            raise ValueError("033 分享材料没有选档原文，应保留未归类")
 
 
 if __name__ == "__main__":
