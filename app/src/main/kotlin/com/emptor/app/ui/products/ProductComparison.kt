@@ -75,6 +75,9 @@ internal fun ProductComparison(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         VisualBanner("六维并列","仅展示各商品已有说明与缺失项，不作排序或购买推荐。",EvidenceMotif.COMPARE)
+        // P1-05 / P1-06：价格按原文条件读，颜色规格以已确认选档为准，候选不当已选。
+        CalmMeta("价格是各商品材料写明的口径：补贴价、原价、以旧换新价各有适用条件，不默认享受补贴、不重复减免、不取最低数字；以查看原文为准。")
+        CalmMeta("表内数字来自各商品自己的材料；同一型号不同颜色/规格的价格要看对应商品页已确认的选档，候选项不算已选，选中态不明时请到商品页人工核对。")
         if (columns.size < 2) {
             CalmMeta("至少需要两个已归组商品才能对照。")
             return@Column
