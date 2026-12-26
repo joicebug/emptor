@@ -82,6 +82,13 @@ internal class JourneyViewModel(
 
     fun knownIntent(sessionId: String): Intent? = knownIntents[sessionId]
 
+    /** Keep the shared journey summary in sync with intent updates returned by session chat. */
+    fun acceptSessionChatIntent(intent: Intent) {
+        intentJob?.cancel()
+        knownIntents[intent.sessionId] = intent
+        mutableIntent.value = IntentActionState(sessionId = intent.sessionId, loadedIntent = intent)
+    }
+
     fun prepareIntent(sessionId: String, force: Boolean = false) {
         val cached = knownIntents[sessionId]
         mutableIntent.value = IntentActionState(sessionId = sessionId, loadedIntent = cached)

@@ -54,6 +54,7 @@ internal fun Composer(
     closePlugins: () -> Unit = {},
     send: () -> Unit,
     expanded: Boolean = false,
+    hint: String = "说说你的需求",
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as? EmptorApplication
@@ -206,7 +207,7 @@ internal fun Composer(
                 textStyle = TextStyle(fontSize = 17.sp, color = Color.Black, lineHeight = 24.sp),
                 decorationBox = { inner ->
                     Box(Modifier.wrapContentHeight(Alignment.CenterVertically)) {
-                        if (text.isEmpty()) Text("说说你的需求", color = Color.Gray)
+                        if (text.isEmpty()) Text(hint, color = Color.Gray)
                         inner()
                     }
                 },

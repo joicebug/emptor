@@ -52,7 +52,7 @@ internal class GlobalConversation {
         app?.let(::clearGlobalHistory)
     }
 
-    fun send(scope: CoroutineScope, app: EmptorApplication, onSessionCreated: () -> Unit = {}) {
+    fun send(scope: CoroutineScope, app: EmptorApplication, onSessionCreated: (String) -> Unit = {}) {
         val q = draft.trim()
         if (q.isEmpty() || busy) return
         val previous = turns.lastOrNull()?.first.orEmpty()
@@ -71,7 +71,7 @@ internal class GlobalConversation {
             }
             ensureActive()
             turns[turns.lastIndex] = q to answer
-            if (answer.createdSession != null) onSessionCreated()
+            answer.createdSession?.let { onSessionCreated(it.sessionId) }
             busy = false
         }
     }
@@ -93,7 +93,7 @@ internal fun GlobalPage(
     select: (MainTab) -> Unit,
     open: (String) -> Unit,
     openChat: (String) -> Unit,
-    onSessionsChanged: () -> Unit,
+    onSessionsChanged: (String) -> Unit,
     create: () -> Unit,
     createPlan: (SuggestedPlan, Boolean) -> Unit,
     purchases: () -> Unit,
@@ -122,7 +122,7 @@ internal fun GlobalPage(
                 items(matches, key = { it.sessionId }) { row ->
                     Text(
                         row.title.ifBlank { "未命名会话" },
-                        Modifier.fillMaxWidth().clickable { close(); open(row.sessionId) }.padding(vertical = 16.dp),
+                        Modifier.fillMaxWidth().clickable { close(); openChat(row.sessionId) }.padding(vertical = 16.dp),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         fontSize = 17.sp,
@@ -193,7 +193,7 @@ internal fun GlobalPage(
             } else {
                 LaunchedEffect(chat.turns.size, chat.busy) { scroll.scrollToItem(chat.turns.lastIndex) }
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll, contentPadding = PaddingValues(18.dp)) {
-                    items(chat.turns.toList()) { (q, a) ->
+                    itemsIndexed(chat.turns.toList()) { index, (q, a) ->
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             Text(
                                 q,
@@ -226,7 +226,7 @@ internal fun GlobalPage(
                                     }
                                 }
                             }
-                            if (a.createdSession == null) a.suggestedPlan?.let { plan ->
+                            if (index == chat.turns.lastIndex && a.createdSession == null) a.suggestedPlan?.let { plan ->
                                 Column(
                                     Modifier.fillMaxWidth().glass(20).padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),

@@ -35,7 +35,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.emptor.app.ui.DataState
+import com.emptor.app.ui.userFacingMessage
 import com.emptor.app.ui.analysisHeadline
 import com.emptor.app.ui.savedMaterialLabel
 import com.emptor.app.ui.UiStatus
@@ -47,6 +49,15 @@ import com.emptor.engine.api.AnalysisPhase
 import com.emptor.engine.api.JobState
 import com.emptor.engine.api.MaterialInfo
 import com.emptor.app.ui.theme.severityLabel
+import com.emptor.app.EmptorApplication
+import com.emptor.engine.api.EngineResult
+import com.emptor.engine.api.Intent
+import com.emptor.engine.api.SessionChatMessage
+import com.emptor.engine.api.SessionChatRole
+import com.emptor.engine.api.BuyerTarget
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
 
 /** Read-only presentation data assembled by the app shell, not cross-feature ViewModels. */
 internal data class DialogueIntake(
@@ -119,12 +130,24 @@ internal fun TradeDialogueScreen(
     readText: suspend (String, String) -> DataState<String>,
     readImage: suspend (String, String) -> DataState<AnchorImage>,
     summary: String = "设置预算和必要条件",
+    initialIntent: Intent? = null,
     buyerTarget: String = com.emptor.engine.api.BuyerTarget.SELF,
     onCard: (com.emptor.app.entry.CardKind) -> Unit = {},
     onOpenLeadAnchor: (com.emptor.engine.api.Anchor) -> Unit = {},
+    onIntentUpdated: (Intent) -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val app = remember(context) { context.applicationContext as? EmptorApplication }
     val rows = orderedDialogueMaterials(intake.materials.value.orEmpty())
     val listState = rememberLazyListState()
+    val chatMessages = remember(sessionId) { mutableStateListOf<SessionChatMessage>() }
+    var chatLoading by remember(sessionId) { mutableStateOf(false) }
+    var chatSending by remember(sessionId) { mutableStateOf(false) }
+    var chatError by remember(sessionId) { mutableStateOf<String?>(null) }
+    var chatIntent by remember(sessionId) { mutableStateOf<Intent?>(null) }
+    var readyForCapture by remember(sessionId) { mutableStateOf(false) }
+    var pasteMaterial by remember(sessionId) { mutableStateOf(false) }
+    val chatScope = rememberCoroutineScope()
     val pending = review.points.value.orEmpty().filter { it.status == "PENDING" && it.sessionId == sessionId }
     val phase = intake.analysis.value?.phase ?: review.analysis.value?.phase
     val job = intake.job?.value ?: intake.analysis.value?.latestJob ?: review.analysis.value?.latestJob
@@ -138,7 +161,6 @@ internal fun TradeDialogueScreen(
     var attachmentOpen by remember(sessionId) { mutableStateOf(false) }
     val attachmentSheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var attachmentDispatching by remember(sessionId) { mutableStateOf(false) }
-    val context=LocalContext.current
     fun dispatchAttachment(action:()->Unit) {
         if(attachmentDispatching || !attachmentOpen) return
         attachmentDispatching=true
@@ -150,14 +172,87 @@ internal fun TradeDialogueScreen(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) onPrepareImages(uris.map { it.toString() })
     }
+    LaunchedEffect(app, sessionId) {
+        chatMessages.clear()
+        chatError = null
+        chatIntent = null
+        readyForCapture = false
+        if (app == null || sessionId.isNullOrBlank()) return@LaunchedEffect
+        chatLoading = true
+        try {
+            when (val result = withContext(Dispatchers.IO) { app.engine.listSessionChatHistory(sessionId) }) {
+                is EngineResult.Ok -> chatMessages.addAll(result.data)
+                is EngineResult.Err -> chatError = result.userFacingMessage()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            chatError = error.message ?: "暂时无法恢复本会话对话。"
+        } finally {
+            chatLoading = false
+        }
+    }
+
+    fun sendSessionMessage(text: String) {
+        val id = sessionId ?: return
+        val engineApp = app ?: return
+        val message = text.trim()
+        if (message.isEmpty() || chatSending || ended) return
+        chatSending = true
+        chatError = null
+        chatMessages.add(
+            SessionChatMessage(
+                msgId = "pending-${System.nanoTime()}",
+                sessionId = id,
+                role = SessionChatRole.USER,
+                text = message,
+                createdAt = System.currentTimeMillis(),
+            ),
+        )
+        onDraft("")
+        chatScope.launch {
+            try {
+                when (val result = withContext(Dispatchers.IO) {
+                    engineApp.engine.sendSessionChat(id, message, buyerTarget)
+                }) {
+                    is EngineResult.Ok -> {
+                        result.data.updatedIntent?.let {
+                            chatIntent = it
+                            onIntentUpdated(it)
+                        }
+                        readyForCapture = result.data.readyForCapture
+                        val history = withContext(Dispatchers.IO) {
+                            engineApp.engine.listSessionChatHistory(id)
+                        }
+                        chatMessages.clear()
+                        if (history is EngineResult.Ok) chatMessages.addAll(history.data)
+                    }
+                    is EngineResult.Err -> {
+                        chatError = result.userFacingMessage()
+                        val history = withContext(Dispatchers.IO) {
+                            engineApp.engine.listSessionChatHistory(id)
+                        }
+                        chatMessages.clear()
+                        if (history is EngineResult.Ok) chatMessages.addAll(history.data)
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                chatError = error.message ?: "消息发送失败，请稍后重试。"
+            } finally {
+                chatSending = false
+            }
+        }
+    }
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }.collect { (scrolling, canForward) ->
             if (scrolling) followingLatest = !canForward
         }
     }
     val latestKey = rows.lastOrNull()?.materialId
-    LaunchedEffect(latestKey, rows.size, pending.size) {
-        val count = rows.size + pending.size
+    LaunchedEffect(latestKey, rows.size, pending.size, chatMessages.size) {
+        val count = rows.size + pending.size + chatMessages.size
         if (previousCount >= 0 && count > previousCount && followingLatest) {
             withFrameNanos { }
             val last = listState.layoutInfo.totalItemsCount - 1
@@ -179,6 +274,9 @@ internal fun TradeDialogueScreen(
             }
             CalmRow("读取应用页面", "进入页面采集", { dispatchAttachment(onCapture) }, leading="◎")
             CalmRow("待提交记录", "逐项查看、移除或确认提交", { dispatchAttachment(onAttach) }, leading="▤")
+            CalmRow("粘贴原文材料", "把商家说明作为材料提交并保留出处", {
+                dispatchAttachment { pasteMaterial = true }
+            }, leading="¶")
             if(attachmentDispatching) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
     }
@@ -188,12 +286,54 @@ internal fun TradeDialogueScreen(
             Text(title,Modifier.weight(1f).padding(horizontal=12.dp),maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.Bold)
             RefreshIcon(onRefresh)
         }
+        val liveIntent = chatIntent ?: initialIntent
+        val liveSummary = liveIntent?.let { intent ->
+            listOfNotNull(
+                intent.budgetMinor?.let { "预算 ≤ ${intent.currency} ${java.math.BigDecimal.valueOf(it, 2).stripTrailingZeros().toPlainString()}" },
+                intent.purpose.takeIf { it.isNotBlank() },
+                intent.requiredConditions.joinToString(" · ").takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+        }.orEmpty().ifBlank { summary }
         if(!ended) TextButton(onClick={onCard(com.emptor.app.entry.CardKind.requirement_bar)},
-            modifier=Modifier.padding(horizontal=16.dp).fillMaxWidth().glass()) { Text("$summary    编辑 ›",maxLines=2,overflow=TextOverflow.Ellipsis) }
+            modifier=Modifier.padding(horizontal=16.dp).fillMaxWidth().glass()) { Text("$liveSummary    编辑 ›",maxLines=2,overflow=TextOverflow.Ellipsis) }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=listState,
             contentPadding=PaddingValues(horizontal=20.dp,vertical=14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            if (chatMessages.isEmpty() && chatLoading) item(key = "chat-loading") {
+                CalmMeta("正在恢复本会话对话…")
+            }
+            items(chatMessages, key = { "chat-${it.msgId}" }) { message ->
+                val fromUser = message.role == SessionChatRole.USER
+                Box(
+                    Modifier.fillMaxWidth(),
+                    contentAlignment = if (fromUser) Alignment.CenterEnd else Alignment.CenterStart,
+                ) {
+                    Text(
+                        message.text,
+                        Modifier
+                            .fillMaxWidth(if (fromUser) 0.88f else 1f)
+                            .background(
+                                if (fromUser) Color(0xFFF3F3F4) else Color.Transparent,
+                                RoundedCornerShape(18.dp),
+                            )
+                            .padding(horizontal = if (fromUser) 14.dp else 2.dp, vertical = 11.dp),
+                        color = Color(0xFF202020),
+                        style = MaterialTheme.typography.bodyLarge,
+                        lineHeight = 25.sp,
+                    )
+                }
+            }
+            if (chatSending) item(key = "chat-typing") {
+                CalmMeta("正在整理需求…")
+            }
+            chatError?.let { error -> item(key = "chat-error") { CalmNote("消息未完成", error) } }
+            val captureReady = readyForCapture || (liveIntent?.budgetMinor != null && liveIntent.requiredConditions.isNotEmpty())
+            if (captureReady && !ended) item(key = "chat-capture-ready") {
+                TextButton(onClick = onCapture, modifier = Modifier.fillMaxWidth().glass()) {
+                    Text("需求已较明确 · 去开启自动采集 ›")
+                }
+            }
             item {
-                if(rows.isNotEmpty()) CalmMeta("添加材料 → 核对 → 查看原文依据")
+                if(rows.isNotEmpty()) CalmMeta("本会话材料 · 核对结果与原文依据")
             }
             when (intake.materials.status) {
                 UiStatus.LOADING -> if (rows.isEmpty()) item { CircularProgressIndicator(Modifier.size(24.dp)) }
@@ -284,10 +424,27 @@ internal fun TradeDialogueScreen(
                     }
                 }
                 TextButton(onClick=onCapture) { Text("自动采集与应用选择 ›") }
-                Composer(intake.textDraft,onDraft,{focus.clearFocus(); attachmentOpen=true},canSubmitDialogue(ended,sessionId,intake),send={
-                    focus.clearFocus()
-                    onSubmit(intake.textDraft)
-                })
+                if (pasteMaterial) {
+                    TextButton(onClick = { pasteMaterial = false }) { Text("返回需求对话") }
+                }
+                Composer(
+                    text = intake.textDraft,
+                    change = onDraft,
+                    add = { focus.clearFocus(); attachmentOpen = true },
+                    enabled = if (pasteMaterial) canSubmitDialogue(ended, sessionId, intake)
+                        else !ended && !sessionId.isNullOrBlank() && intake.textDraft.isNotBlank() && !chatSending && !chatLoading,
+                    send = {
+                        focus.clearFocus()
+                        if (pasteMaterial) {
+                            onSubmit(intake.textDraft)
+                            pasteMaterial = false
+                        } else {
+                            sendSessionMessage(intake.textDraft)
+                        }
+                    },
+                    hint = if (pasteMaterial) "粘贴商家原文材料…" else "补充预算、偏好或问题",
+                )
+                if (chatLoading) CalmMeta("正在恢复专属会话")
                 if(intake.submission?.status==UiStatus.LOADING || job?.state in listOf(JobState.QUEUED,JobState.RUNNING)) CalmMeta("处理中，请稍候。")
             }
         }

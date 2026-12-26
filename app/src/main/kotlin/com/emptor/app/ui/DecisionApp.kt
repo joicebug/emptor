@@ -323,14 +323,26 @@ internal fun DecisionApp(
                                 },
                                 openChat={ id ->
                                     app?.manualCapture?.stop()
-                                    if (sessions.selectSession(id)) {
+                                    val enterSessionChat = {
                                         navigator.openSession(id)
                                         navigator.openDialogue()
-                                    } else {
-                                        sessions.refreshHistory()
+                                    }
+                                    if (sessions.selectSession(id)) enterSessionChat()
+                                    else sessions.refreshHistoryThen { refreshed ->
+                                        if (refreshed.any { it.sessionId == id } && sessions.selectSession(id)) {
+                                            enterSessionChat()
+                                        }
                                     }
                                 },
-                                onSessionsChanged=sessions::refreshHistory,
+                                onSessionsChanged={ id ->
+                                    app?.manualCapture?.stop()
+                                    sessions.refreshHistoryThen { refreshed ->
+                                        if (refreshed.any { it.sessionId == id } && sessions.selectSession(id)) {
+                                            navigator.openSession(id)
+                                            navigator.openDialogue()
+                                        }
+                                    }
+                                },
                                 create=navigator::openNewProductSession,
                                 createPlan={ plan, openCapture ->
                                     app?.manualCapture?.stop()
@@ -477,10 +489,12 @@ internal fun DecisionApp(
                                         intent?.purpose?.takeIf { it.isNotBlank() },
                                         intent?.requiredConditions?.joinToString(" · ")?.takeIf { it.isNotBlank() }
                                     ).joinToString(" · ").ifBlank { "设置预算和必要条件" },
+                                    initialIntent = intent,
                                     buyerTarget = if (intent?.usePersonalHistory == false) com.emptor.engine.api.BuyerTarget.OTHER else com.emptor.engine.api.BuyerTarget.SELF,
                                     sessionId = sessionUi.sessionId,
                                     title = session?.title?.ifBlank { "未命名交易" } ?: "交易记录",
                                     ended = session == null || session.endedAt != null || decisionUi.analysis.value?.ended == true,
+                                    onIntentUpdated = journey::acceptSessionChatIntent,
                                     onCard = { kind -> sessionUi.sessionId?.let { id ->
                                         when(kind) {
                                             CardKind.requirement_bar -> navigator.openJourneyIntent(id)

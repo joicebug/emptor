@@ -362,11 +362,18 @@ class SessionViewModel(
         refreshHistory()
     }
 
-    fun refreshHistory() {
+    fun refreshHistory() = loadHistory(null)
+
+    fun refreshHistoryThen(onLoaded: (List<SessionInfo>) -> Unit) = loadHistory(onLoaded)
+
+    private fun loadHistory(onLoaded: ((List<SessionInfo>) -> Unit)?) {
         historyJob?.cancel()
         historyJob = viewModelScope.launch {
             when (val result = withContext(Dispatchers.IO) { engine.listSessions() }) {
-                is EngineResult.Ok -> mutableUi.value = mutableUi.value.copy(history = DataState(UiStatus.READY, result.data))
+                is EngineResult.Ok -> {
+                    mutableUi.value = mutableUi.value.copy(history = DataState(UiStatus.READY, result.data))
+                    onLoaded?.invoke(result.data)
+                }
                 is EngineResult.Err -> mutableUi.value = mutableUi.value.copy(history = DataState(UiStatus.ERROR, message = result.userFacingMessage()))
             }
         }
