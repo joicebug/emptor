@@ -24,6 +24,9 @@ import org.junit.Test
  * 2026-12-23：P0-03 误合并后人工拆组与撤销（A/D 联调，contracts/README §10），
  * 加 `createGroup`（返回新建的 ProductGroup，title 可空）与 `undoLastGroupChange`。
  * 2026-12-24：M4 无会话补录旧单（contracts/README §13.1）加 `recordManualPurchase(ManualPurchaseDraft)`。
+ * 2026-12-26：v4.0 会话式多模态整理、端侧本地 RAG 与异步公开规格补查（docs/plan/v4重构说明与分工.md）
+ * 加 `currentModelName`、`generateChatCards`、`askGlobalChat`、`listGlobalChatHistory`、
+ * `clearGlobalChatHistory`、`listRagChunks`、`setRagChunkAuthorized`、`deleteRagChunk`、`lookupMissingSpecs`。
  */
 class EngineApiContractTest {
     @Test
@@ -40,7 +43,13 @@ class EngineApiContractTest {
                 "saveIntent", "listOffers", "confirmOffer", "getDecision", "comparePaid",
                 "savePurchase", "recordManualPurchase", "listPurchases", "getPurchase", "deletePurchase",
                 "appendOutcome", "listOutcomes",
-                "listPreferences", "savePreference", "revokePreference"),
+                "listPreferences", "savePreference", "revokePreference",
+                // v4.0 会话式多模态整理、端侧 RAG 与异步公开规格补查。
+                "currentModelName", "generateChatCards", "askGlobalChat",
+                "listGlobalChatHistory", "clearGlobalChatHistory",
+                "listRagChunks", "setRagChunkAuthorized", "deleteRagChunk",
+                "lookupMissingSpecs", "transcribeAudio",
+                "listSessionChatHistory", "sendSessionChat"),
             EngineApi::class.java.declaredMethods.map { it.name }.toSet(),
         )
         assertEquals(2, EngineApi::class.java.declaredMethods.count { it.name == "getPointDetail" })

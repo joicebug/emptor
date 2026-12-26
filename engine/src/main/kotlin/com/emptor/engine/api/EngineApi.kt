@@ -540,6 +540,74 @@ interface EngineApi {
     fun revokePreference(preferenceId: String): EngineResult<Preference> =
         EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛偏好接口")
 
+    // ---- v4.0：会话式多模态整理、端侧 RAG 与异步公开规格补查 ----
+
+    /** 当前已配置模型名称（仅用于前端展示，不含密钥）；未配置返回 null。 */
+    fun currentModelName(): String? = null
+
+    /** 将本轮材料一次性送入多模态模型并结合端侧 RAG 历史生成白名单结构化卡片。 */
+    suspend fun generateChatCards(
+        sessionId: String,
+        materialIds: List<String> = emptyList(),
+        buyerTarget: String = BuyerTarget.SELF,
+    ): EngineResult<ChatReply> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持会话卡片生成")
+
+    /** 基于端侧本地 RAG 库的全局跨会话问答（支持按购买对象隔离与离线降级）。 */
+    suspend fun askGlobalChat(
+        question: String,
+        previousQuestion: String = "",
+        online: Boolean = true,
+        buyerTarget: String = BuyerTarget.SELF,
+    ): EngineResult<GlobalChatAnswer> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持全局对话检索")
+
+    /** 读取持久化的全局聊天记录（重启后保留）。 */
+    fun listGlobalChatHistory(): EngineResult<List<GlobalChatTurn>> =
+        EngineResult.Ok(emptyList())
+
+    /** 清空全局聊天记录（不删除原材料与 RAG 记忆）。 */
+    fun clearGlobalChatHistory(): EngineResult<Unit> =
+        EngineResult.Ok(Unit)
+
+    /** 列出端侧本地 RAG 知识库条目，供用户查看来源与管理授权。 */
+    fun listRagChunks(
+        buyerTarget: String? = null,
+        includeRevoked: Boolean = true,
+    ): EngineResult<List<RagChunkRecord>> =
+        EngineResult.Ok(emptyList())
+
+    /** 启用或撤销某条 RAG 记忆的召回授权（撤销后立即可见、不再召回）。 */
+    fun setRagChunkAuthorized(chunkId: String, authorized: Boolean): EngineResult<RagChunkRecord> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持管理 RAG 记忆")
+
+    /** 删除单条 RAG 记忆条目。 */
+    fun deleteRagChunk(chunkId: String): EngineResult<Unit> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持删除 RAG 记忆")
+
+    /** 异步联网补齐缺失的 A 类公开客观参数（自动过滤 B 类商家承诺并写入独立只读缓存）。 */
+    suspend fun lookupMissingSpecs(
+        sessionId: String,
+        requests: List<WebSpecLookupRequest>,
+    ): EngineResult<List<SpecPatchEvent>> =
+        EngineResult.Ok(emptyList())
+
+    /** 通用端云语音转写（输入标准 WAV 音频字节，返回中文文字；不依赖具体手机厂商语音服务）。 */
+    suspend fun transcribeAudio(wavBytes: ByteArray): EngineResult<String> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持语音转写")
+
+    /** 读取某个购物计划专属聊天会话的多轮「AI 问、用户答」持久化消息流。 */
+    fun listSessionChatHistory(sessionId: String): EngineResult<List<SessionChatMessage>> =
+        EngineResult.Ok(emptyList())
+
+    /** 在专属聊天会话内继续多轮对话：AI 追问缺失条件、自动更新本会话 Intent 需求摘要，绝不新建第二个会话。 */
+    suspend fun sendSessionChat(
+        sessionId: String,
+        userMessage: String,
+        buyerTarget: String = BuyerTarget.SELF,
+    ): EngineResult<SessionChatReply> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持单会话多轮对话")
+
     // ---- job ----
 
     fun getJobStatus(jobId: String): EngineResult<JobStatus>

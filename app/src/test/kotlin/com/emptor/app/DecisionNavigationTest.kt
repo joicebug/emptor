@@ -57,15 +57,17 @@ class DecisionNavigationTest {
 
     @Test
     fun dockTabsAreNavigationNotBusinessStates() {
-        assertEquals(listOf("核对", "我的"), MainTab.entries.map { it.label })
+        assertEquals(listOf("聊天", "商品会话管理", "设置"), MainTab.entries.map { it.label })
         assertEquals(listOf("LOADING", "EMPTY", "ERROR", "READY"), UiStatus.entries.map { it.name })
     }
 
     @Test
     fun draggedThumbSnapsToNearestDockTabAndClampsEdges() {
-        assertEquals(MainTab.DECISIONS, dockTabForPosition(-1.4f))
-        assertEquals(MainTab.DECISIONS, dockTabForPosition(0.49f))
-        assertEquals(MainTab.SESSION, dockTabForPosition(0.51f))
+        assertEquals(MainTab.CHAT, dockTabForPosition(-1.4f))
+        assertEquals(MainTab.CHAT, dockTabForPosition(0.49f))
+        assertEquals(MainTab.DECISIONS, dockTabForPosition(0.51f))
+        assertEquals(MainTab.DECISIONS, dockTabForPosition(1.49f))
+        assertEquals(MainTab.SESSION, dockTabForPosition(1.51f))
         assertEquals(MainTab.SESSION, dockTabForPosition(4f))
     }
 
@@ -74,7 +76,7 @@ class DecisionNavigationTest {
         val active = ActiveSession()
         active.activate("ses_actual_from_D")
         val nav = AppNavigator()
-        assertEquals(MainTab.DECISIONS, nav.tab)
+        assertEquals(MainTab.CHAT, nav.tab)
         assertFalse(nav.canGoBack)
         nav.openSession("ses_actual_from_D")
         nav.openLegacyReview()
@@ -157,6 +159,9 @@ class DecisionNavigationTest {
         nav.openMaterials()
         nav.selectTab(MainTab.DECISIONS)
         assertEquals(AppPage.Root, nav.page)
+        assertTrue(nav.canGoBack)
+        nav.selectTab(MainTab.CHAT)
+        assertEquals(AppPage.Root, nav.page)
         assertFalse(nav.canGoBack)
     }
 
@@ -173,7 +178,7 @@ class DecisionNavigationTest {
         nav.back()
         assertEquals(AppPage.Root, nav.page)
         nav.back()
-        assertEquals(MainTab.DECISIONS, nav.tab)
+        assertEquals(MainTab.CHAT, nav.tab)
     }
 
     @Test

@@ -119,6 +119,7 @@ internal fun TradeDialogueScreen(
     readText: suspend (String, String) -> DataState<String>,
     readImage: suspend (String, String) -> DataState<AnchorImage>,
     summary: String = "设置预算和必要条件",
+    buyerTarget: String = com.emptor.engine.api.BuyerTarget.SELF,
     onCard: (com.emptor.app.entry.CardKind) -> Unit = {},
     onOpenLeadAnchor: (com.emptor.engine.api.Anchor) -> Unit = {},
 ) {
@@ -235,7 +236,7 @@ internal fun TradeDialogueScreen(
                 }
             }
             if(!ended && sessionId!=null && rows.isNotEmpty()) item(key="chat-cards") {
-                OutputCards(sessionId,rows,onOpenMaterial,onCopySuggestion,onCard)
+                OutputCards(sessionId,rows,onOpenMaterial,onCopySuggestion,onCard,buyerTarget)
             }
             item { UnverifiedLeadsSection(sessionId, review.leads, onOpenLeadAnchor, onRefresh) }
             if(review.points.status==UiStatus.ERROR) item { CalmNote("确认点读取失败",review.points.message ?: "请刷新") }

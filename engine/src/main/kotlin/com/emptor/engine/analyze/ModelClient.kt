@@ -77,4 +77,11 @@ interface ModelClient {
      */
     suspend fun groupMaterials(pagesJson: String, prompt: String): String =
         extractPoints(pagesJson, prompt)
+
+    /** 通用语音转写：输入标准 WAV 音频字节，返回纯中文转写文字（不依赖手机厂商语音组件）。 */
+    suspend fun transcribeAudio(wavBytes: ByteArray): String =
+        throw com.emptor.engine.store.EngineFailure(
+            com.emptor.engine.store.ErrorCode.INVALID_ACTION,
+            "当前模型客户端不支持语音转写",
+        )
 }

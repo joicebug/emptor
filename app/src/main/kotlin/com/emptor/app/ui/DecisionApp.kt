@@ -321,7 +321,39 @@ internal fun DecisionApp(
                                     app?.manualCapture?.stop()
                                     if(sessions.selectSession(id)) navigator.openSession(id)
                                 },
+                                openChat={ id ->
+                                    app?.manualCapture?.stop()
+                                    if (sessions.selectSession(id)) {
+                                        navigator.openSession(id)
+                                        navigator.openDialogue()
+                                    } else {
+                                        sessions.refreshHistory()
+                                    }
+                                },
+                                onSessionsChanged=sessions::refreshHistory,
                                 create=navigator::openNewProductSession,
+                                createPlan={ plan, openCapture ->
+                                    app?.manualCapture?.stop()
+                                    sessions.createSessionWithIntent(
+                                        title = plan.title,
+                                        intent = com.emptor.engine.api.IntentDraft(
+                                            purpose = plan.purpose,
+                                            budgetMinor = plan.budgetMinor,
+                                            currency = plan.currency,
+                                            requiredConditions = plan.requiredConditions,
+                                            usePersonalHistory = chat.buyerTarget != com.emptor.engine.api.BuyerTarget.OTHER,
+                                        ),
+                                        onCreated = { sid ->
+                                            navigator.openSession(sid)
+                                            navigator.openDialogue()
+                                            if (openCapture) navigator.openSessionPermissions()
+                                        },
+                                        onError = { msg ->
+                                            app?.let { android.widget.Toast.makeText(it, msg, android.widget.Toast.LENGTH_SHORT).show() }
+                                        },
+                                    )
+                                },
+                                purchases={navigator.openJourneyPurchases()},
                                 memory={navigator.openJourneyPreferences()}
                             ) else if (tab == MainTab.DECISIONS) SessionDirectoryScreen(
                                 sessionUi, navigator::openNewProductSession,
@@ -445,6 +477,7 @@ internal fun DecisionApp(
                                         intent?.purpose?.takeIf { it.isNotBlank() },
                                         intent?.requiredConditions?.joinToString(" · ")?.takeIf { it.isNotBlank() }
                                     ).joinToString(" · ").ifBlank { "设置预算和必要条件" },
+                                    buyerTarget = if (intent?.usePersonalHistory == false) com.emptor.engine.api.BuyerTarget.OTHER else com.emptor.engine.api.BuyerTarget.SELF,
                                     sessionId = sessionUi.sessionId,
                                     title = session?.title?.ifBlank { "未命名交易" } ?: "交易记录",
                                     ended = session == null || session.endedAt != null || decisionUi.analysis.value?.ended == true,

@@ -70,6 +70,12 @@ class EngineApiImpl(
     private val precautionProvider: (() -> com.emptor.engine.precaution.PrecautionService?)? = null,
     private val modelConfigured: (() -> Boolean)? = null,
     materialStore: MaterialStore? = null,
+    private val chatClientProvider: (() -> com.emptor.engine.analyze.ModelClient?)? = null,
+    private val chatPrompts: com.emptor.engine.analyze.PromptRepository? = null,
+    private val chatFetcher: com.emptor.engine.outbound.PageFetcher? = null,
+    private val modelNameProvider: (() -> String?)? = null,
+    private val chatAllowRawImages: Boolean = true,
+    private val chatMaskingEnabled: Boolean = false,
 ) : EngineApi {
 
     private val sessions = SessionStore(rootDir)
@@ -85,6 +91,29 @@ class EngineApiImpl(
     /** 省赛 M1—M5：需求、报价、订单、履约与偏好，落 `journey/state.json`。 */
     private val journey by lazy {
         JourneyService(rootDir, materials, groups, { precautionService()?.load(it) })
+    }
+
+    /** v4.0 会话式多模态整理、端侧 RAG 与异步公开参数补查编排器。 */
+    private val chatOrchestrator by lazy {
+        com.emptor.engine.chat.ChatOrchestrator(
+            rootDir = rootDir,
+            sessions = sessions,
+            materials = materials,
+            clientProvider = { chatClientProvider?.invoke() },
+            prompts = chatPrompts,
+            fetcher = chatFetcher,
+            allowRawImages = chatAllowRawImages,
+            maskingEnabled = chatMaskingEnabled,
+            materialTextOf = { id -> (getMaterialText(id) as? EngineResult.Ok)?.data },
+            materialLinesOf = { id -> (getMaterialLines(id) as? EngineResult.Ok)?.data },
+            decisionOf = { sid -> (getDecision(sid) as? EngineResult.Ok)?.data },
+            saveIntentOf = { sid, draft -> journey.saveIntent(sid, draft) },
+            offersOf = { sid -> (listOffers(sid) as? EngineResult.Ok)?.data.orEmpty() },
+            purchasesOf = { sid -> (listPurchases(sid) as? EngineResult.Ok)?.data.orEmpty() },
+            outcomesOf = { pid -> (listOutcomes(pid) as? EngineResult.Ok)?.data.orEmpty() },
+            preferencesOf = { inc -> (listPreferences(inc) as? EngineResult.Ok)?.data.orEmpty() },
+            pointsOf = { sid -> (listPoints(sid) as? EngineResult.Ok)?.data.orEmpty() },
+        )
     }
 
     /** 出站是遮过的，A 要看原文：引用在归 A 的那一层回填（P35）。 */
@@ -157,6 +186,7 @@ class EngineApiImpl(
         // 省赛快照先写：失败时材料、会话和其它索引还原样在，重试即可，不留下悬空引用。
         // 成功后再删既有材料/索引；已购订单的过期出处与依赖它们的偏好由 onSessionDeleted 清掉。
         journey.onSessionDeleted(sessionId)
+        chatOrchestrator.onSessionDeleted(sessionId)
         jobs.deleteSession(sessionId)
         materials.deleteSession(sessionId)
         deleteSessionArtifacts(sessionId)
@@ -632,11 +662,11 @@ class EngineApiImpl(
 
     override fun savePurchase(sessionId: String, draft: PurchaseDraft): EngineResult<Purchase> = guard {
         requireSession(sessionId)
-        journey.savePurchase(sessionId, draft)
+        journey.savePurchase(sessionId, draft).also { chatOrchestrator.onPurchaseSaved(it) }
     }
 
     override fun recordManualPurchase(draft: ManualPurchaseDraft): EngineResult<Purchase> = guard {
-        journey.recordManualPurchase(draft)
+        journey.recordManualPurchase(draft).also { chatOrchestrator.onPurchaseSaved(it) }
     }
 
     override fun listPurchases(sessionId: String?): EngineResult<List<Purchase>> = guard {
@@ -649,7 +679,7 @@ class EngineApiImpl(
     }
 
     override fun appendOutcome(purchaseId: String, draft: OutcomeDraft): EngineResult<OutcomeEvent> = guard {
-        journey.appendOutcome(purchaseId, draft)
+        journey.appendOutcome(purchaseId, draft).also { chatOrchestrator.onOutcomeAppended(purchaseId, it) }
     }
 
     override fun listOutcomes(purchaseId: String): EngineResult<List<OutcomeEvent>> = guard {
@@ -658,6 +688,7 @@ class EngineApiImpl(
 
     override fun deletePurchase(purchaseId: String): EngineResult<Unit> = guard {
         journey.deletePurchase(purchaseId)
+        chatOrchestrator.onPurchaseDeleted(purchaseId)
     }
 
     override fun listPreferences(includeRevoked: Boolean): EngineResult<List<Preference>> = guard {
@@ -672,11 +703,112 @@ class EngineApiImpl(
             val hasSource = !draft.sourcePurchaseId.isNullOrBlank() || !draft.sourceOutcomeId.isNullOrBlank()
             if (!hasSource) requireSession(sessionId)
         }
-        journey.savePreference(sessionId, draft)
+        journey.savePreference(sessionId, draft).also { chatOrchestrator.onPreferenceSaved(it) }
     }
 
     override fun revokePreference(preferenceId: String): EngineResult<Preference> = guard {
-        journey.revokePreference(preferenceId)
+        journey.revokePreference(preferenceId).also { chatOrchestrator.onPreferenceRevoked(it) }
+    }
+
+    // ---- v4.0：会话式多模态整理、端侧 RAG 与异步公开规格补查 ----
+
+    override fun currentModelName(): String? = modelNameProvider?.invoke()?.takeIf { it.isNotBlank() }
+
+    override suspend fun generateChatCards(
+        sessionId: String,
+        materialIds: List<String>,
+        buyerTarget: String,
+    ): EngineResult<ChatReply> = try {
+        requireSession(sessionId)
+        materials.ingestPending(sessionId)
+        EngineResult.Ok(chatOrchestrator.generateCards(sessionId, materialIds, buyerTarget))
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (failure: EngineFailure) {
+        EngineResult.Err(failure.code, failure.message.orEmpty())
+    } catch (throwable: Throwable) {
+        EngineResult.Err(ErrorCode.INVALID_ACTION, throwable.message ?: "生成会话卡片失败")
+    }
+
+    override suspend fun askGlobalChat(
+        question: String,
+        previousQuestion: String,
+        online: Boolean,
+        buyerTarget: String,
+    ): EngineResult<GlobalChatAnswer> = try {
+        EngineResult.Ok(chatOrchestrator.askGlobal(question, previousQuestion, online, buyerTarget))
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (failure: EngineFailure) {
+        EngineResult.Err(failure.code, failure.message.orEmpty())
+    } catch (throwable: Throwable) {
+        EngineResult.Err(ErrorCode.INVALID_ACTION, throwable.message ?: "全局检索失败")
+    }
+
+    override fun listGlobalChatHistory(): EngineResult<List<GlobalChatTurn>> = guard {
+        chatOrchestrator.listGlobalHistory()
+    }
+
+    override fun clearGlobalChatHistory(): EngineResult<Unit> = guard {
+        chatOrchestrator.clearGlobalHistory()
+    }
+
+    override fun listRagChunks(buyerTarget: String?, includeRevoked: Boolean): EngineResult<List<RagChunkRecord>> = guard {
+        chatOrchestrator.listRagChunks(buyerTarget, includeRevoked)
+    }
+
+    override fun setRagChunkAuthorized(chunkId: String, authorized: Boolean): EngineResult<RagChunkRecord> = guard {
+        chatOrchestrator.setRagChunkAuthorized(chunkId, authorized)
+    }
+
+    override fun deleteRagChunk(chunkId: String): EngineResult<Unit> = guard {
+        if (!chatOrchestrator.deleteRagChunk(chunkId)) {
+            throw EngineFailure(ErrorCode.NOT_FOUND, "记忆条目不存在：$chunkId")
+        }
+    }
+
+    override suspend fun lookupMissingSpecs(
+        sessionId: String,
+        requests: List<WebSpecLookupRequest>,
+    ): EngineResult<List<SpecPatchEvent>> = try {
+        requireSession(sessionId)
+        EngineResult.Ok(chatOrchestrator.lookupMissingSpecs(sessionId, requests))
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (failure: EngineFailure) {
+        EngineResult.Err(failure.code, failure.message.orEmpty())
+    } catch (throwable: Throwable) {
+        EngineResult.Err(ErrorCode.INVALID_ACTION, throwable.message ?: "外部参数补查失败")
+    }
+
+    override suspend fun transcribeAudio(wavBytes: ByteArray): EngineResult<String> = try {
+        EngineResult.Ok(chatOrchestrator.transcribeAudio(wavBytes))
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (failure: EngineFailure) {
+        EngineResult.Err(failure.code, failure.message.orEmpty())
+    } catch (throwable: Throwable) {
+        EngineResult.Err(ErrorCode.INVALID_ACTION, throwable.message ?: "语音转写失败")
+    }
+
+    override fun listSessionChatHistory(sessionId: String): EngineResult<List<SessionChatMessage>> = guard {
+        requireSession(sessionId)
+        chatOrchestrator.listSessionChatHistory(sessionId)
+    }
+
+    override suspend fun sendSessionChat(
+        sessionId: String,
+        userMessage: String,
+        buyerTarget: String,
+    ): EngineResult<SessionChatReply> = try {
+        requireSession(sessionId)
+        EngineResult.Ok(chatOrchestrator.sendSessionChat(sessionId, userMessage, buyerTarget))
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (failure: EngineFailure) {
+        EngineResult.Err(failure.code, failure.message.orEmpty())
+    } catch (throwable: Throwable) {
+        EngineResult.Err(ErrorCode.INVALID_ACTION, throwable.message ?: "会话对话失败")
     }
 
     override suspend fun analyzeCapturedMaterials(sessionId: String): EngineResult<String> = submitCaptured(sessionId, false)

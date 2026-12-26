@@ -43,6 +43,14 @@ class PromptRepository(private val source: TextSource) {
         source.read(GROUPING) ?: com.emptor.engine.group.GroupingPrompt.DEFAULT
     }
 
+    /**
+     * v4.0 会话式多模态整理提示词（`prompts/chat_multimodal.md`）。
+     * 缺失时使用内置默认提示词兜底，避免单测或旧包阻塞。
+     */
+    fun chatMultimodal(): String = cache.getOrPut(CHAT_MULTIMODAL) {
+        source.read(CHAT_MULTIMODAL) ?: com.emptor.engine.chat.ChatOrchestrator.DEFAULT_MULTIMODAL_PROMPT
+    }
+
     private fun load(name: String): String = cache.getOrPut(name) {
         source.read(name) ?: throw EngineFailure(
             ErrorCode.NOT_FOUND,
@@ -56,6 +64,7 @@ class PromptRepository(private val source: TextSource) {
         const val CONFIRM_POINTS = "confirm_points.md"
         const val GROUPING = "grouping.md"
         const val INSIGHT = "insight.md"
+        const val CHAT_MULTIMODAL = "chat_multimodal.md"
     }
 }
 

@@ -123,6 +123,12 @@ internal fun createProductionEngine(context: Context): EngineApi {
         materialStore = materials,
         pipeline = Pipeline(viewBuilder, materials::bySession, root, grouper = grouper),
         modelConfigured = { currentModelConfig() != null },
+        chatClientProvider = { currentModelConfig()?.let { HttpModelClient(it) } },
+        chatPrompts = prompts,
+        chatFetcher = HttpPageFetcher(allowlist),
+        modelNameProvider = { currentModelConfig()?.model },
+        chatAllowRawImages = TEST_PERIOD_UNMASKED,
+        chatMaskingEnabled = !TEST_PERIOD_UNMASKED,
         runtimePipeline = {
             currentModelConfig()?.let { config ->
                 val client = HttpModelClient(config)
