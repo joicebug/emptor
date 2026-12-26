@@ -1,5 +1,10 @@
 package com.emptor.collect.service
 
+import com.emptor.collect.capture.CaptureTree
+
+internal fun frameKey(window: Int, target: AutoTarget, tree: CaptureTree): String =
+    "$window:${target.sessionTarget}:${tree.truncated}:${frameFingerprint(tree.root)}"
+
 /** Never reuse this object, even for a restart on the same app and session. */
 internal class ReadRound(val session: String, val pkg: String, val options: AutoCaptureOptions?) {
     @Volatile private var active = true

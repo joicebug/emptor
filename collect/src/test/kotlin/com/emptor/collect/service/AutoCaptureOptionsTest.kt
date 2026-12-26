@@ -53,4 +53,23 @@ class AutoCaptureOptionsTest {
         assertNotEquals(frameFingerprint(node), frameFingerprint(node.copy(selectionState = 2)))
         assertNotEquals(frameFingerprint(node), frameFingerprint(node.copy(text = "价格 59 元")))
     }
+
+    @Test fun adjacentUiNoiseCanMergeButChangesInEvidenceCannot() {
+        val target = AutoTarget("example.shop")
+        val row = CaptureNode("TextView", "sku", "基础班 299 元 支持回放", "", CaptureBox(1.0, 1.0, 4.0, 4.0), false)
+        fun key(node: CaptureNode, window: Int = 1, owner: AutoTarget = target) =
+            frameKey(window, owner, com.emptor.collect.capture.CaptureTree(node))
+        val overlay = row.copy(text = "返回顶部")
+        val original = key(row)
+        assertEquals(original, key(row.copy(text = "  基础班  299 元 支持回放", children = listOf(overlay))))
+        assertNotEquals(original, key(row, 2))
+        assertNotEquals(original, key(row, owner = AutoTarget(WECHAT, "另一家")))
+        for (text in listOf("基础班 399 元 支持回放", "基础班 299 元 不支持回放", "进阶班 299 元 支持回放")) {
+            assertNotEquals(original, key(row.copy(text = text)))
+        }
+        val round = ReadRound("ses_20261226_1", target.pkg, null)
+        assertTrue(round.distinct(original, false))
+        assertTrue(round.distinct(original, true))
+        assertFalse(round.distinct(original, false))
+    }
 }

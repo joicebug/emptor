@@ -43,7 +43,11 @@ data class AutoTarget(val pkg: String, val miniProgram: String? = null) {
     val sessionTarget: String get() = miniProgram?.let { "$pkg/$it" } ?: pkg
 }
 
-/** Compare readable content across frames without treating coordinate or window changes as new material. */
+// Only collapse known UI noise. A single changed digit, negation or option must survive.
+private val spacing = Regex("""[\s\u3000]+""")
+private val overlay = setOf("返回顶部", "回到顶部", "更多", "分享", "返回")
+
+/** Never persist normalized text. The tree and screenshot stay paired and unmodified. */
 internal fun frameFingerprint(root: CaptureNode): String {
     val digest = MessageDigest.getInstance("SHA-256")
     fun visit(node: CaptureNode) {
@@ -53,10 +57,10 @@ internal fun frameFingerprint(root: CaptureNode): String {
             digest.update(0)
         }
         for (value in listOf(node.text, node.desc)) {
-            if (value.isNotBlank()) {
-                digest.update(value.toByteArray(Charsets.UTF_8))
-                digest.update(0)
-            }
+            val line = value.trim().replace(spacing, " ")
+            if (line.isBlank() || (node.selectionState == 0 && line in overlay)) continue
+            digest.update(line.toByteArray(Charsets.UTF_8))
+            digest.update(0)
         }
         node.children.forEach(::visit)
     }

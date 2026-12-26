@@ -406,7 +406,7 @@ class CaptureService : AccessibilityService() {
                                         (observed == null || confirmWindow(observed, window, bounds, samePage))
                                     ) {
                                         frame = CaptureFrame(tree, capturedAt, summary)
-                                        fingerprint = frameFingerprint(tree.root)
+                                        fingerprint = frameKey(window, observed ?: AutoTarget(pkg), tree)
                                     }
                                 }
                             }
@@ -456,7 +456,7 @@ class CaptureService : AccessibilityService() {
                                 captured.tree.round = currentRound
                                 captured.tree.mayPublish = { samePage() && isUnlocked() && canNotify() }
                                 if (!auto) host?.onManualFrame(captured)
-                                else if (resolved != null) host?.onAutomaticFrame(resolved, captured, stamp, samePage)
+                                else if (resolved != null) host?.onAutomaticFrame(resolved, captured, "$stamp:${screenshot.png != null}", samePage)
                             }
                         }
                         if (token == readToken) postSample()
