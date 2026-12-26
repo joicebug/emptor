@@ -10,11 +10,14 @@ import com.emptor.engine.api.ChatCardKind
 import com.emptor.engine.api.ChatCitation
 import com.emptor.engine.api.ChatReply
 import com.emptor.engine.api.ConfirmPoint
+import com.emptor.engine.api.CreatedSessionCard
 import com.emptor.engine.api.Decision
 import com.emptor.engine.api.FactOrigin
 import com.emptor.engine.api.GlobalChatAnswer
 import com.emptor.engine.api.GlobalChatSource
 import com.emptor.engine.api.GlobalChatTurn
+import com.emptor.engine.api.Intent
+import com.emptor.engine.api.IntentDraft
 import com.emptor.engine.api.MaterialLines
 import com.emptor.engine.api.MemoryHitInfo
 import com.emptor.engine.api.Offer
@@ -23,6 +26,9 @@ import com.emptor.engine.api.Preference
 import com.emptor.engine.api.Purchase
 import com.emptor.engine.api.RagChunkRecord
 import com.emptor.engine.api.RagChunkType
+import com.emptor.engine.api.SessionChatMessage
+import com.emptor.engine.api.SessionChatReply
+import com.emptor.engine.api.SessionChatRole
 import com.emptor.engine.api.SpecPatchEvent
 import com.emptor.engine.api.SuggestedPlan
 import com.emptor.engine.api.WebSpecLookupRequest
@@ -64,6 +70,7 @@ internal class ChatOrchestrator(
     private val materialTextOf: (String) -> String? = { null },
     private val materialLinesOf: (String) -> MaterialLines? = { null },
     private val decisionOf: (String) -> Decision? = { null },
+    private val saveIntentOf: (String, IntentDraft) -> Intent? = { _, _ -> null },
     private val offersOf: (String) -> List<Offer> = { emptyList() },
     private val purchasesOf: (String?) -> List<Purchase> = { emptyList() },
     private val outcomesOf: (String) -> List<OutcomeEvent> = { emptyList() },
@@ -251,15 +258,15 @@ internal class ChatOrchestrator(
 
         val fallbackPlan = inferBuyingPlan(cleanQuestion)
         val localText = when {
-            fallbackPlan != null && sources.isEmpty() ->
-                "可以先为你建立「${fallbackPlan.title}」购物计划。点下方功能块创建会话后，开启自动采集去刷商品页即可开始对比。"
+            fallbackPlan != null ->
+                "已为你建立「${fallbackPlan.title}」聊天会话，点击下方卡片进入，我将一步步向你确认预算与关键条件。"
             allSessions.isEmpty() && sources.isEmpty() ->
-                "还没有商品会话。你可以直接告诉我「我想买什么」，或点击底部新建会话。"
+                "还没有商品会话。你可以直接告诉我「我想买什么」，系统会自动为你建立专属聊天会话。"
             sources.isEmpty() ->
                 if (target == BuyerTarget.OTHER) {
                     "当前处于「替他人购买」模式，已自动隔离本人历史记忆，暂未找到适用的参考记录。"
                 } else {
-                    "本地 RAG 库中暂未检索到与该问题直接相关的记录，可尝试更换关键词或直接新建购物计划。"
+                    "本地 RAG 库中暂未检索到与该问题直接相关的记录，可尝试更换关键词，或直接告诉我「我想买什么」。"
                 }
             else ->
                 "本地 RAG 库共召回 ${sources.size} 条相关记录（按相关性排序）。"
@@ -271,7 +278,7 @@ internal class ChatOrchestrator(
             suggestedPlan = fallbackPlan,
         )
 
-        val finalAnswer = if (!online) {
+        val rawAnswer = if (!online) {
             localAnswer
         } else {
             val client = clientProvider()
@@ -281,6 +288,24 @@ internal class ChatOrchestrator(
                 callGlobalModel(client, cleanQuestion, previousQuestion, target, sources, localAnswer, fallbackPlan)
             }
         }
+
+        // 关键定稿逻辑：若识别为新购物需求，D 侧直接一步原子创建专属聊天会话并预写入 AI 第一轮追问，
+        // 主聊天页只展示「已为你建立『XXX』聊天会话」功能卡片，点击直接进入专属聊天页一问一答。
+        val finalAnswer = rawAnswer.suggestedPlan?.let { plan ->
+            val created = createAutoChatSession(
+                userQuestion = cleanQuestion,
+                plan = plan,
+                openingPrompt = rawAnswer.text,
+                buyerTarget = target,
+            )
+            GlobalChatAnswer(
+                text = "已为你建立「${created.title}」聊天会话，点击下方卡片进入，我会继续向你确认预算和关键条件。",
+                sources = rawAnswer.sources,
+                usedModel = rawAnswer.usedModel,
+                suggestedPlan = null,
+                createdSession = created,
+            )
+        } ?: rawAnswer
 
         ragStore.appendGlobalTurn(
             GlobalChatTurn(
@@ -293,6 +318,116 @@ internal class ChatOrchestrator(
         )
         finalAnswer
     }
+
+    /**
+     * 在专属聊天会话内进行「AI 问、用户答」多轮需求对话：
+     * - 持久化本轮消息，带上本会话完整多轮历史与授权 RAG 记忆；
+     * - 自动提取并合并更新本会话 Intent（供顶栏需求摘要实时刷新）；
+     * - 绝不创建第二个会话。
+     */
+    suspend fun sendSessionChat(
+        sessionId: String,
+        userMessage: String,
+        buyerTarget: String = BuyerTarget.SELF,
+    ): SessionChatReply = withContext(Dispatchers.IO) {
+        val clean = userMessage.trim()
+        if (clean.isEmpty()) {
+            throw EngineFailure(ErrorCode.INVALID_ACTION, "消息不能为空")
+        }
+        val session = sessions.get(sessionId)
+            ?: throw EngineFailure(ErrorCode.SESSION_MISSING, "会话不存在：$sessionId")
+        if (session.endedAt != null) {
+            throw EngineFailure(ErrorCode.SESSION_ENDED, "该购物会话已结束，无法继续发送")
+        }
+        val target = normalizeBuyerTarget(buyerTarget)
+        val now = clock()
+        val userMsg = SessionChatMessage(
+            msgId = "sm_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+            sessionId = sessionId,
+            role = SessionChatRole.USER,
+            text = clean,
+            createdAt = now,
+        )
+        ragStore.appendSessionMessages(sessionId, listOf(userMsg))
+
+        val history = ragStore.loadSessionChat(sessionId).takeLast(16)
+        val currentIntent = decisionOf(sessionId)?.intent
+        val recalled = ragStore.search(
+            query = "${session.title} $clean",
+            buyerTarget = target,
+            excludePlanId = sessionId,
+            topK = 3,
+        )
+
+        val client = clientProvider()
+        val parsed = if (client != null) {
+            callSessionChatModel(client, session.title, history, currentIntent, recalled, target)
+        } else {
+            null
+        }
+
+        val fallbackBudget = extractBudgetMinor(clean)
+        val mergedIntent = mergeAndSaveIntent(
+            sessionId = sessionId,
+            sessionTitle = session.title,
+            current = currentIntent,
+            userMessage = clean,
+            target = target,
+            patchPurpose = parsed?.purpose,
+            patchBudgetMinor = parsed?.budgetMinor ?: fallbackBudget,
+            patchConditions = parsed?.requiredConditions.orEmpty(),
+        )
+
+        val ready = parsed?.readyForCapture
+            ?: (mergedIntent?.budgetMinor != null && mergedIntent.requiredConditions.isNotEmpty())
+        val replyText = parsed?.reply?.takeIf { it.isNotBlank() } ?: buildOfflineSessionReply(
+            title = session.title.ifBlank { "本次商品" },
+            intent = mergedIntent,
+            ready = ready,
+        )
+
+        val assistantMsg = SessionChatMessage(
+            msgId = "sm_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+            sessionId = sessionId,
+            role = SessionChatRole.ASSISTANT,
+            text = replyText,
+            createdAt = clock(),
+        )
+        ragStore.appendSessionMessages(sessionId, listOf(assistantMsg))
+
+        // 将本轮明确出的需求摘要增量同步到端侧 RAG 库
+        ragStore.upsert(
+            StoredRagChunk(
+                chunkId = "session_chat_$sessionId",
+                planId = sessionId,
+                materialId = null,
+                buyerTarget = target,
+                chunkType = RagChunkType.TURN_SUMMARY,
+                title = session.title.ifBlank { "未命名购物会话" },
+                content = buildString {
+                    append("需求对话：").append(clean.take(240))
+                    mergedIntent?.budgetMinor?.let {
+                        append("；预算 ≤ ").append(mergedIntent.currency).append(' ')
+                            .append(it.toBigDecimal().movePointLeft(2).stripTrailingZeros().toPlainString())
+                    }
+                    if (mergedIntent != null && mergedIntent.requiredConditions.isNotEmpty()) {
+                        append("；硬条件：").append(mergedIntent.requiredConditions.joinToString("、"))
+                    }
+                },
+                authorized = true,
+                createdAt = clock(),
+            ),
+        )
+
+        SessionChatReply(
+            message = assistantMsg,
+            updatedIntent = mergedIntent,
+            readyForCapture = ready,
+        )
+    }
+
+    fun listSessionChatHistory(sessionId: String): List<SessionChatMessage> =
+        ragStore.loadSessionChat(sessionId)
 
     /**
      * 异步联网补齐漏截的 A 类公开客观参数（绝不查询或覆盖 B 类商家承诺，且只写入 [SpecCacheStore]）。
@@ -397,7 +532,10 @@ internal class ChatOrchestrator(
 
     fun deleteRagChunk(chunkId: String): Boolean = ragStore.deleteChunk(chunkId)
 
-    fun onSessionDeleted(sessionId: String) = ragStore.deleteByPlan(sessionId)
+    fun onSessionDeleted(sessionId: String) {
+        ragStore.deleteByPlan(sessionId)
+        ragStore.deleteSessionChat(sessionId)
+    }
 
     fun onPurchaseSaved(purchase: Purchase) {
         val paid = purchase.paidMinor.toBigDecimal().movePointLeft(2).toPlainString()
@@ -671,6 +809,186 @@ internal class ChatOrchestrator(
         )
     }
 
+    private data class ParsedSessionChat(
+        val reply: String,
+        val purpose: String?,
+        val budgetMinor: Long?,
+        val requiredConditions: List<String>,
+        val readyForCapture: Boolean,
+    )
+
+    private fun createAutoChatSession(
+        userQuestion: String,
+        plan: SuggestedPlan,
+        openingPrompt: String,
+        buyerTarget: String,
+    ): CreatedSessionCard {
+        val title = plan.title.trim().take(24).ifBlank { "新购物会话" }
+        val created = sessions.create(title)
+        val sid = created.sessionId
+        saveIntentOf(
+            sid,
+            IntentDraft(
+                purpose = plan.purpose.ifBlank { userQuestion.take(80) },
+                budgetMinor = plan.budgetMinor,
+                currency = plan.currency,
+                requiredConditions = plan.requiredConditions,
+                usePersonalHistory = buyerTarget != BuyerTarget.OTHER,
+            ),
+        )
+        val aiFirstQuestion = if (openingPrompt.isNotBlank() && !openingPrompt.startsWith("已为你建立")) {
+            openingPrompt
+        } else {
+            "好的，已为你开启「$title」专属购物会话。在刷商品之前，我们先明确 3 个最影响选择的问题：\n" +
+                "1. 你的预算上限大概是多少（含运费/配件）？\n" +
+                "2. 你最看重的核心使用场景或硬性要求是什么？\n" +
+                "3. 有没有明确不能接受的雷区？直接语音或打字告诉我即可。"
+        }
+        val now = clock()
+        ragStore.appendSessionMessages(
+            sid,
+            listOf(
+                SessionChatMessage(
+                    msgId = "sm_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                    sessionId = sid,
+                    role = SessionChatRole.USER,
+                    text = userQuestion,
+                    createdAt = now,
+                ),
+                SessionChatMessage(
+                    msgId = "sm_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                    sessionId = sid,
+                    role = SessionChatRole.ASSISTANT,
+                    text = aiFirstQuestion,
+                    createdAt = now + 1,
+                ),
+            ),
+        )
+        return CreatedSessionCard(
+            sessionId = sid,
+            title = title,
+            preview = aiFirstQuestion.take(120),
+        )
+    }
+
+    private suspend fun callSessionChatModel(
+        client: ModelClient,
+        sessionTitle: String,
+        history: List<SessionChatMessage>,
+        currentIntent: Intent?,
+        recalled: List<RagSearchHit>,
+        buyerTarget: String,
+    ): ParsedSessionChat? {
+        val msgArr = JSONArray()
+        history.forEach { m ->
+            msgArr.put(
+                JSONObject()
+                    .put("role", m.role)
+                    .put("text", if (maskingEnabled) Redactor.redact(m.text) else m.text),
+            )
+        }
+        val memArr = JSONArray()
+        recalled.forEach { hit ->
+            memArr.put(
+                JSONObject()
+                    .put("title", hit.chunk.title)
+                    .put("content", (if (maskingEnabled) Redactor.redact(hit.chunk.content) else hit.chunk.content).take(300)),
+            )
+        }
+        val payload = JSONObject()
+            .put("session_title", sessionTitle)
+            .put("buyer_target", buyerTarget)
+            .put("messages", msgArr)
+            .put("rag_memories", memArr)
+        currentIntent?.let { i ->
+            payload.put(
+                "current_intent",
+                JSONObject()
+                    .put("purpose", i.purpose)
+                    .put("budget_minor", i.budgetMinor ?: JSONObject.NULL)
+                    .put("currency", i.currency)
+                    .put("required_conditions", JSONArray(i.requiredConditions)),
+            )
+        }
+        return try {
+            val raw = client.insight(payload.toString(), SESSION_CHAT_PROMPT)
+            val obj = extractJson(raw) ?: return null
+            val reply = obj.optString("reply").trim()
+            if (reply.isBlank()) return null
+            val patch = obj.optJSONObject("intent_patch")
+            val purpose = patch?.optString("purpose")?.trim()?.takeIf { it.isNotBlank() }
+            val budgetMinor = if (patch != null && patch.has("budget_minor") && !patch.isNull("budget_minor")) {
+                patch.optLong("budget_minor", -1L).takeIf { it > 0L }
+            } else {
+                null
+            }
+            val condArr = patch?.optJSONArray("required_conditions")
+            val conds = if (condArr != null) {
+                List(condArr.length()) { idx -> condArr.optString(idx).trim() }
+                    .filter { it.isNotBlank() }
+                    .take(8)
+            } else {
+                emptyList()
+            }
+            ParsedSessionChat(
+                reply = reply,
+                purpose = purpose,
+                budgetMinor = budgetMinor,
+                requiredConditions = conds,
+                readyForCapture = obj.optBoolean("ready_for_capture", false),
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun mergeAndSaveIntent(
+        sessionId: String,
+        sessionTitle: String,
+        current: Intent?,
+        userMessage: String,
+        target: String,
+        patchPurpose: String?,
+        patchBudgetMinor: Long?,
+        patchConditions: List<String>,
+    ): Intent? {
+        val mergedPurpose = patchPurpose?.take(100)
+            ?: current?.purpose?.takeIf { it.isNotBlank() }
+            ?: sessionTitle.take(100)
+        val mergedBudget = patchBudgetMinor ?: current?.budgetMinor
+        val mergedConditions = (current?.requiredConditions.orEmpty() + patchConditions)
+            .map { it.trim().take(60) }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(8)
+        return runCatching {
+            saveIntentOf(
+                sessionId,
+                IntentDraft(
+                    purpose = mergedPurpose.ifBlank { userMessage.take(80) },
+                    budgetMinor = mergedBudget,
+                    currency = current?.currency ?: "CNY",
+                    requiredConditions = mergedConditions,
+                    usePersonalHistory = target != BuyerTarget.OTHER,
+                ),
+            )
+        }.getOrNull() ?: current
+    }
+
+    private fun extractBudgetMinor(text: String): Long? {
+        val match = Regex("(?:预算|最多|不超过|以内|左右)[^\\d]{0,4}(\\d{2,6})").find(text)
+            ?: Regex("(\\d{2,6})\\s*(?:元|块)").find(text)
+        return match?.groupValues?.getOrNull(1)?.toLongOrNull()?.times(100L)
+    }
+
+    private fun buildOfflineSessionReply(title: String, intent: Intent?, ready: Boolean): String = if (ready) {
+        "已记下你的条件。你可以点下方「去开启自动采集」去淘宝/京东刷「$title」商品页，切回来即可一键对比。"
+    } else {
+        "已记下你刚补充的信息。如果还有明确的预算上限或必须满足的硬条件可以继续告诉我；想直接看商品也可以现在去开启自动采集。"
+    }
+
     private fun inferBuyingPlan(question: String): SuggestedPlan? {
         val q = question.trim()
         val match = BUY_INTENT_REGEX.find(q) ?: return null
@@ -682,9 +1000,7 @@ internal class ChatOrchestrator(
             .orEmpty()
             .take(20)
         if (rawItem.length < 2) return null
-        val budgetMatch = Regex("(?:预算|最多|不超过|以内|左右)[^\\d]{0,4}(\\d{2,6})").find(q)
-            ?: Regex("(\\d{2,6})\\s*(?:元|块)").find(q)
-        val budgetMinor = budgetMatch?.groupValues?.getOrNull(1)?.toLongOrNull()?.times(100L)
+        val budgetMinor = extractBudgetMinor(q)
         return SuggestedPlan(
             title = rawItem,
             purpose = q.take(80),
@@ -933,6 +1249,16 @@ internal class ChatOrchestrator(
 2. 历史查询与复购追问：严格依据 records 陈述交易事实，区分不同会话、报价与实付，绝不编造历史；信息不足直接说明，`suggested_plan` 填 null。
 只输出一个合法 JSON（无 Markdown）：
 {"answer":"简短清晰的中文回答","sources":[引用的 records index 整数],"suggested_plan":{"title":"商品计划短名(<=16字)","purpose":"本次用途摘要","budget_minor":null,"required_conditions":["明确提到的硬条件"],"next_steps":["下一步操作1","下一步操作2","下一步操作3"]}}（非新建需求时 suggested_plan 为 null）。"""
+
+        private const val SESSION_CHAT_PROMPT = """你是「交易有据」某个具体购物会话里的需求明确助手。
+输入 JSON 包含 `session_title`（当前要买的商品）、`messages`（本会话完整多轮对话）、`current_intent`（当前已保存的需求摘要）以及 `rag_memories`（本地 RAG 召回的个人历史参考，仅作避坑提醒，严禁编造商品报价）。
+你的职责：
+1. 承接用户刚回答的内容，确认已记下的预算与硬条件；
+2. 若仍缺影响选择的关键条件（如预算上限、使用场景、尺寸/规格硬要求），继续温和追问 1-2 个最关键问题（绝不一次甩一大堆问题，绝不推荐具体品牌、不打分不排名、不要求用户新建会话）；
+3. 若预算与核心硬条件已基本明确，设 `ready_for_capture=true`，提醒用户现在可以去开启自动采集刷商品页，回来一键对比。
+只输出一个合法 JSON（无 Markdown）：
+{"reply":"简洁自然的中文回复（1-220字）","intent_patch":{"purpose":"精炼用途","budget_minor":null,"required_conditions":["用户明确提到的硬条件，最多8条"]},"ready_for_capture":false}。
+注意：`budget_minor` 单位为分（例如 1500 元写 150000，未提及填 null）。"""
 
         private const val SPEC_LOOKUP_PROMPT = """你是商品公开客观规格查询助手。只根据输入 requests 中的明确商品型号查询公开出厂客观参数（如重量、电池容量、芯片、屏幕参数），严禁编造或查询任何店铺价格、优惠、运费、售后或商家承诺。只输出一个合法 JSON：{"results":[{"offer_key":"原样复制","spec_name":"参数名","value":"简洁参数值","source_url":"可核验的公开网页链接，没有则留空"}]}。"""
     }

@@ -107,6 +107,7 @@ class EngineApiImpl(
             materialTextOf = { id -> (getMaterialText(id) as? EngineResult.Ok)?.data },
             materialLinesOf = { id -> (getMaterialLines(id) as? EngineResult.Ok)?.data },
             decisionOf = { sid -> (getDecision(sid) as? EngineResult.Ok)?.data },
+            saveIntentOf = { sid, draft -> journey.saveIntent(sid, draft) },
             offersOf = { sid -> (listOffers(sid) as? EngineResult.Ok)?.data.orEmpty() },
             purchasesOf = { sid -> (listPurchases(sid) as? EngineResult.Ok)?.data.orEmpty() },
             outcomesOf = { pid -> (listOutcomes(pid) as? EngineResult.Ok)?.data.orEmpty() },
@@ -788,6 +789,26 @@ class EngineApiImpl(
         EngineResult.Err(failure.code, failure.message.orEmpty())
     } catch (throwable: Throwable) {
         EngineResult.Err(ErrorCode.INVALID_ACTION, throwable.message ?: "语音转写失败")
+    }
+
+    override fun listSessionChatHistory(sessionId: String): EngineResult<List<SessionChatMessage>> = guard {
+        requireSession(sessionId)
+        chatOrchestrator.listSessionChatHistory(sessionId)
+    }
+
+    override suspend fun sendSessionChat(
+        sessionId: String,
+        userMessage: String,
+        buyerTarget: String,
+    ): EngineResult<SessionChatReply> = try {
+        requireSession(sessionId)
+        EngineResult.Ok(chatOrchestrator.sendSessionChat(sessionId, userMessage, buyerTarget))
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (failure: EngineFailure) {
+        EngineResult.Err(failure.code, failure.message.orEmpty())
+    } catch (throwable: Throwable) {
+        EngineResult.Err(ErrorCode.INVALID_ACTION, throwable.message ?: "会话对话失败")
     }
 
     override suspend fun analyzeCapturedMaterials(sessionId: String): EngineResult<String> = submitCaptured(sessionId, false)

@@ -321,6 +321,16 @@ internal fun DecisionApp(
                                     app?.manualCapture?.stop()
                                     if(sessions.selectSession(id)) navigator.openSession(id)
                                 },
+                                openChat={ id ->
+                                    app?.manualCapture?.stop()
+                                    if (sessions.selectSession(id)) {
+                                        navigator.openSession(id)
+                                        navigator.openDialogue()
+                                    } else {
+                                        sessions.refreshHistory()
+                                    }
+                                },
+                                onSessionsChanged=sessions::refreshHistory,
                                 create=navigator::openNewProductSession,
                                 createPlan={ plan, openCapture ->
                                     app?.manualCapture?.stop()

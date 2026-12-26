@@ -1,11 +1,14 @@
 package com.emptor.engine.chat
 
 import com.emptor.engine.api.BuyerTarget
+import com.emptor.engine.api.CreatedSessionCard
 import com.emptor.engine.api.GlobalChatAnswer
 import com.emptor.engine.api.GlobalChatSource
 import com.emptor.engine.api.GlobalChatTurn
 import com.emptor.engine.api.RagChunkRecord
 import com.emptor.engine.api.RagChunkType
+import com.emptor.engine.api.SessionChatMessage
+import com.emptor.engine.api.SessionChatRole
 import com.emptor.engine.api.SuggestedPlan
 import com.emptor.engine.store.EngineFailure
 import com.emptor.engine.store.ErrorCode
@@ -62,6 +65,7 @@ internal class RagKnowledgeStore(
     private val ragDir = File(rootDir, "rag")
     private val chunksFile = File(ragDir, "knowledge.json")
     private val historyFile = File(ragDir, "global_chat.json")
+    private val sessionChatsDir = File(ragDir, "session_chats")
     private val lock = Any()
 
     fun upsert(chunk: StoredRagChunk) = upsertAll(listOf(chunk))
@@ -248,6 +252,14 @@ internal class RagKnowledgeStore(
                         nextSteps = if (stepArr != null) List(stepArr.length()) { k -> stepArr.optString(k) }.filter { it.isNotBlank() } else emptyList(),
                     ).takeIf { it.title.isNotBlank() }
                 }
+                val createdObj = ansObj.optJSONObject("created_session")
+                val createdSession = createdObj?.let { c ->
+                    CreatedSessionCard(
+                        sessionId = c.optString("session_id", ""),
+                        title = c.optString("title", ""),
+                        preview = c.optString("preview", ""),
+                    ).takeIf { it.sessionId.isNotBlank() && it.title.isNotBlank() }
+                }
                 GlobalChatTurn(
                     turnId = obj.getString("turn_id"),
                     question = obj.getString("question"),
@@ -256,6 +268,7 @@ internal class RagKnowledgeStore(
                         sources = sources,
                         usedModel = ansObj.optBoolean("used_model", false),
                         suggestedPlan = suggestedPlan,
+                        createdSession = createdSession,
                     ),
                     buyerTarget = obj.optString("buyer_target", BuyerTarget.SELF),
                     createdAt = obj.optLong("created_at", 0L),
@@ -297,6 +310,15 @@ internal class RagKnowledgeStore(
                         .put("next_steps", JSONArray(p.nextSteps)),
                 )
             }
+            t.answer.createdSession?.let { c ->
+                ansJson.put(
+                    "created_session",
+                    JSONObject()
+                        .put("session_id", c.sessionId)
+                        .put("title", c.title)
+                        .put("preview", c.preview),
+                )
+            }
             arr.put(
                 JSONObject()
                     .put("turn_id", t.turnId)
@@ -311,6 +333,61 @@ internal class RagKnowledgeStore(
 
     fun clearGlobalHistory() = synchronized(lock) {
         if (historyFile.isFile) historyFile.delete()
+    }
+
+    // ---- 单会话多轮聊天记录持久化（`<rootDir>/rag/session_chats/<sessionId>.json`） ----
+
+    fun loadSessionChat(sessionId: String): List<SessionChatMessage> = synchronized(lock) {
+        val file = sessionChatFile(sessionId)
+        if (!file.isFile) return@synchronized emptyList()
+        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
+        if (raw.isBlank()) return@synchronized emptyList()
+        runCatching {
+            val arr = JSONObject(raw).optJSONArray("messages") ?: return@runCatching emptyList()
+            List(arr.length()) { i ->
+                val obj = arr.getJSONObject(i)
+                SessionChatMessage(
+                    msgId = obj.getString("msg_id"),
+                    sessionId = obj.optString("session_id", sessionId),
+                    role = obj.optString("role", SessionChatRole.ASSISTANT),
+                    text = obj.optString("text", ""),
+                    createdAt = obj.optLong("created_at", 0L),
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun appendSessionMessages(sessionId: String, incoming: List<SessionChatMessage>) = synchronized(lock) {
+        if (incoming.isEmpty()) return@synchronized
+        val current = loadSessionChat(sessionId).toMutableList()
+        val now = clock()
+        incoming.forEach { msg ->
+            current.add(msg.copy(sessionId = sessionId, createdAt = if (msg.createdAt > 0L) msg.createdAt else now))
+        }
+        val trimmed = if (current.size > MAX_SESSION_MESSAGES) current.takeLast(MAX_SESSION_MESSAGES) else current
+        val arr = JSONArray()
+        trimmed.forEach { m ->
+            arr.put(
+                JSONObject()
+                    .put("msg_id", m.msgId)
+                    .put("session_id", m.sessionId)
+                    .put("role", m.role)
+                    .put("text", m.text)
+                    .put("created_at", m.createdAt),
+            )
+        }
+        sessionChatsDir.mkdirs()
+        atomicWrite(sessionChatFile(sessionId), JSONObject().put("schema_version", 1).put("messages", arr).toString())
+    }
+
+    fun deleteSessionChat(sessionId: String) = synchronized(lock) {
+        val file = sessionChatFile(sessionId)
+        if (file.isFile) file.delete()
+    }
+
+    private fun sessionChatFile(sessionId: String): File {
+        val safe = sessionId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        return File(sessionChatsDir, "$safe.json")
     }
 
     private fun loadChunksUnlocked(): List<StoredRagChunk> {
@@ -368,8 +445,9 @@ internal class RagKnowledgeStore(
     }
 
     private fun atomicWrite(target: File, content: String) {
-        ragDir.mkdirs()
-        val tmp = File(ragDir, "${target.name}.tmp")
+        val parent = target.parentFile ?: ragDir
+        parent.mkdirs()
+        val tmp = File(parent, "${target.name}.tmp")
         FileOutputStream(tmp).use { out ->
             out.write(content.toByteArray(Charsets.UTF_8))
             out.flush()
@@ -384,6 +462,7 @@ internal class RagKnowledgeStore(
 
     companion object {
         private const val MAX_GLOBAL_TURNS = 50
+        private const val MAX_SESSION_MESSAGES = 100
 
         internal fun typePriority(chunkType: String): Double = when (chunkType) {
             RagChunkType.USER_MEMORY -> 1.35

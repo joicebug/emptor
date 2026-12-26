@@ -48,7 +48,8 @@ class EngineApiContractTest {
                 "currentModelName", "generateChatCards", "askGlobalChat",
                 "listGlobalChatHistory", "clearGlobalChatHistory",
                 "listRagChunks", "setRagChunkAuthorized", "deleteRagChunk",
-                "lookupMissingSpecs", "transcribeAudio"),
+                "lookupMissingSpecs", "transcribeAudio",
+                "listSessionChatHistory", "sendSessionChat"),
             EngineApi::class.java.declaredMethods.map { it.name }.toSet(),
         )
         assertEquals(2, EngineApi::class.java.declaredMethods.count { it.name == "getPointDetail" })

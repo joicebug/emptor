@@ -52,7 +52,7 @@ internal class GlobalConversation {
         app?.let(::clearGlobalHistory)
     }
 
-    fun send(scope: CoroutineScope, app: EmptorApplication) {
+    fun send(scope: CoroutineScope, app: EmptorApplication, onSessionCreated: () -> Unit = {}) {
         val q = draft.trim()
         if (q.isEmpty() || busy) return
         val previous = turns.lastOrNull()?.first.orEmpty()
@@ -71,6 +71,7 @@ internal class GlobalConversation {
             }
             ensureActive()
             turns[turns.lastIndex] = q to answer
+            if (answer.createdSession != null) onSessionCreated()
             busy = false
         }
     }
@@ -91,6 +92,8 @@ internal fun GlobalPage(
     keyboard: Boolean,
     select: (MainTab) -> Unit,
     open: (String) -> Unit,
+    openChat: (String) -> Unit,
+    onSessionsChanged: () -> Unit,
     create: () -> Unit,
     createPlan: (SuggestedPlan, Boolean) -> Unit,
     purchases: () -> Unit,
@@ -199,7 +202,31 @@ internal fun GlobalPage(
                                     .padding(14.dp),
                             )
                             Text(a.text, fontSize = 17.sp, lineHeight = 26.sp)
-                            a.suggestedPlan?.let { plan ->
+                            a.createdSession?.let { card ->
+                                Column(
+                                    Modifier.fillMaxWidth().glass(20).clickable { openChat(card.sessionId) }.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text("已为你建立「${card.title}」聊天会话", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                    if (card.preview.isNotBlank()) {
+                                        Text(
+                                            card.preview,
+                                            fontSize = 14.sp,
+                                            lineHeight = 20.sp,
+                                            color = Color.DarkGray,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Button(
+                                        onClick = { openChat(card.sessionId) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color.Black),
+                                    ) {
+                                        Text("进入聊天会话 ›")
+                                    }
+                                }
+                            }
+                            if (a.createdSession == null) a.suggestedPlan?.let { plan ->
                                 Column(
                                     Modifier.fillMaxWidth().glass(20).padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -291,7 +318,7 @@ internal fun GlobalPage(
                     expanded = keyboard,
                     send = {
                         plugins = false
-                        chat.send(scope, app)
+                        chat.send(scope, app, onSessionsChanged)
                     },
                 )
             }

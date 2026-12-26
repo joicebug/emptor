@@ -596,6 +596,18 @@ interface EngineApi {
     suspend fun transcribeAudio(wavBytes: ByteArray): EngineResult<String> =
         EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持语音转写")
 
+    /** 读取某个购物计划专属聊天会话的多轮「AI 问、用户答」持久化消息流。 */
+    fun listSessionChatHistory(sessionId: String): EngineResult<List<SessionChatMessage>> =
+        EngineResult.Ok(emptyList())
+
+    /** 在专属聊天会话内继续多轮对话：AI 追问缺失条件、自动更新本会话 Intent 需求摘要，绝不新建第二个会话。 */
+    suspend fun sendSessionChat(
+        sessionId: String,
+        userMessage: String,
+        buyerTarget: String = BuyerTarget.SELF,
+    ): EngineResult<SessionChatReply> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持单会话多轮对话")
+
     // ---- job ----
 
     fun getJobStatus(jobId: String): EngineResult<JobStatus>

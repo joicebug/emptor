@@ -102,11 +102,40 @@ data class SuggestedPlan(
     val nextSteps: List<String> = emptyList(),
 )
 
+object SessionChatRole {
+    const val USER = "USER"
+    const val ASSISTANT = "ASSISTANT"
+}
+
+/** 主聊天页自动建立专属聊天会话后返回的功能卡片（持久化，点击直接进入该会话）。 */
+data class CreatedSessionCard(
+    val sessionId: String,
+    val title: String,
+    val preview: String = "",
+)
+
+/** 单会话内的一条多轮需求对话记录（持久化在本地，删会话时级联清理）。 */
+data class SessionChatMessage(
+    val msgId: String,
+    val sessionId: String,
+    val role: String,
+    val text: String,
+    val createdAt: Long = 0L,
+)
+
+/** 单会话内用户回答后，引擎返回的 AI 下一轮追问 + 已自动落盘的最新 Intent。 */
+data class SessionChatReply(
+    val message: SessionChatMessage,
+    val updatedIntent: Intent? = null,
+    val readyForCapture: Boolean = false,
+)
+
 data class GlobalChatAnswer(
     val text: String,
     val sources: List<GlobalChatSource>,
     val usedModel: Boolean = false,
     val suggestedPlan: SuggestedPlan? = null,
+    val createdSession: CreatedSessionCard? = null,
 )
 
 data class GlobalChatTurn(

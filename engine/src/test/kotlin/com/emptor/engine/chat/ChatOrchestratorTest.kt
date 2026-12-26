@@ -27,6 +27,7 @@ class ChatOrchestratorTest {
     private class FakeChatModel(
         var cardResponse: String = "",
         var globalResponse: String = """{"answer":"上次基础班299元，需确认回放天数。","sources":[0]}""",
+        var sessionChatResponse: String = """{"reply":"已记下预算1500元和独立腰托要求，条件已比较明确，可以去开启自动采集刷商品页了。","intent_patch":{"purpose":"购买人体工学椅","budget_minor":150000,"required_conditions":["独立腰托","身高175适配"]},"ready_for_capture":true}""",
         var specResponse: String = """{"results":[{"offer_key":"p1","spec_name":"机身重量","value":"188g","source_url":"https://official.example/spec"},{"offer_key":"p1","spec_name":"电池容量","value":"5500mAh","source_url":"https://unverified.example/spec"},{"offer_key":"p1","spec_name":"到手价","value":"1999元","source_url":"https://official.example/spec"}]}""",
     ) : ModelClient {
         var lastPayload: String = ""
@@ -48,7 +49,11 @@ class ChatOrchestratorTest {
 
         override suspend fun insight(inputJson: String, prompt: String): String {
             lastPayload = inputJson
-            return if (inputJson.contains("\"records\"")) globalResponse else cardResponse
+            return when {
+                inputJson.contains("\"messages\"") && inputJson.contains("\"session_title\"") -> sessionChatResponse
+                inputJson.contains("\"records\"") -> globalResponse
+                else -> cardResponse
+            }
         }
 
         override suspend fun insightWithTools(inputJson: String, prompt: String, toolsJson: String): String {
@@ -187,10 +192,10 @@ class ChatOrchestratorTest {
     }
 
     @Test
-    fun newBuyingIntentReturnsSuggestedPlanAndAudioTranscribes() = runBlocking {
+    fun newBuyingIntentAutoCreatesChatSessionAndSupportsMultiTurnQa() = runBlocking {
         val root = tmp.newFolder("engine-plan-voice")
         val model = FakeChatModel(
-            globalResponse = """{"answer":"可以先明确预算、腰托支撑和身高适配范围。","sources":[],"suggested_plan":{"title":"人体工学椅","purpose":"购买人体工学椅","budget_minor":150000,"required_conditions":["腰托支撑"],"next_steps":["建立计划","开启自动采集","一键生成对比"]}}""",
+            globalResponse = """{"answer":"挑人体工学椅前我们先确认 3 个条件：1.预算上限 2.身高体重与腰托支撑 3.是否需要脚踏。","sources":[],"suggested_plan":{"title":"人体工学椅","purpose":"购买人体工学椅","budget_minor":150000,"required_conditions":["腰托支撑"],"next_steps":["建立计划","开启自动采集","一键生成对比"]}}""",
         )
         val api = EngineApiImpl(
             rootDir = root,
@@ -201,15 +206,40 @@ class ChatOrchestratorTest {
         val spoken = (api.transcribeAudio(byteArrayOf(1, 2, 3, 4)) as EngineResult.Ok).data
         assertEquals("我想买一个人体工学椅", spoken)
 
+        // 1. 主聊天页说「我想买一个人体工学椅」→ 后端一步自动建好专属聊天会话，并返回 CreatedSessionCard
         val ans = (api.askGlobalChat("我想买一个人体工学椅，预算1500", online = true) as EngineResult.Ok).data
-        assertEquals("人体工学椅", ans.suggestedPlan?.title)
-        assertEquals(150000L, ans.suggestedPlan?.budgetMinor)
-        assertEquals(3, ans.suggestedPlan?.nextSteps?.size)
+        val card = ans.createdSession
+        assertTrue(card != null)
+        assertEquals("人体工学椅", card!!.title)
+        assertTrue(ans.suggestedPlan == null)
 
-        // 离线回退也能识别新购物意图并弹出建计划功能块
-        val offlineAns = (api.askGlobalChat("我想买一个人体工学椅", online = false) as EngineResult.Ok).data
-        assertEquals("人体工学椅", offlineAns.suggestedPlan?.title)
-        assertTrue(offlineAns.suggestedPlan?.nextSteps?.isNotEmpty() == true)
+        // 2. 新会话同时出现在会话列表中，且已预写入用户首句 + AI 第一轮追问
+        val sessions = (api.listSessions() as EngineResult.Ok).data
+        assertEquals(1, sessions.size)
+        assertEquals(card.sessionId, sessions.single().sessionId)
+
+        val seeded = (api.listSessionChatHistory(card.sessionId) as EngineResult.Ok).data
+        assertEquals(2, seeded.size)
+        assertEquals("USER", seeded[0].role)
+        assertEquals("ASSISTANT", seeded[1].role)
+        assertTrue(seeded[1].text.contains("预算"))
+
+        // 3. 在专属聊天会话内继续回答条件 → 自动更新 Intent，readyForCapture=true，且绝不新建第二个会话
+        val reply = (api.sendSessionChat(card.sessionId, "预算1500，身高175，要独立腰托", BuyerTarget.SELF) as EngineResult.Ok).data
+        assertTrue(reply.readyForCapture)
+        assertEquals(150000L, reply.updatedIntent?.budgetMinor)
+        assertTrue(reply.updatedIntent?.requiredConditions?.contains("独立腰托") == true)
+        assertEquals(1, (api.listSessions() as EngineResult.Ok).data.size)
+        assertEquals(4, (api.listSessionChatHistory(card.sessionId) as EngineResult.Ok).data.size)
+
+        // 4. 重开引擎后全局卡片与单会话消息均持久保留；删除会话时同步清理单会话聊天文件
+        val reopened = EngineApiImpl(rootDir = root, uriReader = UriReader { null })
+        val persistedGlobal = (reopened.listGlobalChatHistory() as EngineResult.Ok).data
+        assertEquals(card.sessionId, persistedGlobal.single().answer.createdSession?.sessionId)
+        assertEquals(4, (reopened.listSessionChatHistory(card.sessionId) as EngineResult.Ok).data.size)
+
+        (reopened.deleteSession(card.sessionId) as EngineResult.Ok)
+        assertTrue((reopened.listSessions() as EngineResult.Ok).data.isEmpty())
     }
 
     private fun waitForMaterials(api: EngineApiImpl, sid: String, expected: Int): List<com.emptor.engine.api.MaterialInfo> {
