@@ -23,6 +23,9 @@ class AccessibilityTreeReader(
     internal var containsPassword = false
         private set
 
+    internal var sensitive = false
+        private set
+
     fun read(root: AccessibilityNodeInfo, isActive: () -> Boolean = { true }): CaptureTree? {
         if (screen.isEmpty) return null
         val node = visit(root, 0, isActive) ?: return null
@@ -35,6 +38,12 @@ class AccessibilityTreeReader(
         if (!isActive() || node.packageName?.toString() != sourceApp || !node.isVisibleToUser) return null
         if (node.isPassword) {
             containsPassword = true
+            return null
+        }
+        if (privateText(node.contentDescription) || (!node.isEditable && privateText(node.text)) ||
+            privateText(node.hintText) || privateClass(node.viewIdResourceName.orEmpty().substringAfterLast('/'))
+        ) {
+            sensitive = true
             return null
         }
         if (node.isEditable) return null
@@ -57,7 +66,7 @@ class AccessibilityTreeReader(
             ?: if (Build.VERSION.SDK_INT >= 30) node.stateDescription else null)
         val children = mutableListOf<CaptureNode>()
         for (index in 0 until node.childCount) {
-            if (!isActive() || (skipPasswordWindows && containsPassword)) return null
+            if (sensitive || !isActive() || (skipPasswordWindows && containsPassword)) return null
             if (depth >= MAX_TREE_DEPTH || remainingLookups == 0 || remainingChars == 0) {
                 truncated = true
                 break
@@ -76,7 +85,8 @@ class AccessibilityTreeReader(
             bounds.right - screen.left, bounds.bottom - screen.top,
             screen.width(), screen.height(),
         )
-        return CaptureNode(cls, vid, text, desc, box, node.isClickable, children)
+        val state = (if (node.isSelected) 1 else 0) + (if (node.isChecked) 2 else 0)
+        return CaptureNode(cls, vid, text, desc, box, node.isClickable, children, state)
     }
 
     private fun retain(value: CharSequence?): String {

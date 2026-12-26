@@ -25,6 +25,29 @@ class CaptureBundleWriterTest {
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jqicAAAAASUVORK5CYII=",
     )
 
+    @Test fun cancelledDuringImageCopyLeavesNoPayloadOrBundle() {
+        val round = com.emptor.collect.service.ReadRound(source.sessionId!!, source.sourceApp, null)
+        val tree = CaptureTree(node).also { it.round = round; it.mayPublish = { true } }
+        assertThrows(CaptureException::class.java) {
+            writer.writeTree(source, tree) {
+                round.invalidate()
+                png.inputStream()
+            }
+        }
+        assertFalse(folder.root.walkTopDown().any { it.isFile })
+    }
+
+    @Test fun cannotRebindPendingTreeToAnotherSourceOrSession() {
+        for (other in listOf(source.copy(sourceApp = "another.app"), source.copy(sessionId = "ses_20261113_x"))) {
+            val tree = CaptureTree(node).also {
+                it.round = com.emptor.collect.service.ReadRound(source.sessionId!!, source.sourceApp, null)
+                it.mayPublish = { true }
+            }
+            assertThrows(CaptureException::class.java) { writer.writeTree(other, tree) }
+        }
+        assertFalse(folder.root.walkTopDown().any { it.isFile })
+    }
+
     @Test fun pendingBatchSortsByCaptureTimeAndPreservesProductCaptureFilenames() {
         val times = listOf(1794500000001L, 1L, 1794500000000L, 1794500000000L, 65536L, 65535L)
         val bundles = times.mapIndexed { i, t -> writer.writeText(source.copy(capturedAt = t), "page $i") }
