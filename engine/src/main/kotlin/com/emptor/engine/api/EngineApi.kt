@@ -540,6 +540,58 @@ interface EngineApi {
     fun revokePreference(preferenceId: String): EngineResult<Preference> =
         EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛偏好接口")
 
+    // ---- v4.0：会话式多模态整理、端侧 RAG 与异步公开规格补查 ----
+
+    /** 当前已配置模型名称（仅用于前端展示，不含密钥）；未配置返回 null。 */
+    fun currentModelName(): String? = null
+
+    /** 将本轮材料一次性送入多模态模型并结合端侧 RAG 历史生成白名单结构化卡片。 */
+    suspend fun generateChatCards(
+        sessionId: String,
+        materialIds: List<String> = emptyList(),
+        buyerTarget: String = BuyerTarget.SELF,
+    ): EngineResult<ChatReply> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持会话卡片生成")
+
+    /** 基于端侧本地 RAG 库的全局跨会话问答（支持按购买对象隔离与离线降级）。 */
+    suspend fun askGlobalChat(
+        question: String,
+        previousQuestion: String = "",
+        online: Boolean = true,
+        buyerTarget: String = BuyerTarget.SELF,
+    ): EngineResult<GlobalChatAnswer> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持全局对话检索")
+
+    /** 读取持久化的全局聊天记录（重启后保留）。 */
+    fun listGlobalChatHistory(): EngineResult<List<GlobalChatTurn>> =
+        EngineResult.Ok(emptyList())
+
+    /** 清空全局聊天记录（不删除原材料与 RAG 记忆）。 */
+    fun clearGlobalChatHistory(): EngineResult<Unit> =
+        EngineResult.Ok(Unit)
+
+    /** 列出端侧本地 RAG 知识库条目，供用户查看来源与管理授权。 */
+    fun listRagChunks(
+        buyerTarget: String? = null,
+        includeRevoked: Boolean = true,
+    ): EngineResult<List<RagChunkRecord>> =
+        EngineResult.Ok(emptyList())
+
+    /** 启用或撤销某条 RAG 记忆的召回授权（撤销后立即可见、不再召回）。 */
+    fun setRagChunkAuthorized(chunkId: String, authorized: Boolean): EngineResult<RagChunkRecord> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持管理 RAG 记忆")
+
+    /** 删除单条 RAG 记忆条目。 */
+    fun deleteRagChunk(chunkId: String): EngineResult<Unit> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持删除 RAG 记忆")
+
+    /** 异步联网补齐缺失的 A 类公开客观参数（自动过滤 B 类商家承诺并写入独立只读缓存）。 */
+    suspend fun lookupMissingSpecs(
+        sessionId: String,
+        requests: List<WebSpecLookupRequest>,
+    ): EngineResult<List<SpecPatchEvent>> =
+        EngineResult.Ok(emptyList())
+
     // ---- job ----
 
     fun getJobStatus(jobId: String): EngineResult<JobStatus>

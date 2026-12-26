@@ -1,0 +1,195 @@
+package com.emptor.engine.chat
+
+import com.emptor.engine.analyze.ModelClient
+import com.emptor.engine.api.BuyerTarget
+import com.emptor.engine.api.ChatCardKind
+import com.emptor.engine.api.EngineApiImpl
+import com.emptor.engine.api.EngineResult
+import com.emptor.engine.api.FactOrigin
+import com.emptor.engine.api.SubmitItem
+import com.emptor.engine.api.UriReader
+import com.emptor.engine.api.WebSpecLookupRequest
+import com.emptor.engine.outbound.FetchedPage
+import com.emptor.engine.outbound.PageFetcher
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class ChatOrchestratorTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private class FakeChatModel(
+        var cardResponse: String = "",
+        var globalResponse: String = """{"answer":"上次基础班299元，需确认回放天数。","sources":[0]}""",
+        var specResponse: String = """{"results":[{"offer_key":"p1","spec_name":"机身重量","value":"188g","source_url":"https://official.example/spec"},{"offer_key":"p1","spec_name":"电池容量","value":"5500mAh","source_url":"https://unverified.example/spec"},{"offer_key":"p1","spec_name":"到手价","value":"1999元","source_url":"https://official.example/spec"}]}""",
+    ) : ModelClient {
+        var lastPayload: String = ""
+        var lastImagesCount: Int = 0
+        var toolsCalled: Int = 0
+
+        override suspend fun extractPoints(viewJson: String, prompt: String): String {
+            lastPayload = viewJson
+            return cardResponse
+        }
+
+        override suspend fun extractPointsWithImages(viewJson: String, prompt: String, images: List<ByteArray>): String {
+            lastPayload = viewJson
+            lastImagesCount = images.size
+            return cardResponse
+        }
+
+        override suspend fun verify(pointsJson: String, sourcesJson: String, prompt: String): String = "{}"
+
+        override suspend fun insight(inputJson: String, prompt: String): String {
+            lastPayload = inputJson
+            return if (inputJson.contains("\"records\"")) globalResponse else cardResponse
+        }
+
+        override suspend fun insightWithTools(inputJson: String, prompt: String, toolsJson: String): String {
+            toolsCalled++
+            lastPayload = inputJson
+            return specResponse
+        }
+    }
+
+    @Test
+    fun oneShotGenerateCardsValidatesCitationsAndFeedsLocalRag() = runBlocking {
+        val root = tmp.newFolder("engine-v4")
+        val model = FakeChatModel()
+        val api = EngineApiImpl(
+            rootDir = root,
+            uriReader = UriReader { null },
+            chatClientProvider = { model },
+            modelNameProvider = { "mock-vlm" },
+        )
+
+        val sid = (api.createSession("Python 网课对比") as EngineResult.Ok).data
+        (api.submitMaterials(
+            sid,
+            listOf(
+                SubmitItem(kind = "TEXT", text = "Python 基础班  页面展示价 299 元，支持回放。"),
+                SubmitItem(kind = "TEXT", text = "Python 进阶班  页面展示价 399 元，可回放 180 天。"),
+            ),
+        ) as EngineResult.Ok)
+        // 等待提交落盘
+        val mats = waitForMaterials(api, sid, 2)
+        val m1 = mats[0].materialId
+        val m2 = mats[1].materialId
+
+        // 故意在 quote 中引入全半角/空白差异，验证 CitationValidator NFKC+去空白能正常通过；
+        // 同时故意混入一条不存在的 material_id（模拟模型尝试把历史 RAG 塞进当前报价），验证被引擎丢弃。
+        model.cardResponse = """
+            ```json
+            {
+              "schema_version": "v4-cards-1",
+              "reply_lead": "两档展示价都在400元以内，基础班未写明回放天数，进阶班写明180天。",
+              "cards": [
+                {
+                  "card_type": "comparison_table",
+                  "items": [
+                    { "label": "基础班展示价", "material_id": "$m1", "quote": "页面展示价299元，支持回放" },
+                    { "label": "进阶班回放", "material_id": "$m2", "quote": "可回放180天" },
+                    { "label": "非法串单报价", "material_id": "mat_from_old_rag", "quote": "99元" }
+                  ]
+                },
+                {
+                  "card_type": "confirmation_card",
+                  "items": [
+                    { "label": "基础班回放", "material_id": "$m1", "quote": "支持回放" }
+                  ],
+                  "ask_text": "基础班每节课结束后能回放多少天？"
+                }
+              ],
+              "web_lookup_requests": [
+                { "offer_key": "basic", "model": "Python 基础班", "missing_specs": ["回放期限", "运费"] }
+              ],
+              "rag_summary": "Python基础班299元仅写支持回放，进阶班399元可回放180天。"
+            }
+            ```
+        """.trimIndent()
+
+        val reply = (api.generateChatCards(sid, listOf(m1, m2), BuyerTarget.SELF) as EngineResult.Ok).data
+        assertEquals(2, reply.cards.size)
+        val compare = reply.cards.first { it.kind == ChatCardKind.comparison_table }
+        // 非法串单报价已被硬防线过滤，仅剩 2 条合法引用
+        assertEquals(2, compare.facts.size)
+        assertTrue(compare.facts.all { it.origin == FactOrigin.PAGE_CAPTURED })
+        // B 类商家条件（回放期限/运费）已被引擎从 web_lookup_requests 彻底拦截
+        assertTrue(reply.webLookups.isEmpty())
+
+        // 处理完后材料和摘要已自动写入本地 RAG 库，可被全局聊天召回并持久化
+        val chunks = (api.listRagChunks(BuyerTarget.SELF) as EngineResult.Ok).data
+        assertTrue(chunks.any { it.materialId == m1 })
+        assertTrue(chunks.any { it.content.contains("基础班299元") })
+
+        val globalAns = (api.askGlobalChat("基础班多少钱", online = true, buyerTarget = BuyerTarget.SELF) as EngineResult.Ok).data
+        assertTrue(globalAns.usedModel)
+        assertTrue(globalAns.sources.isNotEmpty())
+        assertEquals(1, (api.listGlobalChatHistory() as EngineResult.Ok).data.size)
+
+        // 切「替他人买」隔离本人 RAG 记忆
+        val otherAns = (api.askGlobalChat("基础班多少钱", online = false, buyerTarget = BuyerTarget.OTHER) as EngineResult.Ok).data
+        assertTrue(otherAns.sources.isEmpty())
+    }
+
+    @Test
+    fun asyncSpecLookupFiltersBClassAndCachesIsolatedFromPersonalRag() = runBlocking {
+        val root = tmp.newFolder("engine-spec")
+        val model = FakeChatModel()
+        val fetcher = PageFetcher { url ->
+            if (url == "https://official.example/spec") {
+                FetchedPage(url, url, 200, text = "官方规格参数：机身重量约 188g，支持双卡。", sha256 = "abc")
+            } else {
+                FetchedPage(url, url, 403, reason = "域名不在白名单")
+            }
+        }
+        val api = EngineApiImpl(
+            rootDir = root,
+            uriReader = UriReader { null },
+            chatClientProvider = { model },
+            chatFetcher = fetcher,
+        )
+        val sid = (api.createSession("数码对比") as EngineResult.Ok).data
+
+        val reqs = listOf(
+            WebSpecLookupRequest(
+                offerKey = "p1",
+                modelName = "Phone X Pro",
+                missingSpecs = listOf("机身重量", "电池容量", "到手价", "是否包邮"),
+            ),
+        )
+        val first = (api.lookupMissingSpecs(sid, reqs) as EngineResult.Ok).data
+        assertEquals(1, model.toolsCalled)
+        assertEquals(2, first.size)
+        val weight = first.first { it.specName == "机身重量" }
+        val battery = first.first { it.specName == "电池容量" }
+        assertEquals(FactOrigin.EXTERNAL_VERIFIED, weight.origin)
+        assertEquals(FactOrigin.EXTERNAL_UNVERIFIED, battery.origin)
+        // B 类“到手价 / 是否包邮”被过滤
+        assertFalse(first.any { it.specName.contains("价") || it.specName.contains("包邮") })
+
+        // 第二次查同型号直接命中 spec_cache，不再调联网工具
+        val second = (api.lookupMissingSpecs(sid, reqs) as EngineResult.Ok).data
+        assertEquals(1, model.toolsCalled)
+        assertEquals(2, second.size)
+
+        // 外部公开参数严禁混入个人 RAG 记忆库
+        val personalChunks = (api.listRagChunks() as EngineResult.Ok).data
+        assertFalse(personalChunks.any { it.content.contains("188g") || it.content.contains("5500mAh") })
+    }
+
+    private fun waitForMaterials(api: EngineApiImpl, sid: String, expected: Int): List<com.emptor.engine.api.MaterialInfo> {
+        repeat(40) {
+            val rows = (api.getMaterials(sid) as? EngineResult.Ok)?.data.orEmpty()
+            if (rows.size >= expected) return rows
+            Thread.sleep(50)
+        }
+        error("materials not persisted in time")
+    }
+}

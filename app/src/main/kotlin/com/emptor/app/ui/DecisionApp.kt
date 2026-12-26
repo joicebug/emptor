@@ -322,6 +322,7 @@ internal fun DecisionApp(
                                     if(sessions.selectSession(id)) navigator.openSession(id)
                                 },
                                 create=navigator::openNewProductSession,
+                                purchases={navigator.openJourneyPurchases()},
                                 memory={navigator.openJourneyPreferences()}
                             ) else if (tab == MainTab.DECISIONS) SessionDirectoryScreen(
                                 sessionUi, navigator::openNewProductSession,
@@ -445,6 +446,7 @@ internal fun DecisionApp(
                                         intent?.purpose?.takeIf { it.isNotBlank() },
                                         intent?.requiredConditions?.joinToString(" · ")?.takeIf { it.isNotBlank() }
                                     ).joinToString(" · ").ifBlank { "设置预算和必要条件" },
+                                    buyerTarget = if (intent?.usePersonalHistory == false) com.emptor.engine.api.BuyerTarget.OTHER else com.emptor.engine.api.BuyerTarget.SELF,
                                     sessionId = sessionUi.sessionId,
                                     title = session?.title?.ifBlank { "未命名交易" } ?: "交易记录",
                                     ended = session == null || session.endedAt != null || decisionUi.analysis.value?.ended == true,
