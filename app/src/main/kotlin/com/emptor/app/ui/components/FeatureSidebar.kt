@@ -31,6 +31,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -171,16 +174,17 @@ fun FullScreenFeatureDrawer(
     selectedId: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    panel: (@Composable (close: () -> Unit) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    BoxWithConstraints(modifier.fillMaxSize().clip(RoundedCornerShape(0.dp)).background(EditPalette.Cream)) {
+    BoxWithConstraints(modifier.fillMaxSize().clip(RoundedCornerShape(0.dp)).background(if (panel != null) Color.White else EditPalette.Cream)) {
         val widthPx = with(LocalDensity.current) { maxWidth.toPx() }.coerceAtLeast(1f)
         val density = LocalDensity.current
         val swipeEdgePx = with(density) { 76.dp.toPx() }
         val velocityThresholdPx = with(density) { 650.dp.toPx() }
         val scope = rememberCoroutineScope()
         val motion = remember(widthPx, scope) { FeatureDrawerMotion(widthPx, scope) }
-        val cardShape = remember { RoundedCornerShape(22.dp) }
+        val cardShape = remember { RoundedCornerShape(if(panel==null) 22.dp else 42.dp) }
         BackHandler(enabled = motion.visible) { motion.close() }
 
         Box(Modifier.fillMaxSize().pointerInput(motion, swipeEdgePx, velocityThresholdPx) {
@@ -191,6 +195,7 @@ fun FullScreenFeatureDrawer(
                     return@awaitEachGesture
                 val tracker = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
                 val slop = viewConfiguration.touchSlop * .65f
+                var lastX = down.position.x
                 var accepted = false
                 var released = false
                 try {
@@ -200,6 +205,7 @@ fun FullScreenFeatureDrawer(
                         if (event.changes.count { it.pressed } > 1) break
                         tracker.addPosition(change.uptimeMillis, change.position)
                         if (!change.pressed) {
+                            if (accepted) motion.dragBy(change.position.x - lastX)
                             released = true
                             if (accepted) change.consume()
                             break
@@ -217,8 +223,9 @@ fun FullScreenFeatureDrawer(
                                 }
                             }
                         } else {
-                            motion.dragBy(change.positionChange().x)
+                            motion.dragBy(change.position.x - lastX)
                         }
+                        lastX = change.position.x
                         change.consume()
                     }
                 } finally {
@@ -231,7 +238,12 @@ fun FullScreenFeatureDrawer(
         }) {
             if (motion.visible) {
                 // Full-screen backing surface, not a narrow modal panel.
-                Box(Modifier.fillMaxSize().background(EditPalette.Cream)) {
+                if(panel!=null) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(.87f).background(Color.White).graphicsLayer {
+                        translationX = -widthPx*.12f*(1f-motion.progress)
+                        alpha = motion.progress
+                    }) { panel(motion::close) }
+                } else Box(Modifier.fillMaxSize().background(EditPalette.Cream)) {
                     Column(
                         Modifier.fillMaxHeight().fillMaxWidth(.78f)
                             .statusBarsPadding().navigationBarsPadding()
@@ -275,9 +287,28 @@ fun FullScreenFeatureDrawer(
                     }
                 }
             }
+            // Paint the shadow on the backing plane. Its contour follows the moving
+            // sheet, including the exposed corners, without an elevated rectangular layer.
+            if (panel != null && motion.visible) {
+                Box(Modifier.fillMaxSize().drawBehind {
+                    val p = motion.progress
+                    val x = size.width * .87f * p
+                    val y = size.height * .0125f * p
+                    for (n in 1..12) {
+                        val spread = n.dp.toPx()
+                        val r = 42.dp.toPx() + spread
+                        drawRoundRect(
+                            Color.Black.copy(alpha = .014f * p * (13-n)/12f),
+                            Offset(x-spread,y-spread),
+                            Size(size.width+spread*2,size.height-2*y+spread*2),
+                            CornerRadius(r,r)
+                        )
+                    }
+                })
+            }
             Box(Modifier.fillMaxSize().graphicsLayer {
                 val progress = motion.progress
-                val depth = drawerDepth(progress)
+                val depth = if(panel==null) drawerDepth(progress) else DrawerDepth(.87f*progress,1f-.025f*progress,0f)
                 translationX = widthPx * depth.translation
                 scaleX = depth.scale
                 scaleY = depth.scale
@@ -286,7 +317,7 @@ fun FullScreenFeatureDrawer(
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, .5f)
                 shape = cardShape
                 clip = progress > 0f
-                shadowElevation = with(density) { (8f * progress).dp.toPx() }
+                shadowElevation = if (panel != null) 0f else with(density) { (8f * progress).dp.toPx() }
             }.background(Color.White)) {
                 Box(Modifier.fillMaxSize().then(if (motion.visible) Modifier.clearAndSetSemantics {} else Modifier)) {
                     androidx.compose.runtime.CompositionLocalProvider(

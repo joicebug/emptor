@@ -283,10 +283,10 @@ internal fun TradeDialogueScreen(
                     }
                 }
                 TextButton(onClick=onCapture) { Text("自动采集与应用选择 ›") }
-                Composer(intake.textDraft,onDraft,{focus.clearFocus(); attachmentOpen=true},canSubmitDialogue(ended,sessionId,intake)) {
+                Composer(intake.textDraft,onDraft,{focus.clearFocus(); attachmentOpen=true},canSubmitDialogue(ended,sessionId,intake),send={
                     focus.clearFocus()
                     onSubmit(intake.textDraft)
-                }
+                })
                 if(intake.submission?.status==UiStatus.LOADING || job?.state in listOf(JobState.QUEUED,JobState.RUNNING)) CalmMeta("处理中，请稍候。")
             }
         }

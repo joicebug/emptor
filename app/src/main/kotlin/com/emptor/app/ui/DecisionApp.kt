@@ -22,11 +22,6 @@ import com.emptor.app.ui.components.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -63,16 +58,8 @@ internal fun DecisionApp(
 ) {
     BackHandler(enabled = navigator.canGoBack) { navigator.back() }
     EmptorTheme {
-        val glassActive = remember { liquidGlassSupported }
-        val backdropLayer = rememberGraphicsLayer()
-        var contentBounds by remember { mutableStateOf(Rect.Zero) }
-        var dockBounds by remember { mutableStateOf(Rect.Zero) }
-        val hasBackdrop = glassActive && backdropOverlaps(contentBounds, dockBounds)
-        val (capturing, scrollCapture) = rememberScrollAwareCapture()
         val logoHeightPx = with(LocalDensity.current) { 108.dp.toPx() }
         val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-        var home by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
-        var pendingDraft by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
         val page = navigator.page
         val dialogueStates = rememberSaveableStateHolder()
         val tab = navigator.tab
@@ -300,30 +287,21 @@ internal fun DecisionApp(
                 },
             )
         }
-        val welcome = home && page == AppPage.Root && tab == MainTab.DECISIONS
-        BackHandler(!home && page == AppPage.Root && tab == MainTab.DECISIONS) { home=true }
-        LaunchedEffect(page,sessionUi.sessionId,materialUi.intakeReady,pendingDraft) {
-            if(page == AppPage.Root) pendingDraft=null
-            if(page == AppPage.TradeDialogue && materialUi.intakeReady && sessionUi.sessionId != null) {
-                pendingDraft?.let { materials.updateTextDraft(it); pendingDraft=null }
-            }
-        }
+        val global = page == AppPage.Root && tab == MainTab.CHAT
+        val chat = remember { GlobalConversation() }
+        val chatScope = rememberCoroutineScope()
         Scaffold(
-            modifier = Modifier.fillMaxSize().imePadding(),
+            modifier = Modifier.fillMaxSize().background(Mono.White).imePadding(),
             containerColor = Mono.Paper,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
-                if (!welcome && !keyboardVisible && page == AppPage.Root) BottomDock(
+                if (!global && !keyboardVisible && page == AppPage.Root) BottomDock(
                     selected = tab, onSelect = navigator::selectTab,
-                    backdrop = if (hasBackdrop) backdropLayer else null,
-                    backdropOriginInRoot = contentBounds.topLeft,
-                    onPaneBounds = { dockBounds = it },
                 )
             },
         ) { padding ->
             Box(
                 modifier = Modifier.fillMaxSize()
-                    .nestedScroll(scrollCapture)
                     .then(if (refreshEnabled) Modifier.nestedScroll(pullLogoState.nestedConnection)
                         .releasePullLogoOnPointerUp(pullLogoState)
                         .semantics { customActions = listOf(CustomAccessibilityAction("刷新当前页面") { pullLogoState.requestRefresh(); true }) }
@@ -331,23 +309,20 @@ internal fun DecisionApp(
                     .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())
                     .statusBarsPadding()
                     .then(if (page != AppPage.Root) Modifier.navigationBarsPadding() else Modifier)
-                    .onGloballyPositioned { contentBounds = it.boundsInRoot() }
-                    .captureBackdrop(if (hasBackdrop && page == AppPage.Root && !keyboardVisible) backdropLayer else null) { capturing() && pullLogoState.pulledPx == 0f }
                     .background(Mono.Paper),
             ) {
                 PullLogoOverlay(pullLogoState, logoHeightPx) {
                     SpatialPage(Pair(tab, page)) {
                         when (page) {
-                            AppPage.Root -> if (welcome) Welcome(
-                                menu={ navigator.selectTab(MainTab.SESSION) },
-                                create={ pendingDraft=null; navigator.openNewProductSession() },
-                                resume={ draft ->
-                                    pendingDraft=draft.takeIf { it.isNotBlank() }
-                                    if(session==null || session.endedAt!=null || (draft.isNotBlank() && materialUi.textDraft.isNotBlank()))
-                                        navigator.openNewProductSession()
-                                    else navigator.openDialogue()
+                            AppPage.Root -> if (tab == MainTab.CHAT) GlobalPage(
+                                chat,chatScope,sessionUi.history.value.orEmpty(),keyboardVisible,
+                                select=navigator::selectTab,
+                                open={ id ->
+                                    app?.manualCapture?.stop()
+                                    if(sessions.selectSession(id)) navigator.openSession(id)
                                 },
-                                plans={ home=false }, memory={ navigator.openJourneyPreferences() }
+                                create=navigator::openNewProductSession,
+                                memory={navigator.openJourneyPreferences()}
                             ) else if (tab == MainTab.DECISIONS) SessionDirectoryScreen(
                                 sessionUi, navigator::openNewProductSession,
                                 onOpen = { id ->

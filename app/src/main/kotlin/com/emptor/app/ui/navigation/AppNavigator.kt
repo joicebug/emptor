@@ -45,11 +45,11 @@ sealed interface AppPage {
 }
 
 class AppNavigator {
-    var tab by mutableStateOf(MainTab.DECISIONS)
+    var tab by mutableStateOf(MainTab.CHAT)
         private set
     private var trail by mutableStateOf<List<AppPage>>(emptyList())
     val page: AppPage get() = trail.lastOrNull() ?: AppPage.Root
-    val canGoBack: Boolean get() = trail.isNotEmpty() || tab != MainTab.DECISIONS
+    val canGoBack: Boolean get() = trail.isNotEmpty() || tab != MainTab.CHAT
 
     fun selectTab(next: MainTab) {
         if (next == tab && trail.isEmpty()) return
@@ -142,7 +142,7 @@ class AppNavigator {
 
     fun back(): Boolean {
         if (trail.isNotEmpty()) { trail = trail.dropLast(1); return true }
-        if (tab != MainTab.DECISIONS) { openDirectory(); return true }
+        if (tab != MainTab.CHAT) { selectTab(MainTab.CHAT); return true }
         return false
     }
 }

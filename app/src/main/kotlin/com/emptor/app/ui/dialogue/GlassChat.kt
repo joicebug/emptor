@@ -1,6 +1,7 @@
 package com.emptor.app.ui.dialogue
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -8,11 +9,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.emptor.app.EmptorApplication
 import com.emptor.app.R
@@ -25,41 +29,72 @@ import androidx.lifecycle.ViewModelProvider
 
 internal fun Modifier.glass(radius: Int = 24): Modifier {
     val shape = RoundedCornerShape(radius.dp)
-    return shadow(7.dp,shape,ambientColor=Color.Black.copy(.09f),spotColor=Color.Black.copy(.08f))
-        .clip(shape).background(Brush.verticalGradient(listOf(Color.White,Color(0xFFF9F9F9),Color.White)))
+    return shadow(12.dp,shape,ambientColor=Color.Black.copy(.16f),spotColor=Color.Black.copy(.14f))
+        .clip(shape).background(Brush.verticalGradient(listOf(Color.White,Color(0xEAF9F9FA),Color(0xDCF4F5F6),Color.White)))
         .border(0.7.dp,Color(0x21000000),shape)
 }
 
 @Composable
-internal fun Composer(text:String, change:(String)->Unit, add:()->Unit, enabled:Boolean, send:()->Unit) {
-    Row(Modifier.fillMaxWidth().glass(32).padding(5.dp),verticalAlignment=Alignment.CenterVertically) {
-        IconButton(onClick=add) { Text("＋",fontSize=25.sp) }
-        BasicTextField(text,change,Modifier.weight(1f),maxLines=4,textStyle=TextStyle(fontSize=17.sp,color=Color.Black),
-            decorationBox={ inner -> Box { if(text.isEmpty()) Text("说说你的需求",color=Color.Gray); inner() } })
-        FilledIconButton(onClick=send,enabled=enabled,colors=IconButtonDefaults.filledIconButtonColors(containerColor=Color.Black)) {
-            Text("↑",fontSize=23.sp)
+internal fun Composer(text:String, change:(String)->Unit, add:()->Unit, enabled:Boolean, plugins:Boolean=false, closePlugins:()->Unit={}, send:()->Unit, expanded:Boolean=false) {
+    // Expanded (keyboard open): a taller glass card sits directly on the keyboard, controls drop below the field.
+    // Collapsed: one compact row with its own scroll, new lines grow upward.
+    val focusRequester=remember { FocusRequester() }
+    val modelLabel=run {
+        val context=LocalContext.current.applicationContext
+        val config=com.emptor.engine.config.ModelConfigStore(context).load()
+            ?.takeIf { it.runtimeValid() }
+            ?: com.emptor.engine.analyze.ModelConfig.fromBuildConfig()?.takeIf { it.runtimeValid() }
+        when { config==null -> "未配置模型 · 本机检索"; config.model.isBlank() -> "未配置模型"; else -> config.model }
+    }
+    if (expanded) {
+        Column(Modifier.fillMaxWidth().glass(28).padding(14.dp,10.dp)) {
+            BasicTextField(text,change,Modifier.fillMaxWidth().focusRequester(focusRequester).heightIn(min=32.dp,max=140.dp).verticalScroll(rememberScrollState()),maxLines=6,
+                textStyle=TextStyle(fontSize=17.sp,color=Color.Black,lineHeight=24.sp),
+                decorationBox={ inner -> Box { if(text.isEmpty()) Text("说说你的需求",color=Color.Gray); inner() } })
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                IconButton(onClick=add) { Text(if (plugins) "⌄" else "＋",fontSize=25.sp) }
+                Text(modelLabel,Modifier.padding(start=4.dp),fontSize=13.sp,color=Color.Gray,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Spacer(Modifier.weight(1f))
+                FilledIconButton(onClick=send,enabled=enabled,colors=IconButtonDefaults.filledIconButtonColors(containerColor=Color.Black)) {
+                    Text("↑",fontSize=23.sp)
+                }
+            }
+        }
+        return
+    }
+    Column {
+        Row(Modifier.fillMaxWidth().glass(32).heightIn(min=48.dp).heightIn(max=168.dp).padding(5.dp),verticalAlignment=Alignment.CenterVertically) {
+            IconButton(onClick=add) { Text(if (plugins) "⌄" else "＋",fontSize=25.sp) }
+            BasicTextField(text,change,Modifier.weight(1f).heightIn(max=158.dp).verticalScroll(rememberScrollState()),maxLines=6,
+                textStyle=TextStyle(fontSize=17.sp,color=Color.Black,lineHeight=24.sp),
+                decorationBox={ inner -> Box(Modifier.wrapContentHeight(Alignment.Bottom)) { if(text.isEmpty()) Text("说说你的需求",color=Color.Gray); inner() } })
+            FilledIconButton(onClick=send,enabled=enabled,colors=IconButtonDefaults.filledIconButtonColors(containerColor=Color.Black)) {
+                Text("↑",fontSize=23.sp)
+            }
         }
     }
 }
 
+/** Placeholder plugin popup above the composer; each card will bind a project feature later. */
 @Composable
-internal fun Welcome(menu:()->Unit, create:()->Unit, resume:(String)->Unit, plans:()->Unit, memory:()->Unit) {
-    var draft by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().navigationBarsPadding().padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            TextButton(onClick=menu,modifier=Modifier.glass()) { Text("我的") }
-            TextButton(onClick=create,modifier=Modifier.glass()) { Text("新计划") }
+internal fun ChatPluginSheet(onDismiss:()->Unit) {
+    val plugins = listOf("会话检索" to "跨会话找报价、交付与核对结论", "材料对比" to "选几份材料并排看关键条款",
+        "履约追踪" to "已购订单的承诺与实际交付进度", "个人记忆" to "管理授权用于选择的历史经验")
+    Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=6.dp)) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            Text("功能插件",Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=16.sp)
+            TextButton(onClick=onDismiss) { Text("收起") }
         }
-        Column(Modifier.weight(1f),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally) {
-            Image(painterResource(R.drawable.emptor_logo),"交易有据",Modifier.size(108.dp))
-            Text("交易有据",fontFamily=FontFamily.Serif,fontSize=31.sp,fontWeight=FontWeight.Bold)
-            Text("今天想买什么？",Modifier.padding(top=10.dp),color=Color.DarkGray,fontSize=17.sp)
-        }
-        Composer(draft,{draft=it},create,true,{resume(draft)})
-        Row(Modifier.fillMaxWidth().padding(top=14.dp),horizontalArrangement=Arrangement.SpaceEvenly) {
-            TextButton(onClick={resume(draft)},modifier=Modifier.background(Color(0xFFF2F2F2),RoundedCornerShape(28.dp))) { Text("会话") }
-            TextButton(onClick=plans) { Text("计划") }
-            TextButton(onClick=memory) { Text("记忆") }
+        LazyRow(Modifier.fillMaxWidth().padding(bottom=6.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),
+            contentPadding=PaddingValues(horizontal=2.dp)) {
+            items(plugins.size) { i ->
+                Column(Modifier.width(150.dp).glass(18).clickable(onClick={}).padding(14.dp),
+                    verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    Text(plugins[i].first,fontWeight=FontWeight.SemiBold,fontSize=16.sp)
+                    Text(plugins[i].second,fontSize=12.sp,color=Color.DarkGray,lineHeight=17.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }

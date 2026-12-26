@@ -3,11 +3,9 @@ package com.emptor.app.ui.navigation
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -24,11 +22,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -38,411 +34,140 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.emptor.app.ui.theme.Mono
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.StrokeJoin
 import kotlin.math.roundToInt
 
 enum class MainTab(val label: String) {
-    DECISIONS("核对"),
-    SESSION("我的"),
+    CHAT("聊天"),
+    DECISIONS("商品会话管理"),
+    SESSION("设置"),
 }
 
 fun dockTabForPosition(position: Float): MainTab =
     MainTab.entries[position.roundToInt().coerceIn(0, MainTab.entries.lastIndex)]
 
-private val DockHeight = 58.dp
-// 容器是圆角矩形（用户定的形状），不是两端全圆的胶囊。
-private val DockCorner = 20.dp
-private val GlassBlur = 12.dp
-
-/**
- * Apple Liquid Glass 风格的常驻 Dock（A 端自研 Compose 近似）。
- *
- * 材质分三层（自下而上）：
- * 1. **真实背景模糊**：内容树把 Dock 身后那一屏真实像素录进 [GraphicsLayer]，
- *    这里把该切片平移对齐后挂高斯模糊（[liquidGlassPane]）——页面滚动、切页时
- *    透过玻璃看到的画面会跟着真实变化，不是静态贴图；
- * 2. **磨砂罩色与玻璃边缘**：一层暖白半透明罩色保证图标可读，再加外描边、
- *    顶部扫光、内圈厚度，做出玻璃片的立体感；
- * 3. **图标文字与选中按钮**：选中项背后是会跟随手指滑动的纯白圆角矩形按钮
- *    （拖动时沿拖动方向轻微拉长回弹）。图标必须画在玻璃片**外面**，
- *    否则会被 RenderEffect 一起模糊。
- *
- * 低版本（API < 31 无 RenderEffect）自动退化为纯罩色，不崩、不丢交互。
- */
+/** The visible glyphs float independently. Each tab retains a full-height touch target. */
 @Composable
-fun BottomDock(
-    selected: MainTab,
-    onSelect: (MainTab) -> Unit,
-    backdrop: GraphicsLayer? = null,
-    backdropOriginInRoot: Offset = Offset.Zero,
-    modifier: Modifier = Modifier,
-    onPaneBounds: (Rect) -> Unit = {},
-) {
+fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifier = Modifier) {
     var dragging by remember { mutableStateOf(false) }
-    var settleFromDrag by remember { mutableStateOf(false) }
-    var dragPosition by remember { mutableFloatStateOf(selected.ordinal.toFloat()) }
-    var paneOriginInRoot by remember { mutableStateOf(Offset.Zero) }
-    val interactions = MainTab.entries.map { tab ->
-        remember(tab) { MutableInteractionSource() }
-    }
-    // 每个按下状态都要读到；避免某个 tab 按下时短路其它收集。
-    val pressedStates = interactions.map { source -> source.collectIsPressedAsState().value }
-    val tabPressed = pressedStates.any { it }
-    val density = LocalDensity.current
-    val currentSelected by rememberUpdatedState(selected)
-    val currentOnSelect by rememberUpdatedState(onSelect)
-
-    val lens = remember { Animatable(selected.ordinal.toFloat()) }
-    LaunchedEffect(dragging, selected) {
-        if (!dragging) {
-            if (settleFromDrag) {
-                lens.snapTo(dragPosition)
-                settleFromDrag = false
-            }
-            lens.animateTo(selected.ordinal.toFloat(), spring(
-                dampingRatio = .76f, stiffness = Spring.StiffnessMedium,
-            ))
-        }
-    }
-    val lensElasticity by animateFloatAsState(
-        // 轻点也会压一下镜片；拖动拉伸更明显。
-        targetValue = if (dragging) 1f else if (tabPressed) .55f else 0f,
-        animationSpec = spring(dampingRatio = .67f, stiffness = Spring.StiffnessMedium),
-        label = "lens-elasticity",
-    )
-    val lensSquish by animateFloatAsState(
-        // 拖动方向拉长、垂直方向压扁——iOS 水滴镜片被手指拖着走的形变。
-        targetValue = if (dragging) 1f else 0f,
-        animationSpec = spring(dampingRatio = .58f, stiffness = Spring.StiffnessMediumLow),
-        label = "lens-squish",
-    )
-    val visibleTab by remember { derivedStateOf { if (dragging) dockTabForPosition(dragPosition) else currentSelected } }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(start = 18.dp, end = 18.dp, top = 3.dp, bottom = 4.dp),
+    var position by remember { mutableFloatStateOf(0f) }
+    val current by rememberUpdatedState(selected)
+    val choose by rememberUpdatedState(onSelect)
+    val preview = if (dragging) dockTabForPosition(position) else selected
+    BoxWithConstraints(
+        modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 32.dp, vertical = 3.dp)
     ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(DockHeight)
-                .onGloballyPositioned {
-                    paneOriginInRoot = it.positionInRoot()
-                    onPaneBounds(it.boundsInRoot())
+        val step = with(LocalDensity.current) { maxWidth.toPx() / MainTab.entries.size }
+        Row(Modifier.fillMaxWidth().height(56.dp).selectableGroup().pointerInput(step) {
+            detectHorizontalDragGestures(
+                onDragStart = { start ->
+                    position = (start.x / step).toInt().coerceIn(MainTab.entries.indices).toFloat()
+                    dragging = true
                 },
-        ) {
-            val itemWidth = maxWidth / MainTab.entries.size
-            val itemWidthPx = with(density) { itemWidth.toPx() }
-
-            // ⓪ 投影：玻璃浮在内容之上，没有投影就会和浅色页面糊成一片，
-            // 看不出是「一块悬着的玻璃」。画在玻璃片下面，被玻璃盖住内部只露外圈。
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .shadow(
-                        elevation = 8.dp,
-                        shape = RoundedCornerShape(DockCorner),
-                        clip = false,
-                        ambientColor = Mono.PineDeep,
-                        spotColor = Mono.Black.copy(alpha = .30f),
-                    ),
+                onHorizontalDrag = { change, delta ->
+                    change.consume()
+                    position = (position + delta / step).coerceIn(0f, MainTab.entries.lastIndex.toFloat())
+                },
+                onDragEnd = {
+                    dragging = false
+                    val target = dockTabForPosition(position)
+                    if (target != current) choose(target)
+                },
+                onDragCancel = { dragging = false }
             )
-
-            // ① 真·背景模糊片：录进的背景切片 → 高斯模糊。
-            if (backdrop != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .liquidGlassPane(
-                            backdrop = backdrop,
-                            backdropOriginInRoot = backdropOriginInRoot,
-                            paneOriginInRoot = paneOriginInRoot,
-                            blurRadiusPx = with(density) { GlassBlur.toPx() },
-                            shape = RoundedCornerShape(DockCorner),
-                        ),
+        }) {
+            MainTab.entries.forEach { tab ->
+                val active = tab == preview
+                val source = remember { MutableInteractionSource() }
+                val pressed by source.collectIsPressedAsState()
+                val tint by animateColorAsState(
+                    if (active) Color(0xFF191919) else Color(0xFF777779), tween(150), label = "dock tint"
                 )
-            } else {
-                // 没有背景层时（预览/异常/低版本）退化为纯罩色，保证可读。
-                Box(Modifier.fillMaxSize())
-            }
-
-            // ② 磨砂罩色 + 玻璃边缘：糊过的画面偏亮，仍需一层暖白把文字压稳。
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .drawWithCache {
-                        val radius = CornerRadius(DockCorner.toPx(), DockCorner.toPx())
-                        val dp = this.density
-                        val inner = 1.4f * dp
-                        val innerRadius = CornerRadius(
-                            DockCorner.toPx() - inner,
-                            DockCorner.toPx() - inner,
-                        )
-                        // 磨砂罩色：暖白为主 + 一丝松绿，保持**透明**——背后的真实画面
-                        // 要能透出来（用户指定 Dock 不许改成实心）。压太重会看不见
-                        // 背后内容（变成白板），压太轻则整条 Dock 消失在页面里（踩过）。
-                        val frost = Brush.verticalGradient(
-                            colors = listOf(
-                                Mono.White.copy(alpha = .34f).compositeOver(Mono.Mint.copy(alpha = .10f)),
-                                Mono.White.copy(alpha = .48f).compositeOver(Mono.Mint.copy(alpha = .06f)),
-                            ),
-                        )
-                        // 顶部扫光：玻璃上沿的一层薄亮。
-                        val topSheen = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = .34f),
-                                Color.White.copy(alpha = .06f),
-                                Color.Transparent,
-                            ),
-                            endY = size.height * .58f,
-                        )
-                        // 内圈高光：左上来光、右下留暗，形成厚度。
-                        val innerRim = Brush.linearGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = .85f),
-                                Color.White.copy(alpha = .20f),
-                                Color.White.copy(alpha = .10f),
-                                Color.White.copy(alpha = .55f),
-                            ),
-                            start = Offset(0f, 0f),
-                            end = Offset(size.width, size.height * 1.25f),
-                        )
-                        // 外描边：玻璃与背景的界线，必须够细才像玻璃而不是描边框。
-                        val outerRim = Brush.linearGradient(
-                            colors = listOf(
-                                Mono.White.copy(alpha = .95f),
-                                Mono.White.copy(alpha = .35f),
-                                Mono.Black.copy(alpha = .06f),
-                                Mono.White.copy(alpha = .70f),
-                            ),
-                            start = Offset(0f, 0f),
-                            end = Offset(size.width, size.height * 1.3f),
-                        )
-                        val lensBaseW = size.width / MainTab.entries.size
-                        // 镜片随拖动方向拉长、垂直方向压扁；不跟手就只是贴纸。
-                        // 圆角矩形按钮（用户定的形状），不再用全圆胶囊。
-                        val lensRadius = CornerRadius(15f * dp, 15f * dp)
-                        // 选中按钮位置：跟随手指滑动；形变时围绕中心缩放。
-
-                        onDrawBehind {
-                            // Animation values are read only during drawing. Static brushes stay cached.
-                            val squish = lensSquish
-                            val position = if (dragging || settleFromDrag) dragPosition else lens.value
-                            val lensWidth = lensBaseW * (1f + squish * .09f)
-                            val lensHeight = (size.height - 10f * dp) * (1f - squish * .05f)
-                            val lensLeft = position * lensBaseW + (lensBaseW - lensWidth) / 2f + 5f * dp
-                            drawRoundRect(brush = frost, cornerRadius = radius)
-                            drawRoundRect(brush = topSheen, cornerRadius = radius)
-                            drawRoundRect(
-                                brush = outerRim,
-                                cornerRadius = radius,
-                                style = Stroke(width = 1.1f * dp),
-                            )
-                            drawRoundRect(
-                                brush = innerRim,
-                                topLeft = Offset(inner, inner),
-                                size = Size(
-                                    size.width - 2f * inner,
-                                    size.height - 2f * inner,
-                                ),
-                                cornerRadius = innerRadius,
-                                style = Stroke(width = .9f * dp),
-                            )
-
-                            // 选中项按钮的投影：白底浮在磨砂玻璃面上，全靠投影分层次。
-                            drawRoundRect(
-                                color = Mono.Black.copy(alpha = .22f),
-                                topLeft = Offset(lensLeft + 1.4f * dp, 8.6f * dp),
-                                size = Size(lensWidth - 10f * dp, lensHeight + 2.8f * dp),
-                                cornerRadius = lensRadius,
-                            )
-                            // 选中项：纯白圆角矩形按钮（用户指定）。
-                            drawRoundRect(
-                                color = Color.White,
-                                topLeft = Offset(lensLeft, 5f * dp),
-                                size = Size(lensWidth - 10f * dp, lensHeight),
-                                cornerRadius = lensRadius,
-                            )
-                        }
-                    },
-            )
-
-            // ③ 图标与文字：必须在玻璃片之外，才不会被一起模糊。
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    // 拖动交给这一层（tab 的父节点）：Compose 先给子节点派发事件，
-                    // 所以轻点仍然进各 tab 的 selectable，横向拖动则被这里的
-                    // detectHorizontalDragGestures 接住。若另起一个铺满 Dock 的兄弟层
-                    // 做手势，它会成为最上层命中节点，把轻点整个吞掉（踩过）。
-                    .pointerInput(itemWidthPx) {
-                        detectHorizontalDragGestures(
-                            onDragStart = {
-                                if (!settleFromDrag) dragPosition = lens.value
-                                settleFromDrag = false
-                                dragging = true
-                            },
-                            onHorizontalDrag = { change, delta ->
-                                dragPosition = (dragPosition + delta / itemWidthPx)
-                                    .coerceIn(0f, MainTab.entries.lastIndex.toFloat())
-                                change.consume()
-                            },
-                            onDragEnd = {
-                                val target = dockTabForPosition(dragPosition)
-                                settleFromDrag = true
-                                if (target != currentSelected) currentOnSelect(target)
-                                dragging = false
-                            },
-                            onDragCancel = { settleFromDrag = true; dragging = false },
-                        )
-                    }
-                    .selectableGroup()
-                    .graphicsLayer {
-                        scaleX = 1f + lensElasticity * .04f
-                        scaleY = 1f - lensElasticity * .02f
-                    },
-            ) {
-                MainTab.entries.forEach { tab ->
-                    val active = visibleTab == tab
-                    val interaction = interactions[tab.ordinal]
-                    // 选中项：纯白按钮上只有黑白两色（用户指定不要彩色）——
-                    // 图标文字用暖墨实色，比未选中更深更重，靠形状+深浅区分状态。
-                    val tint by animateColorAsState(
-                        targetValue = if (active) Mono.Black else Mono.BlackSoft.copy(alpha = .62f),
-                        animationSpec = tween(durationMillis = 135),
-                        label = "glass-${tab.name}-tint",
-                    )
-                    val opticalMagnification by animateFloatAsState(
-                        targetValue = if (active) 1.06f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = .8f,
-                            stiffness = Spring.StiffnessMedium,
-                        ),
-                        label = "glass-${tab.name}-lensing",
-                    )
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .selectable(
-                                selected = active,
-                                interactionSource = interaction,
-                                indication = null,
-                                role = Role.Tab,
-                                onClick = { onSelect(tab) },
-                            )
-                            .graphicsLayer {
-                                scaleX = opticalMagnification
-                                scaleY = opticalMagnification
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        DockGlyph(tab, tint, active)
-                        Text(
-                            tab.label,
-                            modifier = Modifier.padding(start = 7.dp),
-                            color = tint,
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
+                val lift by animateFloatAsState(
+                    if (pressed) -1f else if (active) 1f else 0f,
+                    spring(dampingRatio = .72f, stiffness = 560f), label = "dock lift"
+                )
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = tab.label }
+                        .selectable(active, source, null, true, Role.Tab) { onSelect(tab) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    DockGlyph(tab, tint, active, Modifier.graphicsLayer {
+                        translationY = -2.dp.toPx() * lift
+                        scaleX = 1f + .08f * lift
+                        scaleY = scaleX
+                    })
                 }
             }
-
         }
     }
 }
 
-/**
- * Dock 图标：未选中是细线描边款，选中换成实心填充款——
- * 用户要求选中后图标本身也要变化，不只是换色。
- */
 @Composable
-private fun DockGlyph(tab: MainTab, tint: Color, active: Boolean) {
-    Canvas(Modifier.size(19.dp)) {
+private fun DockGlyph(tab: MainTab, tint: Color, active: Boolean, modifier: Modifier) {
+    Canvas(modifier.size(27.dp)) {
         val s = size.minDimension
-        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
-            drawLine(
-                color = tint,
-                start = Offset(s * x1, s * y1),
-                end = Offset(s * x2, s * y2),
-                strokeWidth = 2.dp.toPx(),
-                cap = StrokeCap.Round,
-            )
+        val stroke = Stroke(1.75.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val style = if (active) Fill else stroke
         when (tab) {
-            MainTab.DECISIONS -> {
-                val path = Path().apply {
-                    moveTo(.15f * s, .44f * s)
-                    lineTo(.5f * s, .15f * s)
-                    lineTo(.85f * s, .44f * s)
-                    lineTo(.85f * s, .88f * s)
-                    lineTo(.15f * s, .88f * s)
+            MainTab.CHAT -> {
+                fun bubble(x: Float, y: Float, r: Float, side: Float) = Path().apply {
+                    moveTo(x + side*r, y + r*.91f)
+                    lineTo(x + side*r*.74f, y + r*.57f)
+                    cubicTo(x + side*r*1.38f, y - r*.29f, x + side*r*.59f, y - r, x, y - r)
+                    cubicTo(x - side*r*.61f, y - r, x - side*r, y - r*.55f, x - side*r, y)
+                    cubicTo(x - side*r, y + r*.62f, x - side*r*.43f, y + r*1.09f, x + side*r*.28f, y + r*.91f)
                     close()
                 }
-                if (active) {
-                    // 选中：实心屋顶，门用白色抠空（按钮底是纯白，直接画 Color.White）。
-                    drawPath(path, tint)
-                    val door = Path().apply {
-                        moveTo(.40f * s, .88f * s)
-                        lineTo(.40f * s, .60f * s)
-                        lineTo(.60f * s, .60f * s)
-                        lineTo(.60f * s, .88f * s)
-                        close()
-                    }
-                    drawPath(door, Color.White)
-                } else {
-                    drawPath(path, tint, style = Stroke(2.dp.toPx()))
-                    line(.41f, .88f, .41f, .61f)
-                    line(.41f, .61f, .59f, .61f)
-                    line(.59f, .61f, .59f, .88f)
+                drawPath(bubble(.41f*s,.425f*s,.34f*s,-1f),tint,style=style)
+                drawCircle(Color.White,.315f*s,Offset(.69f*s,.67f*s))
+                drawPath(bubble(.69f*s,.67f*s,.245f*s,1f),tint,style=style)
+            }
+            MainTab.DECISIONS -> {
+                for (i in 0..1) {
+                    val inset = (.29f - i*.095f)*s
+                    val y = (.10f + i*.15f)*s
+                    drawLine(tint,Offset(inset,y),Offset(s-inset,y),stroke.width,StrokeCap.Round)
                 }
+                val tray = Path().apply {
+                    moveTo(.20f*s,.40f*s)
+                    lineTo(.80f*s,.40f*s)
+                    quadraticBezierTo(.94f*s,.40f*s,.90f*s,.54f*s)
+                    lineTo(.84f*s,.82f*s)
+                    quadraticBezierTo(.82f*s,.92f*s,.72f*s,.92f*s)
+                    lineTo(.28f*s,.92f*s)
+                    quadraticBezierTo(.18f*s,.92f*s,.16f*s,.82f*s)
+                    lineTo(.10f*s,.54f*s)
+                    quadraticBezierTo(.06f*s,.40f*s,.20f*s,.40f*s)
+                    close()
+                }
+                drawPath(tray,tint,style=style)
             }
             MainTab.SESSION -> {
-                if (active) {
-                    // 选中：实心头像（圆头 + 实心肩身）。
-                    drawCircle(color = tint, radius = s * .17f, center = Offset(s * .5f, s * .32f))
-                    val body = Path().apply {
-                        moveTo(.22f * s, .85f * s)
-                        cubicTo(.22f * s, .55f * s, .78f * s, .55f * s, .78f * s, .85f * s)
-                        close()
-                    }
-                    drawPath(body, tint)
-                } else {
-                    drawCircle(
-                        color = tint,
-                        radius = s * .17f,
-                        center = Offset(s * .5f, s * .32f),
-                        style = Stroke(2.dp.toPx()),
-                    )
-                    val path = Path().apply {
-                        moveTo(.22f * s, .83f * s)
-                        cubicTo(.22f * s, .55f * s, .78f * s, .55f * s, .78f * s, .83f * s)
-                    }
-                    drawPath(path, tint, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+                val gear = Path()
+                repeat(32) { i ->
+                    val a = (i-.5)*Math.PI/16
+                    val r = s * if (i%4 < 2) .455f else .365f
+                    val x = center.x+r*kotlin.math.cos(a).toFloat()
+                    val y = center.y+r*kotlin.math.sin(a).toFloat()
+                    if (i==0) gear.moveTo(x,y) else gear.lineTo(x,y)
                 }
+                gear.close()
+                drawPath(gear,tint,style=style)
+                drawCircle(if (active) Color.White else tint,.158f*s,style=style)
             }
         }
     }
