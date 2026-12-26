@@ -13,6 +13,21 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class RagKnowledgeStoreTest {
+    @Test fun unreadableHistoryCannotBeOverwrittenByAppending() {
+        val root = tmp.newFolder("broken")
+        val store = RagKnowledgeStore(root)
+        val message = com.emptor.engine.api.SessionChatMessage("m1", "a", "USER", "预算500")
+        store.appendSessionMessages("a", listOf(message))
+        val file = root.resolve("rag/session_chats/a.json")
+        val valid = file.readText()
+        file.writeText("{")
+        assertTrue(runCatching { store.loadSessionChat("a") }.isFailure)
+        assertTrue(runCatching { store.appendSessionMessages("a", listOf(message)) }.isFailure)
+        assertEquals("{", file.readText())
+        file.writeText(valid)
+        assertEquals("m1", store.loadSessionChat("a").single().msgId)
+    }
+
 
     @get:Rule
     val tmp = TemporaryFolder()

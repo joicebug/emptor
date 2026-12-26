@@ -339,22 +339,22 @@ internal class RagKnowledgeStore(
 
     fun loadSessionChat(sessionId: String): List<SessionChatMessage> = synchronized(lock) {
         val file = sessionChatFile(sessionId)
-        if (!file.isFile) return@synchronized emptyList()
-        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
-        if (raw.isBlank()) return@synchronized emptyList()
-        runCatching {
-            val arr = JSONObject(raw).optJSONArray("messages") ?: return@runCatching emptyList()
+        if (!file.exists()) return@synchronized emptyList()
+        try {
+            val arr = JSONObject(file.readText(Charsets.UTF_8)).getJSONArray("messages")
             List(arr.length()) { i ->
                 val obj = arr.getJSONObject(i)
                 SessionChatMessage(
                     msgId = obj.getString("msg_id"),
-                    sessionId = obj.optString("session_id", sessionId),
+                    sessionId = obj.optString("session_id", sessionId).also { require(it == sessionId) },
                     role = obj.optString("role", SessionChatRole.ASSISTANT),
                     text = obj.optString("text", ""),
                     createdAt = obj.optLong("created_at", 0L),
                 )
             }
-        }.getOrDefault(emptyList())
+        } catch (e: Exception) {
+            throw EngineFailure(ErrorCode.SCHEMA_INVALID, "无法读取会话记录，已保留原文件，请重试", e)
+        }
     }
 
     fun appendSessionMessages(sessionId: String, incoming: List<SessionChatMessage>) = synchronized(lock) {
