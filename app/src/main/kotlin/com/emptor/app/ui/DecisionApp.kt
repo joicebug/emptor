@@ -1,6 +1,7 @@
 package com.emptor.app.ui
 
 import android.Manifest
+import com.emptor.app.entry.CardKind
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -70,6 +71,8 @@ internal fun DecisionApp(
         val (capturing, scrollCapture) = rememberScrollAwareCapture()
         val logoHeightPx = with(LocalDensity.current) { 108.dp.toPx() }
         val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        var home by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+        var pendingDraft by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
         val page = navigator.page
         val dialogueStates = rememberSaveableStateHolder()
         val tab = navigator.tab
@@ -201,7 +204,7 @@ internal fun DecisionApp(
                 is AppPage.Comparison -> { reloadProducts(); sessions.refreshGroupTable() }
                 AppPage.LegacyReview -> decisions.refreshSummary()
                 AppPage.SessionMaterials -> materials.refreshVisible()
-                AppPage.TradeDialogue -> { materials.refreshVisible(); decisions.refreshSummary() }
+                AppPage.TradeDialogue -> { materials.refreshVisible(); decisions.refreshSummary(); sessionUi.sessionId?.let { journey.prepareIntent(it) } }
                 AppPage.Archive -> sessions.refreshArchive()
                 // 购买旅程各页在自身内容里只发起一次读取；这里不再重复触发，下拉刷新走 refreshJourney。
                 is AppPage.Journey, is AppPage.JourneyIntent, is AppPage.JourneyOffer,
@@ -297,12 +300,20 @@ internal fun DecisionApp(
                 },
             )
         }
+        val welcome = home && page == AppPage.Root && tab == MainTab.DECISIONS
+        BackHandler(!home && page == AppPage.Root && tab == MainTab.DECISIONS) { home=true }
+        LaunchedEffect(page,sessionUi.sessionId,materialUi.intakeReady,pendingDraft) {
+            if(page == AppPage.Root) pendingDraft=null
+            if(page == AppPage.TradeDialogue && materialUi.intakeReady && sessionUi.sessionId != null) {
+                pendingDraft?.let { materials.updateTextDraft(it); pendingDraft=null }
+            }
+        }
         Scaffold(
             modifier = Modifier.fillMaxSize().imePadding(),
             containerColor = Mono.Paper,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
-                if (!keyboardVisible && page == AppPage.Root) BottomDock(
+                if (!welcome && !keyboardVisible && page == AppPage.Root) BottomDock(
                     selected = tab, onSelect = navigator::selectTab,
                     backdrop = if (hasBackdrop) backdropLayer else null,
                     backdropOriginInRoot = contentBounds.topLeft,
@@ -327,7 +338,17 @@ internal fun DecisionApp(
                 PullLogoOverlay(pullLogoState, logoHeightPx) {
                     SpatialPage(Pair(tab, page)) {
                         when (page) {
-                            AppPage.Root -> if (tab == MainTab.DECISIONS) SessionDirectoryScreen(
+                            AppPage.Root -> if (welcome) Welcome(
+                                menu={ navigator.selectTab(MainTab.SESSION) },
+                                create={ pendingDraft=null; navigator.openNewProductSession() },
+                                resume={ draft ->
+                                    pendingDraft=draft.takeIf { it.isNotBlank() }
+                                    if(session==null || session.endedAt!=null || (draft.isNotBlank() && materialUi.textDraft.isNotBlank()))
+                                        navigator.openNewProductSession()
+                                    else navigator.openDialogue()
+                                },
+                                plans={ home=false }, memory={ navigator.openJourneyPreferences() }
+                            ) else if (tab == MainTab.DECISIONS) SessionDirectoryScreen(
                                 sessionUi, navigator::openNewProductSession,
                                 onOpen = { id ->
                                     app?.manualCapture?.stop()
@@ -441,10 +462,27 @@ internal fun DecisionApp(
                                 }
                             }
                             AppPage.TradeDialogue -> dialogueStates.SaveableStateProvider("dialogue:" + (sessionUi.sessionId ?: "none")) {
+                                val intentState by journey.intentAction.collectAsState()
+                                val intent = intentState.takeIf { it.sessionId == sessionUi.sessionId }?.loadedIntent
                                 TradeDialogueScreen(
+                                    summary = listOfNotNull(
+                                        intent?.budgetMinor?.let { "预算 ≤ ${intent.currency} ${java.math.BigDecimal.valueOf(it,2).stripTrailingZeros().toPlainString()}" },
+                                        intent?.purpose?.takeIf { it.isNotBlank() },
+                                        intent?.requiredConditions?.joinToString(" · ")?.takeIf { it.isNotBlank() }
+                                    ).joinToString(" · ").ifBlank { "设置预算和必要条件" },
                                     sessionId = sessionUi.sessionId,
                                     title = session?.title?.ifBlank { "未命名交易" } ?: "交易记录",
                                     ended = session == null || session.endedAt != null || decisionUi.analysis.value?.ended == true,
+                                    onCard = { kind -> sessionUi.sessionId?.let { id ->
+                                        when(kind) {
+                                            CardKind.requirement_bar -> navigator.openJourneyIntent(id)
+                                            CardKind.comparison_table -> navigator.openJourneyDecision(id)
+                                            CardKind.confirmation_card -> openMaterials()
+                                            CardKind.checkout_verify -> navigator.openJourneyCheckout(id)
+                                            CardKind.delivery_verify -> navigator.openJourneyPurchases(id)
+                                            CardKind.memory_hint_banner -> navigator.openJourneyPreferences()
+                                        }
+                                    } },
                                     intake = DialogueIntake(
                                         materials = materialUi.materials, analysis = materialUi.analysis,
                                         submission = materialUi.submission, job = materialUi.job,
@@ -513,7 +551,7 @@ internal fun DecisionApp(
                                 },
                                 model = sessions,
                                 onMaterials = {
-                                    sessionUi.sessionId?.let { navigator.openSession(it); materials.selectSection(MaterialsSection.ADD); navigator.openMaterials() }
+                                    sessionUi.sessionId?.let { navigator.openSession(it); navigator.openDialogue() }
                                 },
                                 onDecisions = { sessionUi.sessionId?.let(navigator::openSession) }, onPermissions = navigator::openSessionPermissions,
                                 onBack = { navigator.back() },

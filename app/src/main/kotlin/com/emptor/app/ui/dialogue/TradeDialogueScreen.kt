@@ -118,6 +118,8 @@ internal fun TradeDialogueScreen(
     onModelSettings: () -> Unit,
     readText: suspend (String, String) -> DataState<String>,
     readImage: suspend (String, String) -> DataState<AnchorImage>,
+    summary: String = "设置预算和必要条件",
+    onCard: (com.emptor.app.entry.CardKind) -> Unit = {},
     onOpenLeadAnchor: (com.emptor.engine.api.Anchor) -> Unit = {},
 ) {
     val rows = orderedDialogueMaterials(intake.materials.value.orEmpty())
@@ -180,18 +182,13 @@ internal fun TradeDialogueScreen(
         }
     }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal=12.dp), verticalAlignment=Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { BackRow("交易",onBack) }
+        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
+            TextButton(onClick=onBack,modifier=Modifier.glass()) { Text("返回") }
+            Text(title,Modifier.weight(1f).padding(horizontal=12.dp),maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.Bold)
             RefreshIcon(onRefresh)
         }
-        Row(Modifier.fillMaxWidth().padding(start=20.dp,end=20.dp,bottom=10.dp),verticalAlignment=Alignment.CenterVertically) {
-            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                EditHeadline("材料与核对")
-                CalmMeta(title)
-            }
-            if (rows.isNotEmpty()) EvidenceArt(EvidenceMotif.DIALOG,Modifier.size(56.dp))
-        }
-        HorizontalDivider(color=EditPalette.Outline)
+        if(!ended) TextButton(onClick={onCard(com.emptor.app.entry.CardKind.requirement_bar)},
+            modifier=Modifier.padding(horizontal=16.dp).fillMaxWidth().glass()) { Text("$summary    编辑 ›",maxLines=2,overflow=TextOverflow.Ellipsis) }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=listState,
             contentPadding=PaddingValues(horizontal=20.dp,vertical=14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             item {
@@ -201,8 +198,10 @@ internal fun TradeDialogueScreen(
                 UiStatus.LOADING -> if (rows.isEmpty()) item { CircularProgressIndicator(Modifier.size(24.dp)) }
                 UiStatus.ERROR -> item { CalmNote("材料读取失败",intake.materials.message ?: "请刷新后重试") }
                 else -> if (rows.isEmpty()) item {
-                    DirectoryEmpty("从一份材料开始","选择图片、粘贴交易文字或读取页面。材料保存与模型核对是两个步骤。", EvidenceMotif.DIALOG)
-                    if (!ended) TextButton(onClick = { attachmentOpen = true }) { Text("添加材料") }
+                    Column(Modifier.fillMaxWidth().padding(vertical=48.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.emptor.app.R.drawable.emptor_logo),"交易有据",Modifier.size(84.dp))
+                        Text("今天想买什么？",style=MaterialTheme.typography.headlineMedium)
+                    }
                 }
             }
             items(rows,key={ "material-" + it.materialId }) { material ->
@@ -234,6 +233,9 @@ internal fun TradeDialogueScreen(
                             rows.isNotEmpty()) TextButton(onClick=onRetryAnalysis) { Text("重新核对已保存材料") }
                     }
                 }
+            }
+            if(!ended && sessionId!=null && rows.isNotEmpty()) item(key="chat-cards") {
+                OutputCards(sessionId,rows,onOpenMaterial,onCopySuggestion,onCard)
             }
             item { UnverifiedLeadsSection(sessionId, review.leads, onOpenLeadAnchor, onRefresh) }
             if(review.points.status==UiStatus.ERROR) item { CalmNote("确认点读取失败",review.points.message ?: "请刷新") }
@@ -280,13 +282,10 @@ internal fun TradeDialogueScreen(
                         TextButton(onClick=onRefresh) { Text("重新读取") }
                     }
                 }
-                Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                    IconButton(onClick={focus.clearFocus(); attachmentOpen=true},modifier=Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(EditPalette.Mint).semantics { contentDescription="添加材料" }) { StudioGlyph("+") }
-                    OutlinedTextField(value=intake.textDraft,onValueChange=onDraft,modifier=Modifier.weight(1f),
-                        placeholder={Text("粘贴交易原文")},minLines=1,maxLines=4,shape=RoundedCornerShape(18.dp))
-                    Button(onClick={focus.clearFocus(); onSubmit(intake.textDraft)},enabled=canSubmitDialogue(ended,sessionId,intake),
-                        colors=ButtonDefaults.buttonColors(containerColor=EditPalette.Forest,contentColor=Color.White),
-                        modifier=Modifier.heightIn(min=48.dp)) { Text("提交核对") }
+                TextButton(onClick=onCapture) { Text("自动采集与应用选择 ›") }
+                Composer(intake.textDraft,onDraft,{focus.clearFocus(); attachmentOpen=true},canSubmitDialogue(ended,sessionId,intake)) {
+                    focus.clearFocus()
+                    onSubmit(intake.textDraft)
                 }
                 if(intake.submission?.status==UiStatus.LOADING || job?.state in listOf(JobState.QUEUED,JobState.RUNNING)) CalmMeta("处理中，请稍候。")
             }
