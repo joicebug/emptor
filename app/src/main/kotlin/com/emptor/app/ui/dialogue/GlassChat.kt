@@ -1,5 +1,12 @@
 package com.emptor.app.ui.dialogue
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -9,10 +16,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,35 +56,80 @@ internal fun Composer(
     send: () -> Unit,
     expanded: Boolean = false,
 ) {
-    val focusRequester = remember { FocusRequester() }
-    val app = LocalContext.current.applicationContext as? EmptorApplication
+    val context = LocalContext.current
+    val app = context.applicationContext as? EmptorApplication
     val modelLabel = remember(app, expanded) {
         val name = app?.engine?.currentModelName()
         if (name.isNullOrBlank()) "未配置模型 · 本机检索" else name
     }
-    if (expanded) {
-        Column(Modifier.fillMaxWidth().glass(28).padding(14.dp, 10.dp)) {
+    val currentText by rememberUpdatedState(text)
+    val currentChange by rememberUpdatedState(change)
+    val voiceLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val spoken = result.data
+            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()
+            ?.trim()
+            .orEmpty()
+        if (spoken.isNotEmpty()) {
+            val base = currentText
+            val merged = if (base.isBlank()) spoken else "$base $spoken"
+            currentChange(merged)
+        }
+    }
+    val startVoiceInput: () -> Unit = {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "请说出你的购物需求")
+        }
+        try {
+            voiceLauncher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "当前设备未安装系统语音识别服务", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(context, "语音输入启动失败，请重试", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // 关键修复：始终保持唯一一棵 Column -> Row -> BasicTextField 结构，禁止在 expanded 切换时
+    // 拆掉旧输入框重建新输入框，否则键盘刚弹出时输入框失焦，系统会立刻自动收起软键盘。
+    val radius = if (expanded) 28 else 32
+    val hPad = if (expanded) 14.dp else 5.dp
+    val vPad = if (expanded) 10.dp else 5.dp
+    Column(Modifier.fillMaxWidth().glass(radius).padding(horizontal = hPad, vertical = vPad)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = if (expanded) 36.dp else 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!expanded) {
+                IconButton(onClick = add) { Text(if (plugins) "⌄" else "＋", fontSize = 25.sp) }
+            }
             BasicTextField(
-                text,
-                change,
-                Modifier.fillMaxWidth().focusRequester(focusRequester).heightIn(min = 32.dp, max = 140.dp)
+                value = text,
+                onValueChange = change,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 32.dp, max = 148.dp)
                     .verticalScroll(rememberScrollState()),
                 maxLines = 6,
                 textStyle = TextStyle(fontSize = 17.sp, color = Color.Black, lineHeight = 24.sp),
-                decorationBox = { inner -> Box { if (text.isEmpty()) Text("说说你的需求", color = Color.Gray); inner() } },
+                decorationBox = { inner ->
+                    Box(Modifier.wrapContentHeight(Alignment.CenterVertically)) {
+                        if (text.isEmpty()) Text("说说你的需求", color = Color.Gray)
+                        inner()
+                    }
+                },
             )
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = add) { Text(if (plugins) "⌄" else "＋", fontSize = 25.sp) }
-                Text(
-                    modelLabel,
-                    Modifier.padding(start = 4.dp),
-                    fontSize = 13.sp,
-                    color = Color.Gray,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.weight(1f))
+            if (!expanded) {
+                IconButton(
+                    onClick = startVoiceInput,
+                    modifier = Modifier.semantics { contentDescription = "语音输入" },
+                ) {
+                    Text("🎙", fontSize = 19.sp)
+                }
                 FilledIconButton(
                     onClick = send,
                     enabled = enabled,
@@ -87,33 +139,31 @@ internal fun Composer(
                 }
             }
         }
-        return
-    }
-    Column {
-        Row(
-            Modifier.fillMaxWidth().glass(32).heightIn(min = 48.dp).heightIn(max = 168.dp).padding(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = add) { Text(if (plugins) "⌄" else "＋", fontSize = 25.sp) }
-            BasicTextField(
-                text,
-                change,
-                Modifier.weight(1f).heightIn(max = 158.dp).verticalScroll(rememberScrollState()),
-                maxLines = 6,
-                textStyle = TextStyle(fontSize = 17.sp, color = Color.Black, lineHeight = 24.sp),
-                decorationBox = { inner ->
-                    Box(Modifier.wrapContentHeight(Alignment.Bottom)) {
-                        if (text.isEmpty()) Text("说说你的需求", color = Color.Gray)
-                        inner()
-                    }
-                },
-            )
-            FilledIconButton(
-                onClick = send,
-                enabled = enabled,
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black),
-            ) {
-                Text("↑", fontSize = 23.sp)
+        if (expanded) {
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = add) { Text(if (plugins) "⌄" else "＋", fontSize = 25.sp) }
+                Text(
+                    modelLabel,
+                    Modifier.weight(1f).padding(start = 4.dp),
+                    fontSize = 13.sp,
+                    color = Color.Gray,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                IconButton(
+                    onClick = startVoiceInput,
+                    modifier = Modifier.semantics { contentDescription = "语音输入" },
+                ) {
+                    Text("🎙", fontSize = 19.sp)
+                }
+                FilledIconButton(
+                    onClick = send,
+                    enabled = enabled,
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black),
+                ) {
+                    Text("↑", fontSize = 23.sp)
+                }
             }
         }
     }
