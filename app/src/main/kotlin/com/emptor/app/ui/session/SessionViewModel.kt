@@ -463,6 +463,49 @@ class SessionViewModel(
         }
     }
 
+    /** 从全局聊天功能块一键建计划并写入本次需求摘要，完成后回调跳转至该会话。 */
+    fun createSessionWithIntent(
+        title: String,
+        intent: com.emptor.engine.api.IntentDraft,
+        onCreated: (String) -> Unit,
+        onError: (String) -> Unit = {},
+    ) {
+        if (mutableUi.value.changing) return
+        mutableUi.value = mutableUi.value.copy(changing = true)
+        viewModelScope.launch {
+            val created = withContext(Dispatchers.IO) {
+                val res = engine.createSession(title.trim().ifBlank { "新购物计划" })
+                if (res is EngineResult.Ok && res.data.isNotBlank()) {
+                    engine.saveIntent(res.data, intent)
+                    val refreshed = (engine.listSessions() as? EngineResult.Ok)?.data
+                    Triple(res.data, refreshed, null)
+                } else {
+                    val msg = (res as? EngineResult.Err)?.userFacingMessage() ?: "创建会话失败，请稍后重试"
+                    Triple(null, null, msg)
+                }
+            }
+            val sid = created.first
+            val latestHistory = created.second
+            val err = created.third
+            if (sid == null) {
+                mutableUi.value = mutableUi.value.copy(sessionNotice = err, changing = false)
+                onError(err ?: "创建会话失败")
+                return@launch
+            }
+            resetGroupScope(sid)
+            journal.saveSession(sid)
+            activeSession.activate(sid)
+            mutableUi.value = SessionUiState(
+                sessionId = sid,
+                sessionNotice = "已为你建立「$title」购物计划",
+                recoverableSessionId = suggestedPreviousSession(sid),
+                history = if (latestHistory != null) DataState(UiStatus.READY, latestHistory) else mutableUi.value.history,
+            )
+            if (latestHistory == null) refreshHistory()
+            onCreated(sid)
+        }
+    }
+
     fun restoreSavedSession() {
         if (mutableUi.value.changing) return
         val sessionId = suggestedPreviousSession(activeSession.id.value)

@@ -1,12 +1,11 @@
 package com.emptor.app.ui.dialogue
 
-import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.speech.RecognizerIntent
+import android.Manifest
+import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -64,33 +63,98 @@ internal fun Composer(
     }
     val currentText by rememberUpdatedState(text)
     val currentChange by rememberUpdatedState(change)
-    val voiceLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
-        val spoken = result.data
-            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            ?.firstOrNull()
-            ?.trim()
-            .orEmpty()
-        if (spoken.isNotEmpty()) {
-            val base = currentText
-            val merged = if (base.isBlank()) spoken else "$base $spoken"
-            currentChange(merged)
+    val voiceScope = rememberCoroutineScope()
+    val recorder = remember { VoiceRecorder() }
+    var voiceRecording by remember { mutableStateOf(false) }
+    var voiceTranscribing by remember { mutableStateOf(false) }
+    var voiceSeconds by remember { mutableIntStateOf(0) }
+
+    DisposableEffect(recorder) {
+        onDispose { recorder.cancel() }
+    }
+    LaunchedEffect(voiceRecording) {
+        if (!voiceRecording) {
+            voiceSeconds = 0
+            return@LaunchedEffect
+        }
+        voiceSeconds = 0
+        while (voiceRecording && voiceSeconds < 30) {
+            delay(1_000L)
+            if (voiceRecording) voiceSeconds++
+        }
+        if (voiceRecording) {
+            voiceRecording = false
+            val wav = recorder.stopAndBuildWav()
+            if (wav != null && app != null) {
+                voiceTranscribing = true
+                when (val res = app.engine.transcribeAudio(wav)) {
+                    is EngineResult.Ok -> {
+                        val spoken = res.data.trim()
+                        if (spoken.isNotEmpty()) {
+                            val base = currentText
+                            currentChange(if (base.isBlank()) spoken else "$base $spoken")
+                        }
+                    }
+                    is EngineResult.Err -> Toast.makeText(context, res.message.ifBlank { "语音转写失败" }, Toast.LENGTH_SHORT).show()
+                }
+                voiceTranscribing = false
+            }
         }
     }
-    val startVoiceInput: () -> Unit = {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "请说出你的购物需求")
+
+    fun beginRecording() {
+        if (recorder.start()) {
+            voiceRecording = true
+        } else {
+            Toast.makeText(context, "麦克风初始化失败，请确认权限后重试", Toast.LENGTH_SHORT).show()
         }
-        try {
-            voiceLauncher.launch(intent)
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, "当前设备未安装系统语音识别服务", Toast.LENGTH_SHORT).show()
-        } catch (_: Exception) {
-            Toast.makeText(context, "语音输入启动失败，请重试", Toast.LENGTH_SHORT).show()
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) beginRecording()
+        else Toast.makeText(context, "需要麦克风权限才能语音输入", Toast.LENGTH_SHORT).show()
+    }
+
+    val toggleVoiceInput: () -> Unit = {
+        if (voiceTranscribing) {
+            // 正在转写时不重复触发
+        } else if (voiceRecording) {
+            voiceRecording = false
+            voiceScope.launch {
+                val wav = withContext(Dispatchers.IO) { recorder.stopAndBuildWav() }
+                if (wav == null) {
+                    Toast.makeText(context, "说话时间太短，请再试一次", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val engine = app?.engine
+                if (engine == null) {
+                    Toast.makeText(context, "引擎未就绪", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                voiceTranscribing = true
+                when (val res = engine.transcribeAudio(wav)) {
+                    is EngineResult.Ok -> {
+                        val spoken = res.data.trim()
+                        if (spoken.isNotEmpty()) {
+                            val base = currentText
+                            currentChange(if (base.isBlank()) spoken else "$base $spoken")
+                        } else {
+                            Toast.makeText(context, "未识别到清晰语音，请重试", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    is EngineResult.Err -> {
+                        Toast.makeText(context, res.message.ifBlank { "语音转写失败" }, Toast.LENGTH_SHORT).show()
+                    }
+                }
+                voiceTranscribing = false
+            }
+        } else {
+            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            if (granted) beginRecording()
+            else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -100,6 +164,30 @@ internal fun Composer(
     val hPad = if (expanded) 14.dp else 5.dp
     val vPad = if (expanded) 10.dp else 5.dp
     Column(Modifier.fillMaxWidth().glass(radius).padding(horizontal = hPad, vertical = vPad)) {
+        if (voiceRecording || voiceTranscribing) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    if (voiceRecording) "正在录音 ${voiceSeconds}s · 再次点击麦克风完成" else "正在转写语音…",
+                    fontSize = 12.sp,
+                    color = if (voiceRecording) Color(0xFFB42318) else Color.Gray,
+                )
+                if (voiceRecording) {
+                    TextButton(
+                        onClick = {
+                            voiceRecording = false
+                            recorder.cancel()
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) {
+                        Text("取消", fontSize = 12.sp, color = Color.Gray)
+                    }
+                }
+            }
+        }
         Row(
             Modifier.fillMaxWidth().heightIn(min = if (expanded) 36.dp else 48.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -125,14 +213,23 @@ internal fun Composer(
             )
             if (!expanded) {
                 IconButton(
-                    onClick = startVoiceInput,
-                    modifier = Modifier.semantics { contentDescription = "语音输入" },
+                    onClick = toggleVoiceInput,
+                    enabled = !voiceTranscribing,
+                    modifier = Modifier.semantics { contentDescription = if (voiceRecording) "停止录音" else "语音输入" },
                 ) {
-                    Text("🎙", fontSize = 19.sp)
+                    Text(
+                        when {
+                            voiceTranscribing -> "…"
+                            voiceRecording -> "⏹"
+                            else -> "🎙"
+                        },
+                        fontSize = 19.sp,
+                        color = if (voiceRecording) Color(0xFFB42318) else Color.Black,
+                    )
                 }
                 FilledIconButton(
                     onClick = send,
-                    enabled = enabled,
+                    enabled = enabled && !voiceRecording && !voiceTranscribing,
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black),
                 ) {
                     Text("↑", fontSize = 23.sp)
@@ -152,14 +249,23 @@ internal fun Composer(
                     overflow = TextOverflow.Ellipsis,
                 )
                 IconButton(
-                    onClick = startVoiceInput,
-                    modifier = Modifier.semantics { contentDescription = "语音输入" },
+                    onClick = toggleVoiceInput,
+                    enabled = !voiceTranscribing,
+                    modifier = Modifier.semantics { contentDescription = if (voiceRecording) "停止录音" else "语音输入" },
                 ) {
-                    Text("🎙", fontSize = 19.sp)
+                    Text(
+                        when {
+                            voiceTranscribing -> "…"
+                            voiceRecording -> "⏹"
+                            else -> "🎙"
+                        },
+                        fontSize = 19.sp,
+                        color = if (voiceRecording) Color(0xFFB42318) else Color.Black,
+                    )
                 }
                 FilledIconButton(
                     onClick = send,
-                    enabled = enabled,
+                    enabled = enabled && !voiceRecording && !voiceTranscribing,
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black),
                 ) {
                     Text("↑", fontSize = 23.sp)

@@ -592,6 +592,10 @@ interface EngineApi {
     ): EngineResult<List<SpecPatchEvent>> =
         EngineResult.Ok(emptyList())
 
+    /** 通用端云语音转写（输入标准 WAV 音频字节，返回中文文字；不依赖具体手机厂商语音服务）。 */
+    suspend fun transcribeAudio(wavBytes: ByteArray): EngineResult<String> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持语音转写")
+
     // ---- job ----
 
     fun getJobStatus(jobId: String): EngineResult<JobStatus>

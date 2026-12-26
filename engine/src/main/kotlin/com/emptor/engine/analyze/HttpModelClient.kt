@@ -62,6 +62,72 @@ class HttpModelClient(
     override suspend fun insightWithTools(inputJson: String, prompt: String, toolsJson: String): String =
         complete(system = prompt, user = inputJson, tools = toolsJson)
 
+    override suspend fun transcribeAudio(wavBytes: ByteArray): String = withContext(Dispatchers.IO) {
+        if (wavBytes.isEmpty()) {
+            throw EngineFailure(ErrorCode.INVALID_ACTION, "录音内容为空")
+        }
+        val audioModel = resolveAudioModel(config)
+        val encodedAudio = Base64.getEncoder().encodeToString(wavBytes)
+        val userContent = JSONArray()
+            .put(
+                JSONObject()
+                    .put("type", "input_audio")
+                    .put(
+                        "input_audio",
+                        JSONObject()
+                            .put("data", "data:audio/wav;base64,$encodedAudio")
+                            .put("format", "wav"),
+                    ),
+            )
+            .put(
+                JSONObject()
+                    .put("type", "text")
+                    .put("text", "请准确转写这段中文语音内容，只输出转写后的纯文字，不要解释或加引号；若无清晰语音则输出空字符串。"),
+            )
+        val payload = JSONObject()
+            .put("model", audioModel)
+            .put(
+                "messages",
+                JSONArray().put(JSONObject().put("role", "user").put("content", userContent)),
+            )
+            .put("temperature", 0)
+            .put("max_tokens", 256)
+        val request = Request.Builder()
+            .url(config.endpoint)
+            .header("Authorization", "Bearer ${config.apiKey}")
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody(JSON))
+            .build()
+        val response = try {
+            http.newCall(request).execute()
+        } catch (broken: Exception) {
+            throw EngineFailure(
+                ErrorCode.MODEL_NETWORK,
+                "语音转写失败（网络）：${broken.message ?: broken.javaClass.simpleName}",
+                broken,
+            )
+        }
+        response.use { result ->
+            val body = result.body?.string().orEmpty()
+            if (!result.isSuccessful) {
+                throw EngineFailure(
+                    ErrorCode.SCHEMA_INVALID,
+                    "语音转写失败（HTTP ${result.code}）：${body.take(160)}",
+                )
+            }
+            readContent(body).trim()
+        }
+    }
+
+    private fun resolveAudioModel(cfg: ModelConfig): String {
+        val m = cfg.model.lowercase()
+        return when {
+            "omni" in m || "audio" in m -> cfg.model
+            "qianwen" in cfg.baseUrl.lowercase() -> "qwen3.8-omni-flash"
+            else -> cfg.model
+        }
+    }
+
     private suspend fun complete(
         system: String,
         user: String,

@@ -56,6 +56,8 @@ class ChatOrchestratorTest {
             lastPayload = inputJson
             return specResponse
         }
+
+        override suspend fun transcribeAudio(wavBytes: ByteArray): String = "我想买一个人体工学椅"
     }
 
     @Test
@@ -182,6 +184,32 @@ class ChatOrchestratorTest {
         // 外部公开参数严禁混入个人 RAG 记忆库
         val personalChunks = (api.listRagChunks() as EngineResult.Ok).data
         assertFalse(personalChunks.any { it.content.contains("188g") || it.content.contains("5500mAh") })
+    }
+
+    @Test
+    fun newBuyingIntentReturnsSuggestedPlanAndAudioTranscribes() = runBlocking {
+        val root = tmp.newFolder("engine-plan-voice")
+        val model = FakeChatModel(
+            globalResponse = """{"answer":"可以先明确预算、腰托支撑和身高适配范围。","sources":[],"suggested_plan":{"title":"人体工学椅","purpose":"购买人体工学椅","budget_minor":150000,"required_conditions":["腰托支撑"],"next_steps":["建立计划","开启自动采集","一键生成对比"]}}""",
+        )
+        val api = EngineApiImpl(
+            rootDir = root,
+            uriReader = UriReader { null },
+            chatClientProvider = { model },
+        )
+
+        val spoken = (api.transcribeAudio(byteArrayOf(1, 2, 3, 4)) as EngineResult.Ok).data
+        assertEquals("我想买一个人体工学椅", spoken)
+
+        val ans = (api.askGlobalChat("我想买一个人体工学椅，预算1500", online = true) as EngineResult.Ok).data
+        assertEquals("人体工学椅", ans.suggestedPlan?.title)
+        assertEquals(150000L, ans.suggestedPlan?.budgetMinor)
+        assertEquals(3, ans.suggestedPlan?.nextSteps?.size)
+
+        // 离线回退也能识别新购物意图并弹出建计划功能块
+        val offlineAns = (api.askGlobalChat("我想买一个人体工学椅", online = false) as EngineResult.Ok).data
+        assertEquals("人体工学椅", offlineAns.suggestedPlan?.title)
+        assertTrue(offlineAns.suggestedPlan?.nextSteps?.isNotEmpty() == true)
     }
 
     private fun waitForMaterials(api: EngineApiImpl, sid: String, expected: Int): List<com.emptor.engine.api.MaterialInfo> {

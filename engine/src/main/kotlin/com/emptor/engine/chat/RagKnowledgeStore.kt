@@ -6,6 +6,7 @@ import com.emptor.engine.api.GlobalChatSource
 import com.emptor.engine.api.GlobalChatTurn
 import com.emptor.engine.api.RagChunkRecord
 import com.emptor.engine.api.RagChunkType
+import com.emptor.engine.api.SuggestedPlan
 import com.emptor.engine.store.EngineFailure
 import com.emptor.engine.store.ErrorCode
 import org.json.JSONArray
@@ -234,6 +235,19 @@ internal class RagKnowledgeStore(
                         chunkType = s.optString("chunk_type").ifBlank { null },
                     )
                 }
+                val planObj = ansObj.optJSONObject("suggested_plan")
+                val suggestedPlan = planObj?.let { p ->
+                    val condArr = p.optJSONArray("required_conditions")
+                    val stepArr = p.optJSONArray("next_steps")
+                    SuggestedPlan(
+                        title = p.optString("title", ""),
+                        purpose = p.optString("purpose", ""),
+                        budgetMinor = if (p.has("budget_minor") && !p.isNull("budget_minor")) p.optLong("budget_minor") else null,
+                        currency = p.optString("currency", "CNY"),
+                        requiredConditions = if (condArr != null) List(condArr.length()) { k -> condArr.optString(k) }.filter { it.isNotBlank() } else emptyList(),
+                        nextSteps = if (stepArr != null) List(stepArr.length()) { k -> stepArr.optString(k) }.filter { it.isNotBlank() } else emptyList(),
+                    ).takeIf { it.title.isNotBlank() }
+                }
                 GlobalChatTurn(
                     turnId = obj.getString("turn_id"),
                     question = obj.getString("question"),
@@ -241,6 +255,7 @@ internal class RagKnowledgeStore(
                         text = ansObj.getString("text"),
                         sources = sources,
                         usedModel = ansObj.optBoolean("used_model", false),
+                        suggestedPlan = suggestedPlan,
                     ),
                     buyerTarget = obj.optString("buyer_target", BuyerTarget.SELF),
                     createdAt = obj.optLong("created_at", 0L),
@@ -266,19 +281,29 @@ internal class RagKnowledgeStore(
                         .put("chunk_type", s.chunkType ?: ""),
                 )
             }
+            val ansJson = JSONObject()
+                .put("text", t.answer.text)
+                .put("used_model", t.answer.usedModel)
+                .put("sources", srcArr)
+            t.answer.suggestedPlan?.let { p ->
+                ansJson.put(
+                    "suggested_plan",
+                    JSONObject()
+                        .put("title", p.title)
+                        .put("purpose", p.purpose)
+                        .put("budget_minor", p.budgetMinor ?: JSONObject.NULL)
+                        .put("currency", p.currency)
+                        .put("required_conditions", JSONArray(p.requiredConditions))
+                        .put("next_steps", JSONArray(p.nextSteps)),
+                )
+            }
             arr.put(
                 JSONObject()
                     .put("turn_id", t.turnId)
                     .put("question", t.question)
                     .put("buyer_target", t.buyerTarget)
                     .put("created_at", t.createdAt)
-                    .put(
-                        "answer",
-                        JSONObject()
-                            .put("text", t.answer.text)
-                            .put("used_model", t.answer.usedModel)
-                            .put("sources", srcArr),
-                    ),
+                    .put("answer", ansJson),
             )
         }
         atomicWrite(historyFile, JSONObject().put("schema_version", 1).put("turns", arr).toString())

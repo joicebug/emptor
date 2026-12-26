@@ -780,6 +780,16 @@ class EngineApiImpl(
         EngineResult.Err(ErrorCode.INVALID_ACTION, throwable.message ?: "外部参数补查失败")
     }
 
+    override suspend fun transcribeAudio(wavBytes: ByteArray): EngineResult<String> = try {
+        EngineResult.Ok(chatOrchestrator.transcribeAudio(wavBytes))
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (failure: EngineFailure) {
+        EngineResult.Err(failure.code, failure.message.orEmpty())
+    } catch (throwable: Throwable) {
+        EngineResult.Err(ErrorCode.INVALID_ACTION, throwable.message ?: "语音转写失败")
+    }
+
     override suspend fun analyzeCapturedMaterials(sessionId: String): EngineResult<String> = submitCaptured(sessionId, false)
 
     override suspend fun saveProductCapture(

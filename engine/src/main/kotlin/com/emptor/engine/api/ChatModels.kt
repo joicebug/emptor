@@ -93,10 +93,20 @@ data class GlobalChatSource(
     val chunkType: String? = null,
 )
 
+data class SuggestedPlan(
+    val title: String,
+    val purpose: String = "",
+    val budgetMinor: Long? = null,
+    val currency: String = "CNY",
+    val requiredConditions: List<String> = emptyList(),
+    val nextSteps: List<String> = emptyList(),
+)
+
 data class GlobalChatAnswer(
     val text: String,
     val sources: List<GlobalChatSource>,
     val usedModel: Boolean = false,
+    val suggestedPlan: SuggestedPlan? = null,
 )
 
 data class GlobalChatTurn(

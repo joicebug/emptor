@@ -322,6 +322,27 @@ internal fun DecisionApp(
                                     if(sessions.selectSession(id)) navigator.openSession(id)
                                 },
                                 create=navigator::openNewProductSession,
+                                createPlan={ plan, openCapture ->
+                                    app?.manualCapture?.stop()
+                                    sessions.createSessionWithIntent(
+                                        title = plan.title,
+                                        intent = com.emptor.engine.api.IntentDraft(
+                                            purpose = plan.purpose,
+                                            budgetMinor = plan.budgetMinor,
+                                            currency = plan.currency,
+                                            requiredConditions = plan.requiredConditions,
+                                            usePersonalHistory = chat.buyerTarget != com.emptor.engine.api.BuyerTarget.OTHER,
+                                        ),
+                                        onCreated = { sid ->
+                                            navigator.openSession(sid)
+                                            navigator.openDialogue()
+                                            if (openCapture) navigator.openSessionPermissions()
+                                        },
+                                        onError = { msg ->
+                                            app?.let { android.widget.Toast.makeText(it, msg, android.widget.Toast.LENGTH_SHORT).show() }
+                                        },
+                                    )
+                                },
                                 purchases={navigator.openJourneyPurchases()},
                                 memory={navigator.openJourneyPreferences()}
                             ) else if (tab == MainTab.DECISIONS) SessionDirectoryScreen(

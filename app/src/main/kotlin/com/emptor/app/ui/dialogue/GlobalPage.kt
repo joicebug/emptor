@@ -22,6 +22,7 @@ import com.emptor.app.ui.components.*
 import com.emptor.app.ui.navigation.*
 import com.emptor.engine.api.BuyerTarget
 import com.emptor.engine.api.SessionInfo
+import com.emptor.engine.api.SuggestedPlan
 import kotlinx.coroutines.*
 
 internal class GlobalConversation {
@@ -91,6 +92,7 @@ internal fun GlobalPage(
     select: (MainTab) -> Unit,
     open: (String) -> Unit,
     create: () -> Unit,
+    createPlan: (SuggestedPlan, Boolean) -> Unit,
     purchases: () -> Unit,
     memory: () -> Unit,
 ) {
@@ -197,6 +199,39 @@ internal fun GlobalPage(
                                     .padding(14.dp),
                             )
                             Text(a.text, fontSize = 17.sp, lineHeight = 26.sp)
+                            a.suggestedPlan?.let { plan ->
+                                Column(
+                                    Modifier.fillMaxWidth().glass(20).padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text("新建购物计划 · ${plan.title}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                    val meta = listOfNotNull(
+                                        plan.budgetMinor?.let { "预算 ≤ ${plan.currency} ${java.math.BigDecimal.valueOf(it, 2).stripTrailingZeros().toPlainString()}" },
+                                        plan.requiredConditions.joinToString(" · ").takeIf { it.isNotBlank() },
+                                    ).joinToString(" · ")
+                                    if (meta.isNotBlank()) {
+                                        Text(meta, fontSize = 13.sp, color = Color.DarkGray)
+                                    }
+                                    plan.nextSteps.forEachIndexed { idx, step ->
+                                        Text("${idx + 1}. $step", fontSize = 14.sp, lineHeight = 20.sp, color = Color(0xFF333333))
+                                    }
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Button(
+                                            onClick = { createPlan(plan, false) },
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color.Black),
+                                        ) {
+                                            Text("建立「${plan.title}」会话")
+                                        }
+                                        TextButton(onClick = { createPlan(plan, true) }) {
+                                            Text("建计划并开自动采集 ›")
+                                        }
+                                    }
+                                }
+                            }
                             a.sources.forEach { source ->
                                 val canOpen = history.any { it.sessionId == source.sessionId }
                                 Column(
