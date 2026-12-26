@@ -246,6 +246,7 @@ class EngineApiImpl(
                 title = materials.titleOf(it),
                 groupKey = it.productKey,
                 provenance = it.provenance,
+                hasImage = com.emptor.engine.analyze.ImagePrep.hasImage(it),
             )
         }
     }

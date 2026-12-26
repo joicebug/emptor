@@ -162,6 +162,8 @@ data class MaterialInfo(
     val groupKey: String? = null,
     /** B04：这份材料的内容是谁给的（USER_NOTE / OBSERVED / SHARED）。 */
     val provenance: String = "OBSERVED",
+    /** Counts an image or a tree with a paired screenshot, never exposes a file path. */
+    val hasImage: Boolean = kind == "IMAGE",
 )
 
 /** 一个商品组：商品目录的一行、横表的一列。 */

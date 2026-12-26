@@ -83,6 +83,7 @@ data class ChatReply(
     val memoryHits: List<MemoryHitInfo> = emptyList(),
     val webLookups: List<WebSpecLookupRequest> = emptyList(),
     val multimodalUsed: Boolean = false,
+    val rejectedCitations: Int = 0,
 )
 
 data class GlobalChatSource(

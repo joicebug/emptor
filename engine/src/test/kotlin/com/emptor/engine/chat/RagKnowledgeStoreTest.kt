@@ -17,6 +17,26 @@ class RagKnowledgeStoreTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
+    @Test fun fiveSyntheticQueriesRespectRevocationAndBuyerIsolation() {
+        val store = RagKnowledgeStore(tmp.newFolder("five-queries"))
+        val pairs = listOf("Python 基础班" to "商家承诺回放30天", "插画周末班" to "插画课程时间",
+            "小米 14" to "手机规格", "棉柔抽纸" to "每包100抽", "书桌" to "桌面宽度")
+        val queries = listOf("Python 回放", "周末插画", "小米手机", "抽纸100抽", "书桌宽度")
+        store.upsertAll(pairs.mapIndexed { n, pair ->
+            StoredRagChunk("c$n","s$n",null,BuyerTarget.SELF,RagChunkType.USER_MEMORY,pair.first,pair.second,createdAt=n.toLong())
+        })
+        queries.forEachIndexed { n, query ->
+            val first = store.search(query,topK=1).firstOrNull()?.chunk?.chunkId
+            val other = store.search(query,BuyerTarget.OTHER).size
+            store.setAuthorized("c$n",false)
+            val revoked = store.search(query).count { it.chunk.chunkId == "c$n" }
+            store.setAuthorized("c$n",true)
+            println("RAG $query c$n $first $other $revoked")
+            assertEquals("c$n", first)
+            assertEquals(0, other + revoked)
+        }
+    }
+
     @Test
     fun hybridSearchRespectsBuyerTargetAndRevocation() {
         val store = RagKnowledgeStore(tmp.newFolder("rag"))

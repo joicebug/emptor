@@ -68,6 +68,12 @@ internal fun DecisionApp(
         val materialUi by materials.ui.collectAsState()
         val journeyUi = journey
         val sessionUi by sessions.ui.collectAsState()
+        val autoSavedRevision = app?.manualCapture?.autoSavedRevision ?: 0L
+        LaunchedEffect(autoSavedRevision) {
+            if (autoSavedRevision > 0 && (page == AppPage.TradeDialogue || page == AppPage.SessionMaterials)) {
+                materials.refreshMaterials()
+            }
+        }
         val session = sessionUi.history.value.orEmpty().firstOrNull { it.sessionId == sessionUi.sessionId }
         val groupData by sessions.groups.collectAsState()
         val tableData by sessions.groupTable.collectAsState()
