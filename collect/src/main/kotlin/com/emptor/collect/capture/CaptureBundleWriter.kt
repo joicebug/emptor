@@ -42,7 +42,19 @@ internal fun requireSessionId(sessionId: String?): String {
 }
 
 /** Writes input files under the app-private root shared with D for CaptureBundle handoff. */
-class CaptureBundleWriter(private val privateRoot: File) {
+class CaptureBundleWriter private constructor(
+    private val privateRoot: File,
+    private val publish: (() -> Unit) -> Unit,
+) {
+    constructor(privateRoot: File) : this(privateRoot, { commit -> commit() })
+
+    // Scope the check to this write. Only the final manifest rename needs the session lock.
+    internal fun guardedBy(lock: Any, current: () -> Boolean) = CaptureBundleWriter(privateRoot) { commit ->
+        synchronized(lock) {
+            if (!current()) throw CaptureException("E_READ_STOPPED", "采集窗口已切换")
+            commit()
+        }
+    }
 
     /** Call once on process startup, before starting any writer for this private root. */
     fun cleanInterruptedWrites() {
@@ -215,14 +227,14 @@ class CaptureBundleWriter(private val privateRoot: File) {
             val result = File(sessionDir, bundle.name)
             val round = observed?.round
             if (round == null) {
-                Files.move(bundle.toPath(), result.toPath(), ATOMIC_MOVE)
+                publish { Files.move(bundle.toPath(), result.toPath(), ATOMIC_MOVE) }
             } else {
                 val allowed = observed.mayPublish?.invoke() == true
                 synchronized(round) {
                     if (!allowed || !round.accepts(sessionId, source.sourceApp, round.options)) {
                         throw CaptureException("E_READ_STOPPED", "采集轮次已结束")
                     }
-                    Files.move(bundle.toPath(), result.toPath(), ATOMIC_MOVE)
+                    publish { Files.move(bundle.toPath(), result.toPath(), ATOMIC_MOVE) }
                 }
             }
             return CaptureBundle(result, truncated)

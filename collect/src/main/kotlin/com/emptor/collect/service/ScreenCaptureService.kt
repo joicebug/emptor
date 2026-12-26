@@ -18,7 +18,9 @@ import java.io.InputStream
  */
 class ScreenCaptureService(private val writer: CaptureBundleWriter) {
     class ReadWindow internal constructor(internal val sessionId: String, internal val trigger: Trigger)
-    class SingleCapture internal constructor(internal val sessionId: String)
+    class SingleCapture internal constructor(internal val sessionId: String) {
+        internal var saving = false
+    }
 
     private var sessionId: String? = null
     private var activeRead: ReadWindow? = null
@@ -70,12 +72,33 @@ class ScreenCaptureService(private val writer: CaptureBundleWriter) {
     }
 
     /** Call on a worker. A completed, cancelled or superseded request cannot publish again. */
-    @Synchronized
     fun saveSingleCapture(request: SingleCapture, screenshot: CapturedScreen): CaptureBundle? {
-        if (request !== activeSingleCapture) return null
-        activeSingleCapture = null
-        val source = CaptureSource(request.sessionId, screenshot.sourceApp, screenshot.capturedAt)
-        return writer.writeImage(source, "image/png", Trigger.USER_CAPTURE) { screenshot.pngBytes.inputStream() }
+        synchronized(this) {
+            if (request !== activeSingleCapture || request.saving) return null
+            request.saving = true
+        }
+        return try {
+            val source = CaptureSource(request.sessionId, screenshot.sourceApp, screenshot.capturedAt)
+            saveIfCurrent({ request === activeSingleCapture }) {
+                writeImage(source, "image/png", Trigger.USER_CAPTURE) { screenshot.pngBytes.inputStream() }
+            }
+        } finally {
+            cancelSingleCapture(request)
+        }
+    }
+
+    // A chat can be reopened with the same session ID. Compare the original token twice.
+    private fun saveIfCurrent(
+        current: () -> Boolean,
+        write: CaptureBundleWriter.() -> CaptureBundle,
+    ): CaptureBundle? {
+        if (!synchronized(this) { current() }) return null
+        return try {
+            writer.guardedBy(this, current).write()
+        } catch (failure: CaptureException) {
+            if (failure.code != "E_READ_STOPPED") throw failure
+            null
+        }
     }
 
     fun onTreeCaptured(
@@ -86,22 +109,19 @@ class ScreenCaptureService(private val writer: CaptureBundleWriter) {
         openScreenshot: (() -> InputStream)? = null,
     ): CaptureBundle? = onTreeCaptured(window, sourceApp, capturedAt, CaptureTree(root), openScreenshot)
 
-    @Synchronized
     fun onTreeCaptured(
         window: ReadWindow,
         sourceApp: String,
         capturedAt: Long,
         tree: CaptureTree,
         openScreenshot: (() -> InputStream)? = null,
-    ): CaptureBundle? {
-        if (window !== activeRead) return null
-        return writer.writeTree(CaptureSource(window.sessionId, sourceApp, capturedAt), tree, window.trigger, openScreenshot)
+    ): CaptureBundle? = saveIfCurrent({ window === activeRead }) {
+        writeTree(CaptureSource(window.sessionId, sourceApp, capturedAt), tree, window.trigger, openScreenshot)
     }
 
-    @Synchronized
-    fun onScreenshotCaptured(window: ReadWindow, resolver: ContentResolver, screenshot: SystemScreenshot): CaptureBundle? {
-        if (window !== activeRead) return null
-        val source = CaptureSource(window.sessionId, screenshot.sourceApp, screenshot.addedAt)
-        return writer.writeImage(source, resolver, screenshot.uri, Trigger.USER_CAPTURE)
-    }
+    fun onScreenshotCaptured(window: ReadWindow, resolver: ContentResolver, screenshot: SystemScreenshot): CaptureBundle? =
+        saveIfCurrent({ window === activeRead }) {
+            val source = CaptureSource(window.sessionId, screenshot.sourceApp, screenshot.addedAt)
+            writeImage(source, resolver, screenshot.uri, Trigger.USER_CAPTURE)
+        }
 }

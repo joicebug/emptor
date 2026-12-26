@@ -14,6 +14,8 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
 import java.util.Base64
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class CaptureBundleWriterTest {
     @get:Rule val folder = TemporaryFolder()
@@ -24,6 +26,46 @@ class CaptureBundleWriterTest {
     private val png = Base64.getDecoder().decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jqicAAAAASUVORK5CYII=",
     )
+
+    @Test fun switchingChatsDuringCopyDoesNotBlockOrPublishAfterReturning() {
+        val service = ScreenCaptureService(writer)
+        val id = source.sessionId!!
+        service.onSessionChanged(id)
+        val old = service.start(id)
+        val ui = Executors.newSingleThreadExecutor()
+        try {
+            val result = service.onTreeCaptured(old, source.sourceApp, source.capturedAt, node) {
+                ui.submit {
+                    service.onSessionChanged("ses_20261113_other")
+                    service.onSessionChanged(id)
+                    service.start(id)
+                }.get(3, TimeUnit.SECONDS)
+                png.inputStream()
+            }
+            assertNull(result)
+            assertFalse(folder.root.walkTopDown().any { it.isFile })
+            assertTrue(service.screenReadEnabled)
+        } finally {
+            ui.shutdownNow()
+        }
+    }
+
+    @Test fun stoppingDuringCopyDiscardsPayloadAndNextWindowKeepsOriginalText() {
+        val service = ScreenCaptureService(writer)
+        val id = source.sessionId!!
+        service.onSessionChanged(id)
+        val old = service.start(id)
+        assertNull(service.onTreeCaptured(old, source.sourceApp, source.capturedAt, node) {
+            service.stop()
+            png.inputStream()
+        })
+        assertFalse(folder.root.walkTopDown().any { it.isFile })
+        val fresh = service.start(id)
+        val saved = requireNotNull(service.onTreeCaptured(fresh, source.sourceApp, source.capturedAt, node))
+        val manifest = JSONObject(saved.file.readText())
+        assertEquals(id, manifest.getString("session_id"))
+        assertTrue(File(folder.root, manifest.getString("raw_path")).readText().contains("4500包邮"))
+    }
 
     @Test fun cancelledDuringImageCopyLeavesNoPayloadOrBundle() {
         val round = com.emptor.collect.service.ReadRound(source.sessionId!!, source.sourceApp, null)
