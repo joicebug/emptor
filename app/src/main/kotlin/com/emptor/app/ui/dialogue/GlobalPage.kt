@@ -226,7 +226,7 @@ internal fun GlobalPage(
                                     }
                                 }
                             }
-                            if (index == chat.turns.lastIndex && a.createdSession == null) a.suggestedPlan?.let { plan ->
+                            if (a.createdSession == null) a.suggestedPlan?.let { plan ->
                                 Column(
                                     Modifier.fillMaxWidth().glass(20).padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -242,7 +242,9 @@ internal fun GlobalPage(
                                     plan.nextSteps.forEachIndexed { idx, step ->
                                         Text("${idx + 1}. $step", fontSize = 14.sp, lineHeight = 20.sp, color = Color(0xFF333333))
                                     }
-                                    Row(
+                                    if (index != chat.turns.lastIndex) {
+                                        Text("历史计划建议", color = Color.DarkGray, fontSize = 13.sp)
+                                    } else Row(
                                         Modifier.fillMaxWidth().padding(top = 4.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically,

@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.liveRegion
 import com.emptor.engine.api.AnchorImage
 import com.emptor.app.ui.modelRoundLines
 import com.emptor.app.ui.roundJobFor
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,6 +59,12 @@ import com.emptor.engine.api.BuyerTarget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
+
+/** An earlier identical sentence does not acknowledge this attempt. */
+internal fun containsSubmittedTurn(history: List<SessionChatMessage>, previousId: String?, text: String): Boolean {
+    val start = if (previousId == null) 0 else history.indexOfLast { it.msgId == previousId } + 1
+    return history.drop(start).any { it.role == SessionChatRole.USER && it.text == text }
+}
 
 /** Read-only presentation data assembled by the app shell, not cross-feature ViewModels. */
 internal data class DialogueIntake(
@@ -129,9 +136,10 @@ internal fun TradeDialogueScreen(
     onModelSettings: () -> Unit,
     readText: suspend (String, String) -> DataState<String>,
     readImage: suspend (String, String) -> DataState<AnchorImage>,
-    summary: String = "设置预算和必要条件",
-    initialIntent: Intent? = null,
-    buyerTarget: String = com.emptor.engine.api.BuyerTarget.SELF,
+    initialIntent: Intent?,
+    intentLoading: Boolean,
+    intentError: String?,
+    retryIntent: () -> Unit,
     onCard: (com.emptor.app.entry.CardKind) -> Unit = {},
     onOpenLeadAnchor: (com.emptor.engine.api.Anchor) -> Unit = {},
     onIntentUpdated: (Intent) -> Unit = {},
@@ -141,12 +149,20 @@ internal fun TradeDialogueScreen(
     val rows = orderedDialogueMaterials(intake.materials.value.orEmpty())
     val listState = rememberLazyListState()
     val chatMessages = remember(sessionId) { mutableStateListOf<SessionChatMessage>() }
-    var chatLoading by remember(sessionId) { mutableStateOf(false) }
+    var chatLoading by remember(sessionId) { mutableStateOf(true) }
     var chatSending by remember(sessionId) { mutableStateOf(false) }
     var chatError by remember(sessionId) { mutableStateOf<String?>(null) }
-    var chatIntent by remember(sessionId) { mutableStateOf<Intent?>(null) }
-    var readyForCapture by remember(sessionId) { mutableStateOf(false) }
-    var pasteMaterial by remember(sessionId) { mutableStateOf(false) }
+    val intentReady = !intentLoading && intentError == null
+    val buyerTarget = if (initialIntent?.usePersonalHistory == true) BuyerTarget.SELF else BuyerTarget.OTHER
+    var readyForCapture by rememberSaveable(sessionId) { mutableStateOf(false) }
+    var pasteMaterial by rememberSaveable(sessionId) { mutableStateOf(false) }
+    var chatDraft by rememberSaveable(sessionId) { mutableStateOf("") }
+    var pendingText by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
+    var previousMessageId by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
+    var recoveredDraft by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
+    var historyError by remember(sessionId) { mutableStateOf<String?>(null) }
+    var retryHistory by remember(sessionId) { mutableIntStateOf(0) }
+    var followReply by remember(sessionId) { mutableStateOf(false) }
     val chatScope = rememberCoroutineScope()
     val pending = review.points.value.orEmpty().filter { it.status == "PENDING" && it.sessionId == sessionId }
     val phase = intake.analysis.value?.phase ?: review.analysis.value?.phase
@@ -172,92 +188,86 @@ internal fun TradeDialogueScreen(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) onPrepareImages(uris.map { it.toString() })
     }
-    LaunchedEffect(app, sessionId) {
-        chatMessages.clear()
-        chatError = null
-        chatIntent = null
-        readyForCapture = false
-        if (app == null || sessionId.isNullOrBlank()) return@LaunchedEffect
-        chatLoading = true
+    suspend fun reloadHistory(id: String) {
+        val engine = app?.engine ?: return
         try {
-            when (val result = withContext(Dispatchers.IO) { app.engine.listSessionChatHistory(sessionId) }) {
-                is EngineResult.Ok -> chatMessages.addAll(result.data)
-                is EngineResult.Err -> chatError = result.userFacingMessage()
+            when (val result = withContext(Dispatchers.IO) { engine.listSessionChatHistory(id) }) {
+                is EngineResult.Err -> historyError = result.userFacingMessage()
+                is EngineResult.Ok -> {
+                    val history = result.data
+                    pendingText?.let { text ->
+                        if (!containsSubmittedTurn(history, previousMessageId, text)) {
+                            if (chatDraft.isBlank()) chatDraft = text else recoveredDraft = text
+                        }
+                        pendingText = null
+                    }
+                    chatMessages.clear()
+                    chatMessages.addAll(history)
+                    historyError = null
+                }
             }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            chatError = error.message ?: "暂时无法恢复本会话对话。"
-        } finally {
-            chatLoading = false
+            historyError = error.message ?: "暂时无法读取对话记录"
         }
+    }
+    LaunchedEffect(app, sessionId, retryHistory) {
+        if (sessionId.isNullOrBlank()) return@LaunchedEffect
+        chatLoading = true
+        try { reloadHistory(sessionId) } finally { chatLoading = false }
     }
 
     fun sendSessionMessage(text: String) {
         val id = sessionId ?: return
-        val engineApp = app ?: return
+        val engine = app?.engine ?: return
         val message = text.trim()
-        if (message.isEmpty() || chatSending || ended) return
+        if (message.isEmpty() || chatSending || ended || !intentReady || historyError != null) return
         chatSending = true
         chatError = null
-        chatMessages.add(
-            SessionChatMessage(
-                msgId = "pending-${System.nanoTime()}",
-                sessionId = id,
-                role = SessionChatRole.USER,
-                text = message,
-                createdAt = System.currentTimeMillis(),
-            ),
-        )
-        onDraft("")
+        readyForCapture = false
+        followReply = true
+        previousMessageId = chatMessages.lastOrNull()?.msgId
+        pendingText = message
+        chatDraft = ""
+        chatMessages.add(SessionChatMessage("pending-${System.nanoTime()}", id, SessionChatRole.USER, message))
         chatScope.launch {
             try {
-                when (val result = withContext(Dispatchers.IO) {
-                    engineApp.engine.sendSessionChat(id, message, buyerTarget)
-                }) {
+                val result = withContext(Dispatchers.IO) { engine.sendSessionChat(id, message, buyerTarget) }
+                when (result) {
                     is EngineResult.Ok -> {
-                        result.data.updatedIntent?.let {
-                            chatIntent = it
-                            onIntentUpdated(it)
-                        }
+                        pendingText = null
+                        chatMessages.add(result.data.message)
+                        result.data.updatedIntent?.let(onIntentUpdated)
                         readyForCapture = result.data.readyForCapture
-                        val history = withContext(Dispatchers.IO) {
-                            engineApp.engine.listSessionChatHistory(id)
-                        }
-                        chatMessages.clear()
-                        if (history is EngineResult.Ok) chatMessages.addAll(history.data)
                     }
-                    is EngineResult.Err -> {
-                        chatError = result.userFacingMessage()
-                        val history = withContext(Dispatchers.IO) {
-                            engineApp.engine.listSessionChatHistory(id)
-                        }
-                        chatMessages.clear()
-                        if (history is EngineResult.Ok) chatMessages.addAll(history.data)
-                    }
+                    is EngineResult.Err -> chatError = result.userFacingMessage()
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                chatError = error.message ?: "消息发送失败，请稍后重试。"
-            } finally {
-                chatSending = false
+                chatError = error.message ?: "消息发送失败"
             }
+            try { reloadHistory(id) } finally { chatSending = false }
         }
     }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }.collect { (scrolling, canForward) ->
-            if (scrolling) followingLatest = !canForward
-        }
+    val dragging by listState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(dragging) {
+        if (dragging) followReply = false
+        else followingLatest = !listState.canScrollForward
     }
-    val latestKey = rows.lastOrNull()?.materialId
-    LaunchedEffect(latestKey, rows.size, pending.size, chatMessages.size) {
-        val count = rows.size + pending.size + chatMessages.size
-        if (previousCount >= 0 && count > previousCount && followingLatest) {
+    LaunchedEffect(chatMessages.lastOrNull()?.msgId, chatSending) {
+        if (!followReply || chatMessages.isEmpty()) return@LaunchedEffect
+        withFrameNanos { }
+        if (followReply) listState.animateScrollToItem(chatMessages.lastIndex)
+        if (!chatSending) followReply = false
+    }
+    LaunchedEffect(rows.lastOrNull()?.materialId, rows.size, pending.size) {
+        val count = rows.size + pending.size
+        if (previousCount >= 0 && count > previousCount && followingLatest && !chatSending) {
             withFrameNanos { }
             val last = listState.layoutInfo.totalItemsCount - 1
             if (last >= 0) listState.animateScrollToItem(last)
-            followingLatest = true
         }
         previousCount = count
     }
@@ -286,16 +296,25 @@ internal fun TradeDialogueScreen(
             Text(title,Modifier.weight(1f).padding(horizontal=12.dp),maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.Bold)
             RefreshIcon(onRefresh)
         }
-        val liveIntent = chatIntent ?: initialIntent
-        val liveSummary = liveIntent?.let { intent ->
-            listOfNotNull(
-                intent.budgetMinor?.let { "预算 ≤ ${intent.currency} ${java.math.BigDecimal.valueOf(it, 2).stripTrailingZeros().toPlainString()}" },
-                intent.purpose.takeIf { it.isNotBlank() },
-                intent.requiredConditions.joinToString(" · ").takeIf { it.isNotBlank() },
-            ).joinToString(" · ")
-        }.orEmpty().ifBlank { summary }
-        if(!ended) TextButton(onClick={onCard(com.emptor.app.entry.CardKind.requirement_bar)},
-            modifier=Modifier.padding(horizontal=16.dp).fillMaxWidth().glass()) { Text("$liveSummary    编辑 ›",maxLines=2,overflow=TextOverflow.Ellipsis) }
+        if (!ended) {
+            when {
+                intentLoading -> CalmMeta("正在读取本次需求…")
+                intentError != null -> TextButton(onClick = retryIntent) { Text("需求读取失败，点击重试") }
+                else -> {
+                    val summary = initialIntent?.let { intent ->
+                        listOfNotNull(
+                            intent.budgetMinor?.let { "预算 ≤ ${intent.currency} ${java.math.BigDecimal.valueOf(it, 2).stripTrailingZeros().toPlainString()}" },
+                            intent.requiredConditions.joinToString(" · ").takeIf { it.isNotBlank() },
+                            intent.purpose.takeIf { it.isNotBlank() },
+                        ).joinToString(" · ")
+                    }.orEmpty().ifBlank { "设置预算和必要条件" }
+                    TextButton(onClick = { onCard(com.emptor.app.entry.CardKind.requirement_bar) },
+                        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().glass()) {
+                        Text("$summary    编辑 ›", maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=listState,
             contentPadding=PaddingValues(horizontal=20.dp,vertical=14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             if (chatMessages.isEmpty() && chatLoading) item(key = "chat-loading") {
@@ -322,12 +341,11 @@ internal fun TradeDialogueScreen(
                     )
                 }
             }
-            if (chatSending) item(key = "chat-typing") {
+            if (chatSending && pendingText != null) item(key = "chat-typing") {
                 CalmMeta("正在整理需求…")
             }
             chatError?.let { error -> item(key = "chat-error") { CalmNote("消息未完成", error) } }
-            val captureReady = readyForCapture || (liveIntent?.budgetMinor != null && liveIntent.requiredConditions.isNotEmpty())
-            if (captureReady && !ended) item(key = "chat-capture-ready") {
+            if (readyForCapture && !ended && intentReady) item(key = "chat-capture-ready") {
                 TextButton(onClick = onCapture, modifier = Modifier.fillMaxWidth().glass()) {
                     Text("需求已较明确 · 去开启自动采集 ›")
                 }
@@ -338,7 +356,7 @@ internal fun TradeDialogueScreen(
             when (intake.materials.status) {
                 UiStatus.LOADING -> if (rows.isEmpty()) item { CircularProgressIndicator(Modifier.size(24.dp)) }
                 UiStatus.ERROR -> item { CalmNote("材料读取失败",intake.materials.message ?: "请刷新后重试") }
-                else -> if (rows.isEmpty()) item {
+                else -> if (rows.isEmpty() && chatMessages.isEmpty() && !chatLoading) item {
                     Column(Modifier.fillMaxWidth().padding(vertical=48.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                         androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.emptor.app.R.drawable.emptor_logo),"交易有据",Modifier.size(84.dp))
                         Text("今天想买什么？",style=MaterialTheme.typography.headlineMedium)
@@ -375,7 +393,7 @@ internal fun TradeDialogueScreen(
                     }
                 }
             }
-            if(!ended && sessionId!=null && rows.isNotEmpty()) item(key="chat-cards") {
+            if(intentReady && !ended && sessionId!=null && rows.isNotEmpty()) item(key="chat-cards") {
                 OutputCards(sessionId,rows,onOpenMaterial,onCopySuggestion,onCard,buyerTarget)
             }
             item { UnverifiedLeadsSection(sessionId, review.leads, onOpenLeadAnchor, onRefresh) }
@@ -402,6 +420,11 @@ internal fun TradeDialogueScreen(
             TextButton(onClick = { scrollScope.launch { val last = listState.layoutInfo.totalItemsCount - 1; if (last >= 0) listState.animateScrollToItem(last); followingLatest = true } },
                 modifier = Modifier.align(Alignment.End).heightIn(min=48.dp)) { Text("查看最新内容 ↓") }
         }
+        if (historyError != null) {
+            TextButton(onClick = { retryHistory++ }, enabled = !chatLoading && !chatSending) {
+                Text("对话记录读取失败，点击重新读取")
+            }
+        }
         HorizontalDivider(color=EditPalette.Outline)
         if(ended || intake.analysis.value?.ended==true) {
             Box(Modifier.fillMaxWidth().padding(20.dp)) { CalmMeta("历史交易 · 只读") }
@@ -427,23 +450,31 @@ internal fun TradeDialogueScreen(
                 if (pasteMaterial) {
                     TextButton(onClick = { pasteMaterial = false }) { Text("返回需求对话") }
                 }
-                Composer(
-                    text = intake.textDraft,
-                    change = onDraft,
-                    add = { focus.clearFocus(); attachmentOpen = true },
-                    enabled = if (pasteMaterial) canSubmitDialogue(ended, sessionId, intake)
-                        else !ended && !sessionId.isNullOrBlank() && intake.textDraft.isNotBlank() && !chatSending && !chatLoading,
-                    send = {
-                        focus.clearFocus()
-                        if (pasteMaterial) {
-                            onSubmit(intake.textDraft)
-                            pasteMaterial = false
-                        } else {
-                            sendSessionMessage(intake.textDraft)
-                        }
-                    },
-                    hint = if (pasteMaterial) "粘贴商家原文材料…" else "补充预算、偏好或问题",
-                )
+                if (!pasteMaterial && recoveredDraft != null) {
+                    TextButton(onClick = { chatDraft = recoveredDraft.orEmpty(); recoveredDraft = null },
+                        enabled = chatDraft.isBlank()) { Text("恢复未发送的消息（请先处理当前草稿）") }
+                }
+                // Dispose any active voice transcription when changing the destination of the draft.
+                key(pasteMaterial) {
+                    Composer(
+                        text = if (pasteMaterial) intake.textDraft else chatDraft,
+                        change = if (pasteMaterial) onDraft else { value -> chatDraft = value },
+                        add = { focus.clearFocus(); attachmentOpen = true },
+                        enabled = if (pasteMaterial) canSubmitDialogue(ended, sessionId, intake)
+                            else intentReady && !sessionId.isNullOrBlank() && chatDraft.isNotBlank() &&
+                                !chatSending && !chatLoading && historyError == null,
+                        send = {
+                            focus.clearFocus()
+                            if (pasteMaterial) {
+                                onSubmit(intake.textDraft)
+                                pasteMaterial = false
+                            } else {
+                                sendSessionMessage(chatDraft)
+                            }
+                        },
+                        hint = if (pasteMaterial) "粘贴商家原文材料…" else "补充预算、偏好或问题",
+                    )
+                }
                 if (chatLoading) CalmMeta("正在恢复专属会话")
                 if(intake.submission?.status==UiStatus.LOADING || job?.state in listOf(JobState.QUEUED,JobState.RUNNING)) CalmMeta("处理中，请稍候。")
             }

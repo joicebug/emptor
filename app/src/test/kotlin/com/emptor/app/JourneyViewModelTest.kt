@@ -103,8 +103,13 @@ class JourneyViewModelTest {
         override fun listGroups(sessionId: String): EngineResult<List<ProductGroup>> =
             if (failGroups) EngineResult.Err("E_NOT_CONNECTED", "商品组读取失败")
             else EngineResult.Ok(groups.toList())
+        var summaryFails = false
         override fun getSessionSummary(sessionId: String) =
-            EngineResult.Err("E_NOT_CONNECTED", "")
+            if (summaryFails) EngineResult.Err("E_NOT_CONNECTED", "读取失败")
+            else EngineResult.Ok(com.emptor.engine.api.SessionSummary(
+                sessionId, com.emptor.engine.api.SummaryState.EMPTY, 0, false, emptyList(),
+                intent?.takeIf { it.sessionId == sessionId },
+            ))
         override fun getPointDetail(pointId: String) =
             EngineResult.Err("E_NOT_FOUND", "")
         override fun listPoints(sessionId: String): EngineResult<List<ConfirmPoint>> = EngineResult.Ok(emptyList())
@@ -352,6 +357,28 @@ class JourneyViewModelTest {
     private fun model(ids: MutableList<String> = mutableListOf()): JourneyViewModel =
         JourneyViewModel(engine) { "req_${ids.size + 1}".also { ids += it } }
             .also { models += it }
+
+    @Test
+    fun intentRestoresWithoutOffersAndFailureDoesNotReusePreviousAuthorization() {
+        val vm = model()
+        engine.offers.clear()
+        engine.saveIntent("a", IntentDraft(budgetMinor = 150000L, usePersonalHistory = false))
+        vm.prepareIntent("a")
+        awaitUntil { !vm.intentAction.value.loading }
+        assertEquals(false, vm.intentAction.value.loadedIntent?.usePersonalHistory)
+        assertEquals(150000L, vm.intentAction.value.loadedIntent?.budgetMinor)
+        engine.summaryFails = true
+        vm.prepareIntent("a", force = true)
+        awaitUntil { vm.intentAction.value.readError != null }
+        assertNull(vm.intentAction.value.loadedIntent)
+        engine.summaryFails = false
+        vm.prepareIntent("a")
+        vm.prepareIntent("b")
+        awaitUntil { !vm.intentAction.value.loading }
+        assertEquals("b", vm.intentAction.value.sessionId)
+        assertNull(vm.intentAction.value.loadedIntent)
+        assertNull(vm.intentAction.value.readError)
+    }
 
     private fun seedPurchase(purchaseId: String = "pu_hist"): Purchase {
         val purchase = Purchase(

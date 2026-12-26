@@ -24,6 +24,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DecisionNavigationTest {
+    @Test
+    fun chatOriginSurvivesEditingAndDirectoryKeepsItsOwnStack() {
+        val nav = AppNavigator()
+        nav.openSessionChat()
+        nav.openJourneyIntent("a")
+        assertTrue(nav.back())
+        assertEquals(AppPage.TradeDialogue, nav.page)
+        assertTrue(nav.back())
+        assertEquals(MainTab.CHAT, nav.tab)
+        assertEquals(AppPage.Root, nav.page)
+        assertFalse(nav.canGoBack)
+        nav.openSession("a")
+        nav.openDialogue()
+        nav.back()
+        assertEquals(AppPage.SessionDetail("a"), nav.page)
+        assertEquals(MainTab.DECISIONS, nav.tab)
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun emptySessionHasNoFakeMaterialsOrDecisions() = runBlocking {

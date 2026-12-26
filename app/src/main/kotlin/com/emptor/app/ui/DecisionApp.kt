@@ -183,7 +183,7 @@ internal fun DecisionApp(
             navigator.openLegacyReview()
         }
         // Both root tabs consume the same history; a tab switch is not a data invalidation.
-        LaunchedEffect(page, session?.endedAt) {
+        LaunchedEffect(page, session?.endedAt, sessionUi.sessionId) {
             when (page) {
                 AppPage.Root -> sessions.refreshHistory()
                 is AppPage.SessionDetail -> reloadProducts()
@@ -191,7 +191,7 @@ internal fun DecisionApp(
                 is AppPage.Comparison -> { reloadProducts(); sessions.refreshGroupTable() }
                 AppPage.LegacyReview -> decisions.refreshSummary()
                 AppPage.SessionMaterials -> materials.refreshVisible()
-                AppPage.TradeDialogue -> { materials.refreshVisible(); decisions.refreshSummary(); sessionUi.sessionId?.let { journey.prepareIntent(it) } }
+                AppPage.TradeDialogue -> { materials.refreshVisible(); decisions.refreshSummary(); sessionUi.sessionId?.let { journey.prepareIntent(it, force = true) } }
                 AppPage.Archive -> sessions.refreshArchive()
                 // 购买旅程各页在自身内容里只发起一次读取；这里不再重复触发，下拉刷新走 refreshJourney。
                 is AppPage.Journey, is AppPage.JourneyIntent, is AppPage.JourneyOffer,
@@ -323,26 +323,14 @@ internal fun DecisionApp(
                                 },
                                 openChat={ id ->
                                     app?.manualCapture?.stop()
-                                    val enterSessionChat = {
-                                        navigator.openSession(id)
-                                        navigator.openDialogue()
-                                    }
-                                    if (sessions.selectSession(id)) enterSessionChat()
-                                    else sessions.refreshHistoryThen { refreshed ->
-                                        if (refreshed.any { it.sessionId == id } && sessions.selectSession(id)) {
-                                            enterSessionChat()
-                                        }
+                                    if (sessions.selectSession(id)) navigator.openSessionChat()
+                                    else sessions.refreshHistoryThen {
+                                        if (navigator.tab == MainTab.CHAT && navigator.page == AppPage.Root &&
+                                            sessions.selectSession(id)
+                                        ) navigator.openSessionChat()
                                     }
                                 },
-                                onSessionsChanged={ id ->
-                                    app?.manualCapture?.stop()
-                                    sessions.refreshHistoryThen { refreshed ->
-                                        if (refreshed.any { it.sessionId == id } && sessions.selectSession(id)) {
-                                            navigator.openSession(id)
-                                            navigator.openDialogue()
-                                        }
-                                    }
-                                },
+                                onSessionsChanged={ sessions.refreshHistory() },
                                 create=navigator::openNewProductSession,
                                 createPlan={ plan, openCapture ->
                                     app?.manualCapture?.stop()
@@ -355,9 +343,8 @@ internal fun DecisionApp(
                                             requiredConditions = plan.requiredConditions,
                                             usePersonalHistory = chat.buyerTarget != com.emptor.engine.api.BuyerTarget.OTHER,
                                         ),
-                                        onCreated = { sid ->
-                                            navigator.openSession(sid)
-                                            navigator.openDialogue()
+                                        onCreated = { _ ->
+                                            navigator.openSessionChat()
                                             if (openCapture) navigator.openSessionPermissions()
                                         },
                                         onError = { msg ->
@@ -482,15 +469,12 @@ internal fun DecisionApp(
                             }
                             AppPage.TradeDialogue -> dialogueStates.SaveableStateProvider("dialogue:" + (sessionUi.sessionId ?: "none")) {
                                 val intentState by journey.intentAction.collectAsState()
-                                val intent = intentState.takeIf { it.sessionId == sessionUi.sessionId }?.loadedIntent
+                                val current = intentState.takeIf { it.sessionId == sessionUi.sessionId }
                                 TradeDialogueScreen(
-                                    summary = listOfNotNull(
-                                        intent?.budgetMinor?.let { "预算 ≤ ${intent.currency} ${java.math.BigDecimal.valueOf(it,2).stripTrailingZeros().toPlainString()}" },
-                                        intent?.purpose?.takeIf { it.isNotBlank() },
-                                        intent?.requiredConditions?.joinToString(" · ")?.takeIf { it.isNotBlank() }
-                                    ).joinToString(" · ").ifBlank { "设置预算和必要条件" },
-                                    initialIntent = intent,
-                                    buyerTarget = if (intent?.usePersonalHistory == false) com.emptor.engine.api.BuyerTarget.OTHER else com.emptor.engine.api.BuyerTarget.SELF,
+                                    initialIntent = current?.loadedIntent,
+                                    intentLoading = current == null || current.loading || current.saving,
+                                    intentError = current?.readError,
+                                    retryIntent = { sessionUi.sessionId?.let { journey.prepareIntent(it, force = true) } },
                                     sessionId = sessionUi.sessionId,
                                     title = session?.title?.ifBlank { "未命名交易" } ?: "交易记录",
                                     ended = session == null || session.endedAt != null || decisionUi.analysis.value?.ended == true,

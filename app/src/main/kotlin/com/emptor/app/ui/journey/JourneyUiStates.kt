@@ -13,6 +13,8 @@ import com.emptor.engine.api.PriceComparison
 import com.emptor.engine.api.Purchase
 
 internal data class IntentActionState(
+    val loading: Boolean = false,
+    val readError: String? = null,
     val sessionId: String = "",
     val saving: Boolean = false,
     val error: String? = null,

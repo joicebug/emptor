@@ -51,7 +51,7 @@ internal fun JourneyIntentScreen(
     var edited by rememberSaveable(sessionId) { mutableStateOf(false) }
     var localError by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
 
-    val loaded = state.loadedIntent
+    val loaded = state.takeIf { it.sessionId == sessionId }?.loadedIntent
     LaunchedEffect(loaded?.updatedAt) {
         if (!edited && loaded != null) {
             purpose = loaded.purpose
@@ -81,6 +81,15 @@ internal fun JourneyIntentScreen(
             "用途、预算和必需条件只属于当前交易，不会自动变成长期偏好。是否参考个人历史可随时在本次关闭。",
         )
 
+        if (state.sessionId != sessionId || state.loading) {
+            CalmMeta("正在读取本次需求…")
+            return@Column
+        }
+        state.readError?.let {
+            CalmNote("需求读取失败", it)
+            TextButton(onClick = { model.prepareIntent(sessionId, force = true) }) { Text("重新读取") }
+            return@Column
+        }
         if (loaded != null) {
             CalmSection("已保存的需求", "可修改后重新保存")
             intentSummary(loaded).forEach { (label, value) ->

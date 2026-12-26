@@ -62,11 +62,15 @@ class AppNavigator {
         tab = MainTab.DECISIONS
         trail = listOf(AppPage.SessionDetail(id))
     }
+    fun openSessionChat() {
+        tab = MainTab.CHAT
+        trail = listOf(AppPage.TradeDialogue)
+    }
     private fun push(page: AppPage) {
         if (trail.lastOrNull() != page) trail = trail + page
     }
     private fun reviewPage(page: AppPage) {
-        if (tab != MainTab.DECISIONS) openDirectory()
+        if (tab != MainTab.DECISIONS && trail.firstOrNull() != AppPage.TradeDialogue) openDirectory()
         push(page)
     }
     private fun myPage(page: AppPage) {

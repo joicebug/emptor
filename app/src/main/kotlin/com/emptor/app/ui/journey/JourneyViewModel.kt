@@ -90,40 +90,31 @@ internal class JourneyViewModel(
     }
 
     fun prepareIntent(sessionId: String, force: Boolean = false) {
-        val cached = knownIntents[sessionId]
-        mutableIntent.value = IntentActionState(sessionId = sessionId, loadedIntent = cached)
         intentJob?.cancel()
-        if (cached != null && !force) {
-            intentJob = null
-            return
-        }
-        // No dedicated getIntent in EngineApi: getDecision carries the intent when any offer exists.
+        val cached = knownIntents[sessionId]?.takeUnless { force }
+        mutableIntent.value = IntentActionState(
+            sessionId = sessionId, loadedIntent = cached, loading = cached == null,
+        )
+        if (cached != null) return
         intentJob = viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) { engine.getDecision(sessionId) }
-            val latest = mutableIntent.value
-            if (latest.sessionId != sessionId || latest.saving) return@launch
-            when (result) {
+            val result = withContext(Dispatchers.IO) { engine.getSessionSummary(sessionId) }
+            if (mutableIntent.value.sessionId != sessionId || mutableIntent.value.saving) return@launch
+            knownIntents.remove(sessionId)
+            mutableIntent.value = when (result) {
                 is EngineResult.Ok -> {
-                    val intent = result.data.intent ?: return@launch
-                    knownIntents[sessionId] = intent
-                    if (latest.loadedIntent == null || force) {
-                        mutableIntent.value = latest.copy(loadedIntent = intent, error = null)
-                    }
+                    val intent = result.data.intent
+                    if (intent != null) knownIntents[sessionId] = intent
+                    IntentActionState(sessionId = sessionId, loadedIntent = intent)
                 }
-                is EngineResult.Err -> {
-                    // 还没确认档位时 getDecision 会报这个码：拿不到 intent 是预期，不是读取失败。
-                    if (result.code != "E_OFFER_TIER_REQUIRED" && latest.loadedIntent == null) {
-                        mutableIntent.value = latest.copy(error = result.userFacingMessage())
-                    }
-                }
+                is EngineResult.Err -> IntentActionState(sessionId = sessionId, readError = result.userFacingMessage())
             }
         }
     }
 
     fun saveIntent(sessionId: String, draft: IntentDraft) {
         val current = mutableIntent.value
-        if (current.saving) return
-        mutableIntent.value = IntentActionState(sessionId = sessionId, saving = true)
+        if (current.saving || current.loading || current.readError != null) return
+        mutableIntent.value = current.copy(sessionId = sessionId, saving = true, error = null, saved = null)
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { engine.saveIntent(sessionId, draft) }
             if (mutableIntent.value.sessionId != sessionId) return@launch
@@ -132,7 +123,7 @@ internal class JourneyViewModel(
                     knownIntents[sessionId] = result.data
                     IntentActionState(sessionId = sessionId, saved = result.data, loadedIntent = result.data)
                 }
-                is EngineResult.Err -> IntentActionState(sessionId = sessionId, error = result.userFacingMessage())
+                is EngineResult.Err -> current.copy(saving = false, error = result.userFacingMessage())
             }
         }
     }

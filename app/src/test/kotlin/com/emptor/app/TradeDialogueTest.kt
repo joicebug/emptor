@@ -19,6 +19,15 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.resetMain
 
 class TradeDialogueTest {
+    @Test fun retryChecksOnlyNewUserMessages() {
+        fun turn(id: String, role: String) = com.emptor.engine.api.SessionChatMessage(id, "s", role, "预算500")
+        val before = listOf(turn("1", "USER"), turn("2", "ASSISTANT"))
+        assertFalse(com.emptor.app.ui.dialogue.containsSubmittedTurn(before, "2", "预算500"))
+        assertFalse(com.emptor.app.ui.dialogue.containsSubmittedTurn(before + turn("3", "ASSISTANT"), "2", "预算500"))
+        assertTrue(com.emptor.app.ui.dialogue.containsSubmittedTurn(before + turn("3", "USER"), "2", "预算500"))
+    }
+
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
     fun originalTextReadUsesEngineAndRejectsOtherSessions() = kotlinx.coroutines.runBlocking {
