@@ -111,6 +111,7 @@ internal fun TradeDialogueScreen(
     onResumeTask: () -> Unit,
     onReloadIntake: () -> Unit,
     onOpenMaterial: (MaterialInfo) -> Unit,
+    onOpenCitation: (MaterialInfo, List<Double>?) -> Unit,
     onPoint: (String) -> Unit,
     onProgress: () -> Unit,
     onRetryAnalysis: () -> Unit,
@@ -236,7 +237,7 @@ internal fun TradeDialogueScreen(
                 }
             }
             if(!ended && sessionId!=null && rows.isNotEmpty()) item(key="chat-cards") {
-                OutputCards(sessionId,rows,onOpenMaterial,onCopySuggestion,onCard,buyerTarget)
+                OutputCards(sessionId,rows,onOpenCitation,onCopySuggestion,onCard,buyerTarget)
             }
             item { UnverifiedLeadsSection(sessionId, review.leads, onOpenLeadAnchor, onRefresh) }
             if(review.points.status==UiStatus.ERROR) item { CalmNote("确认点读取失败",review.points.message ?: "请刷新") }

@@ -106,6 +106,14 @@ class EngineApiImpl(
             maskingEnabled = chatMaskingEnabled,
             materialTextOf = { id -> (getMaterialText(id) as? EngineResult.Ok)?.data },
             materialLinesOf = { id -> (getMaterialLines(id) as? EngineResult.Ok)?.data },
+            prepareLocalView = { material ->
+                sessionLocks.computeIfAbsent(material.sessionId) { Mutex() }.withLock {
+                    if (sessions.exists(material.sessionId) &&
+                        materials.material(material.materialId)?.state?.let { it != MaterialStore.STATE_DELETED } == true &&
+                        getMaterialLines(material.materialId) !is EngineResult.Ok
+                    ) pipeline?.prepareLocalView(material)
+                }
+            },
             decisionOf = { sid -> (getDecision(sid) as? EngineResult.Ok)?.data },
             saveIntentOf = { sid, draft -> journey.saveIntent(sid, draft) },
             offersOf = { sid -> (listOffers(sid) as? EngineResult.Ok)?.data.orEmpty() },
@@ -586,6 +594,9 @@ class EngineApiImpl(
             if (items.isEmpty()) {
                 throw EngineFailure(ErrorCode.INVALID_ACTION, "没有要送的材料")
             }
+            if (items.any { it.stageOnly } && !items.all { it.stageOnly }) {
+                throw EngineFailure(ErrorCode.INVALID_ACTION, "待发材料和立即核对的材料请分开提交")
+            }
             // B02：商品级补料直接落组。逐项校验，避免任务建好后材料才落进不存在的组；
             // 校验放在 ingestPending 之前，校验不过时连采集侧待收材料也不动。
             val knownGroups = groups.load(sessionId).map { it.groupKey }.toSet()
@@ -929,6 +940,10 @@ class EngineApiImpl(
                     } else {
                         material.materialId
                     }
+                }
+                if (items.first().stageOnly) {
+                    jobs.done(job.jobId, duplicates = duplicates)
+                    return
                 }
                 if (runtimePipeline != null) (added + materials.bySession(sessionId).filter(::needsAnalysis).map { it.materialId }).distinct()
                 else added

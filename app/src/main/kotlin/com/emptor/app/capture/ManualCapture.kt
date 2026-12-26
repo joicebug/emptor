@@ -421,7 +421,7 @@ class ManualCapture(private val app: EmptorApplication) {
                     if (shotSaved > 0) append("$shotSaved 张截图")
                     val failed = results.count { !it } + pendingShots.size - shotSaved
                     if (failed > 0) append("；另有 $failed 项未能写入，请重读或补充截图")
-                    append("，开始核对已保存材料")
+                    append("，回到会话选择材料后发送")
                 }
                 onSaved(id)
             } catch (_: Exception) {
@@ -456,7 +456,7 @@ class ManualCapture(private val app: EmptorApplication) {
             watching = false
             watch = null
             notice = if (shots.isEmpty()) "没有收到系统截图，可手动选图导入"
-            else "已收到 ${shots.size} 张，点「提交这 ${shots.size} 张」核对"
+            else "已收到 ${shots.size} 张，点「提交这 ${shots.size} 张」加入会话"
         }
     }
 
@@ -481,7 +481,7 @@ class ManualCapture(private val app: EmptorApplication) {
                 }
                 shots = emptyList()
                 if (saved == 0) { notice = "截图没能入库，请重试"; return@launch }
-                notice = "已提交 $saved 张截图，开始核对"
+                notice = "已保存 $saved 张截图，回到会话选择材料后发送"
                 watch = null
                 stop()
                 onSaved(id)

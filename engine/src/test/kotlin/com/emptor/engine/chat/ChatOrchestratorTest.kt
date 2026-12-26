@@ -66,6 +66,55 @@ class ChatOrchestratorTest {
     }
 
     @Test
+    fun originalImageIsSentBeforeLocalOcrAndCachedBoxesStayLocal() = runBlocking {
+        val root = tmp.newFolder("visual-first")
+        val store = com.emptor.engine.store.MaterialStore(root)
+        val model = FakeChatModel()
+        val box = listOf(5.0, 20.0, 60.0, 32.0)
+        var runs = 0
+        val ocr = com.emptor.engine.view.OcrEngine {
+            assertEquals(1, model.lastImagesCount)
+            runs++
+            com.emptor.engine.view.OcrResult(100, 100, listOf(
+                com.emptor.engine.view.OcrLine("本地专用标记 课程价299元", box),
+            ))
+        }
+        val pipeline = com.emptor.engine.pipeline.Pipeline(
+            com.emptor.engine.view.ViewBuilder(root, ocr), store::bySession, root,
+        )
+        val api = EngineApiImpl(rootDir = root, uriReader = UriReader { byteArrayOf(1, 2, 3) },
+            materialStore = store, pipeline = pipeline)
+        val sid = (api.createSession("课程") as EngineResult.Ok).data
+        val job = (api.submitMaterials(sid, listOf(SubmitItem(
+            kind = "IMAGE", uri = "content://fixture/photo", trigger = "USER_SHARE",
+            provenance = "SHARED", stageOnly = true,
+        ))) as EngineResult.Ok).data
+        val id = waitForMaterials(api, sid, 1).single().materialId
+        kotlinx.coroutines.withTimeout(3000) {
+            while ((api.getJobStatus(job) as EngineResult.Ok).data.state != com.emptor.engine.api.JobState.DONE) kotlinx.coroutines.delay(10)
+        }
+        assertEquals(0, runs)
+        val engine = ChatOrchestrator(
+            root, com.emptor.engine.store.SessionStore(root), store, { model }, null,
+            materialLinesOf = { (api.getMaterialLines(it) as? EngineResult.Ok)?.data },
+            prepareLocalView = pipeline::prepareLocalView,
+            imageEncoder = { it.readBytes() },
+        )
+        model.cardResponse = """
+            {"schema_version":"v4-cards-1","reply_lead":"课程价格","cards":[{"card_type":"comparison_table",
+            "items":[{"label":"价格","material_id":"$id","quote":"课程价299元"}]}]}
+        """.trimIndent()
+        repeat(2) {
+            val result = engine.generateCards(sid, listOf(id), BuyerTarget.SELF)
+            assertEquals(box, result.cards.single().facts.single().box)
+            assertTrue(result.visualClues.isEmpty())
+            assertFalse(model.lastPayload.contains("本地专用标记"))
+            assertEquals("", org.json.JSONObject(model.lastPayload).getJSONArray("materials").getJSONObject(0).getString("text"))
+        }
+        assertEquals(1, runs)
+    }
+
+    @Test
     fun sixImagesAndTextKeepOnlySingleItemVerifiedCitations() = runBlocking {
         val root = tmp.newFolder("batch")
         val sessions = com.emptor.engine.store.SessionStore(root)
@@ -97,7 +146,10 @@ class ChatOrchestratorTest {
         assertTrue(result.ragSummary.isEmpty())
         assertFalse(result.lead.contains("9元"))
         assertFalse(engine.ragStore.list().any { it.content.contains("图片报价") })
-        for (bad in listOf(photos, listOf(photos.first()), listOf("foreign_id"))) {
+        val unverified = engine.generateCards(sid, listOf(photos.first()), BuyerTarget.SELF)
+        assertTrue(unverified.cards.isEmpty())
+        assertEquals("9元", unverified.visualClues.single().text)
+        for (bad in listOf(photos, listOf("foreign_id"))) {
             val fail = runCatching { engine.generateCards(sid, bad, BuyerTarget.SELF) }.exceptionOrNull()
             assertTrue(fail is com.emptor.engine.store.EngineFailure)
         }
@@ -107,6 +159,7 @@ class ChatOrchestratorTest {
         )
         val afterOcr = engine.generateCards(sid, listOf(photos.first()), BuyerTarget.SELF)
         assertEquals("9元", afterOcr.cards.single().facts.single().quote)
+        assertFalse(model.lastPayload.contains("原价9元"))
     }
 
     @Test

@@ -44,7 +44,11 @@ data class ChatCitation(
     val materialId: String,
     val origin: FactOrigin = FactOrigin.PAGE_CAPTURED,
     val sourceUrl: String? = null,
+    val box: List<Double>? = null,
 )
+
+/** No local match. Kept outside verified cards, decisions and personal memory. */
+data class VisualClue(val materialId: String, val text: String)
 
 data class ChatCard(
     val kind: ChatCardKind,
@@ -84,6 +88,7 @@ data class ChatReply(
     val webLookups: List<WebSpecLookupRequest> = emptyList(),
     val multimodalUsed: Boolean = false,
     val rejectedCitations: Int = 0,
+    val visualClues: List<VisualClue> = emptyList(),
 )
 
 data class GlobalChatSource(

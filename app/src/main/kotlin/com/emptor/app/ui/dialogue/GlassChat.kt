@@ -412,7 +412,7 @@ internal class ReplyModel : ViewModel() {
 internal fun OutputCards(
     session: String,
     rows: List<MaterialInfo>,
-    open: (MaterialInfo) -> Unit,
+    open: (MaterialInfo, List<Double>?) -> Unit,
     copy: (String) -> Unit,
     action: (CardKind) -> Unit,
     buyerTarget: String = BuyerTarget.SELF,
@@ -470,13 +470,24 @@ internal fun OutputCards(
             if (error != null) Text(error, color = Color(0xFF994121), fontSize = 13.sp)
             reply?.let { result ->
                 Text(
-                    if (result.multimodalUsed) "已结合原图与文本多模态整理 · 已沉淀至本地 RAG"
-                    else "已整理本轮材料 · 已沉淀至本地 RAG",
+                    if (result.multimodalUsed) "模型已直接读取图片 · 引文由本机核对"
+                    else "已整理本轮文字材料",
                     fontSize = 12.sp,
                     color = Color.Gray,
                 )
-                if (result.rejectedCitations > 0) {
-                    Text("已过滤 ${result.rejectedCitations} 条无法核对的引用", fontSize = 13.sp)
+                val dropped = result.rejectedCitations - result.visualClues.size
+                if (dropped > 0) Text("已过滤 $dropped 条无法核对的引用", fontSize = 13.sp)
+                if (result.visualClues.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth().glass().padding(16.dp)) {
+                        Text("图片线索 · 待确认", fontWeight = FontWeight.Bold)
+                        Text("以下内容来自模型，未通过本机原文校验。", fontSize = 13.sp)
+                        result.visualClues.forEach { clue ->
+                            val row = info[clue.materialId] ?: return@forEach
+                            TextButton(onClick = { open(row, null) }) {
+                                Text("#${row.seq}  ${clue.text}    查看原图 ›")
+                            }
+                        }
+                    }
                 }
                 Text(result.lead, fontSize = 17.sp, lineHeight = 26.sp)
                 val activeHits = result.memoryHits.filterNot { it.chunkId in model.revokedChunkIds }
@@ -509,7 +520,7 @@ internal fun OutputCards(
                                     pair.forEach { fact ->
                                         Column(
                                             Modifier.weight(1f).glass(16).clickable(onClickLabel = "查看原文") {
-                                                rows.find { it.materialId == fact.materialId }?.let(open)
+                                                info[fact.materialId]?.let { open(it, fact.box) }
                                             }.padding(12.dp),
                                             verticalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
@@ -547,7 +558,7 @@ internal fun OutputCards(
                             card.facts.forEach { fact ->
                                 Row(
                                     Modifier.fillMaxWidth().clickable(onClickLabel = "查看原文") {
-                                        rows.find { it.materialId == fact.materialId }?.let(open)
+                                        info[fact.materialId]?.let { open(it, fact.box) }
                                     }.heightIn(min = 48.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {

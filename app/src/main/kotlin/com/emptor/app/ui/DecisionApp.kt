@@ -521,6 +521,10 @@ internal fun DecisionApp(
                                     onResumeTask = materials::retryPendingJob,
                                     onReloadIntake = materials::reloadIntake,
                                     onOpenMaterial = { material -> materials.loadMaterialImage(material); navigator.openMaterial(material.materialId) },
+                                    onOpenCitation = { material, box ->
+                                        materials.loadMaterialImage(material, box)
+                                        navigator.openMaterial(material.materialId)
+                                    },
                                     onPoint = { id -> decisions.loadPoint(id); navigator.openPoint(id) },
                                     onProgress = { materials.selectSection(MaterialsSection.ADD); navigator.openMaterials() },
                                     onRetryAnalysis = materials::analyzePending,
@@ -569,7 +573,12 @@ internal fun DecisionApp(
                                 },
                                 onDecisions = { sessionUi.sessionId?.let(navigator::openSession) }, onPermissions = navigator::openSessionPermissions,
                                 onBack = { navigator.back() },
-                                onCaptured = { id -> materials.analyzeCaptured(id); navigator.openDialogue() },
+                                onCaptured = { id ->
+                                    if (id == sessionUi.sessionId) {
+                                        materials.refreshMaterials()
+                                        navigator.openDialogue()
+                                    }
+                                },
                                 onModelChanged = { decisions.refreshSummary(); materials.refreshMaterials() },
                                 modelBackLabel = if (tab == MainTab.DECISIONS) "核对" else "我的",
                                 onModelSettings = navigator::openSessionModel,
