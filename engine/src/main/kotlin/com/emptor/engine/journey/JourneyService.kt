@@ -51,6 +51,17 @@ internal class JourneyService(
     // ------------------------------------------------------------------ M1
 
     @Synchronized
+    fun getSessionIntent(sessionId: String): Intent? =
+        store.load().intents.firstOrNull { it.sessionId == sessionId }
+
+    /** 模型等待期间可能已撤销授权。只有显式编辑需求才能重新启用历史。 */
+    @Synchronized
+    fun saveChatIntent(sessionId: String, draft: IntentDraft): Intent {
+        val allowed = draft.usePersonalHistory && getSessionIntent(sessionId)?.usePersonalHistory != false
+        return saveIntent(sessionId, draft.copy(usePersonalHistory = allowed))
+    }
+
+    @Synchronized
     fun saveIntent(sessionId: String, draft: IntentDraft): Intent {
         val purpose = draft.purpose.trim()
         if (purpose.length > MAX_PURPOSE) invalid("本次用途最多 $MAX_PURPOSE 字")

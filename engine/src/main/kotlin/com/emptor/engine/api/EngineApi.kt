@@ -144,6 +144,8 @@ data class SessionSummary(
     val unconfirmedCount: Int, // 只数 status=PENDING
     val hasMore: Boolean,      // >10 条时 items 只放前 3 条
     val items: List<SummaryItem>,
+    /** 当前会话的需求和授权，尚未设置时为 null。即使没有报价或确认点也可读取。 */
+    val intent: Intent? = null,
 )
 
 /** TEXT 材料没有坐标：rect 为 null，A 只渲染正文。 */

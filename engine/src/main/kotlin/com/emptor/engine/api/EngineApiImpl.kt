@@ -106,8 +106,8 @@ class EngineApiImpl(
             maskingEnabled = chatMaskingEnabled,
             materialTextOf = { id -> (getMaterialText(id) as? EngineResult.Ok)?.data },
             materialLinesOf = { id -> (getMaterialLines(id) as? EngineResult.Ok)?.data },
-            decisionOf = { sid -> (getDecision(sid) as? EngineResult.Ok)?.data },
-            saveIntentOf = { sid, draft -> journey.saveIntent(sid, draft) },
+            intentOf = journey::getSessionIntent,
+            saveIntentOf = journey::saveChatIntent,
             offersOf = { sid -> (listOffers(sid) as? EngineResult.Ok)?.data.orEmpty() },
             purchasesOf = { sid -> (listPurchases(sid) as? EngineResult.Ok)?.data.orEmpty() },
             outcomesOf = { pid -> (listOutcomes(pid) as? EngineResult.Ok)?.data.orEmpty() },
@@ -411,13 +411,14 @@ class EngineApiImpl(
     override fun getSessionSummary(sessionId: String): EngineResult<SessionSummary> = guard {
         requireSession(sessionId)
         // 还没接 ⑤ 时 EMPTY 是诚实状态；接上之后由盘上的确认点算，不在这里编数字
-        compare?.summary(sessionId) ?: SessionSummary(
+        val summary = compare?.summary(sessionId) ?: SessionSummary(
             sessionId = sessionId,
             state = SummaryState.EMPTY,
             unconfirmedCount = 0,
             hasMore = false,
             items = emptyList(),
         )
+        summary.copy(intent = journey.getSessionIntent(sessionId))
     }
 
     override fun getPointDetail(pointId: String): EngineResult<ConfirmPoint> = guard {
