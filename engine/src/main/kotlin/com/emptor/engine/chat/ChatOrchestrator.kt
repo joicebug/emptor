@@ -11,7 +11,6 @@ import com.emptor.engine.api.ChatCitation
 import com.emptor.engine.api.ChatReply
 import com.emptor.engine.api.ConfirmPoint
 import com.emptor.engine.api.CreatedSessionCard
-import com.emptor.engine.api.Decision
 import com.emptor.engine.api.FactOrigin
 import com.emptor.engine.api.GlobalChatAnswer
 import com.emptor.engine.api.GlobalChatSource
@@ -72,7 +71,7 @@ internal class ChatOrchestrator(
     private val materialTextOf: (String) -> String? = { null },
     private val materialLinesOf: (String) -> MaterialLines? = { null },
     private val prepareLocalView: suspend (Material) -> Unit = {},
-    private val decisionOf: (String) -> Decision? = { null },
+    private val intentOf: (String) -> Intent? = { null },
     private val saveIntentOf: (String, IntentDraft) -> Intent? = { _, _ -> null },
     private val offersOf: (String) -> List<Offer> = { emptyList() },
     private val purchasesOf: (String?) -> List<Purchase> = { emptyList() },
@@ -86,6 +85,9 @@ internal class ChatOrchestrator(
     internal val specCache = SpecCacheStore(rootDir, clock)
     private val validator = CitationValidator()
 
+    private fun sessionTarget(intent: Intent?, requested: String): String =
+        if (intent?.usePersonalHistory == false) BuyerTarget.OTHER else normalizeBuyerTarget(requested)
+
     suspend fun generateCards(
         sessionId: String,
         materialIds: List<String>,
@@ -93,7 +95,8 @@ internal class ChatOrchestrator(
     ): ChatReply = withContext(Dispatchers.IO) {
         val client = clientProvider()
             ?: throw EngineFailure(ErrorCode.INVALID_ACTION, "尚未配置模型，请先在设置中填写模型参数")
-        val target = normalizeBuyerTarget(buyerTarget)
+        val currentIntent = intentOf(sessionId)
+        val target = sessionTarget(currentIntent, buyerTarget)
         val owned = materials.bySession(sessionId)
             .filter { it.state != MaterialStore.STATE_DELETED }
             .associateBy { it.materialId }
@@ -183,7 +186,7 @@ internal class ChatOrchestrator(
             .put("session_title", sessionTitle)
             .put("materials", materialPayload)
             .put("rag_memories", memoryPayload)
-        decisionOf(sessionId)?.intent?.let { intent ->
+        currentIntent?.let { intent ->
             payload.put(
                 "intent",
                 JSONObject()
@@ -363,7 +366,8 @@ internal class ChatOrchestrator(
         if (session.endedAt != null) {
             throw EngineFailure(ErrorCode.SESSION_ENDED, "该购物会话已结束，无法继续发送")
         }
-        val target = normalizeBuyerTarget(buyerTarget)
+        val currentIntent = intentOf(sessionId)
+        val target = sessionTarget(currentIntent, buyerTarget)
         val now = clock()
         val userMsg = SessionChatMessage(
             msgId = "sm_${UUID.randomUUID().toString().replace("-", "").take(12)}",
@@ -375,7 +379,6 @@ internal class ChatOrchestrator(
         ragStore.appendSessionMessages(sessionId, listOf(userMsg))
 
         val history = ragStore.loadSessionChat(sessionId).takeLast(16)
-        val currentIntent = decisionOf(sessionId)?.intent
         val recalled = ragStore.search(
             query = "${session.title} $clean",
             buyerTarget = target,
@@ -399,7 +402,7 @@ internal class ChatOrchestrator(
             target = target,
             patchPurpose = parsed?.purpose,
             patchBudgetMinor = parsed?.budgetMinor ?: fallbackBudget,
-            patchConditions = parsed?.requiredConditions.orEmpty(),
+            patchConditions = parsed?.requiredConditions.orEmpty().ifEmpty { explicitConditions(clean) },
         )
 
         val ready = parsed?.readyForCapture
@@ -425,7 +428,7 @@ internal class ChatOrchestrator(
                 chunkId = "session_chat_$sessionId",
                 planId = sessionId,
                 materialId = null,
-                buyerTarget = target,
+                buyerTarget = sessionTarget(mergedIntent, target),
                 chunkType = RagChunkType.TURN_SUMMARY,
                 title = session.title.ifBlank { "未命名购物会话" },
                 content = buildString {
@@ -1002,19 +1005,29 @@ internal class ChatOrchestrator(
             .filter { it.isNotBlank() }
             .distinct()
             .take(8)
-        return runCatching {
-            saveIntentOf(
-                sessionId,
-                IntentDraft(
-                    purpose = mergedPurpose.ifBlank { userMessage.take(80) },
-                    budgetMinor = mergedBudget,
-                    currency = current?.currency ?: "CNY",
-                    requiredConditions = mergedConditions,
-                    usePersonalHistory = target != BuyerTarget.OTHER,
-                ),
-            )
-        }.getOrNull() ?: current
+        return saveIntentOf(
+            sessionId,
+            IntentDraft(
+                purpose = mergedPurpose.ifBlank { userMessage.take(80) },
+                budgetMinor = mergedBudget,
+                currency = current?.currency ?: "CNY",
+                requiredConditions = mergedConditions,
+                usePersonalHistory = target != BuyerTarget.OTHER,
+            ),
+        )
     }
+
+    // 仅保留用户明确提出的条件，不把身高、预算、疑问或可选偏好当作硬条件。
+    private fun explicitConditions(text: String): List<String> =
+        text.split(Regex("[，,。；;！!\\n]")).mapNotNull { part ->
+            val clause = part.trim()
+            if (clause.contains('?') || clause.contains('？') || clause.endsWith("吗")) return@mapNotNull null
+            if (clause.startsWith("要不要") || clause.startsWith("要是") || clause.startsWith("要么")) return@mapNotNull null
+            val condition = EXPLICIT_REQUIREMENT.matchEntire(clause)?.groupValues?.get(1)?.trim()
+                ?: return@mapNotNull null
+            condition.takeIf { it.length in 2..60 && !it.startsWith("买") && !it.startsWith("求") &&
+                !it.startsWith("预算") && !it.startsWith("不要") && !it.contains("也行") }
+        }.distinct().take(8)
 
     private fun extractBudgetMinor(text: String): Long? {
         val match = Regex("(?:预算|最多|不超过|以内|左右)[^\\d]{0,4}(\\d{2,6})").find(text)
@@ -1044,6 +1057,7 @@ internal class ChatOrchestrator(
             title = rawItem,
             purpose = q.take(80),
             budgetMinor = budgetMinor,
+            requiredConditions = explicitConditions(q),
             nextSteps = defaultPlanSteps(rawItem),
         )
     }
@@ -1128,7 +1142,7 @@ internal class ChatOrchestrator(
             val id = session.sessionId
             if (id == excludeSession) continue
             val title = session.title.ifBlank { "未命名商品会话" }
-            val intent = decisionOf(id)?.intent
+            val intent = intentOf(id)
             val useHistory = intent?.usePersonalHistory ?: true
             val buyerTarget = if (useHistory) BuyerTarget.SELF else BuyerTarget.OTHER
 
@@ -1281,6 +1295,8 @@ internal class ChatOrchestrator(
                 if (model.length < 2 || specs.isEmpty()) null
                 else WebSpecLookupRequest(req.offerKey.trim(), model, specs)
             }.take(3)
+
+        private val EXPLICIT_REQUIREMENT = Regex("^(?:必须要有|必须有|必须要|必须|一定要有|一定要|需要|要)\\s*(.+)$")
 
         private fun normalizeBuyerTarget(raw: String): String = when (raw.uppercase()) {
             BuyerTarget.OTHER -> BuyerTarget.OTHER

@@ -448,6 +448,10 @@ interface EngineApi {
 
     // ---- 省赛：购买旅程（M1—M5；旧实现默认显式“不支持”，不返回空结果伪装成功） ----
 
+    /** 独立读取会话需求，不要求已有报价。Ok(null) 表示尚未设置，读取失败返回 Err。 */
+    fun getSessionIntent(sessionId: String): EngineResult<Intent?> =
+        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持读取会话需求")
+
     /** 保存本次用途、预算、必需条件和是否使用个人历史。只属于本会话，不生成长期偏好。 */
     fun saveIntent(sessionId: String, draft: IntentDraft): EngineResult<Intent> =
         EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持省赛需求接口")

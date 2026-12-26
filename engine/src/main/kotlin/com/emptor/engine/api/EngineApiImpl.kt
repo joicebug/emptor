@@ -114,8 +114,8 @@ class EngineApiImpl(
                     ) pipeline?.prepareLocalView(material)
                 }
             },
-            decisionOf = { sid -> (getDecision(sid) as? EngineResult.Ok)?.data },
-            saveIntentOf = { sid, draft -> journey.saveIntent(sid, draft) },
+            intentOf = journey::getSessionIntent,
+            saveIntentOf = journey::saveChatIntent,
             offersOf = { sid -> (listOffers(sid) as? EngineResult.Ok)?.data.orEmpty() },
             purchasesOf = { sid -> (listPurchases(sid) as? EngineResult.Ok)?.data.orEmpty() },
             outcomesOf = { pid -> (listOutcomes(pid) as? EngineResult.Ok)?.data.orEmpty() },
@@ -636,6 +636,11 @@ class EngineApiImpl(
     }
 
     // ---- 省赛：购买旅程（M1—M5） ----
+
+    override fun getSessionIntent(sessionId: String): EngineResult<Intent?> = guard {
+        requireSession(sessionId)
+        journey.getSessionIntent(sessionId)
+    }
 
     override fun saveIntent(sessionId: String, draft: IntentDraft): EngineResult<Intent> = guard {
         requireSession(sessionId)

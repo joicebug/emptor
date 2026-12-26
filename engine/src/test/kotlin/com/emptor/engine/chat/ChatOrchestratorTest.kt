@@ -343,6 +343,77 @@ class ChatOrchestratorTest {
         assertTrue((reopened.listSessions() as EngineResult.Ok).data.isEmpty())
     }
 
+    @Test
+    fun offlineChatRestoresRequirementsWithoutAnOfferAndCannotOptBackIn() = runBlocking {
+        val root = tmp.newFolder("offline")
+        fun open() = EngineApiImpl(rootDir = root, uriReader = UriReader { null })
+        val api = open()
+        val answer = (api.askGlobalChat("我想买一个人体工学椅", online = false,
+            buyerTarget = BuyerTarget.OTHER) as EngineResult.Ok).data
+        val id = answer.createdSession!!.sessionId
+        assertEquals(false, (api.getSessionIntent(id) as EngineResult.Ok).data?.usePersonalHistory)
+        val reply = (api.sendSessionChat(id, "预算 1500，身高 175，要独立腰托", BuyerTarget.SELF) as EngineResult.Ok).data
+        assertTrue(reply.readyForCapture)
+        assertEquals(listOf("独立腰托"), reply.updatedIntent?.requiredConditions)
+        assertEquals(false, reply.updatedIntent?.usePersonalHistory)
+        val next = open()
+        assertEquals(reply.updatedIntent, (next.getSessionIntent(id) as EngineResult.Ok).data)
+        val update = (next.sendSessionChat(id, "必须有头枕，要独立腰托，需要加钱吗？", BuyerTarget.SELF) as EngineResult.Ok).data
+        assertEquals(150000L, update.updatedIntent?.budgetMinor)
+        assertEquals(listOf("独立腰托", "头枕"), update.updatedIntent?.requiredConditions)
+        assertEquals(false, update.updatedIntent?.usePersonalHistory)
+        assertEquals(1, (next.listSessions() as EngineResult.Ok).data.size)
+        val chunks = (next.listRagChunks() as EngineResult.Ok).data.filter { it.planId == id }
+        assertTrue(chunks.isNotEmpty() && chunks.all { it.buyerTarget == BuyerTarget.OTHER })
+    }
+
+    @Test
+    fun storedIsolationAppliesToChatAndCardsBeforeAnyQuote() = runBlocking {
+        val model = FakeChatModel()
+        val api = EngineApiImpl(rootDir = tmp.newFolder("isolated"), uriReader = UriReader { null },
+            chatClientProvider = { model })
+        suspend fun create(target: String) = (api.askGlobalChat("我想买一个蓝牙耳机", online = false,
+            buyerTarget = target) as EngineResult.Ok).data.createdSession!!.sessionId
+        val self = create(BuyerTarget.SELF)
+        api.saveIntent(self, com.emptor.engine.api.IntentDraft(purpose = "蓝牙耳机本人专属记录"))
+        val id = create(BuyerTarget.OTHER)
+        fun checkPayload() {
+            val payload = org.json.JSONObject(model.lastPayload)
+            assertEquals(BuyerTarget.OTHER, payload.getString("buyer_target"))
+            assertFalse(payload.getJSONArray("rag_memories").toString().contains("本人专属记录"))
+        }
+        assertTrue(api.sendSessionChat(id, "蓝牙耳机预算500，必须支持降噪", BuyerTarget.SELF) is EngineResult.Ok)
+        checkPayload()
+        assertTrue(api.submitMaterials(id, listOf(SubmitItem(kind = "TEXT", text = "蓝牙耳机支持降噪"))) is EngineResult.Ok)
+        val mat = waitForMaterials(api, id, 1).single()
+        model.cardResponse = """
+            {"schema_version":"v4-cards-1","reply_lead":"核对降噪","cards":[
+              {"card_type":"confirmation_card","items":[
+                {"label":"降噪","material_id":"${mat.materialId}","quote":"支持降噪"}
+              ]}
+            ]}
+        """.trimIndent()
+        val result = api.generateChatCards(id, listOf(mat.materialId), BuyerTarget.SELF)
+        checkPayload()
+        assertTrue(result.toString(), result is EngineResult.Ok)
+        assertEquals(false, (api.getSessionIntent(id) as EngineResult.Ok).data?.usePersonalHistory)
+    }
+
+    @Test
+    fun sessionIntentDistinguishesUnsetMissingAndUnreadable() = runBlocking {
+        val root = tmp.newFolder("read-errors")
+        val api = EngineApiImpl(rootDir = root, uriReader = UriReader { null })
+        val id = (api.createSession("耳机") as EngineResult.Ok).data
+        assertEquals(EngineResult.Ok(null), api.getSessionIntent(id))
+        assertTrue(api.getSessionIntent("missing") is EngineResult.Err)
+        assertTrue(api.saveIntent(id, com.emptor.engine.api.IntentDraft(usePersonalHistory = false)) is EngineResult.Ok)
+        root.resolve("journey/state.json").writeText("broken")
+        assertTrue(api.getSessionIntent(id) is EngineResult.Err)
+        assertTrue(api.sendSessionChat(id, "预算500", BuyerTarget.SELF) is EngineResult.Err)
+        assertTrue((api.listSessionChatHistory(id) as EngineResult.Ok).data.isEmpty())
+    }
+
+
     private fun waitForMaterials(api: EngineApiImpl, sid: String, expected: Int): List<com.emptor.engine.api.MaterialInfo> {
         repeat(40) {
             val rows = (api.getMaterials(sid) as? EngineResult.Ok)?.data.orEmpty()
