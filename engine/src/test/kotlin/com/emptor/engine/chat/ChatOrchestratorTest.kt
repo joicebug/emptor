@@ -351,13 +351,13 @@ class ChatOrchestratorTest {
         val answer = (api.askGlobalChat("我想买一个人体工学椅", online = false,
             buyerTarget = BuyerTarget.OTHER) as EngineResult.Ok).data
         val id = answer.createdSession!!.sessionId
-        assertEquals(false, (api.getSessionIntent(id) as EngineResult.Ok).data?.usePersonalHistory)
+        assertEquals(false, (api.getSessionSummary(id) as EngineResult.Ok).data.intent?.usePersonalHistory)
         val reply = (api.sendSessionChat(id, "预算 1500，身高 175，要独立腰托", BuyerTarget.SELF) as EngineResult.Ok).data
         assertTrue(reply.readyForCapture)
         assertEquals(listOf("独立腰托"), reply.updatedIntent?.requiredConditions)
         assertEquals(false, reply.updatedIntent?.usePersonalHistory)
         val next = open()
-        assertEquals(reply.updatedIntent, (next.getSessionIntent(id) as EngineResult.Ok).data)
+        assertEquals(reply.updatedIntent, (next.getSessionSummary(id) as EngineResult.Ok).data.intent)
         val update = (next.sendSessionChat(id, "必须有头枕，要独立腰托，需要加钱吗？", BuyerTarget.SELF) as EngineResult.Ok).data
         assertEquals(150000L, update.updatedIntent?.budgetMinor)
         assertEquals(listOf("独立腰托", "头枕"), update.updatedIntent?.requiredConditions)
@@ -396,7 +396,7 @@ class ChatOrchestratorTest {
         val result = api.generateChatCards(id, listOf(mat.materialId), BuyerTarget.SELF)
         checkPayload()
         assertTrue(result.toString(), result is EngineResult.Ok)
-        assertEquals(false, (api.getSessionIntent(id) as EngineResult.Ok).data?.usePersonalHistory)
+        assertEquals(false, (api.getSessionSummary(id) as EngineResult.Ok).data.intent?.usePersonalHistory)
     }
 
     @Test
@@ -404,11 +404,11 @@ class ChatOrchestratorTest {
         val root = tmp.newFolder("read-errors")
         val api = EngineApiImpl(rootDir = root, uriReader = UriReader { null })
         val id = (api.createSession("耳机") as EngineResult.Ok).data
-        assertEquals(EngineResult.Ok(null), api.getSessionIntent(id))
-        assertTrue(api.getSessionIntent("missing") is EngineResult.Err)
+        assertEquals(null, (api.getSessionSummary(id) as EngineResult.Ok).data.intent)
+        assertTrue(api.getSessionSummary("missing") is EngineResult.Err)
         assertTrue(api.saveIntent(id, com.emptor.engine.api.IntentDraft(usePersonalHistory = false)) is EngineResult.Ok)
         root.resolve("journey/state.json").writeText("broken")
-        assertTrue(api.getSessionIntent(id) is EngineResult.Err)
+        assertTrue(api.getSessionSummary(id) is EngineResult.Err)
         assertTrue(api.sendSessionChat(id, "预算500", BuyerTarget.SELF) is EngineResult.Err)
         assertTrue((api.listSessionChatHistory(id) as EngineResult.Ok).data.isEmpty())
     }

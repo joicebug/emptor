@@ -146,6 +146,8 @@ data class SessionSummary(
     val unconfirmedCount: Int, // 只数 status=PENDING
     val hasMore: Boolean,      // >10 条时 items 只放前 3 条
     val items: List<SummaryItem>,
+    /** 当前会话的需求和授权，尚未设置时为 null。即使没有报价或确认点也可读取。 */
+    val intent: Intent? = null,
 )
 
 /** TEXT 材料没有坐标：rect 为 null，A 只渲染正文。 */
@@ -447,10 +449,6 @@ interface EngineApi {
     fun recordAction(sessionId: String, pointId: String, action: String): EngineResult<ConfirmPoint> = recordAction(pointId, action)
 
     // ---- 省赛：购买旅程（M1—M5；旧实现默认显式“不支持”，不返回空结果伪装成功） ----
-
-    /** 独立读取会话需求，不要求已有报价。Ok(null) 表示尚未设置，读取失败返回 Err。 */
-    fun getSessionIntent(sessionId: String): EngineResult<Intent?> =
-        EngineResult.Err("E_INVALID_ACTION", "当前引擎不支持读取会话需求")
 
     /** 保存本次用途、预算、必需条件和是否使用个人历史。只属于本会话，不生成长期偏好。 */
     fun saveIntent(sessionId: String, draft: IntentDraft): EngineResult<Intent> =

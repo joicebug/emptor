@@ -420,13 +420,14 @@ class EngineApiImpl(
     override fun getSessionSummary(sessionId: String): EngineResult<SessionSummary> = guard {
         requireSession(sessionId)
         // 还没接 ⑤ 时 EMPTY 是诚实状态；接上之后由盘上的确认点算，不在这里编数字
-        compare?.summary(sessionId) ?: SessionSummary(
+        val summary = compare?.summary(sessionId) ?: SessionSummary(
             sessionId = sessionId,
             state = SummaryState.EMPTY,
             unconfirmedCount = 0,
             hasMore = false,
             items = emptyList(),
         )
+        summary.copy(intent = journey.getSessionIntent(sessionId))
     }
 
     override fun getPointDetail(pointId: String): EngineResult<ConfirmPoint> = guard {
@@ -636,11 +637,6 @@ class EngineApiImpl(
     }
 
     // ---- 省赛：购买旅程（M1—M5） ----
-
-    override fun getSessionIntent(sessionId: String): EngineResult<Intent?> = guard {
-        requireSession(sessionId)
-        journey.getSessionIntent(sessionId)
-    }
 
     override fun saveIntent(sessionId: String, draft: IntentDraft): EngineResult<Intent> = guard {
         requireSession(sessionId)
