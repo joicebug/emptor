@@ -110,7 +110,7 @@ class DecisionNavigationTest {
 
     @Test
     fun dockTabsAreNavigationNotBusinessStates() {
-        assertEquals(listOf("聊天", "商品会话管理", "设置"), MainTab.entries.map { it.label })
+        assertEquals(listOf("聊天", "材料分类", "我的"), MainTab.entries.map { it.label })
         assertEquals(listOf("LOADING", "EMPTY", "ERROR", "READY"), UiStatus.entries.map { it.name })
     }
 

@@ -39,3 +39,6 @@
 5. 缺失参数联网分流（`web_lookup_requests`）：
    - 仅当明确识别出公开商品型号、且缺少用户关注的**A 类出厂公开客观参数**（如重量、尺寸、电池容量、芯片、屏幕参数、接口、NFC）时才填写；
    - **严禁**对 B 类本单商家承诺（价格、优惠、运费、回放天数、赠品、保修、成色、首充资格）发起 `web_lookup_requests`；无需联网时输出空数组 `[]`。
+6. 专属会话起手参考红线（`sendSessionChat` 配合规则）：
+   - 需求明确阶段可提供筛选词 `search_keywords` 与 2–3 款待核验起步参考 `reference_models`；
+   - 每款 `reference_models` **必须同时提供明确客观缺点（`drawbacks`）、实采核验点（`verify_points`）与信息出处说明（`source_title` / `source_url`）**，并显式标注「待核验 · 非购买建议」，绝不替代用户实采原图后的有据终审。

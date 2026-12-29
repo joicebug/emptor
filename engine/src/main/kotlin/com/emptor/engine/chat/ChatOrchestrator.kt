@@ -27,6 +27,7 @@ import com.emptor.engine.api.Preference
 import com.emptor.engine.api.Purchase
 import com.emptor.engine.api.RagChunkRecord
 import com.emptor.engine.api.RagChunkType
+import com.emptor.engine.api.ReferenceModelHint
 import com.emptor.engine.api.SessionChatMessage
 import com.emptor.engine.api.SessionChatReply
 import com.emptor.engine.api.SessionChatRole
@@ -419,6 +420,9 @@ internal class ChatOrchestrator(
 
         val ready = parsed?.readyForCapture
             ?: (mergedIntent?.budgetMinor != null && mergedIntent.requiredConditions.isNotEmpty())
+        val searchKeywords = parsed?.searchKeywords.orEmpty()
+            .ifEmpty { buildOfflineSearchKeywords(session.title, mergedIntent) }
+        val referenceModels = parsed?.referenceModels.orEmpty()
         val replyText = parsed?.reply?.takeIf { it.isNotBlank() } ?: failureHint?.let { "$it 已按本机条件继续整理。\n\n" }.orEmpty() + buildOfflineSessionReply(
             title = session.title.ifBlank { "本次商品" },
             intent = mergedIntent,
@@ -431,6 +435,8 @@ internal class ChatOrchestrator(
             role = SessionChatRole.ASSISTANT,
             text = replyText,
             createdAt = clock(),
+            searchKeywords = searchKeywords,
+            referenceModels = referenceModels,
         )
         ragStore.appendSessionMessages(sessionId, listOf(assistantMsg))
 
@@ -462,6 +468,8 @@ internal class ChatOrchestrator(
             message = assistantMsg,
             updatedIntent = mergedIntent,
             readyForCapture = ready,
+            searchKeywords = searchKeywords,
+            referenceModels = referenceModels,
         )
     }
 
@@ -877,6 +885,8 @@ internal class ChatOrchestrator(
         val budgetMinor: Long?,
         val requiredConditions: List<String>,
         val readyForCapture: Boolean,
+        val searchKeywords: List<String> = emptyList(),
+        val referenceModels: List<ReferenceModelHint> = emptyList(),
     )
 
     private fun createAutoChatSession(
@@ -994,13 +1004,70 @@ internal class ChatOrchestrator(
         } else {
             emptyList()
         }
+        val kwArr = obj.optJSONArray("search_keywords")
+        val searchKeywords = if (kwArr != null) {
+            List(kwArr.length()) { idx -> kwArr.optString(idx).trim().take(36) }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .take(4)
+        } else {
+            emptyList()
+        }
+        val refArr = obj.optJSONArray("reference_models")
+        val referenceModels = if (refArr != null) {
+            buildList {
+                for (idx in 0 until refArr.length()) {
+                    val item = refArr.optJSONObject(idx) ?: continue
+                    val name = item.optString("name").trim().take(36)
+                    val drawbacks = item.optString("drawbacks").trim().take(120)
+                    // 强制规则：参考起点型号必须同时给出明确型号名与客观缺点，缺一不可。
+                    if (name.isBlank() || drawbacks.isBlank()) continue
+                    val url = item.optString("source_url").trim()
+                        .takeIf { it.startsWith("https://") || it.startsWith("http://") }
+                    add(
+                        ReferenceModelHint(
+                            name = name,
+                            priceHint = item.optString("price_hint").trim().take(24),
+                            highlights = item.optString("highlights").trim().take(80),
+                            drawbacks = drawbacks,
+                            verifyPoints = item.optString("verify_points").trim().take(100)
+                                .ifBlank { "核实当前到手价、退货运费险与售后质保条款" },
+                            sourceTitle = item.optString("source_title").trim().take(48)
+                                .ifBlank { "公开资料参考 · 需实采核验" },
+                            sourceUrl = url,
+                            unverifiedLabel = "待核验 · 非购买建议",
+                        ),
+                    )
+                    if (size >= 3) break
+                }
+            }
+        } else {
+            emptyList()
+        }
         return ParsedSessionChat(
             reply = reply,
             purpose = purpose,
             budgetMinor = budgetMinor,
             requiredConditions = conds,
             readyForCapture = obj.optBoolean("ready_for_capture", false),
+            searchKeywords = searchKeywords,
+            referenceModels = referenceModels,
         )
+    }
+
+    private fun buildOfflineSearchKeywords(title: String, intent: Intent?): List<String> {
+        val base = title.trim().takeIf { it.isNotBlank() && it != "未命名交易" && it != "新购物会话" }
+            ?: intent?.purpose?.trim()?.take(18)?.takeIf { it.isNotBlank() }
+            ?: return emptyList()
+        val budget = intent?.budgetMinor?.let {
+            "${it.toBigDecimal().movePointLeft(2).stripTrailingZeros().toPlainString()}元内"
+        }
+        val conds = intent?.requiredConditions.orEmpty().take(2)
+        val combined = (listOfNotNull(base, budget) + conds).joinToString(" ").trim()
+        return listOfNotNull(
+            combined.takeIf { it.isNotBlank() },
+            if (conds.isNotEmpty()) "$base ${conds.first()}" else null,
+        ).distinct().take(3)
     }
 
     private fun mergeAndSaveIntent(
@@ -1333,14 +1400,17 @@ internal class ChatOrchestrator(
 {"answer":"简短清晰的中文回答","sources":[引用的 records index 整数],"suggested_plan":{"title":"商品计划短名(<=16字)","purpose":"本次用途摘要","budget_minor":null,"required_conditions":["明确提到的硬条件"],"next_steps":["下一步操作1","下一步操作2","下一步操作3"]}}（非新建需求时 suggested_plan 为 null）。"""
 
         private const val SESSION_CHAT_PROMPT = """你是「交易有据」某个具体购物会话里的需求明确助手。
-输入 JSON 包含 `session_title`（当前要买的商品）、`messages`（本会话完整多轮对话）、`current_intent`（当前已保存的需求摘要）以及 `rag_memories`（本地 RAG 召回的个人历史参考，仅作避坑提醒，严禁编造商品报价）。
+输入 JSON 包含 `session_title`（当前要买的商品）、`messages`（本会话完整多轮对话）、`current_intent`（当前已保存的需求摘要）以及 `rag_memories`（本地 RAG 召回的个人历史参考，仅作避坑提醒，严禁编造商家实时报价）。
 你的职责：
 1. 承接用户刚回答的内容，确认已记下的预算与硬条件；
-2. 若仍缺影响选择的关键条件（如预算上限、使用场景、尺寸/规格硬要求），继续温和追问 1-2 个最关键问题（绝不一次甩一大堆问题，绝不推荐具体品牌、不打分不排名、不要求用户新建会话）；
-3. 若预算与核心硬条件已基本明确，设 `ready_for_capture=true`，提醒用户现在可以去开启自动采集刷商品页，回来一键对比。
+2. 若仍缺影响选择的关键条件（如预算上限、使用场景、尺寸/规格硬要求），继续温和追问 1-2 个最关键问题（绝不一次甩一大堆问题、不要求用户新建会话）；
+3. 始终提炼 1-3 个可直接复制到电商搜索的精准筛选词放入 `search_keywords`；
+4. 若预算与核心硬条件已基本明确（或用户主动询问有哪些型号可看），设 `ready_for_capture=true`，并在 `reference_models` 中提供 2-3 款同档位主流参考起点：
+   - 严禁打分、排名或做“推荐购买”保证，所有参考款仅作逛店起点；
+   - **硬性红线**：每款 `reference_models` 必须如实写明 `drawbacks`（明确的客观缺点或常见槽点，绝不可留空或敷衍）、`verify_points`（进店实采要重点核实什么）以及 `source_title`（信息出处说明，如有明确公开网页链接填 `source_url`，没有留空，严禁编造假 URL）。
 只输出一个合法 JSON（无 Markdown）：
-{"reply":"简洁自然的中文回复（1-220字）","intent_patch":{"purpose":"精炼用途","budget_minor":null,"required_conditions":["用户明确提到的硬条件，最多8条"]},"ready_for_capture":false}。
-注意：`budget_minor` 单位为分（例如 1500 元写 150000，未提及填 null）。"""
+{"reply":"简洁自然的中文回复（1-220字）","intent_patch":{"purpose":"精炼用途","budget_minor":null,"required_conditions":["用户明确提到的硬条件，最多8条"]},"ready_for_capture":false,"search_keywords":["精准搜索词1","精准搜索词2"],"reference_models":[{"name":"参考型号名","price_hint":"参考价位如¥1200-1400","highlights":"核心匹配点(<=30字)","drawbacks":"必须写明的客观缺点或短板(<=60字)","verify_points":"去店铺要核实的条款(<=45字)","source_title":"出处说明如品牌公开参数/评测对比","source_url":""}]}。
+注意：`budget_minor` 单位为分（例如 1500 元写 150000，未提及填 null）；需求尚模糊时 `reference_models` 填 []。"""
 
         private const val SPEC_LOOKUP_PROMPT = """你是商品公开客观规格查询助手。只根据输入 requests 中的明确商品型号查询公开出厂客观参数（如重量、电池容量、芯片、屏幕参数），严禁编造或查询任何店铺价格、优惠、运费、售后或商家承诺。只输出一个合法 JSON：{"results":[{"offer_key":"原样复制","spec_name":"参数名","value":"简洁参数值","source_url":"可核验的公开网页链接，没有则留空"}]}。"""
     }
@@ -1367,12 +1437,19 @@ internal fun displaySources(sources: List<GlobalChatSource>): List<GlobalChatSou
 internal fun chatFailureHint(failure: Exception): String {
     val causes = generateSequence<Throwable>(failure) { it.cause }.take(8).toList()
     val code = causes.filterIsInstance<EngineFailure>().firstOrNull()?.code
+    val msg = causes.mapNotNull { it.message }.joinToString(" ").lowercase()
     return when {
         code == ErrorCode.MODEL_AUTH -> "密钥或模型权限无效，请检查模型设置。"
         code == ErrorCode.MODEL_QUOTA -> "请求频繁或额度不足，请稍后重试或检查额度。"
         code == ErrorCode.MODEL_TIMEOUT || causes.any { it is java.io.InterruptedIOException } ->
             "请求超时，请稍后重试。"
-        causes.any { it is java.net.UnknownHostException || it is java.net.ConnectException || it is java.net.NoRouteToHostException } ->
+        causes.any {
+            it is java.net.UnknownHostException ||
+                it is java.net.ConnectException ||
+                it is java.net.NoRouteToHostException ||
+                it is java.net.SocketException ||
+                it is javax.net.ssl.SSLException
+        } || msg.contains("unable to resolve host") || msg.contains("failed to connect") || msg.contains("network is unreachable") ->
             "当前网络不可用，请检查连接。"
         else -> "模型服务暂不可用，请稍后重试。"
     }

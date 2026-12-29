@@ -44,10 +44,19 @@ import kotlinx.coroutines.*
 
 internal fun Modifier.glass(radius: Int = 20, focus: Boolean = false): Modifier {
     val shape = RoundedCornerShape(radius.dp)
-    return shadow(4.dp, shape, ambientColor = Mono.Black.copy(.05f), spotColor = Mono.Black.copy(.06f))
-        .clip(shape).background(Mono.White)
-        .border(if (radius == 24) 1.dp else .75.dp,
-            if (focus) Mono.Pine.copy(.35f) else if (radius == 24) Color(0xFFE3E7E3) else Mono.Border, shape)
+    return shadow(
+        elevation = if (focus) 8.dp else 6.dp,
+        shape = shape,
+        ambientColor = Mono.Black.copy(0.06f),
+        spotColor = Mono.Black.copy(0.08f),
+    )
+        .clip(shape)
+        .background(Mono.White.copy(alpha = 0.94f))
+        .border(
+            width = if (focus) 1.dp else 0.75.dp,
+            color = if (focus) Mono.Pine.copy(0.32f) else Mono.Border,
+            shape = shape,
+        )
 }
 
 @Composable
@@ -168,27 +177,32 @@ internal fun Composer(
     val controls: @Composable () -> Unit = {
         IconButton(onClick = toggleVoiceInput, enabled = !voiceTranscribing,
             modifier = Modifier.semantics { contentDescription = if (voiceRecording) "停止录音" else "语音输入" }) {
-            if (voiceRecording) LineIcon(Mark.Stop, Mono.Clay) else LineIcon(Mark.Mic)
+            if (voiceRecording) LineIcon(Mark.Stop, Mono.Clay, iconSize = 16.dp)
+            else LineIcon(Mark.Mic, Mono.Muted, iconSize = 17.dp)
         }
         FilledIconButton(onClick = send, enabled = enabled && !voiceRecording && !voiceTranscribing,
-            modifier = Modifier.semantics { contentDescription = "发送" },
-            colors = IconButtonDefaults.filledIconButtonColors(containerColor = Mono.Pine,
-                contentColor = Mono.White, disabledContainerColor = Color(0xFFEEF0EE), disabledContentColor = Mono.Hint)) {
-            LineIcon(Mark.Send, LocalContentColor.current)
+            modifier = Modifier.size(34.dp).semantics { contentDescription = "发送" },
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = Mono.Pine,
+                contentColor = Mono.White,
+                disabledContainerColor = Mono.PineTint,
+                disabledContentColor = Mono.Pine.copy(alpha = 0.55f),
+            )) {
+            LineIcon(Mark.Send, LocalContentColor.current, iconSize = 16.dp)
         }
     }
     // 键盘改变布局时保留同一输入节点及输入连接。
     var focused by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().glass(24, expanded || focused).padding(if (expanded || add == null) 10.dp else 5.dp)) {
+    Column(Modifier.fillMaxWidth().glass(26, expanded || focused).padding(horizontal = if (expanded || add == null) 12.dp else 8.dp, vertical = if (expanded) 10.dp else 5.dp)) {
         if (voiceRecording) {
             val alpha by rememberInfiniteTransition(label="录音").animateFloat(.35f,1f,
                 infiniteRepeatable(tween(700), RepeatMode.Reverse), label="录音提示")
-            Row(Modifier.fillMaxWidth().background(Color(0xFFFDF2EF), RoundedCornerShape(20.dp)).padding(horizontal=12.dp),
+            Row(Modifier.fillMaxWidth().background(Mono.ClayTint, RoundedCornerShape(20.dp)).padding(horizontal=12.dp, vertical=2.dp),
                 verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(7.dp).background(Mono.Clay.copy(alpha), RoundedCornerShape(50)))
-                Text("正在录音 00:" + voiceSeconds.toString().padStart(2,'0') + " · 轻点完成",
-                    Modifier.weight(1f).clickable(onClick = toggleVoiceInput), color=Mono.Clay, fontSize=13.sp)
-                TextButton(onClick = { voiceRecording = false; recorder.cancel() }) { Text("取消") }
+                Text("正在聆听 00:" + voiceSeconds.toString().padStart(2,'0') + " · 轻点完成",
+                    Modifier.weight(1f).clickable(onClick = toggleVoiceInput), color=Mono.Clay, fontSize=12.sp)
+                TextButton(onClick = { voiceRecording = false; recorder.cancel() }) { Text("取消", fontSize = 12.sp, color = Mono.Muted) }
             }
         } else if (voiceTranscribing) BusyLine("正在转写语音…")
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -231,24 +245,26 @@ internal fun ChatPluginSheet(
     onDismiss: () -> Unit,
 ) {
     val actions = listOf(
-        Triple(Mark.Search, "会话检索" to "查历史报价", onSearchHint),
-        Triple(Mark.Folder, "新建对比" to "整理候选商品", onCompare),
-        Triple(Mark.Order, "履约追踪" to "核对已购记录", onPurchases),
-        Triple(Mark.Shield, "个人记忆" to "管理下次提醒", onMemory),
+        Triple(Mark.Search, "检索" to "查历史报价", onSearchHint),
+        Triple(Mark.Plus, "新建" to "开启新会话", onCompare),
+        Triple(Mark.Order, "履约" to "已购核验", onPurchases),
+        Triple(Mark.Shield, "记忆" to "个人偏好", onMemory),
     )
-    Column(Modifier.fillMaxWidth().padding(bottom=8.dp).glass().padding(12.dp),
+    Column(Modifier.fillMaxWidth().padding(bottom=8.dp).glass(24).padding(10.dp),
         verticalArrangement=Arrangement.spacedBy(8.dp)) {
         androidx.activity.compose.BackHandler(onBack=onDismiss)
         actions.chunked(2).forEach { pair ->
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 pair.forEach { (icon, labels, click) ->
                     Row(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(Mono.Canvas)
-                        .clickable(onClick=click).padding(horizontal=8.dp,vertical=12.dp),
-                        verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.background(Mono.PineTint, RoundedCornerShape(12.dp)).padding(7.dp)) { LineIcon(icon) }
+                        .clickable(onClick=click).padding(horizontal=10.dp,vertical=10.dp),
+                        verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.background(Mono.PineTint, RoundedCornerShape(11.dp)).padding(7.dp)) {
+                            LineIcon(icon, Mono.Pine, iconSize = 17.dp)
+                        }
                         Column {
-                            Text(labels.first, fontWeight=FontWeight.SemiBold, fontSize=14.sp)
-                            Text(labels.second, fontSize=11.sp, color=Mono.Muted, lineHeight=17.sp, maxLines=1, overflow=TextOverflow.Ellipsis)
+                            Text(labels.first, fontWeight=FontWeight.SemiBold, fontSize=13.sp, color = Mono.Black)
+                            Text(labels.second, fontSize=11.sp, color=Mono.Muted, lineHeight=16.sp, maxLines=1, overflow=TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -309,7 +325,7 @@ internal class ReplyModel : ViewModel() {
                     }
                     is EngineResult.Err -> {
                         if (sourceKey == key) {
-                            errorMessage = "未能生成卡片，请检查模型配置后重试。"
+                            errorMessage = res.message.ifBlank { "未能生成卡片，请检查模型配置后重试。" }
                         }
                     }
                 }
@@ -506,7 +522,7 @@ internal fun OutputCards(
                         }
                         Button(
                             onClick = { action(card.kind) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Mono.Black),
+                            colors = ButtonDefaults.buttonColors(containerColor = Mono.Pine),
                         ) {
                             Text(
                                 when (card.kind) {

@@ -472,6 +472,58 @@ class ChatOrchestratorTest {
         assertEquals(99900L,reply.updatedIntent?.budgetMinor)
     }
 
+    @Test fun referenceModelsRequireDrawbacksAndPersist() = runBlocking {
+        val sessionJson = """
+            {
+              "reply": "已记下预算 1500 元内与独立腰托要求，为你整理了搜索词与待核验参考起点。",
+              "intent_patch": {"purpose": "办公久坐", "budget_minor": 150000, "required_conditions": ["独立腰托"]},
+              "ready_for_capture": true,
+              "search_keywords": ["人体工学椅 1500内 独立腰托 4级气杆"],
+              "reference_models": [
+                {
+                  "name": "参考款A",
+                  "price_hint": "¥1399",
+                  "highlights": "独立追腰、四级气压棒",
+                  "drawbacks": "头枕偏硬，大体重坐垫前缘略压腿",
+                  "verify_points": "核实5年质保范围与退货运费险",
+                  "source_title": "品牌公开参数页",
+                  "source_url": "https://example.com/spec"
+                },
+                {
+                  "name": "无缺点违规款",
+                  "price_hint": "¥1299",
+                  "highlights": "性价比高",
+                  "drawbacks": "",
+                  "source_title": "某评测"
+                }
+              ]
+            }
+        """.trimIndent()
+        val model = FakeChatModel(sessionChatResponse = sessionJson)
+        val root = tmp.newFolder("ref_models")
+        val api = EngineApiImpl(rootDir = root, uriReader = UriReader { null }, chatClientProvider = { model })
+        val sid = (api.createSession("人体工学椅") as EngineResult.Ok).data
+        val reply = (api.sendSessionChat(sid, "预算1500，要独立腰托，给我几个参考型号", BuyerTarget.SELF) as EngineResult.Ok).data
+
+        assertTrue(reply.readyForCapture)
+        assertEquals(listOf("人体工学椅 1500内 独立腰托 4级气杆"), reply.searchKeywords)
+        // 无缺点的条目必须被硬过滤掉，仅保留有明确缺点与出处的条目
+        assertEquals(1, reply.referenceModels.size)
+        val ref = reply.referenceModels.first()
+        assertEquals("参考款A", ref.name)
+        assertTrue(ref.drawbacks.contains("头枕偏硬"))
+        assertEquals("品牌公开参数页", ref.sourceTitle)
+        assertEquals("待核验 · 非购买建议", ref.unverifiedLabel)
+
+        // 重建引擎实例验证持久化恢复完整
+        val reloaded = EngineApiImpl(rootDir = root, uriReader = UriReader { null }, chatClientProvider = { model })
+        val history = (reloaded.listSessionChatHistory(sid) as EngineResult.Ok).data
+        val lastAssistant = history.last()
+        assertEquals(1, lastAssistant.referenceModels.size)
+        assertEquals("参考款A", lastAssistant.referenceModels.first().name)
+        assertEquals(1, lastAssistant.searchKeywords.size)
+    }
+
     private fun waitForMaterials(api: EngineApiImpl, sid: String, expected: Int): List<com.emptor.engine.api.MaterialInfo> {
         repeat(40) {
             val rows = (api.getMaterials(sid) as? EngineResult.Ok)?.data.orEmpty()

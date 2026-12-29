@@ -120,6 +120,18 @@ data class CreatedSessionCard(
     val preview: String = "",
 )
 
+/** 起手寻品阶段的待核验参考型号（强制附带明确缺点、实采核验点与出处说明，严禁作购买承诺）。 */
+data class ReferenceModelHint(
+    val name: String,
+    val priceHint: String = "",
+    val highlights: String = "",
+    val drawbacks: String,
+    val verifyPoints: String = "",
+    val sourceTitle: String,
+    val sourceUrl: String? = null,
+    val unverifiedLabel: String = "待核验 · 非购买建议",
+)
+
 /** 单会话内的一条多轮需求对话记录（持久化在本地，删会话时级联清理）。 */
 data class SessionChatMessage(
     val msgId: String,
@@ -127,13 +139,17 @@ data class SessionChatMessage(
     val role: String,
     val text: String,
     val createdAt: Long = 0L,
+    val searchKeywords: List<String> = emptyList(),
+    val referenceModels: List<ReferenceModelHint> = emptyList(),
 )
 
-/** 单会话内用户回答后，引擎返回的 AI 下一轮追问 + 已自动落盘的最新 Intent。 */
+/** 单会话内用户回答后，引擎返回的 AI 下一轮追问 + 已自动落盘的最新 Intent + 可选起手参考。 */
 data class SessionChatReply(
     val message: SessionChatMessage,
     val updatedIntent: Intent? = null,
     val readyForCapture: Boolean = false,
+    val searchKeywords: List<String> = emptyList(),
+    val referenceModels: List<ReferenceModelHint> = emptyList(),
 )
 
 data class GlobalChatAnswer(

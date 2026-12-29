@@ -7,6 +7,7 @@ import com.emptor.engine.api.GlobalChatSource
 import com.emptor.engine.api.GlobalChatTurn
 import com.emptor.engine.api.RagChunkRecord
 import com.emptor.engine.api.RagChunkType
+import com.emptor.engine.api.ReferenceModelHint
 import com.emptor.engine.api.SessionChatMessage
 import com.emptor.engine.api.SessionChatRole
 import com.emptor.engine.api.SuggestedPlan
@@ -344,12 +345,41 @@ internal class RagKnowledgeStore(
             val arr = JSONObject(file.readText(Charsets.UTF_8)).getJSONArray("messages")
             List(arr.length()) { i ->
                 val obj = arr.getJSONObject(i)
+                val kwArr = obj.optJSONArray("search_keywords")
+                val keywords = if (kwArr != null) {
+                    List(kwArr.length()) { idx -> kwArr.optString(idx).trim() }.filter { it.isNotBlank() }
+                } else emptyList()
+                val refArr = obj.optJSONArray("reference_models")
+                val refs = if (refArr != null) {
+                    buildList {
+                        for (idx in 0 until refArr.length()) {
+                            val r = refArr.optJSONObject(idx) ?: continue
+                            val name = r.optString("name").trim()
+                            val drawbacks = r.optString("drawbacks").trim()
+                            if (name.isBlank() || drawbacks.isBlank()) continue
+                            add(
+                                ReferenceModelHint(
+                                    name = name,
+                                    priceHint = r.optString("price_hint").trim(),
+                                    highlights = r.optString("highlights").trim(),
+                                    drawbacks = drawbacks,
+                                    verifyPoints = r.optString("verify_points").trim(),
+                                    sourceTitle = r.optString("source_title").trim().ifBlank { "公开资料参考" },
+                                    sourceUrl = r.optString("source_url").trim().takeIf { it.isNotBlank() },
+                                    unverifiedLabel = r.optString("unverified_label").trim().ifBlank { "待核验 · 非购买建议" },
+                                ),
+                            )
+                        }
+                    }
+                } else emptyList()
                 SessionChatMessage(
                     msgId = obj.getString("msg_id"),
                     sessionId = obj.optString("session_id", sessionId).also { require(it == sessionId) },
                     role = obj.optString("role", SessionChatRole.ASSISTANT),
                     text = obj.optString("text", ""),
                     createdAt = obj.optLong("created_at", 0L),
+                    searchKeywords = keywords,
+                    referenceModels = refs,
                 )
             }
         } catch (e: Exception) {
@@ -367,14 +397,33 @@ internal class RagKnowledgeStore(
         val trimmed = if (current.size > MAX_SESSION_MESSAGES) current.takeLast(MAX_SESSION_MESSAGES) else current
         val arr = JSONArray()
         trimmed.forEach { m ->
-            arr.put(
-                JSONObject()
-                    .put("msg_id", m.msgId)
-                    .put("session_id", m.sessionId)
-                    .put("role", m.role)
-                    .put("text", m.text)
-                    .put("created_at", m.createdAt),
-            )
+            val item = JSONObject()
+                .put("msg_id", m.msgId)
+                .put("session_id", m.sessionId)
+                .put("role", m.role)
+                .put("text", m.text)
+                .put("created_at", m.createdAt)
+            if (m.searchKeywords.isNotEmpty()) {
+                item.put("search_keywords", JSONArray(m.searchKeywords))
+            }
+            if (m.referenceModels.isNotEmpty()) {
+                val refs = JSONArray()
+                m.referenceModels.forEach { r ->
+                    refs.put(
+                        JSONObject()
+                            .put("name", r.name)
+                            .put("price_hint", r.priceHint)
+                            .put("highlights", r.highlights)
+                            .put("drawbacks", r.drawbacks)
+                            .put("verify_points", r.verifyPoints)
+                            .put("source_title", r.sourceTitle)
+                            .put("source_url", r.sourceUrl.orEmpty())
+                            .put("unverified_label", r.unverifiedLabel),
+                    )
+                }
+                item.put("reference_models", refs)
+            }
+            arr.put(item)
         }
         sessionChatsDir.mkdirs()
         atomicWrite(sessionChatFile(sessionId), JSONObject().put("schema_version", 1).put("messages", arr).toString())

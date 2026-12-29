@@ -1,85 +1,219 @@
 package com.emptor.app.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.emptor.app.ui.theme.Mono
 import kotlin.math.*
 
-internal enum class Mark { Menu, Plus, Search, Gear, Mic, Stop, Send, Back, Next, Down, Folder, Order, Shield, Scan, More }
-
-@Composable
-internal fun ToolIcon(mark: Mark, label: String, click: () -> Unit) {
-    IconButton(onClick = click, modifier = Modifier.semantics { contentDescription = label }) { LineIcon(mark) }
+internal enum class Mark {
+    Menu, Plus, Search, Gear, Mic, Stop, Send, Back, Next, Down,
+    Folder, FolderFill, Order, Shield, Scan, More,
+    User, UserFill, Globe, Warn, Link, Copy, Out, Doc, Sliders, Lock,
+    Chat, ChatFill,
 }
 
 @Composable
-internal fun LineIcon(mark: Mark, color: Color = Mono.Pine, modifier: Modifier = Modifier) {
-    Canvas(modifier.size(22.dp)) {
+internal fun ToolIcon(mark: Mark, label: String, click: () -> Unit) {
+    IconButton(onClick = click, modifier = Modifier.semantics { contentDescription = label }) {
+        LineIcon(mark, Mono.Pine)
+    }
+}
+
+/** 雾松青悬浮玻璃圆形图标按钮（17–18dp 纤细线性图标 + 柔和扩散影）。 */
+@Composable
+internal fun GlassCircleIcon(
+    mark: Mark,
+    label: String,
+    color: Color = Mono.Black,
+    containerColor: Color = Mono.White.copy(alpha = 0.90f),
+    size: Dp = 38.dp,
+    click: () -> Unit,
+) {
+    Box(
+        Modifier
+            .size(size)
+            .shadow(6.dp, CircleShape, ambientColor = Mono.Black.copy(0.08f), spotColor = Mono.Black.copy(0.10f))
+            .clip(CircleShape)
+            .background(containerColor)
+            .border(0.75.dp, Mono.Border, CircleShape)
+            .semantics { contentDescription = label }
+            .clickable(role = Role.Button, onClick = click),
+        contentAlignment = Alignment.Center,
+    ) {
+        LineIcon(mark, color, iconSize = 18.dp)
+    }
+}
+
+@Composable
+internal fun LineIcon(
+    mark: Mark,
+    color: Color = Mono.Pine,
+    modifier: Modifier = Modifier,
+    iconSize: Dp = 18.dp,
+) {
+    Canvas(modifier.size(iconSize)) {
         val k = size.width / 24f
-        val w = 1.75.dp.toPx() / k
+        val w = 1.55.dp.toPx() / k
         val stroke = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        fun line(x: Int, y: Int, a: Int, b: Int) =
-            drawLine(color, Offset(x.toFloat(), y.toFloat()), Offset(a.toFloat(), b.toFloat()), w, StrokeCap.Round)
+        fun line(x: Float, y: Float, a: Float, b: Float) =
+            drawLine(color, Offset(x, y), Offset(a, b), w, StrokeCap.Round)
         scale(k, k, Offset.Zero) {
             when (mark) {
-                Mark.Menu -> { line(3,5,21,5); line(3,12,17,12); line(3,19,13,19) }
-                Mark.Plus -> { line(3,12,21,12); line(12,3,12,21) }
-                Mark.Search -> { drawCircle(color,7f,Offset(10f,10f),style=stroke); line(15,15,21,21) }
-                Mark.Stop -> drawRoundRect(color,Offset(5f,5f),Size(14f,14f),CornerRadius(3f))
+                Mark.Menu -> { line(4.5f, 7.5f, 19.5f, 7.5f); line(4.5f, 12f, 15.5f, 12f); line(4.5f, 16.5f, 12f, 16.5f) }
+                Mark.Plus -> { line(12f, 5.5f, 12f, 18.5f); line(5.5f, 12f, 18.5f, 12f) }
+                Mark.Search -> { drawCircle(color, 6.5f, Offset(11f, 11f), style = stroke); line(16f, 16f, 19.8f, 19.8f) }
+                Mark.Stop -> drawRoundRect(color, Offset(6f, 6f), Size(12f, 12f), CornerRadius(3f))
                 Mark.Mic -> {
-                    drawRoundRect(color,Offset(9f,2f),Size(6f,13f),CornerRadius(3f),style=stroke)
-                    drawArc(color,0f,180f,false,Offset(5f,5f),Size(14f,14f),style=stroke)
-                    line(12,19,12,22)
+                    drawRoundRect(color, Offset(9.2f, 3.5f), Size(5.6f, 10.5f), CornerRadius(2.8f), style = stroke)
+                    drawArc(color, 0f, 180f, false, Offset(6f, 5f), Size(12f, 12f), style = stroke)
+                    line(12f, 17f, 12f, 20.5f)
                 }
-                Mark.Send -> { line(12,4,12,20); line(5,11,12,4); line(12,4,19,11) }
-                Mark.Back -> { line(4,12,21,12); line(11,5,4,12); line(4,12,11,19) }
-                Mark.Next -> { line(9,6,15,12); line(15,12,9,18) }
-                Mark.Down -> rotate(180f,Offset(12f,12f)) { line(12,4,12,20); line(5,11,12,4); line(12,4,19,11) }
+                Mark.Send -> { line(12f, 18.5f, 12f, 5.5f); line(6.5f, 11f, 12f, 5.5f); line(12f, 5.5f, 17.5f, 11f) }
+                Mark.Back -> { line(14.5f, 6.5f, 9f, 12f); line(9f, 12f, 14.5f, 17.5f) }
+                Mark.Next -> { line(9.5f, 6.5f, 15f, 12f); line(15f, 12f, 9.5f, 17.5f) }
+                Mark.Down -> { line(12f, 5.5f, 12f, 18.5f); line(6.5f, 13f, 12f, 18.5f); line(12f, 18.5f, 17.5f, 13f) }
                 Mark.Folder -> {
                     drawPath(Path().apply {
-                        moveTo(2f,6f); lineTo(2f,18f); quadraticTo(2f,20f,4f,20f)
-                        lineTo(20f,20f); quadraticTo(22f,20f,22f,18f)
-                        lineTo(22f,9f); quadraticTo(22f,7f,20f,7f)
-                        lineTo(12f,7f); lineTo(9f,4f); lineTo(4f,4f); quadraticTo(2f,4f,2f,6f)
-                    },color,style=stroke)
-                    line(3,10,21,10)
+                        moveTo(3.5f, 7.5f); lineTo(3.5f, 17.5f); quadraticTo(3.5f, 19.2f, 5.2f, 19.2f)
+                        lineTo(18.8f, 19.2f); quadraticTo(20.5f, 19.2f, 20.5f, 17.5f)
+                        lineTo(20.5f, 9.2f); quadraticTo(20.5f, 7.5f, 18.8f, 7.5f)
+                        lineTo(11.3f, 7.5f); lineTo(9.3f, 5.5f); lineTo(5.2f, 5.5f); quadraticTo(3.5f, 5.5f, 3.5f, 7.5f)
+                    }, color, style = stroke)
+                    line(3.8f, 10.5f, 20.2f, 10.5f)
+                }
+                Mark.FolderFill -> {
+                    drawPath(Path().apply {
+                        moveTo(3.5f, 7.5f); lineTo(3.5f, 17.5f); quadraticTo(3.5f, 19.2f, 5.2f, 19.2f)
+                        lineTo(18.8f, 19.2f); quadraticTo(20.5f, 19.2f, 20.5f, 17.5f)
+                        lineTo(20.5f, 9.2f); quadraticTo(20.5f, 7.5f, 18.8f, 7.5f)
+                        lineTo(11.3f, 7.5f); lineTo(9.3f, 5.5f); lineTo(5.2f, 5.5f); quadraticTo(3.5f, 5.5f, 3.5f, 7.5f)
+                        close()
+                    }, color, style = Fill)
                 }
                 Mark.Order -> {
-                    drawRoundRect(color,Offset(4f,2f),Size(16f,20f),CornerRadius(3f),style=stroke)
-                    line(8,8,16,8); line(8,14,11,17); line(11,17,16,12)
+                    drawRoundRect(color, Offset(4.5f, 3.5f), Size(15f, 17f), CornerRadius(2.5f), style = stroke)
+                    line(8.5f, 8.5f, 15.5f, 8.5f); line(8.5f, 13.5f, 10.8f, 15.8f); line(10.8f, 15.8f, 15.5f, 11f)
                 }
                 Mark.Shield -> {
                     drawPath(Path().apply {
-                        moveTo(12f,2f); lineTo(21f,6f); cubicTo(21f,14f,19f,19f,12f,22f)
-                        cubicTo(5f,19f,3f,14f,3f,6f); close()
-                    },color,style=stroke)
-                    line(8,12,11,15); line(11,15,16,10)
+                        moveTo(12f, 3f); lineTo(19f, 5.8f); cubicTo(19f, 12.2f, 17f, 17.5f, 12f, 20.8f)
+                        cubicTo(7f, 17.5f, 5f, 12.2f, 5f, 5.8f); close()
+                    }, color, style = stroke)
+                    line(9.2f, 12f, 11.2f, 14f); line(11.2f, 14f, 15f, 10f)
                 }
                 Mark.Scan -> {
-                    repeat(4) { rotate(it*90f,Offset(12f,12f)) { line(3,8,3,3); line(3,3,8,3) } }
-                    line(5,12,19,12)
+                    repeat(4) { rotate(it * 90f, Offset(12f, 12f)) { line(4.5f, 8.5f, 4.5f, 4.5f); line(4.5f, 4.5f, 8.5f, 4.5f) } }
+                    line(7f, 12f, 17f, 12f)
                 }
-                Mark.More -> repeat(3) { drawCircle(color,1.6f,Offset(5f+7*it,12f)) }
+                Mark.More -> repeat(3) { drawCircle(color, 1.45f, Offset(6.5f + 5.5f * it, 12f)) }
                 Mark.Gear -> {
-                    drawCircle(color,3.4f,Offset(12f,12f),style=stroke)
+                    drawCircle(color, 3.1f, Offset(12f, 12f), style = stroke)
                     drawPath(Path().apply {
                         repeat(32) { i ->
-                            val r = if (i%4 < 2) 10f else 8f
-                            val a = (i-.5)*PI/16
-                            val x = 12+r*cos(a).toFloat()
-                            val y = 12+r*sin(a).toFloat()
-                            if (i==0) moveTo(x,y) else lineTo(x,y)
+                            val r = if (i % 4 < 2) 9.4f else 7.5f
+                            val a = (i - .5) * PI / 16
+                            val x = 12 + r * cos(a).toFloat()
+                            val y = 12 + r * sin(a).toFloat()
+                            if (i == 0) moveTo(x, y) else lineTo(x, y)
                         }
                         close()
-                    },color,style=stroke)
+                    }, color, style = stroke)
+                }
+                Mark.User -> {
+                    drawCircle(color, 3.3f, Offset(12f, 8.5f), style = stroke)
+                    drawPath(Path().apply {
+                        moveTo(5.5f, 19.2f)
+                        cubicTo(6.9f, 15.8f, 9.2f, 14.5f, 12f, 14.5f)
+                        cubicTo(14.8f, 14.5f, 17.1f, 15.8f, 18.5f, 19.2f)
+                    }, color, style = stroke)
+                }
+                Mark.UserFill -> {
+                    drawCircle(color, 3.6f, Offset(12f, 8.2f), style = Fill)
+                    drawPath(Path().apply {
+                        moveTo(5.2f, 19.6f)
+                        cubicTo(6.6f, 15.8f, 9.1f, 14.4f, 12f, 14.4f)
+                        cubicTo(14.9f, 14.4f, 17.4f, 15.8f, 18.8f, 19.6f)
+                        close()
+                    }, color, style = Fill)
+                }
+                Mark.Globe -> {
+                    drawCircle(color, 7.6f, Offset(12f, 12f), style = stroke)
+                    line(4.5f, 12f, 19.5f, 12f)
+                    drawOval(color, Offset(8.5f, 4.4f), Size(7f, 15.2f), style = stroke)
+                }
+                Mark.Warn -> {
+                    drawPath(Path().apply {
+                        moveTo(12f, 4.2f); lineTo(20.2f, 18.8f); lineTo(3.8f, 18.8f); close()
+                    }, color, style = stroke)
+                    line(12f, 9.5f, 12f, 13.5f)
+                    drawCircle(color, 0.9f, Offset(12f, 16.2f), style = Fill)
+                }
+                Mark.Link -> {
+                    drawRoundRect(color, Offset(3.5f, 9.2f), Size(9.5f, 5.6f), CornerRadius(2.8f), style = stroke)
+                    drawRoundRect(color, Offset(11f, 9.2f), Size(9.5f, 5.6f), CornerRadius(2.8f), style = stroke)
+                }
+                Mark.Copy -> {
+                    drawRoundRect(color, Offset(9f, 9f), Size(10.5f, 10.5f), CornerRadius(2.2f), style = stroke)
+                    drawPath(Path().apply {
+                        moveTo(6f, 14.5f); lineTo(5.2f, 14.5f); quadraticTo(4f, 14.5f, 4f, 13.3f)
+                        lineTo(4f, 5.2f); quadraticTo(4f, 4f, 5.2f, 4f)
+                        lineTo(13.3f, 4f); quadraticTo(14.5f, 4f, 14.5f, 5.2f); lineTo(14.5f, 6f)
+                    }, color, style = stroke)
+                }
+                Mark.Out -> {
+                    line(7.5f, 16.5f, 16.5f, 7.5f); line(9.5f, 7.5f, 16.5f, 7.5f); line(16.5f, 7.5f, 16.5f, 14.5f)
+                }
+                Mark.Doc -> {
+                    drawPath(Path().apply {
+                        moveTo(14f, 3.5f); lineTo(7f, 3.5f); quadraticTo(5.5f, 3.5f, 5.5f, 5f)
+                        lineTo(5.5f, 19f); quadraticTo(5.5f, 20.5f, 7f, 20.5f)
+                        lineTo(17f, 20.5f); quadraticTo(18.5f, 20.5f, 18.5f, 19f)
+                        lineTo(18.5f, 8f); close()
+                    }, color, style = stroke)
+                    line(14f, 3.5f, 14f, 8f); line(14f, 8f, 18.5f, 8f)
+                    line(8.5f, 13f, 15.5f, 13f); line(8.5f, 16.5f, 13f, 16.5f)
+                }
+                Mark.Sliders -> {
+                    line(4.5f, 6.5f, 19.5f, 6.5f); line(4.5f, 12f, 19.5f, 12f); line(4.5f, 17.5f, 19.5f, 17.5f)
+                    drawCircle(Mono.White, 2f, Offset(9f, 6.5f)); drawCircle(color, 2f, Offset(9f, 6.5f), style = stroke)
+                    drawCircle(Mono.White, 2f, Offset(15f, 12f)); drawCircle(color, 2f, Offset(15f, 12f), style = stroke)
+                    drawCircle(Mono.White, 2f, Offset(10.5f, 17.5f)); drawCircle(color, 2f, Offset(10.5f, 17.5f), style = stroke)
+                }
+                Mark.Lock -> {
+                    drawRoundRect(color, Offset(5.5f, 11f), Size(13f, 9f), CornerRadius(2.2f), style = stroke)
+                    drawArc(color, 180f, 180f, false, Offset(8.5f, 4.5f), Size(7f, 11f), style = stroke)
+                }
+                Mark.Chat, Mark.ChatFill -> {
+                    val style = if (mark == Mark.ChatFill) Fill else stroke
+                    val p = Path().apply {
+                        moveTo(12f, 4.5f)
+                        cubicTo(7.4f, 4.5f, 4f, 7.6f, 4f, 11.4f)
+                        cubicTo(4f, 13.3f, 4.9f, 15f, 6.4f, 16.2f)
+                        lineTo(5.3f, 19.5f)
+                        lineTo(9.1f, 18.2f)
+                        cubicTo(10f, 18.4f, 11f, 18.5f, 12f, 18.5f)
+                        cubicTo(16.6f, 18.5f, 20f, 15.4f, 20f, 11.5f)
+                        cubicTo(20f, 7.6f, 16.6f, 4.5f, 12f, 4.5f)
+                        close()
+                    }
+                    drawPath(p, color, style = style)
                 }
             }
         }

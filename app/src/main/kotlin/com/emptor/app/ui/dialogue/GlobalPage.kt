@@ -1,13 +1,18 @@
 package com.emptor.app.ui.dialogue
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
@@ -86,15 +91,15 @@ internal class GlobalConversation {
 
 @Composable
 internal fun ModeBadge(label: String, isolated: Boolean = false, local: Boolean = false, click: () -> Unit) {
-    val ink = if (isolated) Color(0xFF8A6118) else if (local) Mono.Muted else Color(0xFF1D4B3B)
-    val fill = if (isolated) Color(0xFFFDF6E9) else if (local) Color(0xFFF3F4F2) else Mono.PineTint
-    val edge = if (isolated) Color(0xFFEBD7B2) else if (local) Color(0xFFE2E5E1) else Mono.Mint
+    val ink = if (isolated) Mono.Clay else if (local) Mono.Muted else Mono.Pine
+    val fill = if (isolated) Mono.ClayTint else if (local) Mono.Subtle else Mono.PineTint
+    val edge = if (isolated) Mono.Clay.copy(alpha = 0.22f) else if (local) Mono.Border else Mono.Mint
     val shape = RoundedCornerShape(50)
-    Row(Modifier.background(fill, shape).border(1.dp,edge,shape).clickable(onClick=click)
-        .padding(horizontal=10.dp, vertical=6.dp), verticalAlignment=Alignment.CenterVertically,
-        horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-        Box(Modifier.size(6.dp).background(ink,shape))
-        Text(label, color=ink, fontSize=12.sp, lineHeight=17.sp, maxLines=1, overflow=TextOverflow.Ellipsis)
+    Row(Modifier.clip(shape).background(fill, shape).border(0.75.dp, edge, shape).clickable(onClick = click)
+        .padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box(Modifier.size(5.dp).background(ink, CircleShape))
+        Text(label, color = ink, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -116,8 +121,18 @@ internal fun GlobalPage(
     val app = LocalContext.current.applicationContext as EmptorApplication
     val focus = LocalFocusManager.current
     val scroll = chat.scroll
-    val configured = remember(app) { !app.engine.currentModelName().isNullOrBlank() }
-    LaunchedEffect(app) { chat.restore(app) }
+    var configured by remember { mutableStateOf(!app.engine.currentModelName().isNullOrBlank()) }
+    var statusTip by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(app) {
+        configured = !app.engine.currentModelName().isNullOrBlank()
+        chat.restore(app)
+    }
+    LaunchedEffect(statusTip) {
+        if (statusTip != null) {
+            delay(1600)
+            statusTip = null
+        }
+    }
 
     FullScreenFeatureDrawer("", emptyList(), "", {}, panel = { close ->
         var query by remember { mutableStateOf("") }
@@ -175,21 +190,58 @@ internal fun GlobalPage(
         val reveal = LocalOpenFeatureDrawer.current
         val visible = LocalFeatureDrawerVisible.current
         LaunchedEffect(visible) { if (visible) focus.clearFocus() }
-        Column(Modifier.fillMaxSize().background(Mono.White)) {
+        Box(Modifier.fillMaxSize().background(Mono.Canvas)) {
+        Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().padding(16.dp, 10.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ToolIcon(Mark.Menu, "打开侧栏", reveal)
+                GlassCircleIcon(Mark.Menu, "打开侧栏", Mono.Black, click = reveal)
                 val self = chat.buyerTarget == BuyerTarget.SELF
-                Row(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically) {
-                    ModeBadge(if (self) "本人 · 启用记忆" else "替他人 · 隔离记忆", isolated=!self) {
-                        chat.buyerTarget = if (self) BuyerTarget.OTHER else BuyerTarget.SELF
+                val local = !configured || !chat.online
+                Row(
+                    Modifier.glass(50).padding(horizontal = 5.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(if (self) Mono.PineTint else Mono.ClayTint)
+                            .clickable {
+                                chat.buyerTarget = if (self) BuyerTarget.OTHER else BuyerTarget.SELF
+                                statusTip = if (!self) "本人 · 启用记忆" else "替他人 · 已隔离记忆"
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        LineIcon(Mark.User, if (self) Mono.Pine else Mono.Clay, iconSize = 15.dp)
+                        Text(
+                            if (self) "本人" else "隔离",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (self) Mono.Pine else Mono.Clay,
+                        )
                     }
-                    val local = !configured || !chat.online
-                    ModeBadge(if (local) "仅本机 RAG" else "模型 + RAG", local=local) {
-                        if (configured) chat.online = !chat.online else configure()
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(if (!local) Mono.PineTint else Color.Transparent)
+                            .semantics { contentDescription = if (local) "仅本机 RAG" else "模型 + RAG" }
+                            .clickable {
+                                if (configured) {
+                                    chat.online = !chat.online
+                                    statusTip = if (chat.online) "模型 + RAG" else "仅本机 RAG"
+                                } else {
+                                    configure()
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        LineIcon(Mark.Globe, if (!local) Mono.Pine else Mono.Hint, iconSize = 15.dp)
                     }
                 }
             }
@@ -199,14 +251,30 @@ internal fun GlobalPage(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Image(painterResource(R.drawable.emptor_logo), "交易有据", Modifier.size(if (keyboard) 54.dp else 100.dp))
-                    Text("交易有据", fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 27.sp)
+                    Image(painterResource(R.drawable.emptor_logo), "交易有据", Modifier.size(if (keyboard) 52.dp else 82.dp))
+                    Text("交易有据", fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, fontSize = 23.sp, color = Mono.Black, modifier = Modifier.padding(top = 8.dp))
                     if (!keyboard) {
-                        Text("今天想买什么？", Modifier.padding(top=8.dp,bottom=20.dp), color=Mono.Muted)
-                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            listOf("说说预算" to "我的预算是", "查历史报价" to "帮我查一下之前的报价").forEach { (label, prompt) ->
-                                OutlinedButton(onClick={ chat.draft = chat.draft + prompt },
-                                    border=BorderStroke(1.dp,Mono.Border)) { Text(label) }
+                        Row(Modifier.padding(top = 22.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(Mono.PineTint)
+                                    .clickable {
+                                        chat.send(scope, app, onSessionsChanged, "我想买一个人体工学椅")
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                            ) {
+                                Text("人体工学椅 ›", fontSize = 13.sp, color = Mono.Pine, fontWeight = FontWeight.Medium)
+                            }
+                            Box(
+                                Modifier
+                                    .glass(50)
+                                    .clickable {
+                                        chat.draft = "帮我查一下之前的报价"
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                            ) {
+                                Text("查历史报价", fontSize = 13.sp, color = Mono.Muted)
                             }
                         }
                     }
@@ -348,6 +416,7 @@ internal fun GlobalPage(
                     plugins = plugins,
                     localOnly = !chat.online,
                     expanded = keyboard,
+                    hint = "想买什么",
                     send = {
                         plugins = false
                         focus.clearFocus()
@@ -357,6 +426,22 @@ internal fun GlobalPage(
             }
             if (!keyboard) BottomDock(selected = MainTab.CHAT, onSelect = select)
         }
+        AnimatedVisibility(
+            visible = statusTip != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp),
+        ) {
+            Box(
+                Modifier
+                    .clip(CircleShape)
+                    .background(Mono.Pine)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Text(statusTip.orEmpty(), color = Mono.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        }
     }
 }
 
@@ -365,10 +450,10 @@ internal fun NewShoppingChat(chat: GlobalConversation, keyboard: Boolean, back: 
     var item by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
     val self = chat.buyerTarget == BuyerTarget.SELF
-    Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically) {
-            ToolIcon(Mark.Back,"返回聊天",back)
-            Text("新建商品会话",Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
+    Column(Modifier.fillMaxSize().background(Mono.Canvas).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            GlassCircleIcon(Mark.Back, "返回聊天", Mono.Black, click = back)
+            Text("新建商品会话",Modifier.weight(1f),fontWeight=FontWeight.SemiBold,color=Mono.Black)
             ModeBadge(if (self) "本人记忆" else "替他人 · 隔离记忆",isolated=!self) {
                 chat.buyerTarget = if (self) BuyerTarget.OTHER else BuyerTarget.SELF
             }

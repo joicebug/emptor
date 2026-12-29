@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,7 +30,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.launch
@@ -47,9 +50,10 @@ import com.emptor.engine.api.JobStatus
 import com.emptor.engine.api.AnalysisPhase
 import com.emptor.engine.api.JobState
 import com.emptor.engine.api.MaterialInfo
-import com.emptor.app.ui.theme.severityLabel
-import com.emptor.app.ui.theme.severityColor
+import com.emptor.engine.api.ReferenceModelHint
 import com.emptor.app.ui.theme.Mono
+import com.emptor.app.ui.theme.severityColor
+import com.emptor.app.ui.theme.severityLabel
 import com.emptor.app.EmptorApplication
 import com.emptor.engine.api.EngineResult
 import com.emptor.engine.api.Intent
@@ -276,6 +280,16 @@ internal fun TradeDialogueScreen(
     }
     var details by rememberSaveable(sessionId) { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
+    var showRefs by rememberSaveable(sessionId) { mutableStateOf(true) }
+    // 两阶段滑块：0 = ① 起手参考（需求对话 + 搜词 + 带出处与缺点的参考型号），1 = ② 有据终审（材料 + 核对卡 + 待确认）
+    var stageTab by rememberSaveable(sessionId) { mutableIntStateOf(if (rows.isNotEmpty() || pending.isNotEmpty()) 1 else 0) }
+    val clipboard = LocalClipboardManager.current
+    val latestKeywords = remember(chatMessages.size, chatMessages.lastOrNull()?.msgId) {
+        chatMessages.lastOrNull { it.searchKeywords.isNotEmpty() }?.searchKeywords.orEmpty()
+    }
+    val latestRefs = remember(chatMessages.size, chatMessages.lastOrNull()?.msgId) {
+        chatMessages.lastOrNull { it.referenceModels.isNotEmpty() }?.referenceModels.orEmpty()
+    }
     val edit = { onCard(com.emptor.app.entry.CardKind.requirement_bar) }
     if (attachmentOpen && !ended) ModalBottomSheet(containerColor=Mono.White,sheetState=attachmentSheet,onDismissRequest = { if(!attachmentDispatching) attachmentOpen = false }) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal=20.dp, vertical=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -296,31 +310,90 @@ internal fun TradeDialogueScreen(
             if(attachmentDispatching) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
     }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
-            ToolIcon(Mark.Back, "返回", onBack)
-            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                Text(displayMaterialText(title),maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.Bold,fontSize=18.sp)
+    Column(Modifier.fillMaxSize().background(Mono.Canvas)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GlassCircleIcon(Mark.Back, "返回", Mono.Black, click = onBack)
+            Row(
+                Modifier.weight(1f).clickable(enabled = intentReady && !ended, onClick = edit),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Text(displayMaterialText(title), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Mono.Black)
                 if (intentReady && !ended) {
                     val isolated = buyerTarget == BuyerTarget.OTHER
-                    ModeBadge(if (initialIntent == null) "未设置 · 记忆隔离" else if (isolated) "替他人 · 已隔离记忆" else "本人记忆", isolated=isolated, click=edit)
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (isolated) Mono.Clay else Mono.Pine),
+                    )
                 }
             }
-            if (!ended) ToolIcon(Mark.Scan, "自动采集", onCapture)
-            Box {
-                ToolIcon(Mark.More, "更多操作") { more = true }
-                DropdownMenu(expanded=more, onDismissRequest={ more=false }) {
-                    DropdownMenuItem(text={ Text("材料与核对进度") }, onClick={ more=false; onProgress() })
-                    if (!ended && intentReady) DropdownMenuItem(text={ Text("编辑需求") }, onClick={ more=false; edit() })
-                    DropdownMenuItem(text={ Text("刷新") }, onClick={ more=false; onRefresh() })
+            Row(
+                Modifier.glass(50).padding(horizontal = 4.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (!ended) {
+                    Box(
+                        Modifier.size(32.dp).clip(CircleShape).semantics { contentDescription = "自动采集" }.clickable(onClick = onCapture),
+                        contentAlignment = Alignment.Center,
+                    ) { LineIcon(Mark.Scan, Mono.Pine, iconSize = 16.dp) }
+                    Box(Modifier.width(1.dp).height(14.dp).background(Mono.Border))
+                }
+                Box {
+                    Box(
+                        Modifier.size(32.dp).clip(CircleShape).semantics { contentDescription = "更多操作" }.clickable { more = true },
+                        contentAlignment = Alignment.Center,
+                    ) { LineIcon(Mark.More, Mono.Muted, iconSize = 16.dp) }
+                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        DropdownMenuItem(text = { Text("材料与核对进度") }, onClick = { more = false; onProgress() })
+                        if (!ended && intentReady) DropdownMenuItem(text = { Text("编辑需求与记忆") }, onClick = { more = false; edit() })
+                        DropdownMenuItem(text = { Text("刷新") }, onClick = { more = false; onRefresh() })
+                    }
+                }
+            }
+        }
+        // 两阶段滑块：① 起手参考 vs ② 有据终审
+        Row(
+            Modifier
+                .padding(horizontal = 16.dp, vertical = 2.dp)
+                .fillMaxWidth()
+                .clip(CircleShape)
+                .background(Mono.Subtle)
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            listOf(
+                0 to "① 起手参考",
+                1 to if (rows.isNotEmpty() || pending.isNotEmpty()) "② 有据终审 · ${rows.size}" else "② 有据终审",
+            ).forEach { (idx, label) ->
+                val selected = stageTab == idx
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .then(if (selected) Modifier.glass(50) else Modifier)
+                        .clickable { stageTab = idx }
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) Mono.Pine else Mono.Muted,
+                    )
                 }
             }
         }
         if (!ended) {
             when {
-                intentLoading -> CalmMeta("正在读取本次需求…")
+                intentLoading -> Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { CalmMeta("正在读取本次需求…") }
                 intentError != null -> TextButton(onClick = retryIntent) { Text("需求读取失败，点击重试") }
                 else -> {
+                    val isolated = buyerTarget == BuyerTarget.OTHER
                     val summary = initialIntent?.let { intent ->
                         listOfNotNull(
                             intent.budgetMinor?.let { "预算 ≤ ${intent.currency} ${java.math.BigDecimal.valueOf(it, 2).stripTrailingZeros().toPlainString()}" },
@@ -328,144 +401,309 @@ internal fun TradeDialogueScreen(
                             intent.purpose.takeIf { it.isNotBlank() && !it.startsWith("我想买") && !it.startsWith("想买") },
                         ).joinToString(" · ")
                     }.orEmpty()
-                    if (summary.isNotBlank()) Row(Modifier.padding(horizontal=16.dp).fillMaxWidth()
-                        .background(Mono.PineTint,RoundedCornerShape(12.dp)).clickable(onClick=edit)
-                        .heightIn(min=36.dp).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
-                        Text(summary,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=13.sp,color=Mono.Pine)
-                        Text("编辑",fontSize=13.sp,color=Mono.Pine,fontWeight=FontWeight.SemiBold)
+                    if (summary.isNotBlank() || isolated) Row(
+                        Modifier
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (isolated) Mono.ClayTint else Mono.PineTint)
+                            .clickable(onClick = edit)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            (if (isolated) "已隔离记忆 · " else "") + summary.ifBlank { "点击设置预算与硬条件" },
+                            Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontSize = 12.sp,
+                            color = if (isolated) Mono.Clay else Mono.Pine,
+                        )
+                        Text("编辑", fontSize = 12.sp, color = if (isolated) Mono.Clay else Mono.Pine, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-        LazyColumn(Modifier.fillMaxSize(),state=listState,
-            contentPadding=PaddingValues(horizontal=20.dp,vertical=14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            if (chatMessages.isEmpty() && chatLoading) item(key = "chat-loading") {
-                CalmMeta("正在恢复本会话对话…")
-            }
-            items(chatMessages, key = { "chat-${it.msgId}" }) { message ->
-                val fromUser = message.role == SessionChatRole.USER
-                Box(
-                    Modifier.fillMaxWidth(),
-                    contentAlignment = if (fromUser) Alignment.CenterEnd else Alignment.CenterStart,
-                ) {
-                    Text(
-                        message.text,
-                        Modifier
-                            .fillMaxWidth(if (fromUser) 0.88f else 1f)
-                            .background(
-                                if (fromUser) Color(0xFFF2F4F1) else Color.Transparent,
-                                RoundedCornerShape(18.dp,18.dp,6.dp,18.dp),
-                            )
-                            .padding(horizontal = if (fromUser) 14.dp else 2.dp, vertical = 11.dp),
-                        color = Mono.Black,
-                        style = MaterialTheme.typography.bodyLarge,
-                        lineHeight = 25.sp,
-                    )
+        LazyColumn(Modifier.fillMaxSize(), state = listState,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (stageTab == 0) {
+                if (chatMessages.isEmpty() && chatLoading) item(key = "chat-loading") {
+                    CalmMeta("正在恢复本会话对话…")
                 }
-            }
-            if (chatSending && pendingText != null) item(key = "chat-typing") {
-                BusyLine("正在整理需求…")
-            }
-            chatError?.let { error -> item(key = "chat-error") { CalmNote("消息未完成", error) } }
-            if (readyForCapture && !ended && intentReady) item(key = "chat-capture-ready") {
-                TextButton(onClick = onCapture, modifier = Modifier.fillMaxWidth().glass()) {
-                    Text("需求已明确 · 开启自动采集"); LineIcon(Mark.Next)
-                }
-            }
-            item {
-                if(rows.isNotEmpty()) CalmMeta("本会话材料 · 核对结果与原文依据")
-            }
-            when (intake.materials.status) {
-                UiStatus.LOADING -> if (rows.isEmpty()) item { CircularProgressIndicator(Modifier.size(20.dp),color=Mono.Pine,strokeWidth=2.dp) }
-                UiStatus.ERROR -> item { CalmNote("材料读取失败",intake.materials.message ?: "请刷新后重试") }
-                else -> if (rows.isEmpty() && chatMessages.isEmpty() && !chatLoading) item {
-                    Column(Modifier.fillMaxWidth().padding(vertical=48.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.emptor.app.R.drawable.emptor_logo),"交易有据",Modifier.size(84.dp))
-                        Text("今天想买什么？",style=MaterialTheme.typography.headlineMedium)
+                items(chatMessages, key = { "chat-${it.msgId}" }) { message ->
+                    val fromUser = message.role == SessionChatRole.USER
+                    Box(
+                        Modifier.fillMaxWidth(),
+                        contentAlignment = if (fromUser) Alignment.CenterEnd else Alignment.CenterStart,
+                    ) {
+                        Text(
+                            message.text,
+                            Modifier
+                                .fillMaxWidth(if (fromUser) 0.86f else 1f)
+                                .background(
+                                    if (fromUser) Mono.Subtle else Color.Transparent,
+                                    RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp),
+                                )
+                                .padding(horizontal = if (fromUser) 14.dp else 2.dp, vertical = 10.dp),
+                            color = Mono.Black,
+                            style = MaterialTheme.typography.bodyLarge,
+                            lineHeight = 24.sp,
+                        )
                     }
                 }
-            }
-            items(rows,key={ "material-" + it.materialId }) { material ->
-                MaterialCard(material,sessionId,{ onOpenMaterial(material) },readText,readImage)
-
-            }
-            if (rows.isNotEmpty() || job?.state in listOf(JobState.FAILED,JobState.QUEUED,JobState.RUNNING) ||
-                phase == AnalysisPhase.PROCESSING || intake.submission?.status == UiStatus.ERROR ||
-                intake.analysis.status == UiStatus.ERROR || intake.recoverableJob) item(key="progress") {
-                val headline = when {
-                    intake.submission?.status == UiStatus.ERROR || job?.state == JobState.FAILED -> "核对未完成 · 点击处理"
-                    phase == AnalysisPhase.MODEL_REQUIRED -> "已保存 ${rows.size} 份 · 待配置模型"
-                    phase == AnalysisPhase.PROCESSING -> "已保存 ${rows.size} 份 · 核对中"
-                    rows.isNotEmpty() -> "已保存 ${rows.size} 份材料 · ${pending.size} 项待确认"
-                    else -> status ?: "核对进度"
+                if (chatSending && pendingText != null) item(key = "chat-typing") {
+                    BusyLine("正在整理条件与参考起点…")
                 }
-                CompactProgress(headline, details) { details = !details }
-                androidx.compose.animation.AnimatedVisibility(visible=details) {
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp,16.dp,16.dp,4.dp))
-                        .border(1.dp,EditPalette.Outline,RoundedCornerShape(16.dp,16.dp,16.dp,4.dp)).padding(14.dp),
-                        verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        Text(status.orEmpty(),fontWeight=FontWeight.SemiBold,color=EditPalette.Ink,modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
-                        intake.submission?.message?.let { CalmMeta(it) }
-                        intake.job?.message?.let { CalmMeta(it) }
-                        // 进度条只由下文的 AnalysisProgress 画一条，这里不再叠第二条
-                        if (!ended) {
-                            roundJob?.let { round ->
-                                modelRoundLines(round).forEach { CalmMeta(it) }
-                                round.notices.distinct().forEach { CalmMeta("核对提示：$it") }
+                chatError?.let { error -> item(key = "chat-error") { CalmNote("消息未完成", error) } }
+
+                // 精准搜索词条（一键复制搜词 + 开启自动采集）
+                if (latestKeywords.isNotEmpty() && !ended) {
+                    item(key = "search-keywords") {
+                        val primaryQuery = latestKeywords.first()
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .glass(18)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            LineIcon(Mark.Search, Mono.Pine, iconSize = 16.dp)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("推荐搜索词", fontSize = 11.sp, color = Mono.Muted)
+                                Text(primaryQuery, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Mono.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Box(
+                                Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Mono.Subtle)
+                                    .semantics { contentDescription = "复制搜索词" }
+                                    .clickable {
+                                        clipboard.setText(AnnotatedString(primaryQuery))
+                                        Toast.makeText(context, "已复制搜词：$primaryQuery", Toast.LENGTH_SHORT).show()
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) { LineIcon(Mark.Copy, Mono.Muted, iconSize = 15.dp) }
+                            Box(
+                                Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Mono.PineTint)
+                                    .semantics { contentDescription = "带词开启自动采集" }
+                                    .clickable {
+                                        clipboard.setText(AnnotatedString(primaryQuery))
+                                        Toast.makeText(context, "已复制搜词，请开启自动采集去逛商品", Toast.LENGTH_SHORT).show()
+                                        onCapture()
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) { LineIcon(Mark.Scan, Mono.Pine, iconSize = 15.dp) }
+                        }
+                    }
+                }
+
+                // 可折叠「参考型号」起手卡片（必带待核验标签 + 明确缺点 + 核验点 + 原文出处）
+                if (latestRefs.isNotEmpty() && !ended) {
+                    item(key = "ref-header") {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                if (showRefs) "参考型号 (${latestRefs.size}) ▴" else "展开参考型号 (${latestRefs.size}) ▾",
+                                Modifier.clickable { showRefs = !showRefs },
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Mono.Black,
+                            )
+                            Text("待核验 · 必列缺点", fontSize = 11.sp, color = Mono.Hint)
+                        }
+                    }
+                    if (showRefs) {
+                        items(latestRefs, key = { "ref-${it.name}" }) { ref ->
+                            ReferenceModelCard(
+                                ref = ref,
+                                onCopy = {
+                                    clipboard.setText(AnnotatedString(ref.name))
+                                    Toast.makeText(context, "已复制型号：${ref.name}", Toast.LENGTH_SHORT).show()
+                                },
+                                onGoCapture = {
+                                    clipboard.setText(AnnotatedString(ref.name))
+                                    Toast.makeText(context, "已复制「${ref.name}」，开启自动采集去核实", Toast.LENGTH_SHORT).show()
+                                    onCapture()
+                                },
+                                onOpenSource = {
+                                    val detail = ref.sourceUrl?.let { "${ref.sourceTitle}：$it" } ?: ref.sourceTitle
+                                    clipboard.setText(AnnotatedString(ref.sourceUrl ?: ref.sourceTitle))
+                                    Toast.makeText(context, "出处已复制：$detail", Toast.LENGTH_LONG).show()
+                                },
+                            )
+                        }
+                    }
+                }
+
+                if (readyForCapture && !ended && intentReady) item(key = "chat-capture-ready") {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Mono.Pine)
+                            .clickable(onClick = onCapture)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("需求已明确 · 开启自动采集", color = Mono.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        LineIcon(Mark.Out, Mono.White, iconSize = 16.dp)
+                    }
+                }
+                if (chatMessages.isEmpty() && !chatLoading && latestKeywords.isEmpty() && latestRefs.isEmpty()) item(key = "stage0-empty") {
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = 36.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.emptor.app.R.drawable.emptor_logo), "交易有据", Modifier.size(68.dp))
+                        Text("说说预算、用途和雷区", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Mono.Black)
+                        Text("AI 会提炼精准搜词，并按需给出带缺点与出处的待核验参考起点", fontSize = 12.sp, color = Mono.Muted)
+                    }
+                }
+            } else {
+                // ② 有据终审视图：材料 + 核对进度 + 多模态对比卡 + 待确认事项
+                if (rows.isEmpty() && pending.isEmpty() && intake.materials.status != UiStatus.LOADING) {
+                    item(key = "stage1-empty") {
+                        Column(
+                            Modifier.fillMaxWidth().glass(20).padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            LineIcon(Mark.Scan, Mono.Pine, iconSize = 24.dp)
+                            Text("还没有实采材料", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Mono.Black)
+                            Text("带着搜索词或参考型号逛商品页，后台会自动采集截图并回到这里核对。", fontSize = 12.sp, color = Mono.Muted)
+                            if (!ended) {
+                                Button(
+                                    onClick = onCapture,
+                                    colors = ButtonDefaults.buttonColors(containerColor = Mono.Pine),
+                                ) { Text("去开启自动采集") }
                             }
                         }
-                        if(phase == AnalysisPhase.MODEL_REQUIRED || job?.state==JobState.FAILED) TextButton(onClick=onModelSettings) { Text("检查模型设置") }
-                        (intake.receiptText ?: com.emptor.app.domain.submissionReceiptText(job,null))?.let { CalmMeta(it) }
-                        AnalysisProgress(intake.analysis,job)
-                        TextButton(onClick=onProgress) { Text("查看任务进度") }
-                        if (intake.recoverableJob && intake.job?.status == UiStatus.ERROR) TextButton(onClick=onResumeTask) { Text("恢复任务查询") }
-                        if (!ended && intake.taskRecoveryVerified && !intake.recoverableJob &&
-                            intake.job?.status !in listOf(UiStatus.LOADING, UiStatus.ERROR) && intake.analysis.status==UiStatus.READY && (phase == AnalysisPhase.INCOMPLETE || phase==AnalysisPhase.MODEL_REQUIRED) &&
-                            rows.isNotEmpty()) TextButton(onClick=onRetryAnalysis) { Text("重新核对已保存材料") }
                     }
                 }
-            }
-            if(intentReady && !ended && sessionId!=null && rows.isNotEmpty()) item(key="chat-cards") {
-                OutputCards(sessionId,rows,onOpenCitation,onCopySuggestion,onCard,buyerTarget)
-            }
-            item { UnverifiedLeadsSection(sessionId, review.leads, onOpenLeadAnchor, onRefresh) }
-            if(review.points.status==UiStatus.ERROR) item { CalmNote("确认点读取失败",review.points.message ?: "请刷新") }
-            if(pending.isNotEmpty()) {
-                item { CalmSection("待确认事项", "${pending.size} 件") }
-                items(pending,key={"point-"+it.pointId}) { point ->
-                    var expanded by rememberSaveable(point.pointId) { mutableStateOf(false) }
-                    Column(Modifier.fillMaxWidth().border(1.dp,EditPalette.Outline,RoundedCornerShape(16.dp)).padding(14.dp),
-                        verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            val tint = severityColor(point.severity)
-                            Text(severityLabel(point.severity),Modifier.background(tint.copy(.1f),RoundedCornerShape(8.dp)).padding(6.dp,2.dp),
-                                color=tint,fontSize=12.sp)
-                            Text(displayMaterialText(point.title),color=EditPalette.Ink,fontWeight=FontWeight.SemiBold,
-                                maxLines=1,overflow=TextOverflow.Ellipsis)
+                when (intake.materials.status) {
+                    UiStatus.LOADING -> if (rows.isEmpty()) item { CircularProgressIndicator(Modifier.size(20.dp), color = Mono.Pine, strokeWidth = 2.dp) }
+                    UiStatus.ERROR -> item { CalmNote("材料读取失败", intake.materials.message ?: "请刷新后重试") }
+                    else -> Unit
+                }
+                if (rows.isNotEmpty() || job?.state in listOf(JobState.FAILED, JobState.QUEUED, JobState.RUNNING) ||
+                    phase == AnalysisPhase.PROCESSING || intake.submission?.status == UiStatus.ERROR ||
+                    intake.analysis.status == UiStatus.ERROR || intake.recoverableJob) item(key = "progress") {
+                    val headline = when {
+                        intake.submission?.status == UiStatus.ERROR || job?.state == JobState.FAILED -> "核对未完成 · 点击处理"
+                        phase == AnalysisPhase.MODEL_REQUIRED -> "已保存 ${rows.size} 份 · 待配置模型"
+                        phase == AnalysisPhase.PROCESSING -> "已保存 ${rows.size} 份 · 核对中"
+                        rows.isNotEmpty() -> "已实采 ${rows.size} 份材料 · ${pending.size} 项待问"
+                        else -> status ?: "核对进度"
+                    }
+                    CompactProgress(headline, details) { details = !details }
+                    androidx.compose.animation.AnimatedVisibility(visible = details) {
+                        Column(Modifier.fillMaxWidth().glass(18).padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(status.orEmpty(), fontWeight = FontWeight.SemiBold, color = EditPalette.Ink, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                            intake.submission?.message?.let { CalmMeta(it) }
+                            intake.job?.message?.let { CalmMeta(it) }
+                            if (!ended) {
+                                roundJob?.let { round ->
+                                    modelRoundLines(round).forEach { CalmMeta(it) }
+                                    round.notices.distinct().forEach { CalmMeta("核对提示：$it") }
+                                }
+                            }
+                            if (phase == AnalysisPhase.MODEL_REQUIRED || job?.state == JobState.FAILED) TextButton(onClick = onModelSettings) { Text("检查模型设置") }
+                            (intake.receiptText ?: com.emptor.app.domain.submissionReceiptText(job, null))?.let { CalmMeta(it) }
+                            AnalysisProgress(intake.analysis, job)
+                            TextButton(onClick = onProgress) { Text("查看任务进度") }
+                            if (intake.recoverableJob && intake.job?.status == UiStatus.ERROR) TextButton(onClick = onResumeTask) { Text("恢复任务查询") }
+                            if (!ended && intake.taskRecoveryVerified && !intake.recoverableJob &&
+                                intake.job?.status !in listOf(UiStatus.LOADING, UiStatus.ERROR) && intake.analysis.status == UiStatus.READY && (phase == AnalysisPhase.INCOMPLETE || phase == AnalysisPhase.MODEL_REQUIRED) &&
+                                rows.isNotEmpty()) TextButton(onClick = onRetryAnalysis) { Text("重新核对已保存材料") }
                         }
-                        if (point.scope == "UNGROUPED") CalmMeta("未归类，跨商品需复核")
-                        if(point.suggestion.isNotBlank()) {
-                            Text(displayMaterialText(point.suggestion),Modifier.fillMaxWidth().clickable(
-                                onClickLabel=if (expanded) "收起建议" else "展开建议") { expanded=!expanded },
-                                color=EditPalette.Subtext,maxLines=if(expanded) Int.MAX_VALUE else 2,overflow=TextOverflow.Ellipsis)
+                    }
+                }
+                if (intentReady && !ended && sessionId != null && rows.isNotEmpty()) item(key = "chat-cards") {
+                    OutputCards(sessionId, rows, onOpenCitation, onCopySuggestion, onCard, buyerTarget)
+                }
+                item { UnverifiedLeadsSection(sessionId, review.leads, onOpenLeadAnchor, onRefresh) }
+                if (review.points.status == UiStatus.ERROR) item { CalmNote("确认点读取失败", review.points.message ?: "请刷新") }
+                if (pending.isNotEmpty()) {
+                    item { CalmSection("待问清单", "${pending.size} 项") }
+                    items(pending, key = { "point-" + it.pointId }) { point ->
+                        var expanded by rememberSaveable(point.pointId) { mutableStateOf(false) }
+                        Column(Modifier.fillMaxWidth().glass(18).padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val tint = severityColor(point.severity)
+                                Text(severityLabel(point.severity), Modifier.background(tint.copy(0.12f), RoundedCornerShape(8.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
+                                    color = tint, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                Text(displayMaterialText(point.title), color = Mono.Black, fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (point.scope == "UNGROUPED") CalmMeta("未归类，跨商品需复核")
+                            if (point.suggestion.isNotBlank()) {
+                                Text(displayMaterialText(point.suggestion), Modifier.fillMaxWidth().clickable(
+                                    onClickLabel = if (expanded) "收起建议" else "展开建议") { expanded = !expanded },
+                                    color = Mono.Muted, fontSize = 13.sp, maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            // 右下角极简双图标圆钮：看原文依据 + 复制问法
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Mono.PineTint)
+                                        .semantics { contentDescription = "查看依据" }
+                                        .clickable { onPoint(point.pointId) },
+                                    contentAlignment = Alignment.Center,
+                                ) { LineIcon(Mark.Doc, Mono.Pine, iconSize = 16.dp) }
+                                if (point.suggestion.isNotBlank()) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Box(
+                                        Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(Mono.Pine)
+                                            .semantics { contentDescription = "复制问法" }
+                                            .clickable { onCopySuggestion(displayMaterialText(point.suggestion)) },
+                                        contentAlignment = Alignment.Center,
+                                    ) { LineIcon(Mark.Copy, Mono.White, iconSize = 15.dp) }
+                                }
+                            }
                         }
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                            TextButton(onClick={ onPoint(point.pointId) }) { Text("查看依据") }
-                            if (point.suggestion.isNotBlank()) TextButton(onClick={ onCopySuggestion(displayMaterialText(point.suggestion)) }) { Text("复制问法") }
-                        }
+                    }
+                }
+                if (rows.isNotEmpty()) {
+                    item { CalmSection("本会话材料", "${rows.size} 份") }
+                    items(rows, key = { "material-" + it.materialId }) { material ->
+                        MaterialCard(material, sessionId, { onOpenMaterial(material) }, readText, readImage)
                     }
                 }
             }
         }
         if (!followingLatest && listState.canScrollForward) {
-            TextButton(onClick = { scrollScope.launch {
-                val last = listState.layoutInfo.totalItemsCount - 1
-                if (last >= 0) listState.animateScrollToItem(last)
-                followingLatest = true
-            } }, modifier = Modifier.align(Alignment.BottomEnd).padding(end=16.dp,bottom=10.dp).glass(24)) {
-                Text("查看最新内容",fontSize=12.sp)
-                LineIcon(Mark.Down)
+            Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 10.dp)) {
+                GlassCircleIcon(
+                    mark = Mark.Down,
+                    label = "查看最新内容",
+                    color = Mono.Pine,
+                    size = 38.dp,
+                ) {
+                    scrollScope.launch {
+                        val last = listState.layoutInfo.totalItemsCount - 1
+                        if (last >= 0) listState.animateScrollToItem(last)
+                        followingLatest = true
+                    }
+                }
             }
         }
         }
@@ -514,12 +752,105 @@ internal fun TradeDialogueScreen(
                                 onSubmit(intake.textDraft)
                                 pasteMaterial = false
                             } else {
+                                stageTab = 0
                                 sendSessionMessage(chatDraft)
                             }
                         },
-                        hint = if (pasteMaterial) "粘贴商家原文材料…" else "补充预算、偏好或问题",
+                        hint = if (pasteMaterial) "粘贴商家原文材料…" else "补充条件或直接采集",
                     )
                 }
+            }
+        }
+    }
+}
+
+/** 起手参考型号卡片：必标「待核验」微签 + 哑光陶土缺点框 + 核验点 + 原文出处 + 双图标操作。 */
+@Composable
+private fun ReferenceModelCard(
+    ref: ReferenceModelHint,
+    onCopy: () -> Unit,
+    onGoCapture: () -> Unit,
+    onOpenSource: () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().glass(18).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(ref.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Mono.Black)
+                val meta = listOfNotNull(
+                    ref.priceHint.takeIf { it.isNotBlank() },
+                    ref.highlights.takeIf { it.isNotBlank() },
+                ).joinToString(" · ")
+                if (meta.isNotBlank()) {
+                    Text(meta, fontSize = 12.sp, color = Mono.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier
+                    .clip(CircleShape)
+                    .background(Mono.PineTint)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text("待核验", fontSize = 11.sp, color = Mono.Pine, fontWeight = FontWeight.Medium)
+            }
+        }
+        // 明确缺点（哑光陶土底，绝不隐瞒）
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Mono.ClayTint)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.padding(top = 2.dp)) { LineIcon(Mark.Warn, Mono.Clay, iconSize = 14.dp) }
+                Text("缺点：${ref.drawbacks}", fontSize = 12.sp, lineHeight = 18.sp, color = Mono.Clay, fontWeight = FontWeight.Medium)
+            }
+            if (ref.verifyPoints.isNotBlank()) {
+                Text("核验点：${ref.verifyPoints}", fontSize = 12.sp, lineHeight = 17.sp, color = Mono.Muted, modifier = Modifier.padding(start = 20.dp))
+            }
+        }
+        // 底部：原文出处 + 复制 / 带词去采集双图标钮
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                Modifier.weight(1f).clickable(onClick = onOpenSource),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                LineIcon(Mark.Link, Mono.Pine, iconSize = 14.dp)
+                Text("出处 · ${ref.sourceTitle}", fontSize = 12.sp, color = Mono.Pine, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Mono.Subtle)
+                        .semantics { contentDescription = "复制参考型号" }
+                        .clickable(onClick = onCopy),
+                    contentAlignment = Alignment.Center,
+                ) { LineIcon(Mark.Copy, Mono.Muted, iconSize = 14.dp) }
+                Box(
+                    Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Mono.Pine)
+                        .semantics { contentDescription = "带型号去自动采集" }
+                        .clickable(onClick = onGoCapture),
+                    contentAlignment = Alignment.Center,
+                ) { LineIcon(Mark.Out, Mono.White, iconSize = 14.dp) }
             }
         }
     }

@@ -1,31 +1,28 @@
 package com.emptor.app.ui.navigation
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,38 +31,30 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.drawscope.Fill
-import androidx.compose.ui.graphics.StrokeJoin
-import kotlin.math.roundToInt
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Text
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.ui.unit.sp
+import com.emptor.app.ui.components.LineIcon
+import com.emptor.app.ui.components.Mark
 import com.emptor.app.ui.theme.Mono
-import com.emptor.app.ui.components.*
+import kotlin.math.roundToInt
 
 enum class MainTab(val label: String) {
     CHAT("聊天"),
-    DECISIONS("商品会话管理"),
-    SESSION("设置"),
+    DECISIONS("材料分类"),
+    SESSION("我的"),
 }
 
 fun dockTabForPosition(position: Float): MainTab =
     MainTab.entries[position.roundToInt().coerceIn(0, MainTab.entries.lastIndex)]
 
-/** The visible glyphs float independently. Each tab retains a full-height touch target. */
+/** 孤岛式悬浮白玻璃 3 图标底栏：纯图标、雾松青弹性滑动指示胶囊，保留水平拖拽与无障碍语义。 */
 @Composable
 fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifier = Modifier) {
     var dragging by remember { mutableStateOf(false) }
@@ -73,76 +62,118 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
     val current by rememberUpdatedState(selected)
     val choose by rememberUpdatedState(onSelect)
     val preview = if (dragging) dockTabForPosition(position) else selected
-    BoxWithConstraints(
-        modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 32.dp, vertical = 3.dp)
+    val tabWidth = 58.dp
+    val tabGap = 6.dp
+    val stepPx = with(LocalDensity.current) { (tabWidth + tabGap).toPx() }
+    val indicatorOffset by animateDpAsState(
+        targetValue = (tabWidth + tabGap) * preview.ordinal,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "dock slide",
+    )
+
+    Box(
+        modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(top = 6.dp, bottom = 10.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        HorizontalDivider(color = Mono.Border, thickness = .75.dp)
-        val step = with(LocalDensity.current) { maxWidth.toPx() / MainTab.entries.size }
-        Row(Modifier.fillMaxWidth().height(56.dp).selectableGroup().pointerInput(step) {
-            detectHorizontalDragGestures(
-                onDragStart = { start ->
-                    position = (start.x / step).toInt().coerceIn(MainTab.entries.indices).toFloat()
-                    dragging = true
+        Box(
+            Modifier
+                .shadow(
+                    elevation = 10.dp,
+                    shape = CircleShape,
+                    ambientColor = Mono.Black.copy(0.08f),
+                    spotColor = Mono.Black.copy(0.11f),
+                )
+                .clip(CircleShape)
+                .background(Mono.White.copy(alpha = 0.90f))
+                .border(0.75.dp, Mono.Border, CircleShape)
+                .padding(5.dp)
+                .pointerInput(stepPx) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { start ->
+                            position = (start.x / stepPx).toInt().coerceIn(MainTab.entries.indices).toFloat()
+                            dragging = true
+                        },
+                        onHorizontalDrag = { change, delta ->
+                            change.consume()
+                            position = (position + delta / stepPx).coerceIn(0f, MainTab.entries.lastIndex.toFloat())
+                        },
+                        onDragEnd = {
+                            dragging = false
+                            val target = dockTabForPosition(position)
+                            if (target != current) choose(target)
+                        },
+                        onDragCancel = { dragging = false },
+                    )
                 },
-                onHorizontalDrag = { change, delta ->
-                    change.consume()
-                    position = (position + delta / step).coerceIn(0f, MainTab.entries.lastIndex.toFloat())
-                },
-                onDragEnd = {
-                    dragging = false
-                    val target = dockTabForPosition(position)
-                    if (target != current) choose(target)
-                },
-                onDragCancel = { dragging = false }
+        ) {
+            // 弹性滑动雾松青雾面指示胶囊
+            Box(
+                Modifier
+                    .offset(x = indicatorOffset)
+                    .width(tabWidth)
+                    .height(38.dp)
+                    .clip(CircleShape)
+                    .background(Mono.PineTint)
+                    .border(0.75.dp, Mono.Mint, CircleShape),
             )
-        }) {
-            MainTab.entries.forEach { tab ->
-                val active = tab == preview
-                val source = remember { MutableInteractionSource() }
-                val pressed by source.collectIsPressedAsState()
-                val tint by animateColorAsState(
-                    if (active) Mono.Pine else Mono.Muted, tween(150), label = "dock tint"
-                )
-                val lift by animateFloatAsState(
-                    if (pressed) -1f else if (active) 1f else 0f,
-                    spring(dampingRatio = .72f, stiffness = 560f), label = "dock lift"
-                )
-                Box(
-                    Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = tab.label }
-                        .selectable(active, source, null, true, Role.Tab) { onSelect(tab) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        val icon = Modifier.graphicsLayer { translationY = -1.dp.toPx() * lift }
-                        when (tab) {
-                            MainTab.CHAT -> ChatGlyph(tint, icon)
-                            MainTab.DECISIONS -> LineIcon(Mark.Folder, tint, icon)
-                            MainTab.SESSION -> LineIcon(Mark.Gear, tint, icon)
-                        }
-                        Text(if (tab == MainTab.DECISIONS) "会话" else tab.label, color=tint, fontSize=11.sp, lineHeight=16.sp)
+            Row(
+                Modifier.selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(tabGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MainTab.entries.forEach { tab ->
+                    val active = tab == preview
+                    val source = remember { MutableInteractionSource() }
+                    val pressed by source.collectIsPressedAsState()
+                    val tint by animateColorAsState(
+                        targetValue = if (active) Mono.Pine else Mono.Hint,
+                        animationSpec = tween(220),
+                        label = "dock tint",
+                    )
+                    val scale by animateFloatAsState(
+                        targetValue = when {
+                            pressed -> 0.90f
+                            active -> 1.06f
+                            else -> 1f
+                        },
+                        animationSpec = spring(dampingRatio = 0.68f, stiffness = 500f),
+                        label = "dock scale",
+                    )
+                    val lift by animateFloatAsState(
+                        targetValue = if (active) -0.8f else 0f,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f),
+                        label = "dock lift",
+                    )
+                    val mark = when (tab) {
+                        MainTab.CHAT -> if (active) Mark.ChatFill else Mark.Chat
+                        MainTab.DECISIONS -> if (active) Mark.FolderFill else Mark.Folder
+                        MainTab.SESSION -> if (active) Mark.UserFill else Mark.User
+                    }
+                    Box(
+                        Modifier
+                            .width(tabWidth)
+                            .height(38.dp)
+                            .clip(CircleShape)
+                            .semantics { contentDescription = tab.label }
+                            .selectable(active, source, null, true, Role.Tab) { onSelect(tab) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        LineIcon(
+                            mark = mark,
+                            color = tint,
+                            iconSize = 18.dp,
+                            modifier = Modifier.graphicsLayer {
+                                translationY = lift.dp.toPx()
+                                scaleX = scale
+                                scaleY = scale
+                            },
+                        )
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ChatGlyph(tint: Color, modifier: Modifier) {
-    Canvas(modifier.size(22.dp)) {
-        val s = size.minDimension
-        val stroke = Stroke(1.75.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val style = stroke
-        fun bubble(x: Float, y: Float, r: Float, side: Float) = Path().apply {
-            moveTo(x + side*r, y + r*.91f)
-            lineTo(x + side*r*.74f, y + r*.57f)
-            cubicTo(x + side*r*1.38f, y - r*.29f, x + side*r*.59f, y - r, x, y - r)
-            cubicTo(x - side*r*.61f, y - r, x - side*r, y - r*.55f, x - side*r, y)
-            cubicTo(x - side*r, y + r*.62f, x - side*r*.43f, y + r*1.09f, x + side*r*.28f, y + r*.91f)
-            close()
-        }
-        drawPath(bubble(.41f*s,.425f*s,.34f*s,-1f),tint,style=style)
-        drawCircle(Color.White,.315f*s,Offset(.69f*s,.67f*s))
-        drawPath(bubble(.69f*s,.67f*s,.245f*s,1f),tint,style=style)
     }
 }
