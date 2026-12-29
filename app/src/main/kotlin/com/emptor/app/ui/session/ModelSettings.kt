@@ -14,10 +14,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.emptor.engine.analyze.ModelConfig
 import java.net.URI
-import com.emptor.engine.config.ModelConfigStore
-import com.emptor.app.entry.ModelProbe
+import com.emptor.app.entry.ModelSettingsBridge
 import com.emptor.app.ui.components.CalmMeta
 import com.emptor.app.ui.components.CalmRow
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +42,7 @@ internal fun modelFieldErrors(url:String,model:String,key:String,existingUrl:Str
 
 @Composable
 fun ModelSettings(context: Context, onChanged: () -> Unit) {
-    val store = remember(context.applicationContext) { ModelConfigStore(context) }
+    val store = remember(context.applicationContext) { ModelSettingsBridge(context.applicationContext) }
     val scope = rememberCoroutineScope()
     var configured by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf(false) }
@@ -59,8 +57,8 @@ fun ModelSettings(context: Context, onChanged: () -> Unit) {
     val errors=modelFieldErrors(url,model,key,existingUrl,hasExistingKey)
     // 演示构建会把模型参数编进包里（P31 修订）：那也算「已配置」，
     // 只是显示成内置，避免用户看到「未配置」以为不能用。
-    val embedded = remember { ModelConfig.fromBuildConfig()?.takeIf { it.runtimeValid() } }
-    LaunchedEffect(store) { configured = withContext(Dispatchers.IO) { store.load() != null } }
+    val embedded = store.embedded
+    LaunchedEffect(store) { configured = withContext(Dispatchers.IO) { store.hasSaved() } }
     CalmRow(
         "模型接入",
         when {
@@ -70,9 +68,9 @@ fun ModelSettings(context: Context, onChanged: () -> Unit) {
         },
         onClick = {
             scope.launch {
-                val old = withContext(Dispatchers.IO) { store.load() } ?: embedded
+                val old = withContext(Dispatchers.IO) { store.current() }
                 existingUrl=old?.baseUrl
-                hasExistingKey=!old?.apiKey.isNullOrBlank()
+                hasExistingKey=old != null
                 showErrors=false
                 url = old?.baseUrl.orEmpty()
                 model = old?.model.orEmpty()
@@ -102,15 +100,7 @@ fun ModelSettings(context: Context, onChanged: () -> Unit) {
                     scope.launch {
                         val message = withContext(Dispatchers.IO) {
                             runCatching {
-                                val old = store.load() ?: embedded
-                                val config = ModelConfig(
-                                    url.trim(),
-                                    key.trim().ifBlank { old?.apiKey.orEmpty() },
-                                    model.trim(),
-                                )
-                                require(config.runtimeValid())
-                                require(key.isNotBlank() || old?.baseUrl == config.baseUrl)
-                                ModelProbe.probe(config)
+                                store.probe(url, key, model)
                             }.getOrElse { "连接测试未完成，请检查地址、模型名与密钥。" }
                         }
                         busy = false
@@ -136,12 +126,7 @@ fun ModelSettings(context: Context, onChanged: () -> Unit) {
                 scope.launch {
                     val result = withContext(Dispatchers.IO) {
                         runCatching {
-                            val old = store.load() ?: embedded
-                            val config = ModelConfig(url.trim(), key.trim().ifBlank { old?.apiKey.orEmpty() }, model.trim())
-                            require(config.runtimeValid())
-                            // A changed endpoint must not silently receive a key belonging to another provider.
-                            require(key.isNotBlank() || old?.baseUrl == config.baseUrl)
-                            store.save(config)
+                            store.save(url, key, model)
                         }.isSuccess
                     }
                     busy = false
