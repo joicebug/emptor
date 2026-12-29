@@ -304,7 +304,8 @@ internal class ChatOrchestrator(
             )
             GlobalChatAnswer(
                 text = fallbackNotice ?: "已为你建立「${created.title}」聊天会话，点击下方卡片进入，我会继续向你确认预算和关键条件。",
-                sources = rawAnswer.sources,
+                // The creation confirmation has no claims about historical offers.
+                sources = emptyList(),
                 usedModel = rawAnswer.usedModel,
                 suggestedPlan = null,
                 createdSession = created,
@@ -1303,6 +1304,11 @@ internal fun displaySources(sources: List<GlobalChatSource>): List<GlobalChatSou
     return sources.filter { it.sessionId.isBlank() || seen.add(it.sessionId) }.map {
         it.copy(title = clean(it.title.lineSequence().firstOrNull { line -> line.isNotBlank() }.orEmpty())
             .ifBlank { "商品会话" }, detail = clean(it.detail)
+                .replace("（PENDING）", "（待确认）")
+                .replace("（CONFIRMED）", "（已确认）")
+                .replace("（SKIPPED）", "（已跳过）")
+                .replace("（FALSE_POSITIVE）", "（已标误报）")
+                .replace("（SUPPLEMENTED）", "（已补充）")
                 .replace("(PENDING)", "（待确认）")
                 .replace("(CONFIRMED)", "（已确认）")
                 .replace("(SKIPPED)", "（已跳过）"))

@@ -334,6 +334,7 @@ class ChatOrchestratorTest {
         assertEquals("top", result.first().chunkId)
         assertEquals("椅子", result.first().title)
         assertEquals("价格 999元", result.first().detail)
+        assertEquals("保修（待确认）", displaySources(listOf(first.copy(detail="保修（PENDING）"))).single().detail)
     }
 
     @Test fun globalAndSessionFallbackNeverExposeTransportDetails() = runBlocking {

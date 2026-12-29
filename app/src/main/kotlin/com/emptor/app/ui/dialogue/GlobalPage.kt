@@ -292,7 +292,7 @@ internal fun GlobalPage(
                                     }
                                 }
                             }
-                            a.sources.forEach { source ->
+                            if (a.createdSession == null) a.sources.forEach { source ->
                                 val canOpen = history.any { it.sessionId == source.sessionId }
                                 Row(Modifier.fillMaxWidth().glass(16)
                                     .then(if (canOpen) Modifier.clickable(onClickLabel="进入该会话") { openChat(source.sessionId) } else Modifier)
