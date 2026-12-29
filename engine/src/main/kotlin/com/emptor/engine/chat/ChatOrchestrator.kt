@@ -1302,7 +1302,10 @@ internal fun displaySources(sources: List<GlobalChatSource>): List<GlobalChatSou
     fun clean(raw: String) = raw.trim().trim('#','*','|',' ').replace(Regex("""\s+"""), " ")
     return sources.filter { it.sessionId.isBlank() || seen.add(it.sessionId) }.map {
         it.copy(title = clean(it.title.lineSequence().firstOrNull { line -> line.isNotBlank() }.orEmpty())
-            .ifBlank { "商品会话" }, detail = clean(it.detail))
+            .ifBlank { "商品会话" }, detail = clean(it.detail)
+                .replace("(PENDING)", "（待确认）")
+                .replace("(CONFIRMED)", "（已确认）")
+                .replace("(SKIPPED)", "（已跳过）"))
     }
 }
 

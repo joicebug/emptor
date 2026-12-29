@@ -31,7 +31,7 @@ import kotlinx.coroutines.*
 
 internal class GlobalConversation {
     val scroll = LazyListState()
-    var hasScrolled = false
+    var displayedTurns = 0
     var draft by mutableStateOf("")
     var online by mutableStateOf(true)
     var buyerTarget by mutableStateOf(BuyerTarget.SELF)
@@ -54,7 +54,7 @@ internal class GlobalConversation {
         job?.cancel()
         busy = false
         draft = ""
-        hasScrolled = false
+        displayedTurns = 0
         turns.clear()
         app?.let(::clearGlobalHistory)
     }
@@ -212,10 +212,13 @@ internal fun GlobalPage(
                     }
                 }
             } else {
-                LaunchedEffect(chat.turns.size, chat.busy) {
-                    if (chat.busy || scroll.layoutInfo.totalItemsCount == 0 && scroll.firstVisibleItemIndex == 0 && !chat.hasScrolled) {
-                        scroll.scrollToItem(chat.turns.lastIndex)
-                        chat.hasScrolled = true
+                // A local reply may finish before this screen re-enters composition.
+                // Scroll once for each new turn, never for a return from a child page.
+                LaunchedEffect(chat.turns.size) {
+                    val count = chat.turns.size
+                    if (count > 0 && count != chat.displayedTurns) {
+                        scroll.scrollToItem(count - 1)
+                        chat.displayedTurns = count
                     }
                 }
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll, contentPadding = PaddingValues(18.dp)) {
