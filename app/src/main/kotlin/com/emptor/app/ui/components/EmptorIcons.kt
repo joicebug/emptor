@@ -36,28 +36,32 @@ internal fun ToolIcon(mark: Mark, label: String, click: () -> Unit) {
     }
 }
 
-/** 雾松青悬浮玻璃圆形图标按钮（17–18dp 纤细线性图标 + 柔和扩散影）。 */
+/** 雾松青悬浮玻璃圆形图标按钮：去生硬灰边框，靠柔和扩散环境影与顶部极淡高光浮起。 */
 @Composable
 internal fun GlassCircleIcon(
     mark: Mark,
     label: String,
     color: Color = Mono.Black,
-    containerColor: Color = Mono.White.copy(alpha = 0.90f),
-    size: Dp = 38.dp,
+    containerColor: Color = Mono.White.copy(alpha = 0.94f),
+    size: Dp = 40.dp,
     click: () -> Unit,
 ) {
     Box(
         Modifier
             .size(size)
-            .shadow(6.dp, CircleShape, ambientColor = Mono.Black.copy(0.08f), spotColor = Mono.Black.copy(0.10f))
+            .shadow(12.dp, CircleShape, ambientColor = Mono.Black.copy(0.07f), spotColor = Mono.Black.copy(0.09f))
             .clip(CircleShape)
             .background(containerColor)
-            .border(0.75.dp, Mono.Border, CircleShape)
+            .border(
+                width = 0.5.dp,
+                brush = Brush.verticalGradient(listOf(Mono.White, Mono.Black.copy(alpha = 0.05f))),
+                shape = CircleShape,
+            )
             .semantics { contentDescription = label }
             .clickable(role = Role.Button, onClick = click),
         contentAlignment = Alignment.Center,
     ) {
-        LineIcon(mark, color, iconSize = 18.dp)
+        LineIcon(mark, color, iconSize = 17.dp)
     }
 }
 
@@ -221,4 +225,37 @@ internal fun LineIcon(
 }
 
 private val screenshotName = Regex("""(?i)(?<![a-z0-9])[0-9a-f]{12,}\.(?:png|jpe?g|webp)(?![a-z0-9])""")
-internal fun displayMaterialText(value: String) = screenshotName.replace(value, "截图材料")
+private val noiseTokens = Regex("""(?i)(?:no internet connection|lqzx_recommend|tc\?ref=[^\s]+|https?://[^\s]+|【[^】]{0,24}】|\[(?:手机|二手[^]]{0,10})]|百度一下[^\s]*|用户头像|搜索精选)""")
+
+internal fun displayMaterialText(value: String): String =
+    screenshotName.replace(value, "截图材料")
+
+/** 为材料卡片和自动命名提取干净、可读的商品/页面短标题，剔除网页爬虫与断网噪声。 */
+internal fun cleanMaterialLabel(raw: String?, fallback: String): String {
+    if (raw.isNullOrBlank()) return fallback
+    val cleaned = noiseTokens.replace(displayMaterialText(raw), " ")
+        .replace(Regex("""[-_|/·]+"""), " ")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+    if (cleaned.length < 2 || cleaned.all { it.isDigit() || it == '#' }) return fallback
+    return cleaned.take(18)
+}
+
+internal enum class MaterialBadgeType(val tag: String, val mark: Mark, val accent: Boolean) {
+    PROMISE("客服承诺", Mark.Shield, true),
+    PRICE("价格页", Mark.Order, false),
+    SPEC("参数页", Mark.Sliders, false),
+    SCREENSHOT("商品截图", Mark.Scan, false),
+    NOTE("文字原文", Mark.Doc, false),
+}
+
+internal fun classifyMaterial(title: String?, kind: String, hasImage: Boolean): MaterialBadgeType {
+    val t = title.orEmpty()
+    return when {
+        listOf("保修", "质保", "退换", "运费", "售后", "客服", "承诺", "签收", "激活").any { it in t } -> MaterialBadgeType.PROMISE
+        listOf("¥", "￥", "到手", "价格", "优惠", "券", "苏宁", "淘宝", "京东", "拼多多").any { it in t } -> MaterialBadgeType.PRICE
+        listOf("参数", "规格", "配置", "电池", "芯片", "屏幕", "mah", "GB", "G+").any { it.lowercase() in t.lowercase() } -> MaterialBadgeType.SPEC
+        hasImage || kind == "IMAGE" -> MaterialBadgeType.SCREENSHOT
+        else -> MaterialBadgeType.NOTE
+    }
+}

@@ -17,29 +17,29 @@ import androidx.compose.ui.unit.sp
  */
 object Mono {
     val White = Color(0xFFFFFFFF)
-    /** 页面底色：极淡雾纸白（雾松青悬浮玻璃 v2），与悬浮纯白玻璃卡片拉开柔和层次。 */
-    val Paper = Color(0xFFFAFBFA)
-    val Black = Color(0xFF191D1B)
-    val BlackSoft = Color(0xFF191D1B)
-    val Muted = Color(0xFF6C736F)
-    val Border = Color(0xFFEAECEB)
-    val Subtle = Color(0xFFF3F5F4)
+    /** 页面底色：苹果级微冷雾灰云底，让纯白悬浮玻璃卡片无需硬灰边框即可自然浮起、拉开空气层次。 */
+    val Paper = Color(0xFFF2F4F3)
+    val Black = Color(0xFF171B19)
+    val BlackSoft = Color(0xFF171B19)
+    val Muted = Color(0xFF666E6A)
+    val Border = Color(0x14171B19)
+    val Subtle = Color(0xFFECEFEF)
     val Disabled = Color(0xFFBDB6AA)
 
     /** 主色：低饱和雾松青，用于选中态、主操作与品牌微光。 */
-    val Pine = Color(0xFF245548)
-    val PineDeep = Color(0xFF173B32)
+    val Pine = Color(0xFF235347)
+    val PineDeep = Color(0xFF16382F)
     /** Hero 渐变两端。 */
     val HeroTop = Color(0xFF2A5A48)
     val HeroBottom = Color(0xFF122E26)
-    val PineTint = Color(0xFFEAF2EE)
-    val Canvas = Color(0xFFFAFBFA)
-    val Hint = Color(0xFFA0A6A3)
-    val Mint = Color(0xFFCBE0D5)
+    val PineTint = Color(0xFFE7F0EC)
+    val Canvas = Color(0xFFF2F4F3)
+    val Hint = Color(0xFF9AA19D)
+    val Mint = Color(0xFFBDD5C9)
 
     /** 语义微色（低饱和克制）：哑光陶土 / 琥珀 / 石板蓝 / 梅紫。 */
     val Clay = Color(0xFFA44D34)
-    val ClayTint = Color(0xFFFBF2EE)
+    val ClayTint = Color(0xFFF9EFEA)
     val Amber = Color(0xFFA87B2A)
     val Slate = Color(0xFF4E6E92)
     val Plum = Color(0xFF77599E)

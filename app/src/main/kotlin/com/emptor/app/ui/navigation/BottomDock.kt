@@ -62,12 +62,12 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
     val current by rememberUpdatedState(selected)
     val choose by rememberUpdatedState(onSelect)
     val preview = if (dragging) dockTabForPosition(position) else selected
-    val tabWidth = 58.dp
+    val tabWidth = 64.dp
     val tabGap = 6.dp
     val stepPx = with(LocalDensity.current) { (tabWidth + tabGap).toPx() }
     val indicatorOffset by animateDpAsState(
         targetValue = (tabWidth + tabGap) * preview.ordinal,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 400f),
         label = "dock slide",
     )
 
@@ -75,21 +75,27 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
         modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(top = 6.dp, bottom = 10.dp),
+            .padding(top = 6.dp, bottom = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
                 .shadow(
-                    elevation = 10.dp,
+                    elevation = 16.dp,
                     shape = CircleShape,
                     ambientColor = Mono.Black.copy(0.08f),
                     spotColor = Mono.Black.copy(0.11f),
                 )
                 .clip(CircleShape)
-                .background(Mono.White.copy(alpha = 0.90f))
-                .border(0.75.dp, Mono.Border, CircleShape)
-                .padding(5.dp)
+                .background(Mono.White.copy(alpha = 0.94f))
+                .border(
+                    width = 0.5.dp,
+                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(Mono.White, Mono.Black.copy(alpha = 0.05f)),
+                    ),
+                    shape = CircleShape,
+                )
+                .padding(6.dp)
                 .pointerInput(stepPx) {
                     detectHorizontalDragGestures(
                         onDragStart = { start ->
@@ -109,15 +115,14 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
                     )
                 },
         ) {
-            // 弹性滑动雾松青雾面指示胶囊
+            // 弹性滑动雾松青雾面指示胶囊（无硬边框）
             Box(
                 Modifier
                     .offset(x = indicatorOffset)
                     .width(tabWidth)
-                    .height(38.dp)
+                    .height(42.dp)
                     .clip(CircleShape)
-                    .background(Mono.PineTint)
-                    .border(0.75.dp, Mono.Mint, CircleShape),
+                    .background(Mono.PineTint),
             )
             Row(
                 Modifier.selectableGroup(),
@@ -136,7 +141,7 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
                     val scale by animateFloatAsState(
                         targetValue = when {
                             pressed -> 0.90f
-                            active -> 1.06f
+                            active -> 1.07f
                             else -> 1f
                         },
                         animationSpec = spring(dampingRatio = 0.68f, stiffness = 500f),
@@ -155,7 +160,7 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
                     Box(
                         Modifier
                             .width(tabWidth)
-                            .height(38.dp)
+                            .height(42.dp)
                             .clip(CircleShape)
                             .semantics { contentDescription = tab.label }
                             .selectable(active, source, null, true, Role.Tab) { onSelect(tab) },

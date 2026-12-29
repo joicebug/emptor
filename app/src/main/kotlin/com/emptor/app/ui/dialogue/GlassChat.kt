@@ -42,19 +42,20 @@ import com.emptor.engine.api.MaterialInfo
 import com.emptor.engine.api.SpecPatchEvent
 import kotlinx.coroutines.*
 
-internal fun Modifier.glass(radius: Int = 20, focus: Boolean = false): Modifier {
+internal fun Modifier.glass(radius: Int = 24, focus: Boolean = false): Modifier {
     val shape = RoundedCornerShape(radius.dp)
     return shadow(
-        elevation = if (focus) 8.dp else 6.dp,
+        elevation = if (focus) 16.dp else 13.dp,
         shape = shape,
-        ambientColor = Mono.Black.copy(0.06f),
-        spotColor = Mono.Black.copy(0.08f),
+        ambientColor = Mono.Black.copy(0.055f),
+        spotColor = Mono.Black.copy(0.085f),
     )
         .clip(shape)
-        .background(Mono.White.copy(alpha = 0.94f))
+        .background(Mono.White.copy(alpha = 0.96f))
         .border(
-            width = if (focus) 1.dp else 0.75.dp,
-            color = if (focus) Mono.Pine.copy(0.32f) else Mono.Border,
+            width = if (focus) 1.dp else 0.5.dp,
+            brush = if (focus) Brush.verticalGradient(listOf(Mono.Pine.copy(0.35f), Mono.Pine.copy(0.18f)))
+            else Brush.verticalGradient(listOf(Mono.White, Mono.Black.copy(0.045f))),
             shape = shape,
         )
 }
@@ -245,26 +246,45 @@ internal fun ChatPluginSheet(
     onDismiss: () -> Unit,
 ) {
     val actions = listOf(
-        Triple(Mark.Search, "检索" to "查历史报价", onSearchHint),
-        Triple(Mark.Plus, "新建" to "开启新会话", onCompare),
-        Triple(Mark.Order, "履约" to "已购核验", onPurchases),
-        Triple(Mark.Shield, "记忆" to "个人偏好", onMemory),
+        Triple(Mark.Search, "跨会话检索" to "查历史报价与避坑", onSearchHint),
+        Triple(Mark.Plus, "新建商品会话" to "一句话开专属对比", onCompare),
+        Triple(Mark.Order, "履约追踪" to "核验已购与交付", onPurchases),
+        Triple(Mark.Shield, "个人记忆" to "管理 RAG 偏好授权", onMemory),
     )
-    Column(Modifier.fillMaxWidth().padding(bottom=8.dp).glass(24).padding(10.dp),
-        verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        androidx.activity.compose.BackHandler(onBack=onDismiss)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 10.dp)
+            .glass(26)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        androidx.activity.compose.BackHandler(onBack = onDismiss)
         actions.chunked(2).forEach { pair ->
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEach { (icon, labels, click) ->
-                    Row(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(Mono.Canvas)
-                        .clickable(onClick=click).padding(horizontal=10.dp,vertical=10.dp),
-                        verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.background(Mono.PineTint, RoundedCornerShape(11.dp)).padding(7.dp)) {
-                            LineIcon(icon, Mono.Pine, iconSize = 17.dp)
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .height(86.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Mono.Canvas)
+                            .clickable(onClick = click)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Mono.PineTint),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            LineIcon(icon, Mono.Pine, iconSize = 16.dp)
                         }
-                        Column {
-                            Text(labels.first, fontWeight=FontWeight.SemiBold, fontSize=13.sp, color = Mono.Black)
-                            Text(labels.second, fontSize=11.sp, color=Mono.Muted, lineHeight=16.sp, maxLines=1, overflow=TextOverflow.Ellipsis)
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(labels.first, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Mono.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(labels.second, fontSize = 11.sp, color = Mono.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }

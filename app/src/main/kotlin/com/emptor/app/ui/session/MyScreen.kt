@@ -82,30 +82,34 @@ internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: (
     val memoryTags = remember(ragChunks) {
         ragChunks.filter { it.authorized }
             .sortedByDescending { it.createdAt }
-            .map { displayMaterialText(it.title).take(12) }
-            .filter { it.isNotBlank() && it != "未命名交易" && it != "未命名商品会话" }
+            .map { cleanMaterialLabel(it.title, "") }
+            .filter {
+                it.isNotBlank() &&
+                    !it.contains("未命名") &&
+                    !it.contains("新购物")
+            }
             .distinct()
             .take(3)
     }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(Mono.Canvas),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 92.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().padding(bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("我的", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Mono.Black)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("我的", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Mono.Black, letterSpacing = (-0.5).sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier
                             .clip(CircleShape)
                             .background(Mono.PineTint)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                            .padding(horizontal = 11.dp, vertical = 5.dp),
                     ) {
                         Text("端侧本机", fontSize = 11.sp, color = Mono.Pine, fontWeight = FontWeight.Medium)
                     }
@@ -113,34 +117,34 @@ internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: (
                 }
             }
         }
-        // 核心区：用户专属个性化 RAG 记忆卡
+        // 核心区：用户专属个性化 RAG 记忆悬浮大卡（无硬线，大气留白）
         item {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .glass(20)
+                    .glass(24)
                     .clickable(onClick = onPreferences)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Box(
                         Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
                             .background(Mono.PineTint),
                         contentAlignment = Alignment.Center,
                     ) {
-                        LineIcon(Mark.Shield, Mono.Pine, iconSize = 18.dp)
+                        LineIcon(Mark.Shield, Mono.Pine, iconSize = 20.dp)
                     }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("个人记忆 RAG", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Mono.Black)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("个人记忆 RAG", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Mono.Black)
                         Text(
-                            if (authorizedCount > 0) "$authorizedCount 条已授权 · 随时可撤权"
+                            if (authorizedCount > 0) "$authorizedCount 条端侧已授权 · 随时可撤权"
                             else "${state.history.value.orEmpty().size} 笔本机记录 · 点击管理偏好",
                             fontSize = 12.sp,
                             color = Mono.Muted,
@@ -149,46 +153,49 @@ internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: (
                     LineIcon(Mark.Next, Mono.Hint, iconSize = 16.dp)
                 }
                 if (memoryTags.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         memoryTags.forEach { tag ->
                             Box(
                                 Modifier
                                     .clip(CircleShape)
-                                    .background(Mono.PineTint)
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    .background(Mono.Canvas)
+                                    .padding(horizontal = 11.dp, vertical = 5.dp),
                             ) {
-                                Text(tag, fontSize = 11.sp, color = Mono.Pine, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(tag, fontSize = 11.sp, color = Mono.Pine, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
                 } else {
-                    Text("买前条件、履约反馈会自动沉淀为端侧记忆，替他人买时可一键隔离。", fontSize = 12.sp, color = Mono.Muted, lineHeight = 18.sp)
+                    Text("买前条件与履约反馈自动沉淀为端侧记忆，替他人买时可一键隔离。", fontSize = 12.sp, color = Mono.Muted, lineHeight = 18.sp)
                 }
             }
         }
-        // 分组 1：个性化资产与履约
+        // 分组 1：个性化资产与履约（带柔雾图标底座，大气高定功能表）
         item {
-            Column(Modifier.fillMaxWidth().glass(20)) {
-                ProfileRow(Mark.Order, "已购与履约核验", null, onPurchases, tint = Mono.Pine)
-                HorizontalDivider(Modifier.padding(start = 50.dp), thickness = 0.6.dp, color = Mono.Border)
-                ProfileRow(Mark.Shield, "个人记忆 · 下次提醒", if (authorizedCount > 0) "$authorizedCount" else null, onPreferences, tint = Mono.Pine)
-                HorizontalDivider(Modifier.padding(start = 50.dp), thickness = 0.6.dp, color = Mono.Border)
-                ProfileRow(Mark.Folder, "全部材料归档", null, onArchive, tint = Mono.Pine)
+            Column(Modifier.fillMaxWidth().glass(24).padding(vertical = 4.dp)) {
+                ProfileRow(Mark.Order, "已购与履约核验", null, onPurchases, tint = Mono.Pine, iconBg = Mono.PineTint)
+                HorizontalDivider(Modifier.padding(start = 64.dp, end = 18.dp), thickness = 0.5.dp, color = Mono.Border)
+                ProfileRow(Mark.Shield, "个人记忆 · 下次提醒", if (authorizedCount > 0) "$authorizedCount" else null, onPreferences, tint = Mono.Pine, iconBg = Mono.PineTint)
+                HorizontalDivider(Modifier.padding(start = 64.dp, end = 18.dp), thickness = 0.5.dp, color = Mono.Border)
+                ProfileRow(Mark.Folder, "全部材料归档", null, onArchive, tint = Mono.Pine, iconBg = Mono.PineTint)
             }
         }
         // 分组 2：模型与采集设置
         item {
-            Column(Modifier.fillMaxWidth().glass(20)) {
+            Column(Modifier.fillMaxWidth().glass(24).padding(vertical = 4.dp)) {
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .clickable(onClick = onModel)
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    LineIcon(Mark.Sliders, Mono.Muted, iconSize = 17.dp)
-                    Text("模型配置", Modifier.weight(1f), fontSize = 14.sp, color = Mono.Black)
+                    Box(
+                        Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Mono.Canvas),
+                        contentAlignment = Alignment.Center,
+                    ) { LineIcon(Mark.Sliders, Mono.Black, iconSize = 16.dp) }
+                    Text("模型配置", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Mono.Black)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (modelName.isNotBlank()) {
                             Box(Modifier.size(6.dp).clip(CircleShape).background(Mono.Pine))
@@ -199,17 +206,20 @@ internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: (
                         LineIcon(Mark.Next, Mono.Hint, iconSize = 14.dp)
                     }
                 }
-                HorizontalDivider(Modifier.padding(start = 50.dp), thickness = 0.6.dp, color = Mono.Border)
+                HorizontalDivider(Modifier.padding(start = 64.dp, end = 18.dp), thickness = 0.5.dp, color = Mono.Border)
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .clickable(onClick = onCapture)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    LineIcon(Mark.Scan, Mono.Muted, iconSize = 17.dp)
-                    Text("自动读屏采集", Modifier.weight(1f), fontSize = 14.sp, color = Mono.Black)
+                    Box(
+                        Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Mono.Canvas),
+                        contentAlignment = Alignment.Center,
+                    ) { LineIcon(Mark.Scan, Mono.Black, iconSize = 16.dp) }
+                    Text("自动读屏采集", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Mono.Black)
                     Switch(
                         checked = app?.autoCapture?.enabled == true,
                         enabled = app != null,
@@ -218,34 +228,46 @@ internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: (
                             checkedThumbColor = Mono.White,
                             checkedTrackColor = Mono.Pine,
                             uncheckedThumbColor = Mono.White,
-                            uncheckedTrackColor = Mono.Border,
-                            uncheckedBorderColor = Mono.Border,
+                            uncheckedTrackColor = Mono.Subtle,
+                            uncheckedBorderColor = Mono.Subtle,
                         ),
                     )
                 }
-                HorizontalDivider(Modifier.padding(start = 50.dp), thickness = 0.6.dp, color = Mono.Border)
-                ProfileRow(Mark.Lock, "数据与隐私", null, onPrivacy, tint = Mono.Muted)
-                HorizontalDivider(Modifier.padding(start = 50.dp), thickness = 0.6.dp, color = Mono.Border)
-                ProfileRow(Mark.Doc, "关于交易有据", null, onAbout, tint = Mono.Muted)
+                HorizontalDivider(Modifier.padding(start = 64.dp, end = 18.dp), thickness = 0.5.dp, color = Mono.Border)
+                ProfileRow(Mark.Lock, "数据与隐私", null, onPrivacy, tint = Mono.Black, iconBg = Mono.Canvas)
+                HorizontalDivider(Modifier.padding(start = 64.dp, end = 18.dp), thickness = 0.5.dp, color = Mono.Border)
+                ProfileRow(Mark.Doc, "关于交易有据", null, onAbout, tint = Mono.Black, iconBg = Mono.Canvas)
             }
         }
     }
 }
 
 @Composable
-private fun ProfileRow(mark: Mark, title: String, badge: String?, onClick: () -> Unit, tint: androidx.compose.ui.graphics.Color) {
+private fun ProfileRow(
+    mark: Mark,
+    title: String,
+    badge: String?,
+    onClick: () -> Unit,
+    tint: androidx.compose.ui.graphics.Color,
+    iconBg: androidx.compose.ui.graphics.Color = Mono.Canvas,
+) {
     Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        LineIcon(mark, tint, iconSize = 17.dp)
-        Text(title, Modifier.weight(1f), fontSize = 14.sp, color = Mono.Black)
+        Box(
+            Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(iconBg),
+            contentAlignment = Alignment.Center,
+        ) { LineIcon(mark, tint, iconSize = 16.dp) }
+        Text(title, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Mono.Black)
         if (!badge.isNullOrBlank()) {
-            Text(badge, fontSize = 12.sp, color = Mono.Muted)
+            Box(
+                Modifier.clip(CircleShape).background(Mono.PineTint).padding(horizontal = 8.dp, vertical = 2.dp),
+            ) { Text(badge, fontSize = 11.sp, color = Mono.Pine, fontWeight = FontWeight.Medium) }
         }
         LineIcon(Mark.Next, Mono.Hint, iconSize = 14.dp)
     }

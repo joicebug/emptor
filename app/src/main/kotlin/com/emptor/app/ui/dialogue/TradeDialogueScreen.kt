@@ -443,11 +443,11 @@ internal fun TradeDialogueScreen(
                             Modifier
                                 .fillMaxWidth(if (fromUser) 0.86f else 1f)
                                 .background(
-                                    if (fromUser) Mono.Subtle else Color.Transparent,
+                                    if (fromUser) Mono.PineTint else Color.Transparent,
                                     RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp),
                                 )
                                 .padding(horizontal = if (fromUser) 14.dp else 2.dp, vertical = 10.dp),
-                            color = Mono.Black,
+                            color = if (fromUser) Mono.PineDeep else Mono.Black,
                             style = MaterialTheme.typography.bodyLarge,
                             lineHeight = 24.sp,
                         )

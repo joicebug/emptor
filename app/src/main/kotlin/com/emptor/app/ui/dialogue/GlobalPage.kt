@@ -172,17 +172,27 @@ internal fun GlobalPage(
                     }
                 }
             }
-            HorizontalDivider(color=Mono.Border)
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), thickness = 0.5.dp, color = Mono.Border)
             listOf(
-                Triple(Mark.Order,"已购与交付核验",purchases),
-                Triple(Mark.Shield,"个人记忆 · 下次提醒",memory),
-                Triple(Mark.Plus,"新建商品会话",create),
-                Triple(Mark.Gear,"设置",{ select(MainTab.SESSION) }),
-            ).forEach { (icon,label,action) ->
-                Row(Modifier.fillMaxWidth().clickable { close(); action() }.heightIn(min=48.dp),
-                    verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                    LineIcon(icon)
-                    Text(label, fontSize=15.sp)
+                Triple(Mark.Order, "已购与交付核验", purchases),
+                Triple(Mark.Shield, "个人记忆 · 下次提醒", memory),
+                Triple(Mark.Plus, "新建商品会话", create),
+                Triple(Mark.Sliders, "个性与设置", { select(MainTab.SESSION) }),
+            ).forEach { (icon, label, action) ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { close(); action() }
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(Mono.PineTint),
+                        contentAlignment = Alignment.Center,
+                    ) { LineIcon(icon, Mono.Pine, iconSize = 16.dp) }
+                    Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Mono.Black)
                 }
             }
         }
@@ -295,8 +305,9 @@ internal fun GlobalPage(
                             Text(
                                 q,
                                 Modifier.align(Alignment.End)
-                                    .background(Color(0xFFF2F4F1), RoundedCornerShape(18.dp,18.dp,6.dp,18.dp))
-                                    .padding(14.dp),
+                                    .background(Mono.PineTint, RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp))
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                color = Mono.PineDeep,
                             )
                             if (index == chat.turns.lastIndex && chat.busy) BusyLine("正在整理回答…")
                             else if (a.createdSession == null || !a.text.startsWith("已为你建立"))

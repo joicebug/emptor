@@ -1,11 +1,12 @@
 package com.emptor.app.ui.session
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -63,7 +64,26 @@ internal fun sessionDisplayTitles(rows: List<SessionInfo>): Map<String, String> 
     }.toMap()
 }
 
-/** Tab 2：按会话分类展示采集材料库（雾松青悬浮玻璃 v2），全部材料与计数均来自引擎真实数据。 */
+private enum class MaterialFilter(val label: String) {
+    ALL("全部"),
+    WITH_MATERIALS("有材料"),
+    PENDING("有待问"),
+    ENDED("已结束"),
+}
+
+/** 展示层友好会话名：历史未命名会话自动从首个干净材料标题推导，不改写 D 底层存储。 */
+private fun friendlySessionTitle(baseTitle: String, materials: List<MaterialInfo>, createdAt: Long): String {
+    val cleanBase = displayMaterialText(baseTitle).trim()
+    val isUnnamed = cleanBase.isBlank() || cleanBase.startsWith("未命名")
+    if (!isUnnamed) return cleanBase
+    val inferred = materials.firstNotNullOfOrNull { m ->
+        val candidate = cleanMaterialLabel(m.title, "")
+        candidate.takeIf { it.length >= 2 }
+    }
+    return inferred ?: "购物会话 · ${directoryTime(createdAt).take(5)}"
+}
+
+/** Tab 2：按会话分类展示采集材料库（雾松青无硬线悬浮玻璃 + 分类筛选 + 等高带图标 3 格 Bento 卡）。 */
 @Composable
 internal fun SessionDirectoryScreen(
     state: SessionUiState,
@@ -80,6 +100,7 @@ internal fun SessionDirectoryScreen(
     var pendingDelete by remember { mutableStateOf<SessionInfo?>(null) }
     var searchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    var activeFilter by remember { mutableStateOf(MaterialFilter.ALL) }
     var sessionMaterials by remember { mutableStateOf<Map<String, List<MaterialInfo>>>(emptyMap()) }
     var loadedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
@@ -105,14 +126,12 @@ internal fun SessionDirectoryScreen(
     }
 
     pendingDelete?.let { target ->
+        val friendly = friendlySessionTitle(target.title, sessionMaterials[target.sessionId].orEmpty(), target.createdAt)
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text("删除这笔交易？") },
             text = {
-                Text(
-                    "「" + target.title.ifBlank { "未命名交易" } + "」会从材料库消失；" +
-                        "材料原文、核对记录与报告会一起从本机删除，无法恢复。",
-                )
+                Text("「$friendly」会从材料库消失；材料原文、核对记录与报告会一起从本机删除，无法恢复。")
             },
             confirmButton = {
                 TextButton(enabled = !state.changing, onClick = { pendingDelete = null; onDelete(target.sessionId) }) {
@@ -125,24 +144,24 @@ internal fun SessionDirectoryScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(Mono.Canvas),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 92.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("材料", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Mono.Black)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("材料", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Mono.Black, letterSpacing = (-0.5).sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         GlassCircleIcon(
                             mark = Mark.Search,
                             label = "搜索材料会话",
-                            color = if (searchOpen) Mono.Pine else Mono.Muted,
-                            containerColor = if (searchOpen) Mono.PineTint else Mono.White.copy(alpha = 0.90f),
-                            size = 36.dp,
+                            color = if (searchOpen) Mono.Pine else Mono.Black,
+                            containerColor = if (searchOpen) Mono.PineTint else Mono.White.copy(alpha = 0.94f),
+                            size = 38.dp,
                         ) {
                             searchOpen = !searchOpen
                             if (!searchOpen) query = ""
@@ -151,17 +170,40 @@ internal fun SessionDirectoryScreen(
                             mark = Mark.Plus,
                             label = "新建商品会话",
                             color = Mono.Pine,
-                            size = 36.dp,
+                            size = 38.dp,
                         ) { if (!state.changing) onNew() }
                         RefreshIcon(onRefresh)
+                    }
+                }
+                // 清晰分类筛选胶囊栏
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MaterialFilter.entries.forEach { tab ->
+                        val selected = activeFilter == tab
+                        Box(
+                            Modifier
+                                .clip(CircleShape)
+                                .then(if (selected) Modifier.background(Mono.Pine) else Modifier.glass(50))
+                                .clickable { activeFilter = tab }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                tab.label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (selected) Mono.White else Mono.Muted,
+                            )
+                        }
                     }
                 }
                 if (searchOpen) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .glass(16)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .glass(18)
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -174,7 +216,7 @@ internal fun SessionDirectoryScreen(
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = Mono.Black),
                             decorationBox = { inner ->
                                 Box {
-                                    if (query.isEmpty()) Text("按会话名筛选材料", color = Mono.Hint, fontSize = 13.sp)
+                                    if (query.isEmpty()) Text("按商品名或会话名筛选", color = Mono.Hint, fontSize = 13.sp)
                                     inner()
                                 }
                             },
@@ -189,7 +231,7 @@ internal fun SessionDirectoryScreen(
         intakeNotice?.let { item { CalmMeta(it) } }
         when (state.history.status) {
             UiStatus.LOADING -> item {
-                Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(Modifier.size(20.dp), color = Mono.Pine, strokeWidth = 2.dp)
                 }
             }
@@ -198,40 +240,50 @@ internal fun SessionDirectoryScreen(
                 EditAction("重新读取", onRefresh, Modifier.fillMaxWidth())
             }
             else -> {
-                val displayTitles = sessionDisplayTitles(sessions)
-                val filtered = sessions.filter {
-                    query.isBlank() || displayTitles.getValue(it.sessionId).contains(query.trim(), ignoreCase = true)
-                }
-                if (filtered.isEmpty()) item {
+                val baseTitles = sessionDisplayTitles(sessions)
+                val enriched = sessions.map { s ->
+                    val mats = sessionMaterials[s.sessionId].orEmpty()
+                    val loaded = s.sessionId in loadedIds
+                    val title = friendlySessionTitle(baseTitles.getValue(s.sessionId), mats, s.createdAt)
+                    Triple(s, mats, Pair(loaded, title))
+                }.filter { (s, mats, meta) ->
+                    val (_, title) = meta
+                    val matchesQuery = query.isBlank() ||
+                        title.contains(query.trim(), ignoreCase = true) ||
+                        mats.any { it.title.orEmpty().contains(query.trim(), ignoreCase = true) }
+                    val matchesFilter = when (activeFilter) {
+                        MaterialFilter.ALL -> true
+                        MaterialFilter.WITH_MATERIALS -> mats.isNotEmpty() || s.groupCount > 0
+                        MaterialFilter.PENDING -> s.pendingCount > 0 && s.endedAt == null
+                        MaterialFilter.ENDED -> s.endedAt != null
+                    }
+                    matchesQuery && matchesFilter
+                }.sortedWith(
+                    // 有材料的活跃会话优先置顶，空草稿自然沉底，避免首屏被空记录占据
+                    compareByDescending<Triple<SessionInfo, List<MaterialInfo>, Pair<Boolean, String>>> {
+                        it.second.isNotEmpty() || it.first.groupCount > 0
+                    }.thenByDescending { it.first.createdAt },
+                )
+
+                if (enriched.isEmpty()) item {
                     DirectoryEmpty(
-                        if (sessions.isEmpty()) "还没有会话材料" else "未找到匹配会话",
-                        if (sessions.isEmpty()) "在聊天页新建商品会话并采集截图，材料会自动按会话归类在这里。" else "换个关键词试试。",
+                        if (sessions.isEmpty()) "还没有会话材料" else "该分类下暂无材料",
+                        if (sessions.isEmpty()) "在聊天页新建商品会话并采集截图，材料会自动按会话归类在这里。" else "切换上方分类或换个关键词试试。",
                     )
                 }
-                val today = LocalDate.now()
-                filtered.sortedByDescending { it.createdAt }
-                    .groupBy { localTime(it.createdAt).toLocalDate() }
-                    .forEach { (day, rows) ->
-                        item(key = "day-$day") {
-                            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(dayTitle(day, today), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Mono.Pine)
-                                Text("${rows.size} 个会话", fontSize = 11.sp, color = Mono.Hint)
-                            }
-                        }
-                        items(rows, key = { it.sessionId }) { session ->
-                            val materials = sessionMaterials[session.sessionId].orEmpty()
-                            SessionMaterialGroupCard(
-                                title = displayMaterialText(displayTitles.getValue(session.sessionId)),
-                                session = session,
-                                materials = materials,
-                                materialsLoaded = session.sessionId in loadedIds,
-                                processing = session.sessionId == processingSessionId,
-                                changing = state.changing,
-                                onOpen = { if (!state.changing) onOpen(session.sessionId) },
-                                onDelete = { pendingDelete = session },
-                            )
-                        }
-                    }
+                items(enriched, key = { it.first.sessionId }) { (session, materials, meta) ->
+                    val (loaded, title) = meta
+                    SessionMaterialGroupCard(
+                        title = title,
+                        session = session,
+                        materials = materials,
+                        materialsLoaded = loaded,
+                        processing = session.sessionId == processingSessionId,
+                        changing = state.changing,
+                        onOpen = { if (!state.changing) onOpen(session.sessionId) },
+                        onDelete = { pendingDelete = session },
+                    )
+                }
             }
         }
     }
@@ -252,32 +304,32 @@ private fun SessionMaterialGroupCard(
     Column(
         Modifier
             .fillMaxWidth()
-            .glass(20)
+            .glass(24)
             .clickable(onClick = onOpen)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Mono.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val countPrefix = if (materialsLoaded) "${materials.size} 份材料 · " else ""
-                val statusText = when {
-                    session.endedAt != null -> "${countPrefix}已结束 · ${directoryTime(session.endedAt!!)}"
-                    processing -> "${countPrefix}核对中…"
-                    else -> "$countPrefix${session.groupCount} 商品 · ${directoryTime(session.createdAt)}"
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Mono.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val countText = if (materialsLoaded) "${materials.size} 份材料" else "读取中…"
+                val subText = when {
+                    session.endedAt != null -> "$countText · 已结束"
+                    processing -> "$countText · 核对中"
+                    else -> "$countText · ${directoryTime(session.createdAt)}"
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(statusText, fontSize = 12.sp, color = Mono.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(subText, fontSize = 12.sp, color = Mono.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (session.pendingCount > 0 && session.endedAt == null) {
                         Box(
                             Modifier
                                 .clip(CircleShape)
                                 .background(Mono.ClayTint)
-                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
                         ) {
                             Text("${session.pendingCount} 待问", fontSize = 11.sp, color = Mono.Clay, fontWeight = FontWeight.Medium)
                         }
@@ -289,7 +341,7 @@ private fun SessionMaterialGroupCard(
                     Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .background(Mono.Subtle)
+                        .background(Mono.Canvas)
                         .semantics { contentDescription = "会话操作" }
                         .clickable(enabled = !changing) { menuOpen = true },
                     contentAlignment = Alignment.Center,
@@ -303,37 +355,52 @@ private fun SessionMaterialGroupCard(
             }
         }
         if (materials.isNotEmpty()) {
+            // 严格等高（90dp）、等宽（3列）的 Bento 带清晰小图标材料格，对齐网页样板质感
             val preview = materials.take(3)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 preview.forEachIndexed { idx, mat ->
-                    val highlight = idx == preview.lastIndex && mat.hasImage
+                    val badge = classifyMaterial(mat.title, mat.kind, mat.hasImage)
+                    val highlight = badge.accent || (idx == 2 && mat.hasImage)
+                    val cleanSummary = cleanMaterialLabel(mat.title, "#${mat.seq} ${badge.tag}")
                     Column(
                         Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
+                            .height(90.dp)
+                            .clip(RoundedCornerShape(16.dp))
                             .background(if (highlight) Mono.PineTint else Mono.Canvas)
-                            .border(0.75.dp, if (highlight) Mono.Mint else Mono.Border, RoundedCornerShape(12.dp))
-                            .padding(horizontal = 9.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        LineIcon(
-                            mark = if (mat.hasImage) Mark.Scan else Mark.Doc,
-                            color = if (highlight) Mono.Pine else Mono.Muted,
-                            iconSize = 14.dp,
-                        )
-                        val label = displayMaterialText(
-                            mat.title?.takeIf { it.isNotBlank() }
-                                ?: if (mat.hasImage) "截图 #${mat.seq}" else "原文 #${mat.seq}",
-                        )
-                        Text(
-                            label,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (highlight) Mono.Pine else Mono.Black,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Box(
+                            Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (highlight) Mono.White.copy(alpha = 0.85f) else Mono.White),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            LineIcon(
+                                mark = badge.mark,
+                                color = if (highlight) Mono.Pine else Mono.Black,
+                                iconSize = 14.dp,
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                badge.tag,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (highlight) Mono.Pine else Mono.Black,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                cleanSummary,
+                                fontSize = 11.sp,
+                                color = if (highlight) Mono.Pine.copy(alpha = 0.78f) else Mono.Muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
                 if (preview.size < 3) {
@@ -341,9 +408,20 @@ private fun SessionMaterialGroupCard(
                 }
             }
         } else if (!materialsLoaded) {
-            Text("正在读取材料…", fontSize = 12.sp, color = Mono.Hint)
+            Text("正在整理本会话材料…", fontSize = 12.sp, color = Mono.Hint)
         } else {
-            Text("暂无已保存材料 · 点进会话开启自动采集", fontSize = 12.sp, color = Mono.Hint)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Mono.Canvas)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                LineIcon(Mark.Scan, Mono.Pine, iconSize = 15.dp)
+                Text("暂无材料 · 点进会话开启自动采集", fontSize = 12.sp, color = Mono.Muted)
+            }
         }
     }
 }
