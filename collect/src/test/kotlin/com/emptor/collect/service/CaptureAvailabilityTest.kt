@@ -11,13 +11,10 @@ class CaptureAvailabilityTest {
     }
 
     @Test fun settingsOffDoesNotImplyAnObservedRefusal() {
-        assertEquals(ReadDisconnect.DISABLED, readDisconnect(false, true))
-        assertEquals(ReadDisconnect.DECLINED, readDisconnect(false, true, declined = true))
-        assertEquals(ReadDisconnect.DISCONNECTED, readDisconnect(null, true))
-        assertFalse(readDisconnect(false, true).recover)
-        assertFalse(readDisconnect(true, true, declined = true).recover)
-        assertFalse(readDisconnect(true, false).recover)
-        assertTrue(readDisconnect(true, true).recover)
+        assertEquals(ReadDisconnect.DISABLED, readDisconnect(false))
+        assertEquals(ReadDisconnect.DECLINED, readDisconnect(false, declined = true))
+        assertEquals(ReadDisconnect.DISCONNECTED, readDisconnect(null))
+        assertEquals(ReadDisconnect.DISCONNECTED, readDisconnect(true))
     }
 
     @Test fun previewRedactsSplitSecretsWithoutRemovingTerms() {

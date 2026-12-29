@@ -1,5 +1,6 @@
 package com.emptor.collect.capture
 
+import com.emptor.collect.service.ReadRound
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
@@ -12,10 +13,14 @@ data class CaptureNode(
     val box: CaptureBox,
     val click: Boolean,
     val children: List<CaptureNode> = emptyList(),
+    // Equality and local de-duplication only. Never synthesize selected text in JSON.
+    internal val selectionState: Int = 0,
 )
 
 data class CaptureTree(val root: CaptureNode, val truncated: Boolean = false) {
     /** In-memory handoff from the sampler to the writer. The bundle schema is unchanged. */
+    internal var round: ReadRound? = null
+    internal var mayPublish: (() -> Boolean)? = null
     @Volatile internal var readScreenshot: ReadScreenshot? = null
 }
 

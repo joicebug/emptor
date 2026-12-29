@@ -348,6 +348,11 @@ class Pipeline(
     private fun failureLabel(e: Exception): String =
         if (e is EngineFailure) "${e.code} ${e.message.orEmpty()}" else "${e.javaClass.simpleName}: ${e.message.orEmpty()}"
 
+    /** Chat has already sent the picture. Build only the local text/box index, never run analysis. */
+    internal suspend fun prepareLocalView(material: Material) {
+        persistView(material.sessionId, viewBuilder.build(material))
+    }
+
     /**
      * View 落盘（审查 A05）：A 要看「逐行 + 坐标」时直接读这份，不再跑一次 OCR。
      *

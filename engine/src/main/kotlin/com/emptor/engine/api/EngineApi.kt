@@ -43,6 +43,8 @@ data class SubmitItem(
      * 归属按**每个 item** 各自生效，不要求整批同组；D 在建任务前逐项校验组存在。
      */
     val groupKey: String? = null,
+    /** 会话待发队列只保存原件。用户确认发送后再走 generateChatCards。 */
+    val stageOnly: Boolean = false,
 )
 
 data class Anchor(
@@ -164,6 +166,8 @@ data class MaterialInfo(
     val groupKey: String? = null,
     /** B04：这份材料的内容是谁给的（USER_NOTE / OBSERVED / SHARED）。 */
     val provenance: String = "OBSERVED",
+    /** Counts an image or a tree with a paired screenshot, never exposes a file path. */
+    val hasImage: Boolean = kind == "IMAGE",
 )
 
 /** 一个商品组：商品目录的一行、横表的一列。 */

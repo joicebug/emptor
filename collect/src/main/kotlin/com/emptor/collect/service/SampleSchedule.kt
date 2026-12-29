@@ -29,7 +29,7 @@ internal class SampleSchedule {
                 firstScroll = start
                 due = maxOf(earliest, minOf(now + 230L, start + interval))
             }
-            SampleTrigger.CLICK -> due = minOf(due ?: Long.MAX_VALUE, maxOf(earliest, now + 300L))
+            SampleTrigger.CLICK -> due = maxOf(earliest, now + 300L)
             SampleTrigger.CONTENT -> if (due == null) due = maxOf(now + 350L, normal)
         }
     }

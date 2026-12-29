@@ -152,7 +152,7 @@ fun MaterialInputSection(
         if (pendingShareCount > 0) {
             CalmNote(
                 "有 $pendingShareCount 份材料待提交",
-                if (hasSession) "请确认归属：${sessionTitle?.takeIf { it.isNotBlank() } ?: sessionId}。确认后才会提交并核对。"
+                if (hasSession) "请确认归属：${sessionTitle?.takeIf { it.isNotBlank() } ?: sessionId}。确认后只保存到本地，回到会话选择材料并发送。"
                 else "材料暂存在应用私有空间，重新打开应用仍可恢复。请先创建会话。",
             )
             PendingCards(pendingShares, uncertainItems, !busy && !preparingImages && intakeReady && intakeError == null && (!uncertainSubmission || taskRecoveryVerified),onRemovePending)
@@ -162,7 +162,7 @@ fun MaterialInputSection(
                     Modifier.fillMaxWidth(), secondary = true)
             }
             if (hasSession) {
-                EditAction("提交待处理材料", onSubmitPendingShare, Modifier.fillMaxWidth(), enabled = canSubmit)
+                EditAction("加入会话待发队列", onSubmitPendingShare, Modifier.fillMaxWidth(), enabled = canSubmit)
                 EditAction("更换交易", onOpenSession, Modifier.fillMaxWidth(), secondary = true)
             }
             if (!busy && !preparingImages && intakeReady && intakeError == null && (!uncertainSubmission || taskRecoveryVerified))
@@ -325,7 +325,7 @@ private fun MaterialsStatusPane(
                     UiStatus.READY -> "已接收提交请求"
                 },
                 submissionMessage ?: when (submissionStatus) {
-                    UiStatus.READY -> "材料已提交，正在获取核对进度。"
+                    UiStatus.READY -> "材料已提交，正在获取处理进度。"
                     UiStatus.LOADING -> "正在请求服务受理材料。"
                     else -> "请核对后重试。"
                 },

@@ -352,7 +352,7 @@ class MaterialsViewModel(
         catch (_: Exception) { intakeError() }
     }
 
-    fun loadMaterialImage(material: MaterialInfo) {
+    fun loadMaterialImage(material: MaterialInfo, citationBox: List<Double>? = null) {
         imageJob?.cancel()
         lineSelectionJob?.cancel()
         mutableUi.value = mutableUi.value.copy(
@@ -381,7 +381,7 @@ class MaterialsViewModel(
                 return@launch
             }
             when (val result = withContext(Dispatchers.IO) {
-                engine.getAnchorImage(material.materialId, null)
+                engine.getAnchorImage(material.materialId, citationBox)
             }) {
                 is EngineResult.Ok -> if (mutableUi.value.previewMaterial?.materialId == material.materialId) {
                     mutableUi.value = mutableUi.value.copy(image = DataState(UiStatus.READY, result.data))
@@ -673,7 +673,7 @@ class MaterialsViewModel(
             when (val result = withContext(Dispatchers.IO) {
                 if (retryAll) engine.retryAnalysis(sessionId)
                 else if (captured) engine.analyzeCapturedMaterials(sessionId)
-                else engine.submitMaterials(sessionId, items)
+                else engine.submitMaterials(sessionId, items.map { it.copy(stageOnly = it.groupKey == null) })
             }) {
                 is EngineResult.Ok -> {
                     if (result.data.isBlank()) {

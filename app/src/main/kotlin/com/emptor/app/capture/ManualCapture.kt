@@ -47,6 +47,8 @@ class ManualCapture(private val app: EmptorApplication) {
     private var generation = 0L
     private var autoWindow: ScreenCaptureService.ReadWindow? = null
     private var lastAutoKey: String? = null
+    var autoSavedRevision by mutableStateOf(0L)
+        private set
     private val flagMutex = Mutex()
 
     /**
@@ -419,7 +421,7 @@ class ManualCapture(private val app: EmptorApplication) {
                     if (shotSaved > 0) append("$shotSaved 张截图")
                     val failed = results.count { !it } + pendingShots.size - shotSaved
                     if (failed > 0) append("；另有 $failed 项未能写入，请重读或补充截图")
-                    append("，开始核对已保存材料")
+                    append("，回到会话选择材料后发送")
                 }
                 onSaved(id)
             } catch (_: Exception) {
@@ -454,7 +456,7 @@ class ManualCapture(private val app: EmptorApplication) {
             watching = false
             watch = null
             notice = if (shots.isEmpty()) "没有收到系统截图，可手动选图导入"
-            else "已收到 ${shots.size} 张，点「提交这 ${shots.size} 张」核对"
+            else "已收到 ${shots.size} 张，点「提交这 ${shots.size} 张」加入会话"
         }
     }
 
@@ -479,7 +481,7 @@ class ManualCapture(private val app: EmptorApplication) {
                 }
                 shots = emptyList()
                 if (saved == 0) { notice = "截图没能入库，请重试"; return@launch }
-                notice = "已提交 $saved 张截图，开始核对"
+                notice = "已保存 $saved 张截图，回到会话选择材料后发送"
                 watch = null
                 stop()
                 onSaved(id)
@@ -500,10 +502,7 @@ class ManualCapture(private val app: EmptorApplication) {
 
     /**
      * 自动读取：用户显式打开开关后，切到目标应用就由系统事件推来一页。
-     * 同一页（指纹相同）只存一次；存完直接跑一次核对，让结论自己出来。
-     *
-     * P0-01 三道门：目录暂停态、会话未变、[stillActive] 仍成立（含写盘后、触发核对前各查一次）。
-     * 任一不成立就丢弃本页，不写入旧交易、不启动核对。
+     * 仅本地暂存。回到会话后由用户选择批次并明确发送，采集回调不启动模型任务。
      */
     fun onAutoFrame(
         target: AutoTarget,
@@ -517,20 +516,23 @@ class ManualCapture(private val app: EmptorApplication) {
         lastAutoKey = fingerprint
         val window = autoWindow ?: gate.start(id).also { autoWindow = it }
         scope.launch {
-            val saved = withContext(Dispatchers.IO) {
-                if (!stillActive()) return@withContext null
-                gate.onTreeCaptured(window, target.pkg, frame.capturedAt, frame.tree)
+            val saved = try {
+                withContext(Dispatchers.IO) {
+                    if (!stillActive()) return@withContext null
+                    gate.onTreeCaptured(window, target.pkg, frame.capturedAt, frame.tree)
+                }
+            } catch (_: java.io.IOException) {
+                null
             }
+            if (sessionId != id) return@launch
+            if (saved != null) autoSavedRevision++
+            if (autoWindow !== window || !pauseGate.canAccept(id, stillActive())) return@launch
             if (saved == null) {
-                if (!autoSuspended) notice = "自动读取：这一页没能存下来"
-                return@launch
+                if (lastAutoKey == fingerprint) lastAutoKey = null
+                notice = "这一页未保存，请重新采集。"
+            } else {
+                notice = "已保存到本地，回到会话选择材料后发送。"
             }
-            // 写盘后目标交易可能已切走或已回目录：增量记账归新会话，不给旧交易启动核对。
-            if (!pauseGate.canAccept(id, stillActive())) return@launch
-            notice = "自动读取：已存下一页，正在核对"
-            withContext(Dispatchers.IO) { app.engine.analyzeCapturedMaterials(id) }
-            if (!pauseGate.canAccept(id, stillActive())) return@launch
-            notice = "自动读取：已存下一页并核对完"
         }
     }
 

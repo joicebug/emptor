@@ -18,6 +18,8 @@ import com.emptor.engine.api.GlobalChatTurn
 import com.emptor.engine.api.Intent
 import com.emptor.engine.api.IntentDraft
 import com.emptor.engine.api.MaterialLines
+import com.emptor.engine.api.MaterialLine
+import com.emptor.engine.api.VisualClue
 import com.emptor.engine.api.MemoryHitInfo
 import com.emptor.engine.api.Offer
 import com.emptor.engine.api.OutcomeEvent
@@ -50,7 +52,7 @@ import java.util.UUID
  * v4.0 会话式编排与校验核心（D 侧统一入口）。
  *
  * 职责：
- * 1. 本轮新增材料一次性打包（原文/OCR + 同步截图/原图，经 [ImagePrep] 压缩）送入多模态模型；
+ * 1. 本轮新增材料一次性打包（原生文字 + 同步截图/原图，OCR 仅在返回后用于本机核验与定位，经 [ImagePrep] 压缩）送入多模态模型；
  * 2. 两槽位上下文组装（槽位 1：本轮材料；槽位 2：[RagKnowledgeStore] 授权检索的历史参考），防历史串价；
  * 3. 程序校验（白名单卡片、当前会话 `material_id` 归属、[CitationValidator] NFKC+去空白+否定防误命中校验）；
  * 4. 处理后自动把原材料文本与结构化摘要写入本地 RAG 库，供后续会话与全局聊天检索；
@@ -68,6 +70,7 @@ internal class ChatOrchestrator(
     private val maskingEnabled: Boolean = false,
     private val materialTextOf: (String) -> String? = { null },
     private val materialLinesOf: (String) -> MaterialLines? = { null },
+    private val prepareLocalView: suspend (Material) -> Unit = {},
     private val intentOf: (String) -> Intent? = { null },
     private val saveIntentOf: (String, IntentDraft) -> Intent? = { _, _ -> null },
     private val offersOf: (String) -> List<Offer> = { emptyList() },
@@ -97,33 +100,43 @@ internal class ChatOrchestrator(
         val owned = materials.bySession(sessionId)
             .filter { it.state != MaterialStore.STATE_DELETED }
             .associateBy { it.materialId }
-        val selectedIds = (if (materialIds.isEmpty()) owned.keys.toList().takeLast(MAX_BATCH_MATERIALS) else materialIds)
-            .distinct()
-            .take(MAX_BATCH_MATERIALS)
+        // Explicit user selections must never be truncated silently.
+        val selectedIds = if (materialIds.isEmpty()) {
+            var count = 0
+            owned.values.sortedByDescending { it.seq }.asSequence()
+                .take(MAX_BATCH_MATERIALS)
+                .takeWhile { !ImagePrep.hasImage(it) || ++count <= MAX_BATCH_IMAGES }
+                .map { it.materialId }.toList().asReversed()
+        } else materialIds.distinct()
+        if (selectedIds.size > MAX_BATCH_MATERIALS ||
+            selectedIds.count { id -> owned[id]?.let { ImagePrep.hasImage(it) } == true } > MAX_BATCH_IMAGES
+        ) throw EngineFailure(ErrorCode.INVALID_ACTION, "每批最多 12 份材料，其中最多 6 张图片，请分批发送")
         if (selectedIds.isEmpty()) {
             throw EngineFailure(ErrorCode.INVALID_ACTION, "当前会话还没有可用材料")
         }
 
         val sourcesText = LinkedHashMap<String, String>()
-        val imageOnlyIds = HashSet<String>()
+        val imageIds = mutableSetOf<String>()
+        val rawItems = mutableMapOf<String, List<String>>()
         val images = ArrayList<ByteArray>()
         val materialPayload = JSONArray()
 
         for (id in selectedIds) {
             val mat = owned[id]
                 ?: throw EngineFailure(ErrorCode.NOT_FOUND, "材料不存在或已删除：$id")
-            val rawText = extractMaterialText(mat).take(MAX_MATERIAL_CHARS)
+            // IMAGE has no outbound transcription, including when a cached OCR view exists.
+            val items = sourceItems(mat)
+            rawItems[id] = items
+            val rawText = items.joinToString("\n").take(MAX_MATERIAL_CHARS)
             val safeText = if (maskingEnabled) Redactor.redact(rawText) else rawText
             val imgFile = ImagePrep.sourceOf(rootDir, mat, allowRawImages)
             val encoded = if (imgFile != null && images.size < MAX_BATCH_IMAGES) imageEncoder(imgFile) else null
 
             if (safeText.isBlank() && encoded == null) {
-                continue
+                throw EngineFailure(ErrorCode.INVALID_ACTION, "图片未能发送，请检查原图、图片发送设置或取消勾选")
             }
             sourcesText[id] = safeText
-            if (safeText.isBlank() && encoded != null) {
-                imageOnlyIds.add(id)
-            }
+            if (encoded != null) imageIds.add(id)
             val obj = JSONObject()
                 .put("material_id", id)
                 .put("kind", mat.sourceKind)
@@ -137,11 +150,11 @@ internal class ChatOrchestrator(
         }
 
         if (sourcesText.isEmpty()) {
-            throw EngineFailure(ErrorCode.INVALID_ACTION, "选中材料尚无可用文本或图片，请先等待解析或补充材料")
+            throw EngineFailure(ErrorCode.INVALID_ACTION, "请先选择可用材料")
         }
 
         // 先把已存历史同步进端侧 RAG，再按授权和购买对象召回跨会话个人参考（排除当前计划避免自引用）
-        syncLegacyToRag()
+        syncLegacyToRag(excludeSession = sessionId)
         val sessionTitle = sessions.get(sessionId)?.title.orEmpty()
         val queryHint = buildString {
             append(sessionTitle).append(' ')
@@ -185,22 +198,31 @@ internal class ChatOrchestrator(
         }
 
         val prompt = prompts?.chatMultimodal() ?: DEFAULT_MULTIMODAL_PROMPT
-        var multimodalUsed = false
-        val raw = if (images.isNotEmpty()) {
-            try {
-                multimodalUsed = true
-                client.extractPointsWithImages(payload.toString(), prompt, images)
-            } catch (first: Exception) {
-                // 若当前网关/模型不支持多模态图片且我们手上有文本，自动退回纯文本调用一次，保证 Demo 不断链
-                if (sourcesText.values.any { it.isNotBlank() }) {
-                    multimodalUsed = false
-                    client.insight(payload.toString(), prompt)
-                } else {
-                    throw first
-                }
-            }
+        // No text-only retry that silently drops the user's selected pictures.
+        val multimodalUsed = images.isNotEmpty()
+        val raw = if (multimodalUsed) {
+            client.extractPointsWithImages(payload.toString(), prompt, images)
         } else {
             client.insight(payload.toString(), prompt)
+        }
+        images.clear()
+
+        // OCR is local post-processing only. Reuse cached line boxes; never feed them back to the model.
+        val localLines = mutableMapOf<String, List<MaterialLine>>()
+        for (id in selectedIds) {
+            val mat = owned.getValue(id)
+            if (mat.sourceKind == MaterialStore.KIND_TEXT) continue
+            try {
+                val view = materialLinesOf(id) ?: run {
+                    prepareLocalView(mat)
+                    materialLinesOf(id)
+                }
+                localLines[id] = view?.takeIf { it.materialId == id }?.lines.orEmpty()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                localLines[id] = emptyList()
+            }
         }
 
         // 校验发出前后材料仍归属当前会话且未被删除
@@ -215,19 +237,21 @@ internal class ChatOrchestrator(
         val reply = decodeAndValidateReply(
             raw = raw,
             sourcesText = sourcesText,
-            imageOnlyIds = imageOnlyIds,
+            localLines = localLines,
+            rawItems = rawItems,
+            imageIds = imageIds,
             recalledById = recalledById,
             multimodalUsed = multimodalUsed,
         )
 
-        // 处理完毕后，把本轮原材料与结构化摘要全量留存入端侧本地 RAG 库
+        // 只使用原生文字和没有待确认图片线索的轮次摘要，OCR 行及待确认图片线索不写入记忆。
         ingestTurnToRag(
             sessionId = sessionId,
             sessionTitle = sessionTitle.ifBlank { "未命名商品会话" },
             buyerTarget = target,
             sourcesText = sourcesText,
             ragSummary = reply.ragSummary,
-            replyLead = reply.lead,
+            replyLead = if (reply.visualClues.isNotEmpty()) "" else reply.lead,
         )
         reply
     }
@@ -619,7 +643,9 @@ internal class ChatOrchestrator(
     internal fun decodeAndValidateReply(
         raw: String,
         sourcesText: Map<String, String>,
-        imageOnlyIds: Set<String>,
+        localLines: Map<String, List<MaterialLine>>,
+        rawItems: Map<String, List<String>>,
+        imageIds: Set<String>,
         recalledById: Map<String, RagSearchHit>,
         multimodalUsed: Boolean,
     ): ChatReply {
@@ -641,13 +667,15 @@ internal class ChatOrchestrator(
             throw EngineFailure(ErrorCode.SCHEMA_INVALID, "cards 数量超出 1..6 范围")
         }
 
+        val clues = mutableListOf<VisualClue>()
+        var rejected = 0
         val seenKinds = HashSet<ChatCardKind>()
         val cards = ArrayList<ChatCard>()
         for (i in 0 until cardArr.length()) {
             val obj = cardArr.optJSONObject(i) ?: continue
             val kind = runCatching { ChatCardKind.valueOf(obj.optString("card_type")) }.getOrNull()
                 ?: continue
-            if (!seenKinds.add(kind)) continue
+            if (kind in seenKinds) continue
             val items = obj.optJSONArray("items") ?: continue
             val validFacts = ArrayList<ChatCitation>()
             for (j in 0 until minOf(items.length(), 6)) {
@@ -655,25 +683,32 @@ internal class ChatOrchestrator(
                 val id = item.optString("material_id").trim()
                 val label = item.optString("label").trim().take(32)
                 val quote = item.optString("quote").trim()
-                if (id.isEmpty() || label.isEmpty() || quote.length !in 1..160) continue
-                // 硬防线：material_id 必须归属当前会话本轮材料，绝不允许 RAG 历史假冒当前报价
-                val source = sourcesText[id] ?: continue
-                val verified = if (id in imageOnlyIds) {
-                    true
-                } else {
-                    validator.quoteExists(quote, listOf(source))
+                val source = sourcesText[id]
+                if (id.isEmpty() || label.isEmpty() || quote.length !in 1..160 || source == null) {
+                    rejected++
+                    continue
                 }
-                if (!verified) continue
+                val lines = localLines[id].orEmpty()
+                val index = validator.indexOfQuote(quote, lines.map { it.text })
+                val matched = if (source.isBlank()) id in imageIds && index >= 0
+                    else validator.quoteExists(quote, rawItems[id].orEmpty()) && validator.quoteExists(quote, source.lines())
+                if (!matched) {
+                    if (id in imageIds) clues.add(VisualClue(id, quote))
+                    rejected++
+                    continue
+                }
                 validFacts.add(
                     ChatCitation(
                         label = label,
                         quote = quote,
                         materialId = id,
                         origin = FactOrigin.PAGE_CAPTURED,
+                        box = lines.getOrNull(index)?.box,
                     ),
                 )
             }
             if (validFacts.isEmpty()) continue
+            seenKinds.add(kind)
             val ask = if (kind == ChatCardKind.confirmation_card) {
                 obj.optString("ask_text").trim().take(180)
             } else {
@@ -682,8 +717,8 @@ internal class ChatOrchestrator(
             cards.add(ChatCard(kind = kind, facts = validFacts, question = ask))
         }
 
-        if (cards.isEmpty()) {
-            throw EngineFailure(ErrorCode.SCHEMA_INVALID, "模型输出的卡片均未通过原文出处校验")
+        if (cards.isEmpty() && clues.isEmpty()) {
+            throw EngineFailure(ErrorCode.SCHEMA_INVALID, "没有条目通过原文校验（丢弃 ${rejected} 条）")
         }
 
         val memoryHits = ArrayList<MemoryHitInfo>()
@@ -714,13 +749,17 @@ internal class ChatOrchestrator(
             }
         }
 
+        // Do not preserve a rejected visual claim indirectly in the lead or local memory.
+        val unverified = clues.isNotEmpty()
         val ragSummary = root.optString("rag_summary").trim().take(240)
         return ChatReply(
-            lead = lead,
+            lead = if (unverified) "部分图片内容未能在本机核实，请对照原图确认。" else lead,
+            visualClues = clues,
             cards = cards,
-            ragSummary = ragSummary,
+            rejectedCitations = rejected,
+            ragSummary = if (unverified) "" else ragSummary,
             memoryHits = memoryHits,
-            webLookups = sanitizeWebLookups(rawWebLookups),
+            webLookups = if (unverified) emptyList() else sanitizeWebLookups(rawWebLookups),
             multimodalUsed = multimodalUsed,
         )
     }
@@ -1093,7 +1132,7 @@ internal class ChatOrchestrator(
     }
 
     /** 将既有 v3 会话、材料、报价、已购订单、履约与已授权偏好增量同步到端侧本地 RAG 库。 */
-    internal fun syncLegacyToRag() {
+    internal fun syncLegacyToRag(excludeSession: String? = null) {
         val batch = ArrayList<StoredRagChunk>()
         val allSessions = sessions.all()
         val ordersBySession = purchasesOf(null).groupBy { it.sessionId }
@@ -1101,6 +1140,7 @@ internal class ChatOrchestrator(
 
         for (session in allSessions) {
             val id = session.sessionId
+            if (id == excludeSession) continue
             val title = session.title.ifBlank { "未命名商品会话" }
             val intent = intentOf(id)
             val useHistory = intent?.usePersonalHistory ?: true
@@ -1206,18 +1246,27 @@ internal class ChatOrchestrator(
         ragStore.upsertAll(batch)
     }
 
-    private fun extractMaterialText(mat: Material): String {
-        val text = if (mat.sourceKind == MaterialStore.KIND_TEXT) {
-            materialTextOf(mat.materialId)
-        } else {
-            materialLinesOf(mat.materialId)?.lines?.joinToString("\n") { it.text }
-                ?: materialTextOf(mat.materialId)
+    private fun sourceItems(mat: Material): List<String> {
+        if (mat.sourceKind == MaterialStore.KIND_TEXT) {
+            return materialTextOf(mat.materialId).orEmpty().lineSequence().filter { it.isNotBlank() }.toList()
         }
-        return text.orEmpty().trim()
+        if (mat.sourceKind != MaterialStore.KIND_A11Y_TREE) return emptyList()
+        // Never treat serialized node attributes or JSON keys as original visible text.
+        val raw = materialTextOf(mat.materialId) ?: return emptyList()
+        return try {
+            val tree = com.emptor.engine.view.A11yTreeParser.parse(raw)
+            com.emptor.engine.view.A11yViewBuilder.build(
+                mat.materialId, mat.pageKind, mat.width ?: 0, mat.height ?: 0, tree,
+            ).items.map { it.text }.filter { it.isNotBlank() }
+        } catch (_: EngineFailure) {
+            emptyList()
+        }
     }
 
+    private fun extractMaterialText(mat: Material) = sourceItems(mat).joinToString("\n").trim()
+
     companion object {
-        private const val MAX_BATCH_MATERIALS = 6
+        private const val MAX_BATCH_MATERIALS = 12
         private const val MAX_BATCH_IMAGES = 6
         private const val MAX_MATERIAL_CHARS = 4000
         private const val MAX_RAW_RESPONSE_CHARS = 32000

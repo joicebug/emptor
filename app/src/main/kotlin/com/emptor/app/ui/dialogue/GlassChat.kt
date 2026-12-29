@@ -28,6 +28,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.emptor.app.EmptorApplication
 import com.emptor.app.entry.*
+import com.emptor.collect.capture.MaterialAttachment
+import com.emptor.collect.capture.attachmentPages
 import com.emptor.engine.api.BuyerTarget
 import com.emptor.engine.api.ChatReply
 import com.emptor.engine.api.EngineResult
@@ -411,14 +413,43 @@ internal class ReplyModel : ViewModel() {
 internal fun OutputCards(
     session: String,
     rows: List<MaterialInfo>,
-    open: (MaterialInfo) -> Unit,
+    open: (MaterialInfo, List<Double>?) -> Unit,
     copy: (String) -> Unit,
     action: (CardKind) -> Unit,
     buyerTarget: String = BuyerTarget.SELF,
 ) {
     val app = LocalContext.current.applicationContext as EmptorApplication
-    val ids = rows.filter { it.state != "DELETED" }.takeLast(6).map { it.materialId }
-    if (ids.isEmpty()) return
+    val visible = rows.filter { it.state != "DELETED" }
+    val pages = attachmentPages(visible.map { MaterialAttachment(it.materialId, it.hasImage) })
+    if (pages.isEmpty()) return
+    var selectedPage by androidx.compose.runtime.saveable.rememberSaveable(session) { mutableIntStateOf(0) }
+    val batch = selectedPage.coerceIn(pages.indices)
+    var excluded by androidx.compose.runtime.saveable.rememberSaveable(session) { mutableStateOf(emptyList<String>()) }
+    val page = pages[batch]
+    val ids = page.map { it.materialId }.filterNot { it in excluded }
+    val info = visible.associateBy { it.materialId }
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("待发材料  ${ids.size} / ${page.size}", modifier = Modifier.weight(1f))
+            if (pages.size > 1) {
+                TextButton(enabled = batch > 0, onClick = { selectedPage = batch - 1 }) { Text("较新") }
+                Text("${batch + 1} / ${pages.size}")
+                TextButton(enabled = batch < pages.lastIndex, onClick = { selectedPage = batch + 1 }) { Text("较早") }
+            }
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(page.size, key = { page[it].materialId }) { index ->
+                val id = page[index].materialId
+                val row = info.getValue(id)
+                FilterChip(
+                    selected = id !in excluded,
+                    onClick = { excluded = if (id in excluded) excluded - id else excluded + id },
+                    label = { Text("#${row.seq} " + (row.title?.take(12)?.takeIf { it.isNotBlank() }
+                        ?: if (row.hasImage) "图片" else "文字")) },
+                )
+            }
+        }
+    }
     key(session, ids, buyerTarget) {
         val owner = generateSequence(LocalContext.current) { (it as? android.content.ContextWrapper)?.baseContext }
             .filterIsInstance<androidx.activity.ComponentActivity>().first()
@@ -427,23 +458,38 @@ internal fun OutputCards(
         val error = model.errorMessage
         val reply = model.current(ids, buyerTarget)
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("发送会将所选材料（可能包含原图）和相关历史参考交给已配置的模型。", fontSize = 12.sp)
             TextButton(
-                enabled = !model.loading,
+                enabled = ids.isNotEmpty() && !model.loading,
                 onClick = { model.load(app, session, ids, buyerTarget) },
             ) {
                 Text(
-                    if (model.loading) "正在一次性整理最近 ${ids.size} 份材料…"
-                    else "一键送入最近 ${ids.size} 份材料（图文+RAG），生成卡片",
+                    if (model.loading) "正在整理 ${ids.size} 份材料…"
+                    else "发送本批已选 ${ids.size} 份材料（图文+RAG），生成卡片",
                 )
             }
             if (error != null) Text(error, color = Color(0xFF994121), fontSize = 13.sp)
             reply?.let { result ->
                 Text(
-                    if (result.multimodalUsed) "已结合原图与文本多模态整理 · 已沉淀至本地 RAG"
-                    else "已整理本轮材料 · 已沉淀至本地 RAG",
+                    if (result.multimodalUsed) "模型已直接读取图片 · 引文由本机核对"
+                    else "已整理本轮文字材料",
                     fontSize = 12.sp,
                     color = Color.Gray,
                 )
+                val dropped = result.rejectedCitations - result.visualClues.size
+                if (dropped > 0) Text("已过滤 $dropped 条无法核对的引用", fontSize = 13.sp)
+                if (result.visualClues.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth().glass().padding(16.dp)) {
+                        Text("图片线索 · 待确认", fontWeight = FontWeight.Bold)
+                        Text("以下内容来自模型，未通过本机原文校验。", fontSize = 13.sp)
+                        result.visualClues.forEach { clue ->
+                            val row = info[clue.materialId] ?: return@forEach
+                            TextButton(onClick = { open(row, null) }) {
+                                Text("#${row.seq}  ${clue.text}    查看原图 ›")
+                            }
+                        }
+                    }
+                }
                 Text(result.lead, fontSize = 17.sp, lineHeight = 26.sp)
                 val activeHits = result.memoryHits.filterNot { it.chunkId in model.revokedChunkIds }
                 if (activeHits.isNotEmpty()) {
@@ -475,7 +521,7 @@ internal fun OutputCards(
                                     pair.forEach { fact ->
                                         Column(
                                             Modifier.weight(1f).glass(16).clickable(onClickLabel = "查看原文") {
-                                                rows.find { it.materialId == fact.materialId }?.let(open)
+                                                info[fact.materialId]?.let { open(it, fact.box) }
                                             }.padding(12.dp),
                                             verticalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
@@ -513,7 +559,7 @@ internal fun OutputCards(
                             card.facts.forEach { fact ->
                                 Row(
                                     Modifier.fillMaxWidth().clickable(onClickLabel = "查看原文") {
-                                        rows.find { it.materialId == fact.materialId }?.let(open)
+                                        info[fact.materialId]?.let { open(it, fact.box) }
                                     }.heightIn(min = 48.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {

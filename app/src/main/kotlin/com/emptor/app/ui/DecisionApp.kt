@@ -68,6 +68,12 @@ internal fun DecisionApp(
         val materialUi by materials.ui.collectAsState()
         val journeyUi = journey
         val sessionUi by sessions.ui.collectAsState()
+        val autoSavedRevision = app?.manualCapture?.autoSavedRevision ?: 0L
+        LaunchedEffect(autoSavedRevision) {
+            if (autoSavedRevision > 0 && (page == AppPage.TradeDialogue || page == AppPage.SessionMaterials)) {
+                materials.refreshMaterials()
+            }
+        }
         val session = sessionUi.history.value.orEmpty().firstOrNull { it.sessionId == sessionUi.sessionId }
         val groupData by sessions.groups.collectAsState()
         val tableData by sessions.groupTable.collectAsState()
@@ -513,6 +519,10 @@ internal fun DecisionApp(
                                     onResumeTask = materials::retryPendingJob,
                                     onReloadIntake = materials::reloadIntake,
                                     onOpenMaterial = { material -> materials.loadMaterialImage(material); navigator.openMaterial(material.materialId) },
+                                    onOpenCitation = { material, box ->
+                                        materials.loadMaterialImage(material, box)
+                                        navigator.openMaterial(material.materialId)
+                                    },
                                     onPoint = { id -> decisions.loadPoint(id); navigator.openPoint(id) },
                                     onProgress = { materials.selectSection(MaterialsSection.ADD); navigator.openMaterials() },
                                     onRetryAnalysis = materials::analyzePending,
@@ -561,7 +571,12 @@ internal fun DecisionApp(
                                 },
                                 onDecisions = { sessionUi.sessionId?.let(navigator::openSession) }, onPermissions = navigator::openSessionPermissions,
                                 onBack = { navigator.back() },
-                                onCaptured = { id -> materials.analyzeCaptured(id); navigator.openDialogue() },
+                                onCaptured = { id ->
+                                    if (id == sessionUi.sessionId) {
+                                        materials.refreshMaterials()
+                                        navigator.openDialogue()
+                                    }
+                                },
                                 onModelChanged = { decisions.refreshSummary(); materials.refreshMaterials() },
                                 modelBackLabel = if (tab == MainTab.DECISIONS) "核对" else "我的",
                                 onModelSettings = navigator::openSessionModel,
