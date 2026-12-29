@@ -13,6 +13,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.emptor.app.ui.components.CalmMeta
+import com.emptor.app.ui.components.displayMaterialText
+import com.emptor.app.ui.decision.evidenceQuoteRange
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import com.emptor.engine.api.MaterialLines
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -46,6 +50,7 @@ fun MaterialPreviewScreen(
     lines: DataState<MaterialLines> = DataState(UiStatus.EMPTY),
     onSelectLine: (List<Double>?) -> Unit = {},
     onRetry: () -> Unit = {},
+    citation: String? = null,
 ) {
     Column(
         modifier = Modifier.verticalScroll(rememberScrollState())
@@ -54,13 +59,19 @@ fun MaterialPreviewScreen(
     ) {
         EditEyebrow("原始材料", EditPalette.Forest)
         EditHeadline("材料原文")
-        VisualBanner(material.title?.takeIf { it.isNotBlank() } ?: "材料信息",
+        VisualBanner(displayMaterialText(material.title?.takeIf { it.isNotBlank() } ?: "材料信息"),
             "第 " + material.seq + " 份 · " + pageKindLabel(material.pageKind) + " · " + savedMaterialLabel(material.state) + "\n" + sourceLabel(material.kind), EvidenceMotif.ARCHIVE)
         if (material.kind != "IMAGE") {
             CalmSection(if (material.kind == "TEXT") "完整正文" else "页面记录")
             when (originalText.status) {
                 UiStatus.READY -> SelectionContainer {
-                    Text(if (material.kind == "A11Y_TREE") readableMaterialText(originalText.value.orEmpty()) else originalText.value.orEmpty())
+                    val body = if (material.kind == "A11Y_TREE") readableMaterialText(originalText.value.orEmpty()) else originalText.value.orEmpty()
+                    val match = citation?.let { evidenceQuoteRange(body, it) }
+                    Text(buildAnnotatedString {
+                        append(body)
+                        if (match != null) addStyle(SpanStyle(background=EditPalette.Mint),match.first,match.last+1)
+                    })
+                    if (citation != null && match == null) CalmMeta("引文未匹配，请对照原文。")
                 }
                 UiStatus.LOADING -> CalmNote("正在读取", "正在打开原文")
                 else -> CalmNote("原文暂不可用", originalText.message ?: "暂无可读原文")
@@ -83,6 +94,20 @@ fun MaterialPreviewScreen(
                 UiStatus.ERROR -> { CalmNote("识别记录暂不可用",lines.message ?: "请先核对材料。"); TextButton(onClick=onRetry){Text("重新读取")} }
                 UiStatus.READY -> {
                     val rows=lines.value?.lines.orEmpty()
+                    val match = remember(rows,citation) {
+                        citation?.let { quote -> rows.indices.singleOrNull { evidenceQuoteRange(rows[it].text,quote) != null } }
+                    }
+                    LaunchedEffect(match, image.status, citation) {
+                        if (match != null && selected < 0 && image.status == UiStatus.READY && validLineBox(rows[match].box)) {
+                            selected = match
+                            visible = maxOf(visible, match+1)
+                            locateRequested = true
+                            onSelectLine(rows[match].box)
+                        }
+                    }
+                    if (citation != null && (match == null || !validLineBox(rows[match].box))) {
+                        CalmMeta("未找到唯一可定位的识别行，请对照原图。")
+                    }
                     if(rows.isEmpty()) CalmMeta("未识别到可显示的文字。请以原图为准。")
                     else CalmMeta("${rows.size} 行 · 点击带坐标的文字可高亮原图位置，识别记录不是卖家身份判断。")
                     rows.take(visible).forEachIndexed { index,row ->

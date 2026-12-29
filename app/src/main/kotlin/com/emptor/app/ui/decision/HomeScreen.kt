@@ -1,5 +1,6 @@
 package com.emptor.app.ui.decision
 
+import com.emptor.app.ui.components.displayMaterialText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -127,7 +128,7 @@ fun HomeScreen(
                             grouped.forEach { (materialId, entries) ->
                                 item { CalmSection("材料原文", "${entries.size} 处引用") }
                                 itemsIndexed(entries) { _, (point, anchor) ->
-                                    CalmRow(point.title, anchor.quote, { onOpenAnchor(anchor) }, leading = "▧")
+                                    CalmRow(displayMaterialText(point.title), anchor.quote, { onOpenAnchor(anchor) }, leading = "▧")
                                 }
                             }
                         }
@@ -140,7 +141,7 @@ fun HomeScreen(
                             }
                             itemsIndexed(visible, key = { _, point -> point.pointId }) { index, point ->
                                 val supporting = if (section == DecisionSection.CHECKLIST) {
-                                    val base = "${severityLabel(point.severity)} · ${point.suggestion}"
+                                    val base = "${severityLabel(point.severity)} · ${displayMaterialText(point.suggestion)}"
                                     // 未归类的点没有分组约束，跨商品比较需人工复核（P80）。
                                     if (point.scope == "UNGROUPED") "未归类 · 跨商品需复核 · $base" else base
                                 } else when (point.status) {
@@ -150,7 +151,7 @@ fun HomeScreen(
                                     "SUPPLEMENTED" -> "已补充材料"
                                     else -> "状态待核对"
                                 }
-                                CalmRow(point.title, supporting, { onOpenPoint(point.pointId) },
+                                CalmRow(displayMaterialText(point.title), supporting, { onOpenPoint(point.pointId) },
                                     leading = (index + 1).toString().padStart(2, '0'))
                             }
                         }

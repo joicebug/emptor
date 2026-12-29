@@ -829,9 +829,9 @@ internal fun JourneyPreferencesScreen(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        BackRow(" · 下次提醒", onBack)
+        BackRow(" · 个人记忆", onBack)
         EditCard {
-            CalmSection("下次提醒", "由你授权，可随时撤销")
+            CalmSection("个人记忆 · 下次提醒", "由你授权，可随时撤销")
             when {
                 state.loading && rows.isEmpty() -> JourneyLoading("正在读取提醒…")
                 state.error != null && rows.isEmpty() -> state.error?.let {

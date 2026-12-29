@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.emptor.app.ui.theme.Mono
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,22 +30,22 @@ import androidx.compose.ui.unit.sp
 
 /** 杂志编辑式视觉系统：轻盈、留白、有强弱对照；不改变已有 Dock 的视觉 Token。 */
 object EditPalette {
-    val Ink = Color(0xFF202A25)
-    val Subtext = Color(0xFF5A645E)
+    val Ink = Mono.Black
+    val Subtext = Mono.Muted
     val Butter = Color(0xFFFFE9AD)
-    val Lilac = Color(0xFFECE4F8)
+    val Lilac = Mono.PineTint
     val Peach = Color(0xFFF8DCD0)
     val Mint = Color(0xFFDBEFE4)
     val Sky = Color(0xFFDCECF8)
     val Coral = Color(0xFFDD6249)
-    val Violet = Color(0xFF7852A2)
-    val Forest = Color(0xFF245548)
-    val Outline = Color(0xFFDCE3DD)
-    val Cream = Color(0xFFF4F6F2)
+    val Violet = Mono.Slate
+    val Forest = Mono.Pine
+    val Outline = Mono.Border
+    val Cream = Mono.Subtle
 }
 
 val EditRound = RoundedCornerShape(24.dp)
-val EditSmallRound = RoundedCornerShape(15.dp)
+val EditSmallRound = RoundedCornerShape(16.dp)
 
 @Composable
 fun EditEyebrow(text: String, color: Color = EditPalette.Subtext) {

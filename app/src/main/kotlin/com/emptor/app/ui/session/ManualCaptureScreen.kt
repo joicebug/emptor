@@ -140,6 +140,9 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
                 )
                 CalmSection("继续读取")
             }
+            if (!systemEnabled || !hasService) {
+                CalmMeta("只需开启服务开关，无需勾选系统“无障碍快捷方式”悬浮球，以免遮挡页面。")
+            }
             if (!systemEnabled || !hasService || capture.recoveryNeedsSettings || capture.recovering) EditAction("打开系统无障碍设置", {
                 try { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
                 catch (_: ActivityNotFoundException) { Toast.makeText(context,"请在系统设置中搜索无障碍服务。",Toast.LENGTH_LONG).show() }

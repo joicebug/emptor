@@ -1,5 +1,6 @@
 package com.emptor.app.ui.decision
 
+import com.emptor.app.ui.components.displayMaterialText
 import com.emptor.app.ui.DataState
 import com.emptor.app.ui.UiStatus
 
@@ -131,7 +132,7 @@ fun PointDetailScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 CalmMeta("${dimLabel(point.dim)} · ${riskLabel(point.risk)}")
-                EditHeadline(point.title)
+                EditHeadline(displayMaterialText(point.title))
                 CalmMeta("${severityLabel(point.severity)} · ${pointStatusLabel(point.status)}")
                 if (point.scope == "UNGROUPED") {
                     CalmNote(
@@ -145,9 +146,9 @@ fun PointDetailScreen(
             Column(Modifier.fillMaxWidth().background(EditPalette.Cream, RoundedCornerShape(16.dp)).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 CalmMeta("建议这样问")
-                Text(point.suggestion, color = EditPalette.Ink, fontSize = 19.sp, lineHeight = 28.sp,
+                Text(displayMaterialText(point.suggestion), color = EditPalette.Ink, fontSize = 19.sp, lineHeight = 28.sp,
                     fontWeight = FontWeight.Medium)
-                EditAction("复制问法", { onCopySuggestion(point.suggestion) },
+                EditAction("复制问法", { onCopySuggestion(displayMaterialText(point.suggestion)) },
                     Modifier.fillMaxWidth(), enabled = point.suggestion.isNotBlank())
             }
         }

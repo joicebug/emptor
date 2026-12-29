@@ -41,7 +41,7 @@ sealed interface AppPage {
     data object Privacy : AppPage
     data object CaptureSettings : AppPage
     data object About : AppPage
-    data class Material(val id: String) : AppPage
+    data class Material(val id: String, val quote: String? = null) : AppPage
 }
 
 class AppNavigator {
@@ -115,7 +115,11 @@ class AppNavigator {
     }
     /** 从“我的”进入购买记录/提醒时留在“我的”页签；从核对流程进入仍回核对栈。 */
     private fun journeyPage(page: AppPage) {
-        if (tab == MainTab.SESSION) myPage(page) else reviewPage(page)
+        when (tab) {
+            MainTab.CHAT -> push(page)
+            MainTab.SESSION -> myPage(page)
+            MainTab.DECISIONS -> reviewPage(page)
+        }
     }
     val productOrigin: AppPage.ProductDetail? get() = trail.filterIsInstance<AppPage.ProductDetail>().lastOrNull()
 
@@ -127,6 +131,7 @@ class AppNavigator {
     fun openLegacyReview() = reviewPage(AppPage.LegacyReview)
     fun openPoint(id: String) { require(id.isNotBlank()); reviewPage(AppPage.Point(id)) }
     fun openEvidence() = reviewPage(AppPage.Evidence)
+    fun openCitation(id: String, quote: String) { require(id.isNotBlank()); push(AppPage.Material(id, quote)) }
     fun openMaterial(id: String) { require(id.isNotBlank()); push(AppPage.Material(id)) }
     fun openSessionPermissions() = reviewPage(AppPage.SessionPermissions)
     /** Notification/launcher return during a manual capture must keep the same transaction. */
@@ -136,7 +141,8 @@ class AppNavigator {
         openSession(sessionId)
         openSessionPermissions()
     }
-    fun openNewProductSession() = reviewPage(AppPage.SessionNewProduct)
+    fun openNewProductSession() = if (tab == MainTab.CHAT) push(AppPage.SessionNewProduct) else reviewPage(AppPage.SessionNewProduct)
+    fun openChatModel() = push(AppPage.SessionModel)
     fun openSessionModel() = myPage(AppPage.SessionModel)
     fun openReviewModel() = reviewPage(AppPage.SessionModel)
     fun openArchive() = myPage(AppPage.Archive)

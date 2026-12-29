@@ -19,11 +19,11 @@ object Mono {
     val White = Color(0xFFFFFFFF)
     /** 页面底色：纯白（用户指定）。卡片层次全部由描边与投影承担。 */
     val Paper = Color(0xFFFFFFFF)
-    val Black = Color(0xFF201D19)
-    val BlackSoft = Color(0xFF2A2622)
-    val Muted = Color(0xFF8C857A)
-    val Border = Color(0xFFE9E7E1)
-    val Subtle = Color(0xFFF3F1EC)
+    val Black = Color(0xFF1C221E)
+    val BlackSoft = Color(0xFF1C221E)
+    val Muted = Color(0xFF5A645E)
+    val Border = Color(0xFFE5E8E4)
+    val Subtle = Color(0xFFF4F5F3)
     val Disabled = Color(0xFFBDB6AA)
 
     /** 主色：深松绿，用于品牌、主按钮、选中态。 */
@@ -32,6 +32,9 @@ object Mono {
     /** Hero 渐变两端。 */
     val HeroTop = Color(0xFF2A5A48)
     val HeroBottom = Color(0xFF122E26)
+    val PineTint = Color(0xFFEDF4F0)
+    val Canvas = Color(0xFFFAFBF9)
+    val Hint = Color(0xFF8C948E)
     val Mint = Color(0xFFC7DBD0)
 
     /** 语义点缀（仅展示）：陶土 / 琥珀 / 石板蓝 / 梅紫。 */
@@ -85,7 +88,18 @@ private val warmScheme = lightColorScheme(
     onPrimary = Mono.White,
     primaryContainer = Mono.Mint,
     onPrimaryContainer = Mono.PineDeep,
-    secondary = Mono.BlackSoft,
+    secondary = Mono.Pine,
+    secondaryContainer = Mono.PineTint,
+    onSecondaryContainer = Mono.Pine,
+    tertiaryContainer = Mono.Subtle,
+    onTertiaryContainer = Mono.Black,
+    surfaceTint = Mono.Pine,
+    surfaceContainerLowest = Mono.White,
+    surfaceContainerLow = Mono.Canvas,
+    surfaceContainer = Mono.Subtle,
+    surfaceContainerHigh = Mono.Subtle,
+    surfaceContainerHighest = Mono.Border,
+    inversePrimary = Mono.Mint,
     onSecondary = Mono.White,
     background = Mono.Paper,
     onBackground = Mono.Black,

@@ -86,7 +86,9 @@ fun CalmRow(
             Text(supporting, fontSize = 14.sp, lineHeight = 20.sp,
                 color = EditPalette.Subtext, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
-        if (trailing != null) trailing() else StudioGlyph("chevron", Modifier.size(18.dp), EditPalette.Subtext)
+        Box(Modifier.padding(end=6.dp)) {
+            if (trailing != null) trailing() else LineIcon(Mark.Next, EditPalette.Subtext)
+        }
     }
     CalmDivider()
 }

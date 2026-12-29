@@ -1,5 +1,6 @@
 package com.emptor.app.ui.products
 
+import com.emptor.app.ui.components.displayMaterialText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
@@ -44,8 +45,8 @@ internal fun ProductDecisionSections(
                     }
                     pending.forEach { point ->
                         key(point.pointId) {
-                            val base = "${severityLabel(point.severity)} · ${point.suggestion}"
-                            CalmRow(point.title,
+                            val base = "${severityLabel(point.severity)} · ${displayMaterialText(point.suggestion)}"
+                            CalmRow(displayMaterialText(point.title),
                                 if (point.scope == "UNGROUPED") "未归类 · 跨商品需复核 · $base" else base,
                                 onClick = { onOpenPoint(point.pointId) })
                         }

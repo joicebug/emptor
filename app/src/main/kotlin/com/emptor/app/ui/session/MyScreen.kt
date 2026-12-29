@@ -63,7 +63,7 @@ internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: (
         item { CalmSection("记录") }
         item { ArtActionCard("我的材料", "浏览已保存的材料", EvidenceMotif.ARCHIVE, onArchive) }
         item { ArtActionCard("购买历史", "已登记的购买、履约与快照依据", EvidenceMotif.ARCHIVE, onPurchases) }
-        item { ArtActionCard("下次提醒", "已授权提醒与已撤销记录", EvidenceMotif.TRACE, onPreferences) }
+        item { ArtActionCard("个人记忆 · 下次提醒", "已授权提醒与已撤销记录", EvidenceMotif.TRACE, onPreferences) }
         item { CalmSection("设置") }
         item { CalmRow("数据与隐私", "材料保存与模型服务", onPrivacy, leading = "◇") }
         item { CalmRow("采集设置", "自动读取偏好", onCapture, leading = "◎") }
@@ -161,7 +161,7 @@ internal fun ArchiveScreen(model: SessionViewModel, onBack: () -> Unit, onRefres
             if (material.material.kind == "IMAGE") item { OriginalImageState(image) }
             else item {
                 when (text.status) {
-                    UiStatus.LOADING -> CircularProgressIndicator(Modifier.size(24.dp))
+                    UiStatus.LOADING -> CircularProgressIndicator(Modifier.size(20.dp), color=EditPalette.Forest, strokeWidth=2.dp)
                     UiStatus.READY -> androidx.compose.foundation.text.selection.SelectionContainer {
                         Text(if (material.material.kind == "A11Y_TREE") readableMaterialText(text.value.orEmpty()) else text.value.orEmpty())
                     }
@@ -220,7 +220,7 @@ internal fun ArchiveScreen(model: SessionViewModel, onBack: () -> Unit, onRefres
             item { BackRow("我的", onBack) }
             item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { EditHeadline("我的材料", Modifier.weight(1f)); RefreshIcon(onRefresh) } }
             when (data.status) {
-                UiStatus.LOADING -> item { CircularProgressIndicator(Modifier.size(24.dp)) }
+                UiStatus.LOADING -> item { CircularProgressIndicator(Modifier.size(20.dp), color=EditPalette.Forest, strokeWidth=2.dp) }
                 UiStatus.ERROR -> item {
                     CalmNote("读取失败", data.message ?: "请重试")
                     EditAction("重新读取", model::refreshArchive, Modifier.fillMaxWidth())

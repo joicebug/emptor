@@ -1,5 +1,6 @@
 package com.emptor.app.ui.products
 
+import com.emptor.app.ui.components.displayMaterialText
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -336,8 +337,8 @@ internal fun ProductDetail(
                 })
             }
             items(pending, key = { "point-" + it.pointId }) { point ->
-                val base = "${severityLabel(point.severity)} · ${point.suggestion}"
-                CalmRow(point.title,
+                val base = "${severityLabel(point.severity)} · ${displayMaterialText(point.suggestion)}"
+                CalmRow(displayMaterialText(point.title),
                     if (point.scope == "UNGROUPED") "未归类 · 跨商品需复核 · $base" else base,
                     { onPoint(point.pointId) })
             }

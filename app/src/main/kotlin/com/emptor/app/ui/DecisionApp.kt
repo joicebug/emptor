@@ -317,10 +317,7 @@ internal fun DecisionApp(
                             AppPage.Root -> if (tab == MainTab.CHAT) GlobalPage(
                                 chat,chatScope,sessionUi.history.value.orEmpty(),keyboardVisible,
                                 select=navigator::selectTab,
-                                open={ id ->
-                                    app?.manualCapture?.stop()
-                                    if(sessions.selectSession(id)) navigator.openSession(id)
-                                },
+                                configure=navigator::openChatModel,
                                 openChat={ id ->
                                     app?.manualCapture?.stop()
                                     if (sessions.selectSession(id)) navigator.openSessionChat()
@@ -512,6 +509,10 @@ internal fun DecisionApp(
                                     onCapture = navigator::openSessionPermissions,
                                     onResumeTask = materials::retryPendingJob,
                                     onReloadIntake = materials::reloadIntake,
+                                    onOpenCitation = { material, quote ->
+                                        materials.loadMaterialImage(material)
+                                        navigator.openCitation(material.materialId, quote)
+                                    },
                                     onOpenMaterial = { material -> materials.loadMaterialImage(material); navigator.openMaterial(material.materialId) },
                                     onPoint = { id -> decisions.loadPoint(id); navigator.openPoint(id) },
                                     onProgress = { materials.selectSection(MaterialsSection.ADD); navigator.openMaterials() },
@@ -540,8 +541,10 @@ internal fun DecisionApp(
                                 legacyReadOnly = navigator.productOrigin == null || ended || processing || groupSaving,
                                 expectedGroupKey = navigator.productOrigin?.groupKey,
                                 evidenceBackLabel = evidenceBackLabelFor(navigator.previousPage),
+                                detailBackLabel = if (navigator.previousPage == AppPage.TradeDialogue) "商品会话" else "决策清单",
                             )
                             AppPage.SessionMaterials, is AppPage.Material -> MaterialsRoute(
+                                citation = (page as? AppPage.Material)?.quote,
                                 screen = if (page is AppPage.Material) MaterialsScreen.Preview(page.id) else MaterialsScreen.List,
                                 model = materials, session = activeSession,
                                 onOpenMaterial = navigator::openMaterial, onDecisions = { sessionUi.sessionId?.let(navigator::openSession) },
@@ -549,7 +552,13 @@ internal fun DecisionApp(
                                 onRoot = navigator::openMaterials, onReadScreen = navigator::openSessionPermissions,
                                 onModelSettings = navigator::openReviewModel, sessionTitle = session?.title,
                             )
-                            AppPage.SessionNewProduct, AppPage.SessionPermissions, AppPage.SessionModel -> SessionRoute(
+                            AppPage.SessionNewProduct, AppPage.SessionPermissions, AppPage.SessionModel ->
+                            if (page == AppPage.SessionNewProduct && tab == MainTab.CHAT && app != null) {
+                                NewShoppingChat(chat, keyboardVisible, { navigator.back() }) { question ->
+                                    chat.send(chatScope, app, { sessions.refreshHistory() }, newQuestion=question)
+                                    navigator.back()
+                                }
+                            } else SessionRoute(
                                 screen = when (page) {
                                     AppPage.SessionNewProduct -> SessionScreen.NewProduct
                                     AppPage.SessionPermissions -> SessionScreen.Permissions
@@ -563,7 +572,7 @@ internal fun DecisionApp(
                                 onBack = { navigator.back() },
                                 onCaptured = { id -> materials.analyzeCaptured(id); navigator.openDialogue() },
                                 onModelChanged = { decisions.refreshSummary(); materials.refreshMaterials() },
-                                modelBackLabel = if (tab == MainTab.DECISIONS) "核对" else "我的",
+                                modelBackLabel = when (tab) { MainTab.CHAT -> "聊天"; MainTab.DECISIONS -> "核对"; MainTab.SESSION -> "我的" },
                                 onModelSettings = navigator::openSessionModel,
                             )
                             AppPage.Archive -> ArchiveScreen(sessions, onBack = { navigator.back() }, onRefresh = pullLogoState::requestRefresh)
@@ -591,6 +600,7 @@ internal fun DecisionApp(
                             )
                             is AppPage.JourneyIntent -> JourneyIntentScreen(
                                 page.sessionId, session?.title ?: page.sessionId, journey,
+                                backLabel = if (navigator.previousPage == AppPage.TradeDialogue) "商品会话" else "交易详情",
                                 onBack = { navigator.back() },
                                 onContinue = { navigator.openJourneyDecision(page.sessionId) },
                             )

@@ -24,6 +24,41 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DecisionNavigationTest {
+    @Test fun chatToolsReturnToOriginalTab() {
+        val nav = AppNavigator()
+        fun check(expected: AppPage) {
+            assertEquals(MainTab.CHAT, nav.tab)
+            assertEquals(expected, nav.page)
+            assertTrue(nav.back())
+            assertEquals(MainTab.CHAT, nav.tab)
+            assertEquals(AppPage.Root, nav.page)
+            assertFalse(nav.canGoBack)
+        }
+        nav.openJourneyPurchases()
+        check(AppPage.JourneyPurchases())
+        nav.openJourneyPreferences()
+        check(AppPage.JourneyPreferences())
+        nav.openNewProductSession()
+        check(AppPage.SessionNewProduct)
+        nav.openChatModel()
+        check(AppPage.SessionModel)
+    }
+
+    @Test fun citationReturnsToChat() {
+        val nav = AppNavigator()
+        nav.openSessionChat()
+        nav.openCitation("m", "99元")
+        assertEquals(AppPage.Material("m","99元"),nav.page)
+        assertTrue(nav.back())
+        assertEquals(AppPage.TradeDialogue,nav.page)
+    }
+
+    @Test fun onlyScreenshotNamesAreReplaced() {
+        val raw = "「01530c80a020fe6e.png」和 ABCDEF123456.WEBP · 订单 123456789012"
+        assertEquals("「截图材料」和 截图材料 · 订单 123456789012",
+            com.emptor.app.ui.components.displayMaterialText(raw))
+    }
+
     @Test
     fun chatOriginSurvivesEditingAndDirectoryKeepsItsOwnStack() {
         val nav = AppNavigator()
@@ -114,6 +149,7 @@ class DecisionNavigationTest {
         val active = ActiveSession()
         active.activate("ses_original")
         val nav = AppNavigator()
+        nav.selectTab(MainTab.DECISIONS)
         nav.openNewProductSession()
         assertEquals(MainTab.DECISIONS, nav.tab)
         assertEquals(AppPage.SessionNewProduct, nav.page)
