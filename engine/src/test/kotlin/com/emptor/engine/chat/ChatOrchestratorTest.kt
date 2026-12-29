@@ -17,6 +17,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import com.emptor.engine.api.GlobalChatSource
+import com.emptor.engine.store.EngineFailure
+import com.emptor.engine.store.ErrorCode
 import org.junit.rules.TemporaryFolder
 
 class ChatOrchestratorTest {
@@ -30,6 +33,7 @@ class ChatOrchestratorTest {
         var sessionChatResponse: String = """{"reply":"已记下预算1500元和独立腰托要求，条件已比较明确，可以去开启自动采集刷商品页了。","intent_patch":{"purpose":"购买人体工学椅","budget_minor":150000,"required_conditions":["独立腰托","身高175适配"]},"ready_for_capture":true}""",
         var specResponse: String = """{"results":[{"offer_key":"p1","spec_name":"机身重量","value":"188g","source_url":"https://official.example/spec"},{"offer_key":"p1","spec_name":"电池容量","value":"5500mAh","source_url":"https://unverified.example/spec"},{"offer_key":"p1","spec_name":"到手价","value":"1999元","source_url":"https://official.example/spec"}]}""",
     ) : ModelClient {
+        var failure: Exception? = null
         var lastPayload: String = ""
         var lastImagesCount: Int = 0
         var toolsCalled: Int = 0
@@ -48,6 +52,7 @@ class ChatOrchestratorTest {
         override suspend fun verify(pointsJson: String, sourcesJson: String, prompt: String): String = "{}"
 
         override suspend fun insight(inputJson: String, prompt: String): String {
+            failure?.let { throw it }
             lastPayload = inputJson
             return when {
                 inputJson.contains("\"messages\"") && inputJson.contains("\"session_title\"") -> sessionChatResponse
@@ -413,6 +418,59 @@ class ChatOrchestratorTest {
         assertTrue((api.listSessionChatHistory(id) as EngineResult.Ok).data.isEmpty())
     }
 
+
+    @Test fun offlineOpeningDoesNotAskForProvidedBudget() = runBlocking {
+        val api = EngineApiImpl(rootDir=tmp.newFolder("budget"), uriReader=UriReader { null })
+        val card = (api.askGlobalChat("我想买蓝牙耳机，预算500元", online=false) as EngineResult.Ok).data.createdSession!!
+        assertTrue(card.preview.contains("已记下"))
+        assertFalse(card.preview.contains("预算上限"))
+        assertEquals(50000L, (api.getSessionSummary(card.sessionId) as EngineResult.Ok).data.intent?.budgetMinor)
+    }
+
+    @Test fun sourcesKeepTopHitAndIndependentMemories() {
+        val first = GlobalChatSource("a", "## 椅子\n杂项", "价格  \n 999元", "top")
+        val memory = first.copy(sessionId = "")
+        val result = displaySources(listOf(first, first.copy(chunkId="second"), memory, memory))
+        assertEquals(3, result.size)
+        assertEquals("top", result.first().chunkId)
+        assertEquals("椅子", result.first().title)
+        assertEquals("价格 999元", result.first().detail)
+        assertEquals("保修（待确认）", displaySources(listOf(first.copy(detail="保修（PENDING）"))).single().detail)
+    }
+
+    @Test fun globalAndSessionFallbackNeverExposeTransportDetails() = runBlocking {
+        val model = FakeChatModel()
+        val api = EngineApiImpl(rootDir=tmp.newFolder("errors"), uriReader=UriReader { null }, chatClientProvider={ model })
+        val id = (api.askGlobalChat("我想买一个人体工学椅", online=false) as EngineResult.Ok).data.createdSession!!.sessionId
+        listOf(
+            java.net.UnknownHostException("sensitive") to "网络不可用",
+            EngineFailure(ErrorCode.MODEL_NETWORK,"sensitive",java.net.ConnectException()) to "网络不可用",
+            java.net.SocketTimeoutException("sensitive") to "请求超时",
+            EngineFailure(ErrorCode.MODEL_AUTH,"HTTP 401 sensitive") to "权限无效",
+            EngineFailure(ErrorCode.MODEL_AUTH,"HTTP 403 sensitive") to "权限无效",
+            EngineFailure(ErrorCode.MODEL_QUOTA,"sensitive") to "额度不足",
+            IllegalArgumentException("sensitive") to "服务暂不可用",
+        ).forEach { (error, expected) ->
+            model.failure = error
+            val answer = (api.askGlobalChat("人体工学椅历史报价", online=true) as EngineResult.Ok).data
+            val message = (api.sendSessionChat(id,"预算999元", BuyerTarget.SELF) as EngineResult.Ok).data.message.text
+            assertFalse(answer.usedModel)
+            for (text in listOf(answer.text,message)) {
+                assertTrue(text,text.contains(expected))
+                assertFalse(text.contains("sensitive"))
+            }
+        }
+    }
+
+    @Test fun malformedResponsePreservesCreationAndLocalDialogue() = runBlocking {
+        val model = FakeChatModel(globalResponse="bad", sessionChatResponse="{}")
+        val api = EngineApiImpl(rootDir=tmp.newFolder("invalid"),uriReader=UriReader { null },chatClientProvider={ model })
+        val answer = (api.askGlobalChat("我想买一个人体工学椅", online=true) as EngineResult.Ok).data
+        assertTrue(answer.text.contains("格式异常"))
+        val reply = (api.sendSessionChat(answer.createdSession!!.sessionId,"预算999元",BuyerTarget.SELF) as EngineResult.Ok).data
+        assertTrue(reply.message.text.contains("格式异常"))
+        assertEquals(99900L,reply.updatedIntent?.budgetMinor)
+    }
 
     private fun waitForMaterials(api: EngineApiImpl, sid: String, expected: Int): List<com.emptor.engine.api.MaterialInfo> {
         repeat(40) {

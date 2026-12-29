@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -100,14 +101,14 @@ internal fun SessionDirectoryScreen(
                     Column(Modifier.weight(1f)) {
                         CalmSection("交易目录")
                     }
-                    EditAction("+ 新建交易", onNew, enabled = !state.changing)
+                    EditAction("新建交易", onNew, enabled = !state.changing)
                 }
             }
         }
         if (pendingShareCount > 0) item { CalmNote("有 ${pendingShareCount} 份待提交材料", "选择未结束的交易，或新建交易后确认提交。") }
         intakeNotice?.let { item { CalmMeta(it) } }
         when (state.history.status) {
-            UiStatus.LOADING -> item { CircularProgressIndicator(Modifier.size(24.dp)) }
+            UiStatus.LOADING -> item { CircularProgressIndicator(Modifier.size(20.dp), color=EditPalette.Forest, strokeWidth=2.dp) }
             UiStatus.ERROR -> item {
                 CalmNote("无法读取交易", state.history.message ?: "请重试")
                 EditAction("重新读取", onRefresh, Modifier.fillMaxWidth())
@@ -129,7 +130,7 @@ internal fun SessionDirectoryScreen(
                                     var menuOpen by remember(session.sessionId) { mutableStateOf(false) }
                                     Box {
                                         IconButton(onClick = { menuOpen = true }, enabled = !state.changing) {
-                                            Text("⋯", fontSize = 18.sp)
+                                            LineIcon(Mark.More, modifier=Modifier.semantics { contentDescription = "会话操作" })
                                         }
                                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                             DropdownMenuItem(

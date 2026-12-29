@@ -52,6 +52,7 @@ fun DecisionRoute(
     legacyReadOnly: Boolean = false,
     expectedGroupKey: String? = null,
     evidenceBackLabel: String = "确认点",
+    detailBackLabel: String = "决策清单",
 ) {
     val ui by model.ui.collectAsState()
     val sessionId by session.id.collectAsState()
@@ -94,7 +95,7 @@ fun DecisionRoute(
                 onOpenLeadAnchor = { anchor -> model.loadAnchor(anchor, verified = false); onOpenEvidence() },
             )
             is DecisionScreen.Detail -> Column(Modifier.fillMaxSize()) {
-            BackRow("决策清单", onBack = onBack)
+            BackRow(detailBackLabel, onBack = onBack)
             if (legacyReadOnly) CalmMeta("当前结果 · 仅供查看")
             Box(Modifier.weight(1f)) {
                 val point = ui.detail.value

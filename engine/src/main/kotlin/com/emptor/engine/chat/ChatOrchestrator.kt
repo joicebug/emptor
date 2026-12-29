@@ -296,7 +296,7 @@ internal class ChatOrchestrator(
                     "本地 RAG 库中暂未检索到与该问题直接相关的记录，可尝试更换关键词，或直接告诉我「我想买什么」。"
                 }
             else ->
-                "本地 RAG 库共召回 ${sources.size} 条相关记录（按相关性排序）。"
+                "在本机找到 ${displaySources(sources).size} 条相关来源，已按相关性排序。"
         }
         val localAnswer = GlobalChatAnswer(
             text = localText,
@@ -305,6 +305,7 @@ internal class ChatOrchestrator(
             suggestedPlan = fallbackPlan,
         )
 
+        var fallbackNotice: String? = null
         val rawAnswer = if (!online) {
             localAnswer
         } else {
@@ -312,13 +313,13 @@ internal class ChatOrchestrator(
             if (client == null) {
                 localAnswer.copy(text = if (fallbackPlan != null) localText else "尚未配置模型，以下是端侧本地 RAG 检索结果。")
             } else {
-                callGlobalModel(client, cleanQuestion, previousQuestion, target, sources, localAnswer, fallbackPlan)
+                callGlobalModel(client, cleanQuestion, previousQuestion, target, sources, localAnswer, fallbackPlan) { fallbackNotice = it }
             }
         }
 
         // 关键定稿逻辑：若识别为新购物需求，D 侧直接一步原子创建专属聊天会话并预写入 AI 第一轮追问，
         // 主聊天页只展示「已为你建立『XXX』聊天会话」功能卡片，点击直接进入专属聊天页一问一答。
-        val finalAnswer = rawAnswer.suggestedPlan?.let { plan ->
+        val resolved = rawAnswer.suggestedPlan?.let { plan ->
             val created = createAutoChatSession(
                 userQuestion = cleanQuestion,
                 plan = plan,
@@ -326,14 +327,16 @@ internal class ChatOrchestrator(
                 buyerTarget = target,
             )
             GlobalChatAnswer(
-                text = "已为你建立「${created.title}」聊天会话，点击下方卡片进入，我会继续向你确认预算和关键条件。",
-                sources = rawAnswer.sources,
+                text = fallbackNotice ?: "已为你建立「${created.title}」聊天会话，点击下方卡片进入，我会继续向你确认预算和关键条件。",
+                // The creation confirmation has no claims about historical offers.
+                sources = emptyList(),
                 usedModel = rawAnswer.usedModel,
                 suggestedPlan = null,
                 createdSession = created,
             )
         } ?: rawAnswer
 
+        val finalAnswer = resolved.copy(sources = displaySources(resolved.sources))
         ragStore.appendGlobalTurn(
             GlobalChatTurn(
                 turnId = "gt_${UUID.randomUUID().toString().replace("-", "").take(12)}",
@@ -387,8 +390,17 @@ internal class ChatOrchestrator(
         )
 
         val client = clientProvider()
+        var failureHint: String? = null
         val parsed = if (client != null) {
-            callSessionChatModel(client, session.title, history, currentIntent, recalled, target)
+            try {
+                callSessionChatModel(client, session.title, history, currentIntent, recalled, target)
+                    .also { if (it == null) failureHint = "模型返回格式异常，请稍后重试。" }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                failureHint = chatFailureHint(failure)
+                null
+            }
         } else {
             null
         }
@@ -407,7 +419,7 @@ internal class ChatOrchestrator(
 
         val ready = parsed?.readyForCapture
             ?: (mergedIntent?.budgetMinor != null && mergedIntent.requiredConditions.isNotEmpty())
-        val replyText = parsed?.reply?.takeIf { it.isNotBlank() } ?: buildOfflineSessionReply(
+        val replyText = parsed?.reply?.takeIf { it.isNotBlank() } ?: failureHint?.let { "$it 已按本机条件继续整理。\n\n" }.orEmpty() + buildOfflineSessionReply(
             title = session.title.ifBlank { "本次商品" },
             intent = mergedIntent,
             ready = ready,
@@ -545,7 +557,9 @@ internal class ChatOrchestrator(
 
     // ---- 生命周期同步与 RAG 管理 ----
 
-    fun listGlobalHistory(): List<GlobalChatTurn> = ragStore.loadGlobalHistory()
+    fun listGlobalHistory(): List<GlobalChatTurn> = ragStore.loadGlobalHistory().map { turn ->
+        turn.copy(answer = turn.answer.copy(sources = displaySources(turn.answer.sources)))
+    }
 
     fun clearGlobalHistory() = ragStore.clearGlobalHistory()
 
@@ -772,7 +786,13 @@ internal class ChatOrchestrator(
         sources: List<GlobalChatSource>,
         fallback: GlobalChatAnswer,
         fallbackPlan: SuggestedPlan?,
+        onFailure: (String) -> Unit,
     ): GlobalChatAnswer {
+        fun local(reason: String): GlobalChatAnswer {
+            val notice = "$reason 已切换为本机检索。"
+            onFailure(notice)
+            return fallback.copy(text = if (fallbackPlan == null) "$notice\n${fallback.text}" else fallback.text)
+        }
         val records = JSONArray()
         sources.forEachIndexed { idx, s ->
             val safeTitle = if (maskingEnabled) Redactor.redact(s.title) else s.title
@@ -792,9 +812,9 @@ internal class ChatOrchestrator(
             .put("records", records)
         return try {
             val raw = client.insight(input.toString(), GLOBAL_CHAT_PROMPT)
-            val obj = extractJson(raw) ?: return fallback.copy(text = "模型返回格式异常，以下是本地 RAG 检索结果。")
+            val obj = extractJson(raw) ?: return local("模型返回格式异常，请稍后重试。")
             val answer = obj.optString("answer").trim()
-            if (answer.isBlank()) return fallback
+            if (answer.isBlank()) return local("模型没有返回有效回答，请稍后重试。")
             val cited = ArrayList<GlobalChatSource>()
             obj.optJSONArray("sources")?.let { arr ->
                 for (i in 0 until arr.length()) {
@@ -811,8 +831,8 @@ internal class ChatOrchestrator(
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (_: Exception) {
-            fallback.copy(text = if (fallbackPlan != null) fallback.text else "模型暂时无法回答，以下是端侧本地 RAG 检索结果。")
+        } catch (failure: Exception) {
+            local(chatFailureHint(failure))
         }
     }
 
@@ -881,10 +901,13 @@ internal class ChatOrchestrator(
         val aiFirstQuestion = if (openingPrompt.isNotBlank() && !openingPrompt.startsWith("已为你建立")) {
             openingPrompt
         } else {
-            "好的，已为你开启「$title」专属购物会话。在刷商品之前，我们先明确 3 个最影响选择的问题：\n" +
-                "1. 你的预算上限大概是多少（含运费/配件）？\n" +
-                "2. 你最看重的核心使用场景或硬性要求是什么？\n" +
-                "3. 有没有明确不能接受的雷区？直接语音或打字告诉我即可。"
+            val questions = buildList {
+                if (plan.budgetMinor == null) add("预算上限是多少？可以把运费和配件一起算进去。")
+                if (plan.requiredConditions.isEmpty()) add("主要在什么场景用？有哪些必须满足的条件？")
+                add("有哪些情况你不能接受？")
+            }
+            val lead = if (plan.budgetMinor != null) "已记下「$title」的预算。" else "选「$title」前，先聊聊你的需求。"
+            lead + "\n" + questions.mapIndexed { index, question -> "${index + 1}. $question" }.joinToString("\n")
         }
         val now = clock()
         ragStore.appendSessionMessages(
@@ -952,38 +975,32 @@ internal class ChatOrchestrator(
                     .put("required_conditions", JSONArray(i.requiredConditions)),
             )
         }
-        return try {
-            val raw = client.insight(payload.toString(), SESSION_CHAT_PROMPT)
-            val obj = extractJson(raw) ?: return null
-            val reply = obj.optString("reply").trim()
-            if (reply.isBlank()) return null
-            val patch = obj.optJSONObject("intent_patch")
-            val purpose = patch?.optString("purpose")?.trim()?.takeIf { it.isNotBlank() }
-            val budgetMinor = if (patch != null && patch.has("budget_minor") && !patch.isNull("budget_minor")) {
-                patch.optLong("budget_minor", -1L).takeIf { it > 0L }
-            } else {
-                null
-            }
-            val condArr = patch?.optJSONArray("required_conditions")
-            val conds = if (condArr != null) {
-                List(condArr.length()) { idx -> condArr.optString(idx).trim() }
-                    .filter { it.isNotBlank() }
-                    .take(8)
-            } else {
-                emptyList()
-            }
-            ParsedSessionChat(
-                reply = reply,
-                purpose = purpose,
-                budgetMinor = budgetMinor,
-                requiredConditions = conds,
-                readyForCapture = obj.optBoolean("ready_for_capture", false),
-            )
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: Exception) {
+        val raw = client.insight(payload.toString(), SESSION_CHAT_PROMPT)
+        val obj = extractJson(raw) ?: return null
+        val reply = obj.optString("reply").trim()
+        if (reply.isBlank()) return null
+        val patch = obj.optJSONObject("intent_patch")
+        val purpose = patch?.optString("purpose")?.trim()?.takeIf { it.isNotBlank() }
+        val budgetMinor = if (patch != null && patch.has("budget_minor") && !patch.isNull("budget_minor")) {
+            patch.optLong("budget_minor", -1L).takeIf { it > 0L }
+        } else {
             null
         }
+        val condArr = patch?.optJSONArray("required_conditions")
+        val conds = if (condArr != null) {
+            List(condArr.length()) { idx -> condArr.optString(idx).trim() }
+                .filter { it.isNotBlank() }
+                .take(8)
+        } else {
+            emptyList()
+        }
+        return ParsedSessionChat(
+            reply = reply,
+            purpose = purpose,
+            budgetMinor = budgetMinor,
+            requiredConditions = conds,
+            readyForCapture = obj.optBoolean("ready_for_capture", false),
+        )
     }
 
     private fun mergeAndSaveIntent(
@@ -1326,5 +1343,37 @@ internal class ChatOrchestrator(
 注意：`budget_minor` 单位为分（例如 1500 元写 150000，未提及填 null）。"""
 
         private const val SPEC_LOOKUP_PROMPT = """你是商品公开客观规格查询助手。只根据输入 requests 中的明确商品型号查询公开出厂客观参数（如重量、电池容量、芯片、屏幕参数），严禁编造或查询任何店铺价格、优惠、运费、售后或商家承诺。只输出一个合法 JSON：{"results":[{"offer_key":"原样复制","spec_name":"参数名","value":"简洁参数值","source_url":"可核验的公开网页链接，没有则留空"}]}。"""
+    }
+}
+
+// Keep the complete ranked input for model citations. Group only the returned cards.
+internal fun displaySources(sources: List<GlobalChatSource>): List<GlobalChatSource> {
+    val seen = mutableSetOf<String>()
+    fun clean(raw: String) = raw.trim().trim('#','*','|',' ').replace(Regex("""\s+"""), " ")
+    return sources.filter { it.sessionId.isBlank() || seen.add(it.sessionId) }.map {
+        it.copy(title = clean(it.title.lineSequence().firstOrNull { line -> line.isNotBlank() }.orEmpty())
+            .ifBlank { "商品会话" }, detail = clean(it.detail)
+                .replace("（PENDING）", "（待确认）")
+                .replace("（CONFIRMED）", "（已确认）")
+                .replace("（SKIPPED）", "（已跳过）")
+                .replace("（FALSE_POSITIVE）", "（已标误报）")
+                .replace("（SUPPLEMENTED）", "（已补充）")
+                .replace("(PENDING)", "（待确认）")
+                .replace("(CONFIRMED)", "（已确认）")
+                .replace("(SKIPPED)", "（已跳过）"))
+    }
+}
+
+internal fun chatFailureHint(failure: Exception): String {
+    val causes = generateSequence<Throwable>(failure) { it.cause }.take(8).toList()
+    val code = causes.filterIsInstance<EngineFailure>().firstOrNull()?.code
+    return when {
+        code == ErrorCode.MODEL_AUTH -> "密钥或模型权限无效，请检查模型设置。"
+        code == ErrorCode.MODEL_QUOTA -> "请求频繁或额度不足，请稍后重试或检查额度。"
+        code == ErrorCode.MODEL_TIMEOUT || causes.any { it is java.io.InterruptedIOException } ->
+            "请求超时，请稍后重试。"
+        causes.any { it is java.net.UnknownHostException || it is java.net.ConnectException || it is java.net.NoRouteToHostException } ->
+            "当前网络不可用，请检查连接。"
+        else -> "模型服务暂不可用，请稍后重试。"
     }
 }

@@ -39,6 +39,7 @@ internal fun JourneyIntentScreen(
     model: JourneyViewModel,
     onBack: () -> Unit,
     onContinue: () -> Unit = onBack,
+    backLabel: String = "交易详情",
 ) {
     val state by model.intentAction.collectAsState()
     LaunchedEffect(sessionId) { model.prepareIntent(sessionId) }
@@ -73,7 +74,7 @@ internal fun JourneyIntentScreen(
         Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        BackRow("交易详情", onBack)
+        BackRow(backLabel, onBack)
         EditHeadline("本次需求")
         CalmMeta("交易：$sessionTitle")
         CalmNote(
@@ -201,6 +202,6 @@ internal fun JourneyIntentScreen(
                 )
             }
         }
-        TextButton(onClick = onBack, enabled = !state.saving) { Text("返回交易详情") }
+        TextButton(onClick = onBack, enabled = !state.saving) { Text("返回$backLabel") }
     }
 }

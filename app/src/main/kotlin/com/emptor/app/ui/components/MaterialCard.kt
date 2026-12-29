@@ -82,9 +82,9 @@ internal fun MaterialCardFrame(
             else if (image != null) MaterialThumbnail(image,Modifier.size(88.dp))
             else StudioGlyph("▤", modifier=Modifier.size(28.dp))
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                Text(title,color=EditPalette.Ink, maxLines=2,overflow=TextOverflow.Ellipsis)
+                Text(displayMaterialText(title),color=EditPalette.Ink, maxLines=2,overflow=TextOverflow.Ellipsis)
                 CalmMeta(supporting)
-                if (excerpt != null) Text(excerpt,color=EditPalette.Ink,maxLines=4,overflow=TextOverflow.Ellipsis)
+                if (excerpt != null) Text(displayMaterialText(excerpt),color=EditPalette.Ink,maxLines=4,overflow=TextOverflow.Ellipsis)
                 if(onOpen!=null) CalmMeta("查看原文")
             }
         }

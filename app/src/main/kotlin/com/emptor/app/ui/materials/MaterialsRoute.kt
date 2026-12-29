@@ -35,6 +35,7 @@ fun MaterialsRoute(
     onReadScreen: () -> Unit = onSession,
     onModelSettings: () -> Unit = onSession,
     sessionTitle: String? = null,
+    citation: String? = null,
 ) {
     val state by model.ui.collectAsState()
     val sessionId by session.id.collectAsState()
@@ -117,6 +118,7 @@ fun MaterialsRoute(
                         CalmNote("材料暂不可用", "请返回清单重新打开。")
                     } else {
                         MaterialPreviewScreen(
+                            citation = citation,
                             material = material,
                             image = state.image,
                             originalText = state.originalText,

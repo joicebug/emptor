@@ -2,6 +2,9 @@ package com.emptor.app.ui.components
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.text.style.TextOverflow
+import com.emptor.app.ui.theme.Mono
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -54,5 +57,17 @@ internal fun AnalysisProgress(analysis: DataState<AnalysisStatus>, job: JobStatu
         } else CalmMeta("材料统计尚未确认")
         if(job?.state in listOf(JobState.QUEUED,JobState.RUNNING) || status?.phase==AnalysisPhase.PROCESSING)
             LinearProgressIndicator(Modifier.fillMaxWidth(),color=EditPalette.Forest,trackColor=EditPalette.Outline)
+    }
+}
+
+@Composable
+internal fun CompactProgress(label: String, expanded: Boolean, toggle: () -> Unit) {
+    Row(Modifier.fillMaxWidth().background(Mono.PineTint,RoundedCornerShape(16.dp))
+        .clickable(onClick=toggle).padding(horizontal=12.dp,vertical=9.dp),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(6.dp).background(Mono.Pine,CircleShape))
+        Text(label, Modifier.weight(1f),color=Mono.Pine,maxLines=1,overflow=TextOverflow.Ellipsis)
+        Text(if (expanded) "收起" else "详情",color=Mono.Pine)
+        LineIcon(if (expanded) Mark.Down else Mark.Next)
     }
 }
