@@ -92,7 +92,7 @@ fun EditAction(
     secondary: Boolean = false,
 ) {
     val bg = if (inverted || secondary) Color.Transparent else EditPalette.Forest
-    val fg = if (inverted || secondary) EditPalette.Forest else Color.White
+    val fg = if (inverted || secondary) EditPalette.Forest else Mono.OnPine
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)

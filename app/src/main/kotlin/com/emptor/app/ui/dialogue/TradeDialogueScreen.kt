@@ -380,7 +380,7 @@ internal fun TradeDialogueScreen(
             val halfWidth = maxWidth / 2
             val slideX by androidx.compose.animation.core.animateDpAsState(
                 targetValue = if (stageTab == 0) 0.dp else halfWidth,
-                animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 420f),
+                animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.84f, stiffness = 265f),
                 label = "stage-slide",
             )
             Box(
@@ -396,7 +396,7 @@ internal fun TradeDialogueScreen(
                     val selected = stageTab == idx
                     val textColor by androidx.compose.animation.animateColorAsState(
                         targetValue = if (selected) Mono.OnPine else Mono.Muted,
-                        animationSpec = androidx.compose.animation.core.tween(200),
+                        animationSpec = androidx.compose.animation.core.tween(290),
                         label = "stage-color-$idx",
                     )
                     Box(

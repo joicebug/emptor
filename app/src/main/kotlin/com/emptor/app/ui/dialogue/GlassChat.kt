@@ -1,6 +1,7 @@
 package com.emptor.app.ui.dialogue
 
 import android.Manifest
+import androidx.compose.ui.geometry.Offset
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -42,29 +43,39 @@ import com.emptor.engine.api.MaterialInfo
 import com.emptor.engine.api.SpecPatchEvent
 import kotlinx.coroutines.*
 
-/** L1 瓷釉微浮卡片：纯白高洁 + 0.8dp 精准银灰描边 + 柔和贴地微影；夜间深墨烟熏实感表面 + 极轻银白顶光。 */
+/** 保留瓷白与深墨底色，用斜向柔光和内侧明暗边模拟磨砂玻璃厚度。 */
 internal fun Modifier.glass(radius: Int = 24, focus: Boolean = false): Modifier {
     val shape = RoundedCornerShape(radius.dp)
     val dark = Mono.night
+    val rim = Color.White.copy(if (dark) .36f else .98f)
+    val edge = if (focus) Mono.Pine.copy(.44f) else Mono.Black.copy(if (dark) .12f else .17f)
+    val base = Mono.White
+    val shade = if (dark) Color(0xFF304039) else Color(0xFFD1DFDA)
     return shadow(
-        elevation = if (focus) 14.dp else if (dark) 16.dp else 10.dp,
+        elevation = if (focus) 14.dp else 10.dp,
         shape = shape,
-        ambientColor = Color.Black.copy(if (dark) 0.50f else 0.04f),
-        spotColor = Color.Black.copy(if (dark) 0.65f else 0.065f),
-    )
-        .clip(shape)
-        .background(Mono.White)
-        .border(
-            width = if (focus) 1.dp else 0.8.dp,
-            brush = if (focus) {
-                Brush.verticalGradient(listOf(Mono.Pine.copy(0.42f), Mono.Pine.copy(0.20f)))
-            } else if (dark) {
-                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.04f)))
-            } else {
-                Brush.verticalGradient(listOf(Color(0xFFECEEEC), Color(0xFFE4E6E5)))
-            },
-            shape = shape,
-        )
+        ambientColor = Color.Black.copy(if (dark) .5f else .055f),
+        spotColor = Color.Black.copy(if (dark) .65f else .09f),
+    ).clip(shape).drawWithCache {
+        val frost = Brush.linearGradient(
+            0f to base.copy(.93f), .25f to shade.copy(.52f), .38f to base.copy(.92f),
+            .68f to base.copy(.58f), .94f to shade.copy(.50f), 1f to base.copy(.86f))
+        val sheen = Brush.linearGradient(
+            0f to Color.Transparent, .45f to rim.copy(if (dark) .095f else .62f),
+            .54f to Color.Transparent, 1f to Color.Transparent,
+            start = Offset(size.width * .48f, 0f),
+            end = Offset(size.width * .87f, size.width * .22f))
+        val depth = (6.dp.toPx() / size.height.coerceAtLeast(1f)).coerceAtMost(.2f)
+        val bevel = Brush.verticalGradient(
+            0f to rim, depth to Color.Transparent, 1f - depth to Color.Transparent,
+            1f to Color.Black.copy(if (dark) .23f else .06f))
+        onDrawBehind {
+            drawRect(frost)
+            drawRect(sheen)
+            drawRect(bevel)
+        }
+    }.border(if (focus) 1.4.dp else 1.dp, Brush.linearGradient(
+        0f to edge, .13f to rim, .42f to edge, .73f to rim, 1f to edge), shape)
 }
 
 @Composable

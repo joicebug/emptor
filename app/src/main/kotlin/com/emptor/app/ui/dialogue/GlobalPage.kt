@@ -318,26 +318,22 @@ internal fun GlobalPage(
                             else if (a.createdSession == null || !a.text.startsWith("已为你建立"))
                                 Text(a.text, fontSize=17.sp, lineHeight=27.sp)
                             a.createdSession?.let { card ->
-                                Column(
-                                    Modifier.fillMaxWidth().glass(20).clickable { openChat(card.sessionId) }.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                Row(
+                                    Modifier.fillMaxWidth().glass(20)
+                                        .clickable(role = Role.Button, onClickLabel = "进入会话") { openChat(card.sessionId) }
+                                        .padding(16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text("已为你建立「${card.title}」聊天会话", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                                    if (card.preview.isNotBlank()) {
-                                        Text(
-                                            card.preview,
-                                            fontSize = 14.sp,
-                                            lineHeight = 20.sp,
-                                            color = Mono.Muted,
-                                            maxLines = 3,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    Button(
-                                        onClick = { openChat(card.sessionId) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Mono.Pine),
-                                    ) {
-                                        Text("进入聊天会话"); LineIcon(Mark.Next, Mono.White)
+                                    LineIcon(Mark.Chat, iconSize = 22.dp)
+                                    Text(card.title, Modifier.weight(1f), color = Mono.Black,
+                                        fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Row(Modifier.background(Mono.Pine, CircleShape)
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Text("进入会话", color = Mono.OnPine, fontSize = 14.sp)
+                                        LineIcon(Mark.Next, Mono.OnPine, iconSize = 16.dp)
                                     }
                                 }
                             }
@@ -405,13 +401,13 @@ internal fun GlobalPage(
             Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 AnimatedVisibility(
                     visible = plugins,
-                    enter = fadeIn(androidx.compose.animation.core.tween(180)) +
+                    enter = fadeIn(androidx.compose.animation.core.tween(280)) +
                         androidx.compose.animation.expandVertically(
-                            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 420f),
+                            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 270f),
                         ),
-                    exit = fadeOut(androidx.compose.animation.core.tween(140)) +
+                    exit = fadeOut(androidx.compose.animation.core.tween(210)) +
                         androidx.compose.animation.shrinkVertically(
-                            animationSpec = androidx.compose.animation.core.tween(160),
+                            animationSpec = androidx.compose.animation.core.tween(240),
                         ),
                 ) {
                     ChatPluginSheet(

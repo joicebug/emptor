@@ -6,7 +6,13 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import com.emptor.app.ui.dialogue.glass
+import androidx.compose.animation.core.snap
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -17,7 +23,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
@@ -34,7 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -70,8 +74,8 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
     val tabGap = 6.dp
     val stepPx = with(LocalDensity.current) { (tabWidth + tabGap).toPx() }
     val indicatorOffset by animateDpAsState(
-        targetValue = (tabWidth + tabGap) * preview.ordinal,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 400f),
+        targetValue = (tabWidth + tabGap) * (if (dragging) position else selected.ordinal.toFloat()),
+        animationSpec = if (dragging) snap() else spring(dampingRatio = .82f, stiffness = 240f),
         label = "dock slide",
     )
 
@@ -83,21 +87,20 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier
-                .shadow(
-                    elevation = if (Mono.night) 18.dp else 12.dp,
-                    shape = CircleShape,
-                    ambientColor = androidx.compose.ui.graphics.Color.Black.copy(if (Mono.night) 0.50f else 0.045f),
-                    spotColor = androidx.compose.ui.graphics.Color.Black.copy(if (Mono.night) 0.65f else 0.075f),
-                )
-                .clip(CircleShape)
-                .background(Mono.White)
-                .border(
-                    width = 0.8.dp,
-                    color = if (Mono.night) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.12f)
-                    else androidx.compose.ui.graphics.Color(0xFFE7E8E7),
-                    shape = CircleShape,
-                )
+            Modifier.glass(30)
+                .drawWithCache {
+                    // 反光与指示器共用位置，仅刷新绘制层。
+                    val radius = tabWidth.toPx() * .88f
+                    val glow = Brush.radialGradient(
+                        listOf(Color.White.copy(if (Mono.night) .21f else .94f), Color.Transparent),
+                        center = Offset.Zero, radius = radius)
+                    onDrawBehind {
+                        val x = 6.dp.toPx() + indicatorOffset.toPx() + tabWidth.toPx() / 2
+                        translate(x, 0f) {
+                            drawCircle(glow, radius, Offset.Zero)
+                        }
+                    }
+                }
                 .padding(6.dp)
                 .pointerInput(stepPx) {
                     detectHorizontalDragGestures(
@@ -121,11 +124,11 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
             // 弹性滑动瓷釉浅雾指示胶囊
             Box(
                 Modifier
-                    .offset(x = indicatorOffset)
+                    .graphicsLayer { translationX = indicatorOffset.toPx() }
                     .width(tabWidth)
                     .height(48.dp)
                     .clip(CircleShape)
-                    .background(Mono.PineTint),
+                    .background(Brush.verticalGradient(listOf(Mono.Mint, Mono.PineTint, Mono.Mint))),
             )
             Row(
                 Modifier.selectableGroup(),
@@ -138,7 +141,7 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
                     val pressed by source.collectIsPressedAsState()
                     val tint by animateColorAsState(
                         targetValue = if (active) Mono.Pine else Mono.Muted,
-                        animationSpec = tween(220),
+                        animationSpec = tween(310),
                         label = "dock tint",
                     )
                     val scale by animateFloatAsState(
@@ -147,12 +150,12 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
                             active -> 1.04f
                             else -> 1f
                         },
-                        animationSpec = spring(dampingRatio = 0.68f, stiffness = 500f),
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = if (pressed) 600f else 290f),
                         label = "dock scale",
                     )
                     val lift by animateFloatAsState(
                         targetValue = if (active) -0.8f else 0f,
-                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f),
+                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 270f),
                         label = "dock lift",
                     )
                     val mark = when (tab) {

@@ -13,7 +13,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,16 +49,28 @@ import androidx.compose.ui.unit.sp
 import com.emptor.app.EmptorApplication
 import com.emptor.app.entry.AutoReadPrefs
 import com.emptor.collect.service.CaptureService
-import com.emptor.app.ui.components.BackRow
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.emptor.app.ui.components.CalmMeta
 import com.emptor.app.ui.components.CalmNote
 import com.emptor.app.ui.components.CalmSection
 import com.emptor.app.ui.components.EditAction
 import com.emptor.app.ui.components.EditHeadline
 import com.emptor.app.ui.components.EditPalette
-import com.emptor.app.ui.components.EvidenceArt
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.graphics.Color
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.stateDescription
+import com.emptor.app.ui.dialogue.glass
+import com.emptor.app.ui.theme.Mono
+import com.emptor.app.ui.components.LineIcon
+import com.emptor.app.ui.components.Mark
 import com.emptor.app.ui.components.EvidenceMotif
-import com.emptor.app.ui.components.VisualBanner
 import com.emptor.app.ui.components.MetricStrip
 import com.emptor.app.ui.components.ArtActionCard
 import com.emptor.collect.capture.SystemScreenshotObserver
@@ -86,7 +99,7 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
         systemEnabled = systemReadEnabled()
         onDispose { resolver.unregisterContentObserver(observer) }
     }
-    var customTarget by rememberSaveable { mutableStateOf(false) }
+    var customTarget by rememberSaveable { mutableStateOf(target !in AutoReadPrefs.apps) }
     val targets = AutoReadPrefs.targets.map { (pkg, label) -> label to pkg }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (allowed && sessionId != null) capture.start(sessionId, target.trim())
@@ -100,34 +113,66 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
         Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        BackRow("交易", onBack)
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-            EditHeadline("读取页面",Modifier.weight(1f))
-            EvidenceArt(EvidenceMotif.SCAN,Modifier.size(74.dp))
-        }
-        VisualBanner(
-            when {
-                capture.reading -> "监听中"
-                capture.recovering -> "服务断开 · 正在恢复"
-                capture.recoveryNeedsSettings -> "需要重新授权"
-                capture.pages.isNotEmpty() || capture.shots.isNotEmpty() -> "已暂停 · 材料待确认"
-                else -> "开始前"
-            },
-            "选择应用 → 浏览页面 → 返回保存。读不到页面结构时可收集截图。",
-            EvidenceMotif.SCAN,
-        )
-
+        val mist = if (Mono.night) Color(0xFF29483E) else Color(0xFFDCEFE7)
         val hasService = app.captureService != null
         val recoveryPending = capture.recovering || capture.recoveryNeedsSettings
-        CalmMeta("系统授权：${if (systemEnabled) "已开启" else "未开启"} · 服务：${if (hasService) "已连接" else "未连接"}")
+        val ready = systemEnabled && hasService && !recoveryPending
+        val hasMaterials = capture.pages.isNotEmpty() || capture.shots.isNotEmpty()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).glass(24).clickable(role = Role.Button, onClick = onBack)
+                .semantics { contentDescription = "返回交易" }, contentAlignment = Alignment.Center) {
+                LineIcon(Mark.Back, iconSize = 22.dp)
+            }
+            EditHeadline("读取页面", Modifier.padding(start = 14.dp))
+        }
+        Column(Modifier.fillMaxWidth().glass().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(48.dp).background(mist, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    LineIcon(if (ready) Mark.Scan else Mark.Lock, iconSize = 24.dp)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    CalmSection(when {
+                        capture.recovering -> "正在恢复连接"
+                        capture.recoveryNeedsSettings -> "请重新授权"
+                        capture.reading -> "正在读取页面"
+                        !systemEnabled -> "先开启无障碍服务"
+                        !hasService -> "读屏服务未连接"
+                        hasMaterials -> "已暂停，材料待保存"
+                        else -> "可以开始读取了"
+                    })
+                    CalmMeta(when {
+                        recoveryPending -> "恢复后将继续读取同一笔交易。"
+                        capture.reading -> "浏览商品详情后，回到这里保存。"
+                        !ready -> "在系统设置中开启「交易有据」即可。"
+                        else -> "选择应用并开始监听，浏览后返回保存。"
+                    })
+                }
+            }
+            if (!capture.reading && !ready) {
+                EditAction("打开无障碍设置", {
+                    try { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                    catch (_: ActivityNotFoundException) {
+                        Toast.makeText(context, "请在系统设置中搜索无障碍服务。", Toast.LENGTH_LONG).show()
+                    }
+                }, Modifier.fillMaxWidth())
+                if (recoveryPending) {
+                    TextButton(onClick = capture::stop, enabled = !capture.busy) { Text("取消恢复并停止监听") }
+                }
+            }
+        }
         val progress = capture.pageProgress
-        MetricStrip(listOf("已采到" to progress.captured.toString(), "已写入本机" to progress.written.toString(),
-            "待写入" to progress.pending.toString()))
+        if (progress.captured > 0 || progress.pending > 0 || progress.written > 0) {
+            MetricStrip(listOf("已采到" to progress.captured.toString(), "已写入本机" to progress.written.toString(),
+                "待写入" to progress.pending.toString()))
+        }
         if (progress.failed > 0) CalmNote("有 ${progress.failed} 页写入失败", "这些页面不算已保存，请回到原页面重新读取或导入截图。")
         if (progress.captured == 0 && capture.reading) CalmMeta("尚未采到有效页面。")
         if (capture.reading && capture.lastSampleEmpty) CalmMeta("最近一次采样未读到有效内容；此前已采材料仍保留，请停留或补充截图。")
         if (!capture.reading) {
-            if (capture.pages.isNotEmpty() || capture.shots.isNotEmpty()) {
+            if (hasMaterials) {
                 CalmNote(
                     "已读 ${capture.pages.size} 页 · 待提交截图 ${capture.shots.size} 张",
                     "已经写入本机的材料仍保留。可先确认保存，也可恢复同一目标的监听。",
@@ -140,53 +185,70 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
                 )
                 CalmSection("继续读取")
             }
-            if (!systemEnabled || !hasService) {
-                CalmMeta("只需开启服务开关，无需勾选系统“无障碍快捷方式”悬浮球，以免遮挡页面。")
-            }
-            if (!systemEnabled || !hasService || capture.recoveryNeedsSettings || capture.recovering) EditAction("打开系统无障碍设置", {
-                try { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                catch (_: ActivityNotFoundException) { Toast.makeText(context,"请在系统设置中搜索无障碍服务。",Toast.LENGTH_LONG).show() }
-            }, Modifier.fillMaxWidth())
-            if (capture.recovering || capture.recoveryNeedsSettings) {
-                CalmMeta("重新开启「交易有据」后将恢复同一笔交易的监听。")
-                TextButton(onClick = capture::stop, enabled = !capture.busy) { Text("取消恢复并停止监听") }
-            }
-            CalmSection("选择要读取的应用")
-            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                (targets + ("其他" to "")).chunked(2).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { (label, pkg) ->
+            val canChoose = !recoveryPending && !capture.busy
+            var expanded by remember(canChoose) { mutableStateOf(false) }
+            BackHandler(enabled = expanded) { expanded = false }
+            val angle by animateFloatAsState(if (expanded) 180f else 0f, tween(300), label = "应用列表箭头")
+            val currentLabel = if (customTarget) "其他" else targets.find { it.second == target }?.first ?: "请选择"
+            Column(Modifier.fillMaxWidth().glass(20).animateContentSize(tween(320))) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable(enabled = canChoose, role = Role.Button,
+                            onClickLabel = if (expanded) "收起应用列表" else "选择购物应用") { expanded = !expanded }
+                        .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    LineIcon(Mark.Folder, iconSize = 21.dp)
+                    Text("购物应用", Modifier.weight(1f), color = Mono.Black, fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold)
+                    Text(currentLabel, color = Mono.Pine, fontSize = 15.sp)
+                    LineIcon(Mark.Down, Mono.Muted, Modifier.graphicsLayer { rotationZ = angle })
+                }
+                if (expanded) {
+                    Column(Modifier.selectableGroup().padding(start = 10.dp, end = 10.dp, bottom = 10.dp)) {
+                        (targets + ("其他" to "")).forEach { (label, pkg) ->
                             val active = if (pkg.isEmpty()) customTarget else !customTarget && target == pkg
-                            val shape = RoundedCornerShape(12.dp)
-                            Column(Modifier.weight(1f).heightIn(min = 52.dp).clip(shape)
-                                .background(if (active) EditPalette.Mint else EditPalette.Cream)
-                                .border(1.dp, if (active) EditPalette.Forest else EditPalette.Outline, shape)
-                                .selectable(selected = active, role = Role.RadioButton, onClick = {
-                                    if (!recoveryPending && !capture.busy) {
-                                        customTarget = pkg.isEmpty()
-                                        capture.selectTarget(pkg)
-                                    }
-                                }).padding(12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center) {
-                                Text(if (active) "✓  $label" else label, fontSize = 15.sp,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = EditPalette.Ink)
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp))
+                                    .background(if (active) mist else Color.Transparent)
+                                    .selectable(selected = active, enabled = canChoose, role = Role.RadioButton) {
+                                        if (!active) {
+                                            customTarget = pkg.isEmpty()
+                                            capture.selectTarget(pkg)
+                                        }
+                                        expanded = false
+                                    }.padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(label, Modifier.weight(1f), color = Mono.Black, fontSize = 15.sp)
+                                if (active) Text("✓", color = Mono.Pine, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
+                } else if (customTarget) {
+                    OutlinedTextField(
+                        value = target, onValueChange = capture::selectTarget, enabled = canChoose,
+                        label = { Text("应用包名") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    )
                 }
             }
-            if (customTarget) OutlinedTextField(value = target, onValueChange = { capture.selectTarget(it) }, enabled = !recoveryPending && !capture.busy, label = { Text("应用包名") },
-                singleLine = true, modifier = Modifier.fillMaxWidth())
-            CalmSection("自动读取")
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().glass(20).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("切到购物应用就自动读", fontSize = 15.sp, color = EditPalette.Ink)
-                    CalmMeta("开着的时候状态栏有常驻提示；关掉立刻停。")
+                    Text("自动读取购物页面", fontSize = 15.sp, color = EditPalette.Ink)
+                    CalmMeta("切到购物应用时自动读取，关闭即停。")
                 }
                 Switch(
                     checked = app.autoCapture.enabled,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Mono.OnPine,
+                        checkedTrackColor = Mono.Pine,
+                        uncheckedThumbColor = Mono.SwitchKnob,
+                        uncheckedTrackColor = Mono.SwitchOff,
+                        uncheckedBorderColor = Mono.SwitchOff,
+                    ),
                     onCheckedChange = { on ->
                         if (on) sessionId?.let { capture.bind(it) }
                         app.setAutoRead(on)
@@ -194,13 +256,13 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
                     enabled = sessionId != null && !capture.busy && !recoveryPending,
                 )
             }
-            EditAction("开始监听", {
+            if (ready) EditAction("开始监听", {
                 val id = sessionId ?: return@EditAction
                 if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                     notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                 else capture.start(id, target.trim())
             }, Modifier.fillMaxWidth(), enabled = sessionId != null && !capture.busy && !recoveryPending && target.isNotBlank())
-            CalmMeta("监听只在本次会话内有效；灭屏、切换交易或 10 分钟无操作即停止。")
+            if (ready || app.autoCapture.enabled) CalmMeta("仅限本次会话。锁屏、切换交易或闲置 10 分钟后停止。")
         } else {
             CalmMeta("收到截图 ${capture.shots.size} 张 · 尚未确认提交")
             ArtActionCard("打开目标应用","浏览后点击系统采集通知或返回本应用",EvidenceMotif.SCAN) {
@@ -251,7 +313,7 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
             }
         }
         if (sessionId == null) CalmMeta("请先创建交易会话。")
-        capture.notice?.let { CalmNote("读屏提示", it) }
+        capture.notice?.takeUnless { it == "读屏已停止" }?.let { CalmNote("读屏提示", it) }
     }
 }
 

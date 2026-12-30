@@ -145,7 +145,7 @@ internal class FeatureDrawerMotion(
                 targetValue = target,
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = 900f,
+                    stiffness = 390f,
                 ),
             ) { offsetPx = value }
             offsetPx = target

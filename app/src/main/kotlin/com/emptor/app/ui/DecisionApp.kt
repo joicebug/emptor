@@ -808,15 +808,15 @@ private fun SpatialPage(destination: Any, content: @Composable () -> Unit) {
         entrance.animateTo(
             targetValue = 1f,
             animationSpec = androidx.compose.animation.core.spring(
-                dampingRatio = 0.86f,
-                stiffness = 440f,
+                dampingRatio = 0.94f,
+                stiffness = 185f,
             ),
         )
     }
     Box(Modifier.fillMaxSize().graphicsLayer {
         val progress = entrance.value.coerceIn(0f, 1f)
         val remaining = 1f - progress
-        alpha = 0.72f + 0.28f * progress
+        alpha = 0.84f + 0.16f * progress
         translationY = size.height * 0.012f * remaining
         scaleX = 1f - 0.012f * remaining
         scaleY = scaleX
