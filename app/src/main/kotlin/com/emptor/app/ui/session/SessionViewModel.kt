@@ -414,11 +414,12 @@ class SessionViewModel(
      * 删除一笔交易（硬删）：目录里不再出现，材料原文、核对记录与报告一起从本机清理，不可恢复。
      * 删的是当前打开的那笔时，顺手把会话上下文清掉，免得后续页面还挂着一个已删的编号。
      */
-    fun deleteSession(id: String) {
+    fun deleteSession(id: String, onDeleted: () -> Unit = {}) {
         if (mutableUi.value.changing) return
         mutableUi.value = mutableUi.value.copy(changing = true)
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { engine.deleteSession(id) }
+            if (result is EngineResult.Ok) onDeleted()
             val notice = when (result) {
                 is EngineResult.Ok -> "交易已删除，材料原文、核对记录与报告已从本机清除"
                 is EngineResult.Err -> result.userFacingMessage()

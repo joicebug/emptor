@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import com.emptor.app.domain.PrivateRecoveryJournal
 import com.emptor.app.domain.PrivatePendingMaterialStore
 import com.emptor.app.domain.PrivateTransactionDraftStore
@@ -31,6 +32,19 @@ import androidx.lifecycle.viewmodel.viewModelFactory
  * (session ID + typed events). All domain logic lives in its own feature ViewModel.
  */
 class MainActivity : ComponentActivity() {
+    private val guideVisible = mutableStateOf(false)
+    private val guidePrefs by lazy { getSharedPreferences("user_guide", MODE_PRIVATE) }
+
+    private fun dismissGuide() {
+        guidePrefs.edit().putBoolean("acknowledged", true).apply()
+        guideVisible.value = false
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("guide_visible", guideVisible.value)
+        super.onSaveInstanceState(outState)
+    }
+
     private val engine by lazy { (application as EmptorApplication).engine }
     private val recoveryJournal by lazy { PrivateRecoveryJournal(applicationContext) }
     private val temporaryImages by lazy { TemporaryImageMaterial(applicationContext) }
@@ -64,7 +78,16 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightStatusBars = true
             isAppearanceLightNavigationBars = true
         }
+        guideVisible.value = savedInstanceState?.getBoolean("guide_visible")
+            ?: (intent.action == Intent.ACTION_MAIN && !guidePrefs.getBoolean("acknowledged", false))
         setContent {
+            val dark = com.emptor.app.ui.theme.Mono.night
+            LaunchedEffect(dark) {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
             LaunchedEffect(Unit) {
                 appScope.activeSession.id.collect {
                     val app = application as EmptorApplication
@@ -74,7 +97,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
             DecisionApp(appScope.navigator, appScope.activeSession, decisionViewModel,
-                materialsViewModel, sessionViewModel, precautionViewModel, journeyViewModel)
+                materialsViewModel, sessionViewModel, precautionViewModel, journeyViewModel,
+                onShowGuide = { guideVisible.value = true },
+            )
+            if (guideVisible.value) {
+                com.emptor.app.ui.UserGuideDialog(onDone = ::dismissGuide)
+            }
         }
         if (savedInstanceState == null) handleIncoming(intent)
         if (savedInstanceState == null && sessionViewModel.ui.value.sessionId.isNullOrBlank()) {
@@ -87,6 +115,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // An incoming share or capture shortcut takes priority over the guide.
+        if (intent.action != Intent.ACTION_MAIN) guideVisible.value = false
+        else if (!guidePrefs.getBoolean("acknowledged", false)) guideVisible.value = true
         handleIncoming(intent)
         when (intent.action) {
             EmptorApplication.ACTION_CAPTURE_SHORTCUT -> openCaptureShortcut()

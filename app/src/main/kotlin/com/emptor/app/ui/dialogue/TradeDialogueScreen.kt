@@ -153,6 +153,7 @@ internal fun TradeDialogueScreen(
     val app = remember(context) { context.applicationContext as? EmptorApplication }
     val rows = orderedDialogueMaterials(intake.materials.value.orEmpty())
     val listState = rememberLazyListState()
+    val parameters = com.emptor.app.ui.products.LocalParameters.current?.takeIf { it.sessionId == sessionId }
     val chatMessages = remember(sessionId) { mutableStateListOf<SessionChatMessage>() }
     var chatLoading by remember(sessionId) { mutableStateOf(true) }
     var chatSending by remember(sessionId) { mutableStateOf(false) }
@@ -228,6 +229,7 @@ internal fun TradeDialogueScreen(
         val engine = app?.engine ?: return
         val message = text.trim()
         if (message.isEmpty() || chatSending || ended || !intentReady || historyError != null) return
+        parameters?.receive(message)
         chatSending = true
         chatError = null
         readyForCapture = false
@@ -282,8 +284,16 @@ internal fun TradeDialogueScreen(
     var more by remember { mutableStateOf(false) }
     var showRefs by rememberSaveable(sessionId) { mutableStateOf(true) }
     // 两阶段滑块：0 = ① 起手参考（需求对话 + 搜词 + 带出处与缺点的参考型号），1 = ② 有据终审（材料 + 核对卡 + 待确认）
-    var stageTab by rememberSaveable(sessionId) { mutableIntStateOf(if (rows.isNotEmpty() || pending.isNotEmpty()) 1 else 0) }
+    var stageTab by rememberSaveable(sessionId) { mutableIntStateOf(0) }
     val clipboard = LocalClipboardManager.current
+    LaunchedEffect(parameters?.question) {
+        val question = parameters?.question ?: return@LaunchedEffect
+        if (chatDraft.isNotBlank() && chatDraft != question) recoveredDraft = chatDraft
+        pasteMaterial = false
+        stageTab = 0
+        chatDraft = question
+        parameters.question = null
+    }
     val latestKeywords = remember(chatMessages.size, chatMessages.lastOrNull()?.msgId) {
         chatMessages.lastOrNull { it.searchKeywords.isNotEmpty() }?.searchKeywords.orEmpty()
     }
@@ -310,7 +320,7 @@ internal fun TradeDialogueScreen(
             if(attachmentDispatching) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
     }
-    Column(Modifier.fillMaxSize().background(Mono.Canvas)) {
+    Column(Modifier.fillMaxSize().background(Mono.sky)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             GlassCircleIcon(Mark.Back, "返回", Mono.Black, click = onBack)
             Row(
@@ -366,7 +376,7 @@ internal fun TradeDialogueScreen(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             listOf(
-                0 to "① 起手参考",
+                0 to "① 聊天与参数",
                 1 to if (rows.isNotEmpty() || pending.isNotEmpty()) "② 有据终审 · ${rows.size}" else "② 有据终审",
             ).forEach { (idx, label) ->
                 val selected = stageTab == idx
@@ -458,6 +468,9 @@ internal fun TradeDialogueScreen(
                 }
                 chatError?.let { error -> item(key = "chat-error") { CalmNote("消息未完成", error) } }
 
+                if (parameters != null) item(key = "parameters") {
+                    com.emptor.app.ui.products.ParameterPanel(historical=ended)
+                }
                 // 精准搜索词条（一键复制搜词 + 开启自动采集）
                 if (latestKeywords.isNotEmpty() && !ended) {
                     item(key = "search-keywords") {
@@ -566,12 +579,15 @@ internal fun TradeDialogueScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.emptor.app.R.drawable.emptor_logo), "交易有据", Modifier.size(68.dp))
+                        BrandMark(Modifier.size(68.dp), "交易有据")
                         Text("说说预算、用途和雷区", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Mono.Black)
                         Text("AI 会提炼精准搜词，并按需给出带缺点与出处的待核验参考起点", fontSize = 12.sp, color = Mono.Muted)
                     }
                 }
             } else {
+                if (parameters != null) item(key = "material-parameters") {
+                    com.emptor.app.ui.products.ParameterPanel(historical=ended)
+                }
                 // ② 有据终审视图：材料 + 核对进度 + 多模态对比卡 + 待确认事项
                 if (rows.isEmpty() && pending.isEmpty() && intake.materials.status != UiStatus.LOADING) {
                     item(key = "stage1-empty") {
@@ -736,6 +752,13 @@ internal fun TradeDialogueScreen(
                 notice?.let { (label,click) ->
                     Text(label,Modifier.fillMaxWidth().clickable(onClick=click).padding(vertical=4.dp),
                         color=Mono.Pine,fontSize=13.sp,lineHeight=20.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                }
+                if (!pasteMaterial && parameters != null && parameters.selected.isNotEmpty() &&
+                    chatDraft.isNotBlank() && !chatDraft.startsWith("【参数核对】") &&
+                    (chatDraft.contains("对比") || com.emptor.app.ui.products.mentioned(chatDraft,parameters.catalog).isNotEmpty())) {
+                    TextButton(onClick = { chatDraft = parameters.withSources(chatDraft) }) {
+                        Text("附上相关商品原文再提问 ›")
+                    }
                 }
                 // Dispose any active voice transcription when changing the destination of the draft.
                 key(pasteMaterial) {

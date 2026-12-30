@@ -1,9 +1,9 @@
 package com.emptor.app.ui
 
+import com.emptor.app.ui.components.BrandMark
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -41,12 +41,9 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import com.emptor.app.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -213,8 +210,7 @@ internal fun PullLogoOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
-                Image(painterResource(R.drawable.emptor_logo), contentDescription = null,
-                    modifier = Modifier.size(48.dp), contentScale = ContentScale.Fit)
+                BrandMark(Modifier.size(48.dp))
                 if (state.refreshing && state.result == null) CircularProgressIndicator(
                     modifier = Modifier.size(56.dp), color = EditPalette.Forest, strokeWidth = 2.dp,
                 ) else Canvas(Modifier.size(56.dp)) {

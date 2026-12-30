@@ -30,18 +30,18 @@ import androidx.compose.ui.unit.sp
 
 /** 杂志编辑式视觉系统：轻盈、留白、有强弱对照；不改变已有 Dock 的视觉 Token。 */
 object EditPalette {
-    val Ink = Mono.Black
-    val Subtext = Mono.Muted
+    val Ink get() = Mono.Black
+    val Subtext get() = Mono.Muted
     val Butter = Color(0xFFFFE9AD)
-    val Lilac = Mono.PineTint
+    val Lilac get() = Mono.PineTint
     val Peach = Color(0xFFF8DCD0)
     val Mint = Color(0xFFDBEFE4)
     val Sky = Color(0xFFDCECF8)
     val Coral = Color(0xFFDD6249)
-    val Violet = Mono.Slate
-    val Forest = Mono.Pine
-    val Outline = Mono.Border
-    val Cream = Mono.Subtle
+    val Violet get() = Mono.Slate
+    val Forest get() = Mono.Pine
+    val Outline get() = Mono.Border
+    val Cream get() = Mono.Subtle
 }
 
 val EditRound = RoundedCornerShape(24.dp)

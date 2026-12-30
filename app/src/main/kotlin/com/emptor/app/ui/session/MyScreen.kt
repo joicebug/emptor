@@ -60,7 +60,7 @@ data class ArchivedMaterial(val session: SessionInfo, val material: MaterialInfo
 @Composable
 internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: () -> Unit,
     onCapture: () -> Unit, onModel: () -> Unit, onAbout: () -> Unit, onRefresh: () -> Unit,
-    onPurchases: () -> Unit, onPreferences: () -> Unit) {
+    onPurchases: () -> Unit, onPreferences: () -> Unit, onShowGuide: () -> Unit) {
     val context = LocalContext.current
     val app = remember(context) { context.applicationContext as? EmptorApplication }
     var ragChunks by remember { mutableStateOf<List<RagChunkRecord>>(emptyList()) }
@@ -93,7 +93,7 @@ internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: (
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(Mono.Canvas),
+        modifier = Modifier.fillMaxSize().background(Mono.sky),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -233,6 +233,14 @@ internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: (
                         ),
                     )
                 }
+                HorizontalDivider(Modifier.padding(start = 64.dp, end = 18.dp), thickness = 0.5.dp, color = Mono.Border)
+                ProfileRow(Mark.Order, if (Mono.night) "切换到日间模式" else "切换到夜间模式", null, {
+                    val dark = !Mono.night
+                    context.getSharedPreferences("appearance",0).edit().putBoolean("night",dark).apply()
+                    Mono.night = dark
+                }, tint = Mono.Pine, iconBg = Mono.PineTint)
+                HorizontalDivider(Modifier.padding(start = 64.dp, end = 18.dp), thickness = 0.5.dp, color = Mono.Border)
+                ProfileRow(Mark.Order, "新手使用指南", null, onShowGuide, tint = Mono.Black, iconBg = Mono.Canvas)
                 HorizontalDivider(Modifier.padding(start = 64.dp, end = 18.dp), thickness = 0.5.dp, color = Mono.Border)
                 ProfileRow(Mark.Lock, "数据与隐私", null, onPrivacy, tint = Mono.Black, iconBg = Mono.Canvas)
                 HorizontalDivider(Modifier.padding(start = 64.dp, end = 18.dp), thickness = 0.5.dp, color = Mono.Border)

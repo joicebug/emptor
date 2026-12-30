@@ -99,7 +99,7 @@ internal class ProductCapture(private val app: EmptorApplication) {
             val message = "切到 $label 的目标页面，在通知中点「抓一张」，然后收起通知栏。"
             val capture = action(prepared, ACTION_CAPTURE)
             notifications.notify(NOTIFICATION_ID, Notification.Builder(app, CHANNEL)
-                .setSmallIcon(R.drawable.emptor_logo)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("抓图到 ${destination.title}")
                 .setContentText(message)
                 .setStyle(Notification.BigTextStyle().bigText(message))

@@ -55,6 +55,7 @@ internal fun DecisionApp(
     sessions: SessionViewModel,
     precautionModel: PrecautionViewModel,
     journey: JourneyViewModel,
+    onShowGuide: () -> Unit,
 ) {
     BackHandler(enabled = navigator.canGoBack) { navigator.back() }
     EmptorTheme {
@@ -296,6 +297,35 @@ internal fun DecisionApp(
         val global = page == AppPage.Root && tab == MainTab.CHAT
         val chat = remember { GlobalConversation() }
         val chatScope = rememberCoroutineScope()
+        val interestStore = remember(app) { app?.let(::InterestStore) }
+        val board = remember(sessionUi.sessionId, interestStore) {
+            sessionUi.sessionId?.let { id ->
+                interestStore?.let { store ->
+                    ParameterBoard(id, store,
+                        openProduct = { navigator.openProduct(id,it) },
+                        compare = { navigator.openComparison(id) },
+                        evidence = { decisions.loadAnchor(it, verified = true); navigator.openEvidence() },
+                        dialogue = navigator::openDialogue,
+                    )
+                }
+            }
+        }
+        LaunchedEffect(board, page, materialUi.materials, materialUi.analysis.value?.phase, groupData, tableData, session?.title) {
+            if (board == null || app == null || page !is AppPage.ProductDetail &&
+                page !is AppPage.Comparison && page != AppPage.TradeDialogue) return@LaunchedEffect
+            try {
+                board.data = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    readParameters(app.engine, board.sessionId, session?.title.orEmpty())
+                }
+                board.problem = false
+                board.ready = true
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                board.problem = true
+                board.ready = false
+            }
+        }
         Scaffold(
             modifier = Modifier.fillMaxSize().background(Mono.White).imePadding(),
             containerColor = Mono.Paper,
@@ -315,9 +345,10 @@ internal fun DecisionApp(
                     .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())
                     .statusBarsPadding()
                     .then(if (page != AppPage.Root) Modifier.navigationBarsPadding() else Modifier)
-                    .background(Mono.Paper),
+                    .background(Mono.sky),
             ) {
                 PullLogoOverlay(pullLogoState, logoHeightPx) {
+                    CompositionLocalProvider(LocalParameters provides board) {
                     SpatialPage(Pair(tab, page)) {
                         when (page) {
                             AppPage.Root -> if (tab == MainTab.CHAT) GlobalPage(
@@ -363,17 +394,25 @@ internal fun DecisionApp(
                                     app?.manualCapture?.stop()
                                     if (sessions.selectSession(id)) navigator.openSession(id)
                                 },
+                                onOpenProduct = { id, key ->
+                                    app?.manualCapture?.stop()
+                                    if (sessions.selectSession(id)) {
+                                        navigator.openSession(id)
+                                        navigator.openProduct(id,key)
+                                    }
+                                },
                                 onRefresh = pullLogoState::requestRefresh,
                                 processingSessionId = sessionUi.sessionId.takeIf { processing },
                                 pendingShareCount=materialUi.pendingShare.size,
                                 intakeNotice=materialUi.intakeError,
                                 onDelete = { id ->
                                     if (sessionUi.sessionId == id) app?.manualCapture?.stop()
-                                    sessions.deleteSession(id)
+                                    sessions.deleteSession(id) { interestStore?.remove(id) }
                                 },
                             ) else MyScreen(
                                 sessionUi, navigator::openArchive, navigator::openPrivacy,
                                 navigator::openCaptureSettings, navigator::openSessionModel, navigator::openAbout,
+                                onShowGuide = onShowGuide,
                                 onRefresh = pullLogoState::requestRefresh,
                                 onPurchases = { navigator.openJourneyPurchases() },
                                 onPreferences = { navigator.openJourneyPreferences() },
@@ -387,7 +426,7 @@ internal fun DecisionApp(
                                     onCapture=navigator::openSessionPermissions, onComparison={navigator.openComparison(page.id)},
                                     onGroup={key -> navigator.openProduct(page.id,key)}, onRetry=pullLogoState::requestRefresh,
                                     onDialogue=navigator::openDialogue, onEnd={app?.manualCapture?.stop();sessions.endCurrentSession()},
-                                    onDelete={ app?.manualCapture?.stop(); sessions.deleteSession(page.id); navigator.back() },
+                                    onDelete={ app?.manualCapture?.stop(); sessions.deleteSession(page.id) { interestStore?.remove(page.id) }; navigator.back() },
                                     processing=processing, changing=sessionUi.changing || groupSaving, notice=sessionUi.sessionNotice ?: materialUi.recoveryNotice ?: materialUi.intakeError,
                                     pendingShareCount=materialUi.pendingShare.size,
                                     headline=analysisHeadline(materialUi.analysis,materialUi.job),
@@ -458,7 +497,8 @@ internal fun DecisionApp(
                             }
                             is AppPage.Comparison -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
                                 BackRow("商品目录",{navigator.back()})
-                                val columns=tableData.value?.let(::comparisonColumns)
+                                if (sessionUi.sessionId == page.sessionId) ParameterPanel(comparing=true,historical=ended)
+                                val columns=tableData.value?.let(::comparisonColumns)?.filter { it.groupKey !in board?.choices?.excluded.orEmpty() }
                                 when {
                                     sessionUi.sessionId!=page.sessionId -> CalmMeta("交易已切换，请返回目录")
                                     tableData.status==UiStatus.LOADING -> CalmMeta("正在读取横向对照…")
@@ -485,7 +525,7 @@ internal fun DecisionApp(
                                     onCard = { kind -> sessionUi.sessionId?.let { id ->
                                         when(kind) {
                                             CardKind.requirement_bar -> navigator.openJourneyIntent(id)
-                                            CardKind.comparison_table -> navigator.openJourneyDecision(id)
+                                            CardKind.comparison_table -> navigator.openComparison(id)
                                             CardKind.confirmation_card -> openMaterials()
                                             CardKind.checkout_verify -> navigator.openJourneyCheckout(id)
                                             CardKind.delivery_verify -> navigator.openJourneyPurchases(id)
@@ -671,6 +711,7 @@ internal fun DecisionApp(
                             )
                             else -> {}
                         }
+                    }
                     }
                 }
             }

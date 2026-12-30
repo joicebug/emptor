@@ -2,11 +2,8 @@ package com.emptor.app.ui.session
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -30,6 +27,8 @@ import com.emptor.app.ui.theme.Mono
 import com.emptor.engine.api.EngineResult
 import com.emptor.engine.api.MaterialInfo
 import com.emptor.engine.api.SessionInfo
+import com.emptor.app.ui.products.InterestStore
+import com.emptor.app.ui.products.readParameters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -64,13 +63,6 @@ internal fun sessionDisplayTitles(rows: List<SessionInfo>): Map<String, String> 
     }.toMap()
 }
 
-private enum class MaterialFilter(val label: String) {
-    ALL("全部"),
-    WITH_MATERIALS("有材料"),
-    PENDING("有待问"),
-    ENDED("已结束"),
-}
-
 /** 展示层友好会话名：历史未命名会话自动从首个干净材料标题推导，不改写 D 底层存储。 */
 private fun friendlySessionTitle(baseTitle: String, materials: List<MaterialInfo>, createdAt: Long): String {
     val cleanBase = displayMaterialText(baseTitle).trim()
@@ -83,7 +75,7 @@ private fun friendlySessionTitle(baseTitle: String, materials: List<MaterialInfo
     return inferred ?: "购物会话 · ${directoryTime(createdAt).take(5)}"
 }
 
-/** Tab 2：按会话分类展示采集材料库（雾松青无硬线悬浮玻璃 + 分类筛选 + 等高带图标 3 格 Bento 卡）。 */
+/** Tab 2：按会话分类展示采集材料库（待确认优先，历史折叠）。 */
 @Composable
 internal fun SessionDirectoryScreen(
     state: SessionUiState,
@@ -94,19 +86,22 @@ internal fun SessionDirectoryScreen(
     pendingShareCount: Int = 0,
     intakeNotice: String? = null,
     onDelete: (String) -> Unit = {},
+    onOpenProduct: (String,String) -> Unit = { _,_ -> },
 ) {
     val context = LocalContext.current
     val app = remember(context) { context.applicationContext as? EmptorApplication }
     var pendingDelete by remember { mutableStateOf<SessionInfo?>(null) }
     var searchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    var activeFilter by remember { mutableStateOf(MaterialFilter.ALL) }
+    val store = remember(context) { InterestStore(context) }
+    var showEnded by remember { mutableStateOf(false) }
+    var summaries by remember { mutableStateOf<Map<String, DirectorySummary>>(emptyMap()) }
     var sessionMaterials by remember { mutableStateOf<Map<String, List<MaterialInfo>>>(emptyMap()) }
     var loadedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val sessions = state.history.value.orEmpty()
     val sessionIdsKey = remember(sessions) { sessions.map { "${it.sessionId}:${it.pendingCount}:${it.groupCount}:${it.endedAt}" } }
-    LaunchedEffect(app, sessionIdsKey) {
+    LaunchedEffect(app, sessionIdsKey, state.history.status) {
         val engine = app?.engine ?: return@LaunchedEffect
         if (sessions.isEmpty()) {
             sessionMaterials = emptyMap()
@@ -120,6 +115,21 @@ internal fun SessionDirectoryScreen(
                 if (res is EngineResult.Ok) res.data.filter { it.state != "DELETED" }.sortedByDescending { it.seq }
                 else emptyList()
             }
+            val summary = withContext(Dispatchers.IO) {
+                val id = s.sessionId
+                val interests = store.read(id)
+                val points = (engine.listPoints(id) as? EngineResult.Ok)?.data.orEmpty()
+                    .filter { it.status == "PENDING" }.sortedByDescending { it.severity }
+                val groups = (engine.listGroups(id) as? EngineResult.Ok)?.data.orEmpty()
+                    .filter { it.groupKey != "UNGROUPED" && it.materialCount > 0 }
+                val missing = if (interests.required.isEmpty() || s.endedAt != null) emptyList()
+                    else readParameters(engine,id,s.title).missing(interests)
+                val top = points.firstOrNull()
+                DirectorySummary(groups.map { it.groupKey to it.title },top?.severity ?: 0,
+                    top?.title ?: missing.firstOrNull(),missing.size,
+                    maxOf(s.createdAt,interests.updated,list.maxOfOrNull { it.capturedAt } ?: 0))
+            }
+            summaries = summaries + (s.sessionId to summary)
             sessionMaterials = sessionMaterials + (s.sessionId to list)
             loadedIds = loadedIds + s.sessionId
         }
@@ -143,7 +153,7 @@ internal fun SessionDirectoryScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(Mono.Canvas),
+        modifier = Modifier.fillMaxSize().background(Mono.sky),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -173,29 +183,6 @@ internal fun SessionDirectoryScreen(
                             size = 38.dp,
                         ) { if (!state.changing) onNew() }
                         RefreshIcon(onRefresh)
-                    }
-                }
-                // 清晰分类筛选胶囊栏
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    MaterialFilter.entries.forEach { tab ->
-                        val selected = activeFilter == tab
-                        Box(
-                            Modifier
-                                .clip(CircleShape)
-                                .then(if (selected) Modifier.background(Mono.Pine) else Modifier.glass(50))
-                                .clickable { activeFilter = tab }
-                                .padding(horizontal = 14.dp, vertical = 7.dp),
-                        ) {
-                            Text(
-                                tab.label,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (selected) Mono.White else Mono.Muted,
-                            )
-                        }
                     }
                 }
                 if (searchOpen) {
@@ -251,46 +238,66 @@ internal fun SessionDirectoryScreen(
                     val matchesQuery = query.isBlank() ||
                         title.contains(query.trim(), ignoreCase = true) ||
                         mats.any { it.title.orEmpty().contains(query.trim(), ignoreCase = true) }
-                    val matchesFilter = when (activeFilter) {
-                        MaterialFilter.ALL -> true
-                        MaterialFilter.WITH_MATERIALS -> mats.isNotEmpty() || s.groupCount > 0
-                        MaterialFilter.PENDING -> s.pendingCount > 0 && s.endedAt == null
-                        MaterialFilter.ENDED -> s.endedAt != null
-                    }
-                    matchesQuery && matchesFilter
+                    matchesQuery || summaries[s.sessionId]?.groups.orEmpty().any { it.second.contains(query.trim(),true) }
                 }.sortedWith(
-                    // 有材料的活跃会话优先置顶，空草稿自然沉底，避免首屏被空记录占据
-                    compareByDescending<Triple<SessionInfo, List<MaterialInfo>, Pair<Boolean, String>>> {
-                        it.second.isNotEmpty() || it.first.groupCount > 0
-                    }.thenByDescending { it.first.createdAt },
+                    compareByDescending<Triple<SessionInfo,List<MaterialInfo>,Pair<Boolean,String>>> {
+                        val summary = summaries[it.first.sessionId]
+                        when {
+                            it.first.endedAt != null -> -1
+                            it.first.pendingCount > 0 || (summary?.missing ?: 0)>0 -> 3 + (summary?.severity ?: 0)
+                            it.first.sessionId == processingSessionId -> 2
+                            it.second.isNotEmpty() || it.first.groupCount>0 -> 1
+                            else -> 0
+                        }
+                    }.thenByDescending { it.first.pendingCount + (summaries[it.first.sessionId]?.missing ?: 0) }
+                        .thenByDescending { summaries[it.first.sessionId]?.updated ?: it.first.createdAt },
                 )
 
                 if (enriched.isEmpty()) item {
                     DirectoryEmpty(
-                        if (sessions.isEmpty()) "还没有会话材料" else "该分类下暂无材料",
-                        if (sessions.isEmpty()) "在聊天页新建商品会话并采集截图，材料会自动按会话归类在这里。" else "切换上方分类或换个关键词试试。",
+                        if (sessions.isEmpty()) "还没有会话材料" else "没有匹配的会话",
+                        if (sessions.isEmpty()) "在聊天页新建商品会话并采集截图，材料会自动按会话归类在这里。" else "换个关键词试试。",
                     )
                 }
-                items(enriched, key = { it.first.sessionId }) { (session, materials, meta) ->
-                    val (loaded, title) = meta
-                    SessionMaterialGroupCard(
-                        title = title,
-                        session = session,
-                        materials = materials,
-                        materialsLoaded = loaded,
-                        processing = session.sessionId == processingSessionId,
-                        changing = state.changing,
-                        onOpen = { if (!state.changing) onOpen(session.sessionId) },
-                        onDelete = { pendingDelete = session },
-                    )
+                val past = enriched.filter { it.first.endedAt != null }
+                val visible = enriched.filter { it.first.endedAt == null } +
+                    if (showEnded || query.isNotBlank()) past else emptyList()
+                visible.forEach { (session, materials, meta) ->
+                    if (session.sessionId == past.firstOrNull()?.first?.sessionId && query.isBlank()) item {
+                        TextButton(onClick={showEnded=false}) { Text("收起已结束的会话") }
+                    }
+                    item(key=session.sessionId) {
+                        val (loaded, title) = meta
+                        SessionMaterialGroupCard(
+                            title = title,
+                            summary = summaries[session.sessionId],
+                            onProduct = { key -> onOpenProduct(session.sessionId,key) },
+                            session = session,
+                            materials = materials,
+                            materialsLoaded = loaded,
+                            processing = session.sessionId == processingSessionId,
+                            changing = state.changing,
+                            onOpen = { if (!state.changing) onOpen(session.sessionId) },
+                            onDelete = { pendingDelete = session },
+                        )
+                    }
+                }
+                if (past.isNotEmpty() && !showEnded && query.isBlank()) item {
+                    TextButton(onClick={showEnded=true}) { Text("已结束的会话（"+past.size+"）  〉") }
                 }
             }
         }
     }
 }
 
+private data class DirectorySummary(
+    val groups: List<Pair<String,String>>, val severity: Int, val issue: String?, val missing: Int, val updated: Long,
+)
+
 @Composable
 private fun SessionMaterialGroupCard(
+    summary: DirectorySummary?,
+    onProduct: (String) -> Unit,
     title: String,
     session: SessionInfo,
     materials: List<MaterialInfo>,
@@ -354,7 +361,22 @@ private fun SessionMaterialGroupCard(
                 }
             }
         }
-        if (materials.isNotEmpty()) {
+        if (session.endedAt == null) {
+            summary?.issue?.let { issue ->
+                Text((if (summary.severity >= 3) "重要 · " else "待确认 · ") + issue,
+                    color=Mono.PineDeep,fontSize=14.sp,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
+                val remaining=session.pendingCount+summary.missing-1
+                if(remaining>0)Text("另有 $remaining 项待确认",color=Mono.Muted,fontSize=12.sp)
+            }
+            summary?.groups?.take(2)?.forEach { (key,name) ->
+                Row(Modifier.fillMaxWidth().glass(16).clickable(enabled=!changing){ onProduct(key) }.padding(12.dp)) {
+                    Text(name,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.Medium)
+                    Text("查看参数 ›",color=Mono.Pine)
+                }
+            }
+            if ((summary?.groups?.size ?: 0)>2) Text("查看全部 ${summary?.groups?.size} 件商品 ›",color=Mono.Pine)
+        }
+        if (materials.isNotEmpty() && summary?.groups.isNullOrEmpty() && session.endedAt == null) {
             // 严格等高（90dp）、等宽（3列）的 Bento 带清晰小图标材料格，对齐网页样板质感
             val preview = materials.take(3)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -407,6 +429,9 @@ private fun SessionMaterialGroupCard(
                     repeat(3 - preview.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+        } else if (session.endedAt != null || !summary?.groups.isNullOrEmpty()) {
+            Text(if (session.endedAt != null) "查看历史材料 ›" else "进入会话与对比 ›",
+                color=Mono.Pine,fontSize=13.sp,fontWeight=FontWeight.Medium)
         } else if (!materialsLoaded) {
             Text("正在整理本会话材料…", fontSize = 12.sp, color = Mono.Hint)
         } else {

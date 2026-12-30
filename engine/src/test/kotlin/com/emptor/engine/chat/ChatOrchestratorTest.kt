@@ -349,6 +349,35 @@ class ChatOrchestratorTest {
     }
 
     @Test
+    fun explanationUsesQuestionWithoutUpdatingIntentOrPollutingNextPrompt() = runBlocking {
+        val model = FakeChatModel(sessionChatResponse = """{"reply":"甲机型的续航待核实","intent_patch":{"budget_minor":579900}}""")
+        val api = EngineApiImpl(rootDir=tmp.newFolder("explain"),uriReader=UriReader { null },chatClientProvider={ model })
+        val id = (api.createSession("笔记本电脑") as EngineResult.Ok).data
+        val answer = (api.sendSessionChat(id,"【参数核对】甲报价 5799元，续航如何？") as EngineResult.Ok).data
+        assertTrue(model.lastPayload.contains("甲报价"))
+        assertTrue(answer.message.text.contains("甲机型的续航待核实"))
+        assertEquals(null,(api.getSessionSummary(id) as EngineResult.Ok).data.intent)
+        model.sessionChatResponse = """{"reply":"记下了"}"""
+        api.sendSessionChat(id,"用于办公")
+        assertFalse(model.lastPayload.contains("甲报价"))
+        assertFalse(model.lastPayload.contains("甲机型"))
+    }
+
+    @Test
+    fun parameterQuotesDoNotBecomeBudgetOrPersonalHistory() = runBlocking {
+        val api = EngineApiImpl(rootDir = tmp.newFolder("parameter-chat"), uriReader = UriReader { null })
+        val id = (api.createSession("笔记本电脑") as EngineResult.Ok).data
+        val before = (api.sendSessionChat(id,"预算6000元",BuyerTarget.SELF) as EngineResult.Ok).data.updatedIntent
+        val reply = (api.sendSessionChat(id,"【参数核对】解释差异\n价格：甲 5799元；乙 5999元\n显卡：甲 待核实；乙 独显",BuyerTarget.SELF) as EngineResult.Ok).data
+        assertEquals(600000L,before?.budgetMinor)
+        assertEquals(before,(api.getSessionSummary(id) as EngineResult.Ok).data.intent)
+        assertTrue(reply.message.text.contains("建议补问"))
+        assertEquals(reply.message,(api.listSessionChatHistory(id) as EngineResult.Ok).data.last())
+        val next = (api.sendSessionChat(id,"预算调整为6500元",BuyerTarget.SELF) as EngineResult.Ok).data
+        assertEquals(650000L,next.updatedIntent?.budgetMinor)
+    }
+
+    @Test
     fun offlineChatRestoresRequirementsWithoutAnOfferAndCannotOptBackIn() = runBlocking {
         val root = tmp.newFolder("offline")
         fun open() = EngineApiImpl(rootDir = root, uriReader = UriReader { null })

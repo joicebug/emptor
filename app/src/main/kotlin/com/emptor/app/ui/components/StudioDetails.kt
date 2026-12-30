@@ -2,6 +2,7 @@ package com.emptor.app.ui.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -75,8 +76,8 @@ internal fun RefreshIcon(onRefresh: () -> Unit) {
 }
 
 @Composable
-internal fun BrandMark(modifier: Modifier=Modifier.size(40.dp)) {
-    Image(painterResource(R.drawable.emptor_logo), contentDescription=null, modifier=modifier)
+internal fun BrandMark(modifier: Modifier = Modifier.size(40.dp), description: String? = null) {
+    Image(painterResource(R.drawable.emptor_logo), contentDescription = description, modifier = modifier.clip(RoundedCornerShape(23)))
 }
 
 @Composable

@@ -15,13 +15,11 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.*
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.emptor.app.EmptorApplication
-import com.emptor.app.R
 import com.emptor.app.ui.theme.Mono
 import com.emptor.app.ui.session.sessionDisplayTitles
 import com.emptor.app.ui.session.directoryTime
@@ -83,7 +81,11 @@ internal class GlobalConversation {
             }
             ensureActive()
             turns[turns.lastIndex] = q to answer
-            answer.createdSession?.let { onSessionCreated(it.sessionId) }
+            answer.createdSession?.let {
+                val initial = com.emptor.app.ui.products.initialInterests(q)
+                if (initial.initialized) com.emptor.app.ui.products.InterestStore(app).save(it.sessionId,initial)
+                onSessionCreated(it.sessionId)
+            }
             busy = false
         }
     }
@@ -200,7 +202,7 @@ internal fun GlobalPage(
         val reveal = LocalOpenFeatureDrawer.current
         val visible = LocalFeatureDrawerVisible.current
         LaunchedEffect(visible) { if (visible) focus.clearFocus() }
-        Box(Modifier.fillMaxSize().background(Mono.Canvas)) {
+        Box(Modifier.fillMaxSize().background(Mono.sky)) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -261,7 +263,7 @@ internal fun GlobalPage(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Image(painterResource(R.drawable.emptor_logo), "交易有据", Modifier.size(if (keyboard) 52.dp else 82.dp))
+                    BrandMark(Modifier.size(if (keyboard) 52.dp else 82.dp), "交易有据")
                     Text("交易有据", fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, fontSize = 23.sp, color = Mono.Black, modifier = Modifier.padding(top = 8.dp))
                     if (!keyboard) {
                         Row(Modifier.padding(top = 22.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -286,6 +288,9 @@ internal fun GlobalPage(
                             ) {
                                 Text("查历史报价", fontSize = 13.sp, color = Mono.Muted)
                             }
+                        }
+                        TextButton(onClick = { chat.draft = "我想买一台笔记本电脑，预算6000元，关注重量和内存" }) {
+                            Text("笔记本电脑 · 试试按参数提问 ›", color=Mono.Pine, fontSize=13.sp)
                         }
                     }
                 }
@@ -461,7 +466,7 @@ internal fun NewShoppingChat(chat: GlobalConversation, keyboard: Boolean, back: 
     var item by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
     val self = chat.buyerTarget == BuyerTarget.SELF
-    Column(Modifier.fillMaxSize().background(Mono.Canvas).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().background(Mono.sky).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(10.dp)) {
             GlassCircleIcon(Mark.Back, "返回聊天", Mono.Black, click = back)
             Text("新建商品会话",Modifier.weight(1f),fontWeight=FontWeight.SemiBold,color=Mono.Black)

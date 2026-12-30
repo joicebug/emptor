@@ -257,6 +257,7 @@ internal fun ProductDetail(
     )
     LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { BackRow("商品目录", onBack) }
+        if (!group.ungrouped) item { ParameterPanel(group=group.key,historical=historical) }
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 EditHeadline(if (group.ungrouped) "未归类" else group.title, Modifier.weight(1f))

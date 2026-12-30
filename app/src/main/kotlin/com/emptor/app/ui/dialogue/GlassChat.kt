@@ -51,11 +51,11 @@ internal fun Modifier.glass(radius: Int = 24, focus: Boolean = false): Modifier 
         spotColor = Mono.Black.copy(0.085f),
     )
         .clip(shape)
-        .background(Mono.White.copy(alpha = 0.96f))
+        .background(Brush.linearGradient(listOf(Mono.White.copy(alpha = 0.74f), Mono.White.copy(alpha = 0.38f), Mono.White.copy(alpha = 0.56f))))
         .border(
             width = if (focus) 1.dp else 0.5.dp,
             brush = if (focus) Brush.verticalGradient(listOf(Mono.Pine.copy(0.35f), Mono.Pine.copy(0.18f)))
-            else Brush.verticalGradient(listOf(Mono.White, Mono.Black.copy(0.045f))),
+            else Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.White.copy(if (Mono.night) 0.30f else 0.91f), androidx.compose.ui.graphics.Color.White.copy(0.21f))),
             shape = shape,
         )
 }
