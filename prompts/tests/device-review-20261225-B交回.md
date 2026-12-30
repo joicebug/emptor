@@ -2,8 +2,8 @@
 
 - **依据**：[12 月 25 日真机问题清单与四组整改任务](../../docs/plan/device-review-20261225.md)（B 分工：P1-04、P1-07 主责；P0-02、P1-02、P1-05、P1-06、P1-08 配合；只做 B）
 - **基线**：`v3.0@5bbe9ff`（2026-12-25 最新；PR #41 已合入）
-- **分支**：`feat/b-device-review-20261225`（PR → `v3.0`，不直推）
-- **B 提示词修复提交**：`f54594c664285cbc6abfd89f41d1ef80d536806c`（本交回记录随后补提交）
+- **分支**：`feat/b-device-review-20261225`（[PR #43](https://github.com/joicebug/emptor/pull/43) → `v3.0`，不直推）
+- **B 提示词修复提交**：`f54594c664285cbc6abfd89f41d1ef80d536806c`（本交回记录提交 `1779853`；后续仅文字/历史标注 `7c3d91b`）
 - **改动的提示词版本**：`extract.md` v2.2 → **v2.3**；`insight.md` v0.12 → **v0.13**；`prompts/tests/cases.md` v1.7 → **v1.8**（新增 C33—C37）；`prompts/README.md`、`team/B-提示词/README.md` 的版本表与交回说明同步。其余 runtime prompt 文件本轮未改。
 - **仅改 `prompts/` 与 `team/B-提示词/README.md`**；未改 `app/`、`collect/`、`engine/`、`contracts/`、`tools/`、schema、输出字段/枚举、文件名或加载路径。
 - **验证边界**：**静态修改与契约校验完成，真实模型/设备未实跑**。本机无 `local.properties` 与模型 API 环境变量；按分工清单封板后凭据恢复再与 C 统一在线验证。本文件「实际」只写可复现的代码/提示词事实，不伪造模型输出或设备复测。
@@ -104,7 +104,7 @@
 
 - `python tools/check_contracts.py` → **`OK: 契约与 fixture 自洽（1070 项检查）`**（基线从 1006 增至 1070，脚本未改）。
 - `git diff --check` 通过；本轮 commit 共 5 个文件，+236/−13（包括版本表与 B 任务 README；不含本交回文件）。
-- `prompts/tests/cases.md` §5.3 的 3 个 JSON 输入块全部可被标准 JSON 解析；所有新增期望 `quote`（`传感器：HERO2`、`最高 DPI：44,000 DPI`、`最高速度 888 IPS`、`最大加速度 88G`、`券后价¥845.46`、`原价 949`、`满300减60` 等）均在场内合成文本/对应 `items[].text` 中；C33 的禁止样例 `¥845.46 政府补贴价` **不在**输入 `items` 中（因此不能作为 quote）。
+- `prompts/tests/cases.md` §5.3 的 3 个 JSON 输入块全部可被标准 JSON 解析；所有新增期望 `quote`（`传感器：HERO2`、`最高 DPI：44,000 DPI`、`券后价¥845.46`、`原价 949`、`满300减60` 等）均在合成文本/对应 `items[].text` 中；C33 的禁止样例 `¥845.46 政府补贴价` **不在**输入 `items` 中（因此不能作为 quote）。C37 只合成 J2 公开文字中的 `HERO2`/`44,000 DPI`，不把 IPS/加速度写成已有依据。
 - 六维条件计数未动（仍 38 条）；未改 schema；未改任何 runtime 提示文件名/路径。
 - **未运行**：真实模型 C33—C37/C1—C32 的输出（无模型凭据）；Android/Gradle/ADB/真机复测；D 的 validator/Precaution/getDecision 重跑；A 的界面复验；盲测/准确率。**不得把上述静态结果计为模型或设备通过。**
 

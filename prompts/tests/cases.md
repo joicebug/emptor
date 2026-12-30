@@ -794,23 +794,21 @@ C 实际页编号对应：`026` 首充资格；`027` 首月/续费；`028` 开�
 - **断言**：① 四类价格均能独立追溯；② `政府补贴价` 没写成默认可用；③ `PLUS 立减 8.64`、`以旧换新预估 732.46` 没被当应付价；④ 没有取最低数字/计算优惠叠加；⑤ 缺条件时给出待核问法而非断言；⑥ 模型只给原文线索，最终应付由 A/D 负责。
 - **原始输出（模型）**：未运行。**失败修订**：v0.12 没有价格类型/优惠条件专门规则，`extract.md` v2.2 还把「换新价/回收价」一刀切不抽，导致 J2 同屏多种价格类型和资格条件展示不全；v2.3 改为按原类型分别保留、不自算。
 
-### C37　P1-07 抽取侧：传感器型号/DPI/速度/加速度逐项 `WHAT`，数字原样
+### C37　P1-07 抽取侧：传感器型号/DPI 逐项 `WHAT`，数字原样，未见项不补
 
 - **提示词版本**：`extract.md` v2.3 §3.3。
-- **输入（J2 传感器参数卡的合成 `items` 节选，`page_kind=PRODUCT`，`kind=IMAGE`）**：`传感器：HERO2`、`最高 DPI：44,000 DPI`、`最高速度 888 IPS`、`最大加速度 88G`；页内没有 `回报率`、`保修期限` 字样（合成，省略）。
+- **输入（按清单 J2 公开文字节选的合成 `items`；`page_kind=PRODUCT`，`kind=IMAGE`）**：`传感器：HERO2`、`最高 DPI：44,000 DPI`。清单说明 IPS、加速度等无依据，因此本合成输入**不含** IPS/加速度行；页内也没有 `回报率`、`保修期限` 字样（合成省略）。
 - **期望（只列相关 `WHAT` 点；其他维度不判错）**：
 
 ```json
 {"schema_version":"1.0","material_id":"mt_7001","page_kind":"PRODUCT","points":[
   {"dim":"WHAT","state":"VALUE","value_raw":"HERO2","quote":"传感器：HERO2"},
-  {"dim":"WHAT","state":"VALUE","value_raw":"44,000 DPI","quote":"最高 DPI：44,000 DPI"},
-  {"dim":"WHAT","state":"VALUE","value_raw":"888 IPS","quote":"最高速度 888 IPS"},
-  {"dim":"WHAT","state":"VALUE","value_raw":"88G","quote":"最大加速度 88G"}
+  {"dim":"WHAT","state":"VALUE","value_raw":"44,000 DPI","quote":"最高 DPI：44,000 DPI"}
 ],"unreadable":[]}
 ```
 
-- **断言**：① `HERO2`、最高 DPI、最高速度、最大加速度各自是独立 `WHAT VALUE` 点；② `value_raw` 保留 `HERO2`/`44,000 DPI`/`888 IPS`/`88G` 原样，不改成 `44000`/`44,000DPI` 等；③ 每条 quote 逐字来自本材料对应的 `items[].text`（上列为合成 `items` 内容）；④ 原文未出现的 `回报率`/`保修` 不编值、不为了凑数出 `VALUE`；⑤ 型号被截断（如只读到 `HERO`）不猜全名，按 `MISSING`/`unreadable` 处理，不写 `VALUE "HERO2"`。
-- **原始输出（模型）**：未运行。**失败修订**：v2.2 §3.3 只按交付方式列泛化维度，没有指出鼠标传感器/DPI/IPS/加速度这样的独立 `WHAT` 点；v2.3 加外设段，与 C35 配合（若 extract 不产出这些点，`PrecautionService.buildPayload` 的 `covered` 就不会带给 insight——见 B 交回 §输入边界）。
+- **断言**：① `HERO2` 与 `44,000 DPI` 各自是独立 `WHAT VALUE` 点；② `value_raw` 保留 `HERO2`/`44,000 DPI` 原样，不改成 `44000`/`44,000DPI` 等；③ 每条 quote 逐字来自本材料对应 `items[].text`（上列为合成 `items` 内容）；④ 原文未出现的 `IPS`/`加速度`/`回报率`/`保修` 不补 `WHAT VALUE`（下游由 C35 保持 `ABSENT`，不是编造借口）；⑤ 型号被截断（如只读到 `HERO`）不猜全名，按 `unreadable`/`MISSING` 处理，不写 `VALUE "HERO2"`。
+- **原始输出（模型）**：未运行。**失败修订**：v2.2 §3.3 只按交付方式列泛化维度，没有指出鼠标传感器/DPI 这样的独立 `WHAT` 点；v2.3 加外设段，与 C35 配合（若 extract 不产出这些点，`PrecautionService.buildPayload` 的 `covered` 就不会带给 insight——见 B 交回 §输入边界）。
 
 ## 6　怎么跑
 
