@@ -263,34 +263,34 @@ internal fun GlobalPage(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    BrandMark(Modifier.size(if (keyboard) 52.dp else 82.dp), "交易有据")
-                    Text("交易有据", fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, fontSize = 23.sp, color = Mono.Black, modifier = Modifier.padding(top = 8.dp))
+                    BrandMark(Modifier.size(if (keyboard) 56.dp else 92.dp), "交易有据")
+                    Text("交易有据", fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 27.sp, color = Mono.Black, modifier = Modifier.padding(top = 12.dp))
+                    Text("今天想买什么？", fontSize = 14.sp, color = Mono.Muted, modifier = Modifier.padding(top = 6.dp))
                     if (!keyboard) {
-                        Row(Modifier.padding(top = 22.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.padding(top = 26.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Box(
                                 Modifier
-                                    .clip(CircleShape)
-                                    .background(Mono.PineTint)
-                                    .clickable {
+                                    .ceramicPill(50)
+                                    .pressBounce {
                                         chat.send(scope, app, onSessionsChanged, "我想买一个人体工学椅")
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    .padding(horizontal = 15.dp, vertical = 9.dp),
                             ) {
-                                Text("人体工学椅 ›", fontSize = 13.sp, color = Mono.Pine, fontWeight = FontWeight.Medium)
+                                Text("人体工学椅 ›", fontSize = 13.sp, color = Mono.Black, fontWeight = FontWeight.Medium)
                             }
                             Box(
                                 Modifier
-                                    .glass(50)
-                                    .clickable {
+                                    .ceramicPill(50)
+                                    .pressBounce {
                                         chat.draft = "帮我查一下之前的报价"
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    .padding(horizontal = 15.dp, vertical = 9.dp),
                             ) {
                                 Text("查历史报价", fontSize = 13.sp, color = Mono.Muted)
                             }
                         }
                         TextButton(onClick = { chat.draft = "我想买一台笔记本电脑，预算6000元，关注重量和内存" }) {
-                            Text("笔记本电脑 · 试试按参数提问 ›", color=Mono.Pine, fontSize=13.sp)
+                            Text("笔记本电脑 · 试试按参数提问 ›", color = Mono.Muted, fontSize = 12.sp)
                         }
                     }
                 }
@@ -464,7 +464,7 @@ internal fun GlobalPage(
                     .background(Mono.Pine)
                     .padding(horizontal = 14.dp, vertical = 6.dp),
             ) {
-                Text(statusTip.orEmpty(), color = Mono.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text(statusTip.orEmpty(), color = Mono.OnPine, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
         }

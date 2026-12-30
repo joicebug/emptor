@@ -65,7 +65,53 @@ internal fun Modifier.pressBounce(
         )
 }
 
-/** L2 主卡内部嵌入式哑光子槽：无外影、无边框套娃，与 L1 悬浮玻璃主卡拉开清晰三层景深。 */
+/** 瓷釉微浮次级胶囊修饰器（1:1 参考图一：纯白底 + 0.8dp 精准银灰描边 + 轻盈微影）。 */
+internal fun Modifier.ceramicPill(radius: Int = 50): Modifier {
+    val shape = RoundedCornerShape(radius.dp)
+    val dark = Mono.night
+    return shadow(
+        elevation = if (dark) 6.dp else 4.dp,
+        shape = shape,
+        ambientColor = Color.Black.copy(if (dark) 0.35f else 0.03f),
+        spotColor = Color.Black.copy(if (dark) 0.45f else 0.055f),
+    )
+        .clip(shape)
+        .background(Mono.White)
+        .border(
+            width = 0.8.dp,
+            color = if (dark) Color.White.copy(alpha = 0.11f) else Color(0xFFE6E8E7),
+            shape = shape,
+        )
+}
+
+/** 瓷釉微浮主操作炭黑实心胶囊修饰器（1:1 参考图一：记录已购 / 保存经验 / 复制问法主推）。 */
+internal fun Modifier.ceramicCta(radius: Int = 50): Modifier {
+    val shape = RoundedCornerShape(radius.dp)
+    val dark = Mono.night
+    return shadow(
+        elevation = if (dark) 8.dp else 7.dp,
+        shape = shape,
+        ambientColor = Color.Black.copy(if (dark) 0.45f else 0.12f),
+        spotColor = Color.Black.copy(if (dark) 0.60f else 0.22f),
+    )
+        .clip(shape)
+        .background(Mono.Pine)
+}
+
+/** L2 瓷釉内嵌子卡（1:1 参考图一：商品对比双列子卡、预算/回放独立框，纯白细银边）。 */
+internal fun Modifier.ceramicSubcard(radius: Int = 16): Modifier {
+    val shape = RoundedCornerShape(radius.dp)
+    val dark = Mono.night
+    return clip(shape)
+        .background(if (dark) Color(0xFF1A221F) else Color.White)
+        .border(
+            width = 0.8.dp,
+            color = if (dark) Color.White.copy(alpha = 0.09f) else Color(0xFFE8EAE9),
+            shape = shape,
+        )
+}
+
+/** L2 主卡内部嵌入式浅雾气泡/槽位。 */
 internal fun Modifier.insetSlot(radius: Int = 16): Modifier =
     clip(RoundedCornerShape(radius.dp)).background(Mono.Slot)
 
@@ -76,33 +122,31 @@ internal fun ToolIcon(mark: Mark, label: String, click: () -> Unit) {
     }
 }
 
-/** 雾松青悬浮玻璃圆形图标按钮：日夜通透、仅顶部柔和微光、带按压物理回弹。 */
+/** 瓷釉悬浮圆形图标按钮（1:1 参考图：纯白 + 0.8dp 细银边 + 轻柔微影 + 按压弹簧回弹）。 */
 @Composable
 internal fun GlassCircleIcon(
     mark: Mark,
     label: String,
     color: Color = Mono.Black,
-    containerColor: Color = Mono.White.copy(alpha = if (Mono.night) 0.92f else 0.94f),
+    containerColor: Color = Mono.White,
     size: Dp = 40.dp,
     click: () -> Unit,
 ) {
+    val dark = Mono.night
     Box(
         Modifier
             .size(size)
             .shadow(
-                elevation = if (Mono.night) 14.dp else 12.dp,
+                elevation = if (dark) 12.dp else 8.dp,
                 shape = CircleShape,
-                ambientColor = Color.Black.copy(if (Mono.night) 0.45f else 0.06f),
-                spotColor = Color.Black.copy(if (Mono.night) 0.60f else 0.09f),
+                ambientColor = Color.Black.copy(if (dark) 0.45f else 0.04f),
+                spotColor = Color.Black.copy(if (dark) 0.55f else 0.065f),
             )
             .clip(CircleShape)
             .background(containerColor)
             .border(
-                width = 0.6.dp,
-                brush = Brush.verticalGradient(
-                    if (Mono.night) listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.02f))
-                    else listOf(Color.White.copy(alpha = 0.96f), Color(0xFF151917).copy(alpha = 0.05f)),
-                ),
+                width = 0.8.dp,
+                color = if (dark) Color.White.copy(alpha = 0.12f) else Color(0xFFE6E8E7),
                 shape = CircleShape,
             )
             .semantics { contentDescription = label }

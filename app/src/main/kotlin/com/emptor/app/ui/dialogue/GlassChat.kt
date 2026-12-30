@@ -42,36 +42,26 @@ import com.emptor.engine.api.MaterialInfo
 import com.emptor.engine.api.SpecPatchEvent
 import kotlinx.coroutines.*
 
-/** L1 悬浮液态玻璃主卡：日间高明度透白大环境影 + 仅顶部镜面高光；夜间深墨烟熏实感表面 + 柔和顶光，告别线框图。 */
+/** L1 瓷釉微浮卡片：纯白高洁 + 0.8dp 精准银灰描边 + 柔和贴地微影；夜间深墨烟熏实感表面 + 极轻银白顶光。 */
 internal fun Modifier.glass(radius: Int = 24, focus: Boolean = false): Modifier {
     val shape = RoundedCornerShape(radius.dp)
     val dark = Mono.night
     return shadow(
-        elevation = if (focus) 18.dp else if (dark) 16.dp else 14.dp,
+        elevation = if (focus) 14.dp else if (dark) 16.dp else 10.dp,
         shape = shape,
-        ambientColor = Color.Black.copy(if (dark) 0.50f else 0.055f),
-        spotColor = Color.Black.copy(if (dark) 0.68f else 0.095f),
+        ambientColor = Color.Black.copy(if (dark) 0.50f else 0.04f),
+        spotColor = Color.Black.copy(if (dark) 0.65f else 0.065f),
     )
         .clip(shape)
-        .background(
-            Brush.verticalGradient(
-                if (dark) listOf(
-                    Color(0xFF1E2724).copy(alpha = 0.94f),
-                    Color(0xFF161D1A).copy(alpha = 0.90f),
-                ) else listOf(
-                    Color.White.copy(alpha = 0.95f),
-                    Color.White.copy(alpha = 0.86f),
-                ),
-            ),
-        )
+        .background(Mono.White)
         .border(
-            width = if (focus) 1.dp else 0.6.dp,
+            width = if (focus) 1.dp else 0.8.dp,
             brush = if (focus) {
-                Brush.verticalGradient(listOf(Mono.Pine.copy(0.45f), Mono.Pine.copy(0.18f)))
+                Brush.verticalGradient(listOf(Mono.Pine.copy(0.42f), Mono.Pine.copy(0.20f)))
             } else if (dark) {
-                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.02f)))
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.04f)))
             } else {
-                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.98f), Color(0xFF151917).copy(alpha = 0.045f)))
+                Brush.verticalGradient(listOf(Color(0xFFECEEEC), Color(0xFFE4E6E5)))
             },
             shape = shape,
         )
@@ -199,12 +189,12 @@ internal fun Composer(
             else LineIcon(Mark.Mic, Mono.Muted, iconSize = 17.dp)
         }
         FilledIconButton(onClick = send, enabled = enabled && !voiceRecording && !voiceTranscribing,
-            modifier = Modifier.size(34.dp).semantics { contentDescription = "发送" },
+            modifier = Modifier.size(36.dp).semantics { contentDescription = "发送" },
             colors = IconButtonDefaults.filledIconButtonColors(
                 containerColor = Mono.Pine,
-                contentColor = Mono.White,
+                contentColor = Mono.OnPine,
                 disabledContainerColor = Mono.PineTint,
-                disabledContentColor = Mono.Pine.copy(alpha = 0.55f),
+                disabledContentColor = Mono.Muted,
             )) {
             LineIcon(Mark.Send, LocalContentColor.current, iconSize = 16.dp)
         }
@@ -403,35 +393,11 @@ internal fun OutputCards(
     val batch = selectedPage.coerceIn(pages.indices)
     var excluded by androidx.compose.runtime.saveable.rememberSaveable(session) { mutableStateOf(emptyList<String>()) }
     val page = pages[batch]
-    val ids = page.map { it.materialId }.filterNot { it in excluded }
     val info = visible.associateBy { it.materialId }
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("待发材料  ${ids.size} / ${page.size}", modifier = Modifier.weight(1f))
-            if (pages.size > 1) {
-                TextButton(enabled = batch > 0, onClick = { selectedPage = batch - 1 }) { Text("较新") }
-                Text("${batch + 1} / ${pages.size}")
-                TextButton(enabled = batch < pages.lastIndex, onClick = { selectedPage = batch + 1 }) { Text("较早") }
-            }
-        }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(page.size, key = { page[it].materialId }) { index ->
-                val id = page[index].materialId
-                val row = info.getValue(id)
-                FilterChip(
-                    selected = id !in excluded,
-                    onClick = { excluded = if (id in excluded) excluded - id else excluded + id },
-                    label = { Text("#${row.seq} " + (row.title?.take(12)?.takeIf { it.isNotBlank() }
-                        ?: if (row.hasImage) "图片" else "文字")) },
-                    shape = RoundedCornerShape(50),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Mono.PineTint,
-                        selectedLabelColor = Mono.Pine,
-                    ),
-                )
-            }
-        }
-    }
+    val pageRows = page.mapNotNull { info[it.materialId] }
+    val ids = page.map { it.materialId }.filterNot { it in excluded }
+    var ignoredChunkIds by androidx.compose.runtime.saveable.rememberSaveable(session) { mutableStateOf(emptyList<String>()) }
+
     key(session, ids, buyerTarget) {
         val owner = generateSequence(LocalContext.current) { (it as? android.content.ContextWrapper)?.baseContext }
             .filterIsInstance<androidx.activity.ComponentActivity>().first()
@@ -440,18 +406,20 @@ internal fun OutputCards(
         val error = model.errorMessage
         val reply = model.current(ids, buyerTarget)
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("发送会将所选材料（可能包含原图）和相关历史参考交给已配置的模型。", fontSize = 12.sp)
-            TextButton(
-                enabled = ids.isNotEmpty() && !model.loading,
-                onClick = { model.load(app, session, ids, buyerTarget) },
-            ) {
-                Text(
-                    if (model.loading) "正在整理 ${ids.size} 份材料…"
-                    else if (ids.isEmpty()) "请选择材料"
-                    else "发送本批已选 ${ids.size} 份材料（图文+RAG），生成卡片",
-                )
-            }
-            if (error != null) Text(error, color = Color(0xFF994121), fontSize = 13.sp)
+            // 1:1 复刻参考图二右屏：自动采集开关 + 待发送 N 张 + 可删缩略图队列 + 炭黑生成主钮
+            AutoCapturePendingStrip(
+                app = app,
+                pageRows = pageRows,
+                excluded = excluded,
+                pageIndex = batch,
+                pageCount = pages.size,
+                loading = model.loading,
+                onPrevPage = { selectedPage = (batch - 1).coerceAtLeast(0) },
+                onNextPage = { selectedPage = (batch + 1).coerceAtMost(pages.lastIndex) },
+                onToggleExclude = { id -> excluded = if (id in excluded) excluded - id else excluded + id },
+                onSend = { model.load(app, session, ids, buyerTarget) },
+            )
+            if (error != null) Text(error, color = Mono.Clay, fontSize = 13.sp)
             reply?.let { result ->
                 Text(
                     if (result.multimodalUsed) "模型已直接读取图片 · 引文由本机核对"
@@ -460,118 +428,49 @@ internal fun OutputCards(
                     color = Mono.Muted,
                 )
                 val dropped = result.rejectedCitations - result.visualClues.size
-                if (dropped > 0) Text("已过滤 $dropped 条无法核对的引用", fontSize = 13.sp)
+                if (dropped > 0) Text("已过滤 $dropped 条无法核对的引用", fontSize = 12.sp, color = Mono.Muted)
                 if (result.visualClues.isNotEmpty()) {
-                    Column(Modifier.fillMaxWidth().glass().padding(16.dp)) {
-                        Text("图片线索 · 待确认", fontWeight = FontWeight.Bold)
-                        Text("以下内容来自模型，未通过本机原文校验。", fontSize = 13.sp)
+                    Column(Modifier.fillMaxWidth().glass(22).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("图片线索 · 待确认", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Mono.Black)
+                        Text("以下内容来自模型，未通过本机原文校验。", fontSize = 12.sp, color = Mono.Muted)
                         result.visualClues.forEach { clue ->
                             val row = info[clue.materialId] ?: return@forEach
-                            TextButton(onClick = { open(row, null, clue.text) }) {
-                                Text("#${row.seq}  ${clue.text}    查看原图 ›")
-                            }
-                        }
-                    }
-                }
-                Text(result.lead, fontSize = 17.sp, lineHeight = 26.sp)
-                val activeHits = result.memoryHits.filterNot { it.chunkId in model.revokedChunkIds }
-                if (activeHits.isNotEmpty()) {
-                    Column(
-                        Modifier.fillMaxWidth().glass(18).padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text("本地 RAG 个性化提醒", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        activeHits.forEach { hit ->
                             Row(
-                                Modifier.fillMaxWidth(),
+                                Modifier.fillMaxWidth().ceramicSubcard(12).pressBounce { open(row, null, clue.text) }.padding(horizontal = 12.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(hit.reason, Modifier.weight(1f), fontSize = 13.sp, color = Mono.Muted)
-                                TextButton(onClick = { model.revokeMemory(app, hit.chunkId) }) {
-                                    Text("撤销", fontSize = 12.sp)
-                                }
+                                Text("#${row.seq} ${clue.text}", Modifier.weight(1f), fontSize = 12.sp, color = Mono.Black, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text("查看原图 ›", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Mono.Muted)
                             }
                         }
                     }
                 }
-                result.cards.forEach { card ->
-                    Column(Modifier.fillMaxWidth().glass().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(card.kind.label, fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                        if (card.kind in listOf(CardKind.comparison_table, CardKind.delivery_verify)) {
-                            card.facts.chunked(2).forEach { pair ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    pair.forEach { fact ->
-                                        Column(
-                                            Modifier.weight(1f).glass(16).clickable(onClickLabel = "查看原文") {
-                                                info[fact.materialId]?.let { open(it, fact.box, fact.quote) }
-                                            }.padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Text(fact.label, fontWeight = FontWeight.SemiBold)
-                                            Text(fact.quote, fontSize = 16.sp)
-                                            Text("[${fact.origin.tag}]  查看原文 ›", color = Mono.Muted, fontSize = 11.sp)
-                                        }
-                                    }
-                                }
-                            }
-                            if (card.kind == CardKind.comparison_table) {
-                                if (model.specLoading) {
-                                    Text("漏截的公开客观参数联网补查中…", fontSize = 12.sp, color = Mono.Muted)
-                                }
-                                if (model.specPatches.isNotEmpty()) {
-                                    HorizontalDivider(color = Color(0x18000000))
-                                    Text("异步补齐的公开客观参数（不覆盖商家承诺）", fontSize = 12.sp, color = Mono.Muted)
-                                    model.specPatches.forEach { patch ->
-                                        Row(
-                                            Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text("${patch.modelName} · ${patch.specName}", Modifier.weight(1f), fontSize = 13.sp, color = Mono.Muted)
-                                            Text(patch.value, Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                            Text(
-                                                "[${patch.origin.tag}]",
-                                                fontSize = 11.sp,
-                                                color = if (patch.origin == FactOrigin.EXTERNAL_VERIFIED) Color(0xFF1F5F3A) else Mono.Muted,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            card.facts.forEach { fact ->
-                                Row(
-                                    Modifier.fillMaxWidth().clickable(onClickLabel = "查看原文") {
-                                        info[fact.materialId]?.let { open(it, fact.box, fact.quote) }
-                                    }.heightIn(min = 48.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(fact.label, Modifier.weight(1f), color = Mono.Muted)
-                                    Text(fact.quote, Modifier.weight(2f), fontWeight = FontWeight.Medium)
-                                    Text("原文 ›", fontSize = 12.sp)
-                                }
-                            }
-                        }
-                        if (card.question.isNotEmpty()) {
-                            Text(card.question)
-                            TextButton(onClick = { copy(card.question) }) { Text("复制问法") }
-                        }
-                        Button(
-                            onClick = { action(card.kind) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Mono.Pine),
-                        ) {
-                            Text(
-                                when (card.kind) {
-                                    CardKind.requirement_bar -> "编辑条件"
-                                    CardKind.comparison_table -> "查看对比"
-                                    CardKind.confirmation_card -> "补充材料"
-                                    CardKind.checkout_verify -> "核对并记录已购"
-                                    CardKind.delivery_verify -> "查看订单与交付"
-                                    CardKind.memory_hint_banner -> "管理记忆"
-                                },
-                            )
-                        }
+                if (result.lead.isNotBlank()) {
+                    Box(Modifier.insetSlot(18).padding(horizontal = 14.dp, vertical = 11.dp)) {
+                        Text(result.lead, fontSize = 14.sp, lineHeight = 22.sp, color = Mono.Black)
                     }
+                }
+                val activeHits = result.memoryHits.filterNot { it.chunkId in model.revokedChunkIds || it.chunkId in ignoredChunkIds }
+                if (activeHits.isNotEmpty()) {
+                    CeramicMemoryHitCard(
+                        hits = activeHits,
+                        onViewHistory = { action(CardKind.memory_hint_banner) },
+                        onIgnore = { cid -> ignoredChunkIds = ignoredChunkIds + cid },
+                        onRevoke = { cid -> model.revokeMemory(app, cid) },
+                    )
+                }
+                result.cards.forEach { card ->
+                    CeramicWhitelistCard(
+                        card = card,
+                        info = info,
+                        buyerTarget = buyerTarget,
+                        specLoading = model.specLoading,
+                        specPatches = model.specPatches,
+                        onOpenCitation = open,
+                        onCopyQuestion = copy,
+                        onAction = action,
+                    )
                 }
             }
         }

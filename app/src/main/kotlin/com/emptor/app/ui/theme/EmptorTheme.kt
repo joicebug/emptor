@@ -15,61 +15,66 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 /**
- * Emptor A 端视觉 v4.0「雾松青 · 液态悬浮玻璃」（日夜双套）：
- * - 日间：柔和云灰画布 #EFF2F1 + 顶部极轻雾松青氛围柔光 + 高透纯白悬浮主卡（L1）+ 浅雾微凹子槽（L2）+ 炭黑文字 + 雾松青主色 #235347。
- * - 夜间：深墨黑曜画布 #0B0F0E + 暗松青微光 + 烟熏黑玻璃主卡 #18201D（告别死板白线框）+ 微凹深墨子槽 #1F2825 + 月白文字 + 浅松青 #6FB39C。
+ * Emptor A 端视觉 v4.1「极净瓷白 · 锐边微浮（炭黑主钮）」（日夜双套）：
+ * - 日间：极净瓷白画布 #FCFCFB + 纯白瓷釉主卡 #FFFFFF + 0.8dp 精准银灰描边 #E7E8E7 + 贴地轻柔微影 + 极深炭黑主钮 #141716；
+ * - 夜间：深墨黑曜画布 #0C0F0E + 烟熏深墨主卡 #151B19 + 极轻银白顶光 + 高对比月白主钮 #EEF2F0；
+ * - 全站仅在模型在线状态点、原手提袋 Logo 与淡珊瑚红「有差异 / 待问」告警徽章保留极克制微色点缀。
  * 颜色只做展示映射，严重度 / 风险数值一律来自 D，前端不做任何推断。
  */
 object Mono {
     var night by androidx.compose.runtime.mutableStateOf(false)
     private fun tone(day: Long, dark: Long) = Color(if (night) dark else day)
 
-    /** L0 页面微光画布：顶部极克制雾松青呼吸微光，不刺眼、不发蓝，拉开液态玻璃浮力。 */
+    /** L0 极净瓷白画布（日间近纯白呼吸感 / 夜间深墨黑曜）。 */
     val sky get() = Brush.verticalGradient(
         colorStops = arrayOf(
-            0.0f to tone(0xFFE4ECE8, 0xFF13221D),
-            0.26f to tone(0xFFEFF2F1, 0xFF0C1210),
-            1.0f to tone(0xFFF1F3F2, 0xFF0B0F0E),
+            0.0f to tone(0xFFFCFCFB, 0xFF101513),
+            0.35f to tone(0xFFFCFCFB, 0xFF0C0F0E),
+            1.0f to tone(0xFFFAFAFA, 0xFF0B0E0D),
         ),
     )
 
-    /** L1 主卡实感底色（夜间采用烟熏深墨黑，避免透明成线框图）。 */
-    val White get() = tone(0xFFFFFFFF, 0xFF18201D)
+    /** L1 瓷釉主卡底色。 */
+    val White get() = tone(0xFFFFFFFF, 0xFF151B19)
     /** L0 画布纯色回退。 */
-    val Paper get() = tone(0xFFEFF2F1, 0xFF0B0F0E)
-    /** L2 主卡内部嵌入式哑光子槽，无阴影微凹，杜绝玻璃套玻璃。 */
-    val Slot get() = tone(0xFFF3F6F5, 0xFF1F2825)
-    /** L2 内部小图标底座/角标背景。 */
-    val BadgeBg get() = tone(0xFFFFFFFF, 0xFF26322E)
+    val Paper get() = tone(0xFFFCFCFB, 0xFF0C0F0E)
+    /** L2 轻量浅灰气泡 / 内嵌微凹槽。 */
+    val Slot get() = tone(0xFFF5F6F5, 0xFF1B221F)
+    /** L2 内部小图标底座 / 徽章底色。 */
+    val BadgeBg get() = tone(0xFFFFFFFF, 0xFF232C28)
     /** 底部抽屉与弹窗底色。 */
-    val SheetBg get() = tone(0xFFF9FBFA, 0xFF151C19)
-    /** Switch 关闭态轨道色，确保夜间可见。 */
-    val SwitchOff get() = tone(0xFFDCE2DF, 0xFF2D3834)
-    val SwitchKnob get() = tone(0xFFFFFFFF, 0xFFEEF3F1)
+    val SheetBg get() = tone(0xFFFFFFFF, 0xFF141A18)
+    /** Switch 关闭态轨道色，确保日夜均清晰可见。 */
+    val SwitchOff get() = tone(0xFFE3E5E4, 0xFF2A3330)
+    val SwitchKnob get() = tone(0xFFFFFFFF, 0xFFEEF2F0)
 
-    val Black get() = tone(0xFF151917, 0xFFEEF3F1)
-    val BlackSoft get() = tone(0xFF2E3632, 0xFFD3DDD8)
-    val Muted get() = tone(0xFF666F6B, 0xFF93A09A)
-    val Border get() = tone(0x11151917, 0x14FFFFFF)
-    val Subtle get() = tone(0xFFE9EEEC, 0xFF222B28)
-    val Disabled get() = tone(0xFFB7BFBB, 0xFF4D5854)
+    val Black get() = tone(0xFF141716, 0xFFEEF2F0)
+    val BlackSoft get() = tone(0xFF303533, 0xFFCFD7D3)
+    val Muted get() = tone(0xFF767C79, 0xFF8E9A94)
+    /** 瓷釉精准细银边（日间 #E7E8E7 / 夜间 10% 柔白）。 */
+    val Border get() = tone(0xFFE7E8E7, 0x1AFFFFFF)
+    val Subtle get() = tone(0xFFF2F3F2, 0xFF1E2623)
+    val Disabled get() = tone(0xFFC0C4C2, 0xFF4D5753)
 
-    /** 主色：低饱和雾松青（日间深墨绿 / 夜间柔和浅松青）。 */
-    val Pine get() = tone(0xFF235347, 0xFF6FB39C)
-    val PineDeep get() = tone(0xFF16382F, 0xFF96D1BC)
-    /** 主色按钮上的高对比文字色。 */
-    val OnPine get() = tone(0xFFFFFFFF, 0xFF0C1A15)
+    /** 主操作强调色：极简炭黑（日间 #141716 / 夜间高对比月白 #EEF2F0）。 */
+    val Pine get() = tone(0xFF141716, 0xFFEEF2F0)
+    val PineDeep get() = tone(0xFF141716, 0xFFEEF2F0)
+    /** 主操作按钮上的高对比文字色（日间纯白 / 夜间深炭黑）。 */
+    val OnPine get() = tone(0xFFFFFFFF, 0xFF111514)
+    /** 极克制品牌状态点色（仅用于模型在线点等小锚点）。 */
+    val StatusDot get() = tone(0xFF1E4D40, 0xFF73B8A0)
     /** Hero 渐变两端。 */
-    val HeroTop get() = tone(0xFF2A5A48, 0xFF23493E)
-    val HeroBottom get() = tone(0xFF122E26, 0xFF11221D)
-    val PineTint get() = tone(0xFFE5EFEA, 0x296FB39C)
-    val Canvas get() = tone(0xFFEFF2F1, 0xFF0B0F0E)
-    val Hint get() = tone(0xFF969F9B, 0xFF6B7872)
-    val Mint get() = tone(0xFFC1D8CD, 0xFF2E5247)
+    val HeroTop get() = tone(0xFF202523, 0xFF212926)
+    val HeroBottom get() = tone(0xFF111413, 0xFF121715)
+    /** 次级浅雾胶囊底色。 */
+    val PineTint get() = tone(0xFFF3F4F3, 0x22FFFFFF)
+    val Canvas get() = tone(0xFFFCFCFB, 0xFF0C0F0E)
+    val Hint get() = tone(0xFF9EA4A1, 0xFF66736D)
+    val Mint get() = tone(0xFFE7EAE8, 0xFF2A3430)
 
-    /** 语义微色（低饱和克制）：哑光陶土 / 琥珀 / 石板蓝 / 梅紫。 */
-    val Clay get() = tone(0xFFA44D34, 0xFFE49A83)
-    val ClayTint get() = tone(0xFFF8EDE8, 0x26E49A83)
+    /** 语义微色（仅在有差异 / 待确认告警处极克制使用）：淡珊瑚陶土。 */
+    val Clay get() = tone(0xFFB85234, 0xFFE89D85)
+    val ClayTint get() = tone(0xFFFDECE6, 0x29E89D85)
     val Amber get() = tone(0xFFA87B2A, 0xFFE4C07A)
     val Slate get() = tone(0xFF4E6E92, 0xFF9AB8D8)
     val Plum get() = tone(0xFF77599E, 0xFFC2A8E4)

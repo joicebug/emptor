@@ -205,8 +205,8 @@ internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: (
                     Text("模型配置", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Mono.Black)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (modelName.isNotBlank()) {
-                            Box(Modifier.size(6.dp).clip(CircleShape).background(Mono.Pine))
-                            Text(modelName.take(16), fontSize = 12.sp, color = Mono.Pine, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Box(Modifier.size(7.dp).clip(CircleShape).background(Mono.StatusDot))
+                            Text(modelName.take(16), fontSize = 12.sp, color = Mono.BlackSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         } else {
                             Text("未配置", fontSize = 12.sp, color = Mono.Hint)
                         }

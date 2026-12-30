@@ -78,12 +78,7 @@ internal fun UserGuideDialog(onDone: () -> Unit) {
         ) {
             Column(
                 Modifier
-                    .background(
-                        Brush.verticalGradient(
-                            if (Mono.night) listOf(Color(0xFF1A2521), Mono.SheetBg)
-                            else listOf(Color(0xFFEBF2EE), Mono.SheetBg),
-                        ),
-                    )
+                    .background(Mono.SheetBg)
                     .padding(vertical = 20.dp),
             ) {
                 Row(

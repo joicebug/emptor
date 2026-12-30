@@ -405,7 +405,7 @@ private fun SessionMaterialGroupCard(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .insetSlot(16)
+                                .ceramicSubcard(15)
                                 .pressBounce(enabled = !changing) { onProduct(key) }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -415,10 +415,10 @@ private fun SessionMaterialGroupCard(
                                 Modifier
                                     .size(28.dp)
                                     .clip(RoundedCornerShape(9.dp))
-                                    .background(Mono.BadgeBg),
+                                    .background(Mono.Slot),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                LineIcon(if (idx == 0) Mark.Sliders else Mark.Doc, Mono.Pine, iconSize = 14.dp)
+                                LineIcon(if (idx == 0) Mark.Sliders else Mark.Doc, Mono.Black, iconSize = 14.dp)
                             }
                             Text(
                                 name,
@@ -429,7 +429,7 @@ private fun SessionMaterialGroupCard(
                                 overflow = TextOverflow.Ellipsis,
                                 fontWeight = FontWeight.Medium,
                             )
-                            Text("查看参数 ›", color = Mono.Pine, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("查看参数 ›", color = Mono.Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }

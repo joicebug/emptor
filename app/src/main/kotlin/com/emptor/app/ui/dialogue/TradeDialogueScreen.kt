@@ -434,22 +434,23 @@ internal fun TradeDialogueScreen(
                         Modifier
                             .padding(horizontal = 16.dp, vertical = 6.dp)
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (isolated) Mono.ClayTint else Mono.PineTint)
-                            .clickable(onClick = edit)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .then(if (isolated) Modifier.clip(RoundedCornerShape(16.dp)).background(Mono.ClayTint) else Modifier.ceramicPill(16))
+                            .pressBounce(onClick = edit)
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        val prefix = if (isolated) "替他人 · 隔离" else "本人"
                         Text(
-                            (if (isolated) "已隔离记忆 · " else "") + summary.ifBlank { "点击设置预算与硬条件" },
+                            if (summary.isNotBlank()) "$prefix · $summary" else "$prefix · 点击设置预算与硬条件",
                             Modifier.weight(1f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             fontSize = 12.sp,
-                            color = if (isolated) Mono.Clay else Mono.Pine,
+                            fontWeight = FontWeight.Medium,
+                            color = if (isolated) Mono.Clay else Mono.BlackSoft,
                         )
-                        Text("编辑", fontSize = 12.sp, color = if (isolated) Mono.Clay else Mono.Pine, fontWeight = FontWeight.SemiBold)
+                        Text("编辑", fontSize = 12.sp, color = if (isolated) Mono.Clay else Mono.Muted, fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -588,8 +589,8 @@ internal fun TradeDialogueScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("需求已明确 · 开启自动采集", color = Mono.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        LineIcon(Mark.Out, Mono.White, iconSize = 16.dp)
+                        Text("需求已明确 · 开启自动采集", color = Mono.OnPine, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        LineIcon(Mark.Out, Mono.OnPine, iconSize = 16.dp)
                     }
                 }
                 if (chatMessages.isEmpty() && !chatLoading && latestKeywords.isEmpty() && latestRefs.isEmpty()) item(key = "stage0-empty") {

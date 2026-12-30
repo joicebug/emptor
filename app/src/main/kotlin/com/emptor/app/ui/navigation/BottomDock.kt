@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -39,7 +41,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.emptor.app.ui.components.LineIcon
 import com.emptor.app.ui.components.Mark
 import com.emptor.app.ui.theme.Mono
@@ -62,7 +66,7 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
     val current by rememberUpdatedState(selected)
     val choose by rememberUpdatedState(onSelect)
     val preview = if (dragging) dockTabForPosition(position) else selected
-    val tabWidth = 64.dp
+    val tabWidth = 74.dp
     val tabGap = 6.dp
     val stepPx = with(LocalDensity.current) { (tabWidth + tabGap).toPx() }
     val indicatorOffset by animateDpAsState(
@@ -81,34 +85,17 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
         Box(
             Modifier
                 .shadow(
-                    elevation = if (Mono.night) 20.dp else 18.dp,
+                    elevation = if (Mono.night) 18.dp else 12.dp,
                     shape = CircleShape,
-                    ambientColor = androidx.compose.ui.graphics.Color.Black.copy(if (Mono.night) 0.55f else 0.08f),
-                    spotColor = androidx.compose.ui.graphics.Color.Black.copy(if (Mono.night) 0.70f else 0.13f),
+                    ambientColor = androidx.compose.ui.graphics.Color.Black.copy(if (Mono.night) 0.50f else 0.045f),
+                    spotColor = androidx.compose.ui.graphics.Color.Black.copy(if (Mono.night) 0.65f else 0.075f),
                 )
                 .clip(CircleShape)
-                .background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        if (Mono.night) listOf(
-                            androidx.compose.ui.graphics.Color(0xFF1E2724).copy(alpha = 0.94f),
-                            androidx.compose.ui.graphics.Color(0xFF151C19).copy(alpha = 0.92f),
-                        ) else listOf(
-                            androidx.compose.ui.graphics.Color.White.copy(alpha = 0.95f),
-                            androidx.compose.ui.graphics.Color.White.copy(alpha = 0.88f),
-                        ),
-                    ),
-                )
+                .background(Mono.White)
                 .border(
-                    width = 0.6.dp,
-                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                        if (Mono.night) listOf(
-                            androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f),
-                            androidx.compose.ui.graphics.Color.White.copy(alpha = 0.02f),
-                        ) else listOf(
-                            androidx.compose.ui.graphics.Color.White.copy(alpha = 0.98f),
-                            androidx.compose.ui.graphics.Color(0xFF151917).copy(alpha = 0.05f),
-                        ),
-                    ),
+                    width = 0.8.dp,
+                    color = if (Mono.night) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.12f)
+                    else androidx.compose.ui.graphics.Color(0xFFE7E8E7),
                     shape = CircleShape,
                 )
                 .padding(6.dp)
@@ -131,12 +118,12 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
                     )
                 },
         ) {
-            // 弹性滑动雾松青雾面指示胶囊（无硬边框）
+            // 弹性滑动瓷釉浅雾指示胶囊
             Box(
                 Modifier
                     .offset(x = indicatorOffset)
                     .width(tabWidth)
-                    .height(42.dp)
+                    .height(48.dp)
                     .clip(CircleShape)
                     .background(Mono.PineTint),
             )
@@ -150,14 +137,14 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
                     val source = remember { MutableInteractionSource() }
                     val pressed by source.collectIsPressedAsState()
                     val tint by animateColorAsState(
-                        targetValue = if (active) Mono.Pine else Mono.Hint,
+                        targetValue = if (active) Mono.Pine else Mono.Muted,
                         animationSpec = tween(220),
                         label = "dock tint",
                     )
                     val scale by animateFloatAsState(
                         targetValue = when {
                             pressed -> 0.90f
-                            active -> 1.07f
+                            active -> 1.04f
                             else -> 1f
                         },
                         animationSpec = spring(dampingRatio = 0.68f, stiffness = 500f),
@@ -173,14 +160,20 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
                         MainTab.DECISIONS -> if (active) Mark.FolderFill else Mark.Folder
                         MainTab.SESSION -> if (active) Mark.UserFill else Mark.User
                     }
-                    Box(
+                    val shortTitle = when (tab) {
+                        MainTab.CHAT -> "聊天"
+                        MainTab.DECISIONS -> "材料"
+                        MainTab.SESSION -> "我的"
+                    }
+                    Column(
                         Modifier
                             .width(tabWidth)
-                            .height(42.dp)
+                            .height(48.dp)
                             .clip(CircleShape)
                             .semantics { contentDescription = tab.label }
                             .selectable(active, source, null, true, Role.Tab) { onSelect(tab) },
-                        contentAlignment = Alignment.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                     ) {
                         LineIcon(
                             mark = mark,
@@ -191,6 +184,13 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
                                 scaleX = scale
                                 scaleY = scale
                             },
+                        )
+                        Text(
+                            shortTitle,
+                            fontSize = 10.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            color = tint,
+                            maxLines = 1,
                         )
                     }
                 }

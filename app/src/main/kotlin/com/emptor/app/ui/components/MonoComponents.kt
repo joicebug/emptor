@@ -76,7 +76,7 @@ fun SolidAction(
         shape = ControlShape,
         colors = ButtonDefaults.buttonColors(
             containerColor = Mono.Pine,
-            contentColor = Mono.White,
+            contentColor = Mono.OnPine,
             disabledContainerColor = Mono.Subtle,
             disabledContentColor = Mono.Muted,
         ),
