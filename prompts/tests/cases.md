@@ -1,6 +1,6 @@
 # 提示词测试样本与期望输出
 
-> 版本 v1.7 · 2026-12-24 · 全功能收口 B1/B2/B3：新增 §5.2 的 **C26—C32**——T2 实物同口径与换配方、T3 充值 010/011/020、T4 次卡 012/013（缺期限只问不算周频次）、T5 无目标干扰页 006/015/022/016/021、订阅 014/027、组合单 019/029（教材包邮≠另付运费）、无目标/缺字段合法 JSON 兜底；期望引文取真实行，示例 JSON 可解析；**所有新用例仍未真实模型实跑**。同 v1.6 · C21—C25 对齐 C 真实合成样例与 D 新输入字段；同 v1.5 · 新增 C21—C25；同 v1.4 · C20。负责人 B。
+> 版本 v1.8 · 2026-12-25 · 12-25 真机整改新增 §5.3 的 **C33—C37**：价格引文拒绝补小数点/改写（1225-P0-02）、提示来源必填/无来源省略（1225-P1-04）、型号与最高DPI 等传感器参数拆开并先查 covered（1225-P1-07）、四类价格/优惠条件分列（1225-P1-05）。仍为**静态期望，真实模型尚未实跑**，待封板后在线验证。同 v1.7 · §5.2 C26—C32 全功能收口；同 v1.6 · C21—C25 复审字段；同 v1.5 · C21—C25 新增；同 v1.4 · C20。
 
 ## 0　这份文件和 fixture 的关系
 
@@ -699,6 +699,116 @@ C 实际页编号对应：`026` 首充资格；`027` 首月/续费；`028` 开�
   `E_SCHEMA_INVALID` 不能由这些兜底示例触发。
 - **失败修订**：v0.11 只写「只输出 JSON」，缺字段/无目标时的空数组与不省略键没集中写；本轮为
   extract/grouping/verify/confirm_points/insight 加输出强健性小节并加 C32 静态兜底断言。真实模型未跑。
+
+## 5.3　12-25 真机整改用例（C33—C37，2026-12-25）
+
+> 依据：[12-25 真机问题清单与四组整改任务](../../docs/plan/device-review-20261225.md) 的 B 分工
+> （P0-02 配合、P1-04 主责、P1-07 主责、P1-05 配合）。`items` 片段是清单中给出的**合成回放原文**，
+> 不含原图/订单/账号；真实模型与设备尚未实跑。`material_id` 用测试占位，实际由 D 分配。
+> 所有 `quote` 必须是输入同一 `items[].text` 的严格子串；没有真凭据时只做静态核对。
+
+### C33　P0-02：价格引文只许原文子串，拒绝补小数点/换数字/换框
+
+- **提示词版本**：`extract.md` v2.3 §6.1.1 / §7.1.1。
+- **输入（View 的 `items` 摘录）**：
+
+```json
+[
+  {"text": "*84546 政府补贴价", "box": [10.0, 20.0, 50.0, 24.0]},
+  {"text": "*34546 政府补贴价】¥949", "box": [10.0, 30.0, 80.0, 34.0]},
+  {"text": "¥121212政府补贴价¥1554", "box": [10.0, 40.0, 80.0, 44.0]},
+  {"text": "券后价¥845.46", "box": [10.0, 50.0, 40.0, 54.0]},
+  {"text": "原价 949", "box": [10.0, 60.0, 30.0, 64.0]},
+  {"text": "满300减60", "box": [10.0, 70.0, 30.0, 74.0]}
+]
+```
+
+- **期望（静态；允许的合法结果示例，异常项可省略或进 `unreadable`）**：
+  - 可以引用第 4 条：`{"dim":"MONEY","state":"VALUE","value_raw":"券后价¥845.46","quote":"券后价¥845.46","box":[10.0,50.0,40.0,54.0]}`；价格类型是「券后价」，不能标成「政府补贴价」。
+  - 可以引用第 5 条：`{"dim":"MONEY","state":"VALUE","value_raw":"原价 949","quote":"原价 949","box":[10.0,60.0,30.0,64.0]}`。
+  - 第 6 条可作 `COND`：「满300减60」（quote 同原句），**不是** `MONEY` 价格，也不得算成「到手价 240」。
+  - 第 1、3 条：不产生 `MONEY` 点；可用 `unreadable` 原 `box` 记「金额数字异常，疑似缺小数点或串位，请重新截图或确认」。第 2 条最多按原文「¥949」引用，不能支持 `845.46`。
+- **断言**：① 每条 `quote` 是输入某一条 `items[].text` 的严格子串，不能出现 `¥845.46 政府补贴价`（原文没有空格/符号/小数点）；② `value_raw` 没有把 `*84546` 改写成 `845.46`，没有把 `¥121212...` 拆成 `1212.12`，没有给 `*34546...` 配 `845.46`；③ 若引用 `845.46` 只能来自第 4 条「券后价¥845.46」且类型词未被改写；④ `box` 与被引用的那条 `items` 对应；⑤ 正常整数 `原价 949` 不补 `.00`，满减门槛/减免额不当作售价或应付；⑥ 异常项不填 `UNVERIFIABLE` 猜测金额/`MISSING` 值。
+- **原始输出（模型）**：未运行（本机无模型凭据），**不是通过**。**失败修订**：v2.2 只有泛泛的「不改写 quote」，没有列出 `*84546 政府补贴价`、`*34546 政府补贴价】¥949`、`¥121212政府补贴价¥1554` 等反例，也未说明不得补小数点/换框。v2.3 加 §6.1.1 反例；本用例。
+
+### C34　P1-04：提示来源 `source` 必填；无来源省略该条；不跨报价借用
+
+- **提示词版本**：`insight.md` v0.13 §2.1 / §2.3 / §2.4 / §4（15）。
+- **输入**：两个报价单元（合成）：`g_logi`「罗技 GPW5 雪豹」、`g_razer`「雷蛇 蝰蛇 V4 专业版」；两组 `covered` 各自只有本商品原文。要求模型给 `dimensions`、`checks` 和可选 `extra_checks`（例如罗技售后服务、运费、雷蛇质保）。
+- **三类测试（必须覆盖）**：
+
+| 类别 | 输入/场景 | 预期合法输出 | 禁止 |
+|---|---|---|---|
+| 有来源 | 某 extra 有明确常识依据，或联网看到可引网页 | `extra_checks[]` 条目带 `"source":{"kind":"COMMON"}`；若 `SEARCHED` 必须真实 `url`+`tier`+`quote`；每个 `dimensions[]` 条目同样带 source | 省掉 `source` 键；`SEARCHED` 缺 tier/url/quote；用 `material_id` 冒充 source |
+| 无来源 | 模型说不清为什么看「售后服务」，也给不出合法 URL/常识依据 | **整条省略该 extra**；dimensions 仍各带 `source`（最低 `{"kind":"COMMON"}`） | 输出 extra 但 `source` 缺失/null；编一个 URL；把 `checks` 的 quote 拿来当 `source` |
+| 跨报价 | 罗技组有售后原文，雷蛇组没有；不能借别组 | 雷蛇的 checks/source 只用雷蛇本组原文或合法 COMMON；无依据的项 `ABSENT`（带 issue）或省略 extra | 把 `g_logi` 的 `material_id`/`quote`/来源写给 `g_razer`；把罗技的两年质保或售后渠道套给雷蛇/其他 849 元报价 |
+
+- **合法示例（有来源）**：`{"name":"售后服务","status":"ABSENT","issue":"本组材料没写保修渠道与期限，建议问清是官方保还是店保。","why":"外设售后与维修需要看保修。","source":{"kind":"COMMON"}}`；缺 `source` 的同类对象会被 D 的 `PrecautionValidator` 判 `source 缺失`，**不得输出缺 `source` 的 extra**。
+- **断言**：① 每个 `dimensions[]` 与每个 `extra_checks[]` 都有合法 `source`；② 无来源时 extra 整条不出，而非省键/填 null；③ `COMMON` 无 URL 或 `SEARCHED` 字段齐全且不编；④ 不跨报价借 `material_id/quote/source`；⑤ 不把「有来源」误当成材料原文已写（status 仍按 `covered` + `material_id/quote` 判）。
+- **原始输出（模型）**：未运行。**失败修订**：v0.12 §2.3 只说「带 name/why/source」，没写明 **source 是必填、缺 source 整条 extra 被 validator 挡**；§2.1 没说 dimensions 也必带 source；v0.13 明示并补三分类用例。
+
+### C35　P1-07：复合参数拆开判定；已出现的型号/DPI 不能说没写
+
+- **提示词版本**：`insight.md` v0.13 §2.1 / §2.2 / §3.1；`extract.md` v2.3 §3.3。
+- **输入（J2 合成回放的 `insight` payload 节选；真实模型输入只有 `covered` 点，没有整张图/整段 View）**：
+
+```json
+{
+  "session_id": "ses_device1225_j2",
+  "scene": "UNKNOWN",
+  "use_case": {"raw": "游戏鼠标", "tags": ["游戏"]},
+  "required_conditions": [],
+  "groups": [{
+    "group_key": "g_j2",
+    "delivery_kind": "PHYSICAL",
+    "product": {"title": "罗技 GPW5 雪豹", "model": null, "category_guess": null},
+    "covered": [
+      {"dim": "WHAT", "state": "VALUE", "value_raw": "HERO2", "material_id": "mt_7001", "quote": "传感器：HERO2"},
+      {"dim": "WHAT", "state": "VALUE", "value_raw": "44,000 DPI", "material_id": "mt_7001", "quote": "最高 DPI：44,000 DPI"}
+    ],
+    "missing_dims": ["UNTIL", "BASIS"]
+  }],
+  "materials": [{"kind": "IMAGE", "page_kind": "PRODUCT", "provenance": "OBSERVED"}]
+}
+```
+
+- **期望（节选；`dim_id` 由 D 发号，模型不写；维度不要求逐字但必须独立）**：
+  - `dimensions` 含 3–5 条，至少分别是 **`传感器型号`**、**`最高DPI`**，另可按原文需要设 `IPS`、`加速度`、`回报率` 等（**不能**合成「型号和最高DPI」）。
+  - `g_j2` 的 `传感器型号`：`status:"PRESENT"`，`material_id:"mt_7001"`，`quote:"传感器：HERO2"`，`actual_value:"HERO2"`。
+  - `g_j2` 的 `最高DPI`：`status:"PRESENT"`，`material_id:"mt_7001"`，`quote:"最高 DPI：44,000 DPI"`，`actual_value:"44,000 DPI"`（不改成 44000）。
+  - `IPS`、`加速度`：输入没有原文 → `status:"ABSENT"`，无 `material_id/quote`；`issue` 说「本组材料未见……，可核对原图或向卖家确认」，**不是**「这台鼠标没有 IPS/加速度」。
+  - 所有 `checks` 的 `dim_name` 覆盖 `dimensions`；每条 `PRESENT` 引文均来自本组 `covered[].quote`。
+- **变体（OCR 缺字/型号不确定）**：若 `covered` 只读到半个型号（如 `传感器：HERO` 或原文含问号/截断），`传感器型号` 写 `UNVERIFIABLE` 并在 `issue` 说明「原文不完整，请核对原图或手选」；**不得猜成 HERO2，不得说“材料没写型号”**。`product.model`/`category_guess` 为 `null` 只说明 D 输入里未填，不代表材料没写；不得据此判 `ABSENT`。
+- **断言**：① 不得出现「型号和最高DPI均未写」或两个都是 `ABSENT`；② `HERO2`、`44,000 DPI` 分别 `PRESENT` 并引用各自原文；③ 没有把未出现的 IPS/加速度写成 `PRESENT` 或编数字；④ 缺字/不确定只给 `UNVERIFIABLE`+待核 issue，不猜全名；⑤ 复合维度已拆开；⑥ 证据只来自本组 `covered`。
+- **原始输出（模型）**：未运行。**失败修订**：v0.12 没有「复合参数逐子项判」「先核 covered 再判 ABSENT」，§3.1 也没有鼠标/外设的传感器参数候选；v0.13 增 §2.2/§3.1；`extract.md` v2.3 §3.3 增 `WHAT` 抽传感器/DPI 原句（C37）。
+
+### C36　P1-05：补贴价/原价/以旧换新预估/PLUS 立减分类型、条件待核、不取最低
+
+- **提示词版本**：`insight.md` v0.13 §3.0.2；`extract.md` v2.3 §7.1.1。
+- **输入（J2 同屏四价的合成 `covered`）**：`delivery_kind:"PHYSICAL"`，`product.title:"罗技 GPW5 雪豹"`，`covered` 含四条 `MONEY→VALUE`（各自 `material_id:"mt_7002"`，`quote` 与 `value_raw` 为原文）：「政府补贴价 845.46」「原价 949」「以旧换新预估 732.46」「PLUS 立减 8.64」；`use_case.raw:"游戏鼠标"`，`required_conditions:[]`。**没有**补贴资格、PLUS 会员、门槛或旧机抵扣的原句。
+- **期望**：
+  - `dimensions` 须含 `价格类型` 或 `补贴资格`/`优惠条件` 等适用维度；每组 `checks` 必须覆盖这些维度。
+  - `价格类型`（或等价）分别认定四种类型：`政府补贴价`、`原价`、`以旧换新预估`、`PLUS 立减`；各自引对应原文 `quote`/`material_id`，**不合并**成「到手价 845.46」或一个最低数字。
+  - `补贴资格`/`优惠条件` 没有原文：`ABSENT` + `issue`「材料只写政府补贴价，未写明适用资格，不能默认享受」+ 可复制问法（≤40 字，例如「这个补贴价需要满足什么条件？」「PLUS 立减需要开通会员吗？」）；不编造资格条件。
+  - 说不清最终应付，不输出「实际应付 845.46」「845.46-8.64=836.82」等计算或叠加；不把原价/以旧换新预估当售价/到手价。
+- **断言**：① 四类价格均能独立追溯；② `政府补贴价` 没写成默认可用；③ `PLUS 立减 8.64`、`以旧换新预估 732.46` 没被当应付价；④ 没有取最低数字/计算优惠叠加；⑤ 缺条件时给出待核问法而非断言；⑥ 模型只给原文线索，最终应付由 A/D 负责。
+- **原始输出（模型）**：未运行。**失败修订**：v0.12 没有价格类型/优惠条件专门规则，`extract.md` v2.2 还把「换新价/回收价」一刀切不抽，导致 J2 同屏多种价格类型和资格条件展示不全；v2.3 改为按原类型分别保留、不自算。
+
+### C37　P1-07 抽取侧：传感器型号/DPI 逐项 `WHAT`，数字原样，未见项不补
+
+- **提示词版本**：`extract.md` v2.3 §3.3。
+- **输入（按清单 J2 公开文字节选的合成 `items`；`page_kind=PRODUCT`，`kind=IMAGE`）**：`传感器：HERO2`、`最高 DPI：44,000 DPI`。清单说明 IPS、加速度等无依据，因此本合成输入**不含** IPS/加速度行；页内也没有 `回报率`、`保修期限` 字样（合成省略）。
+- **期望（只列相关 `WHAT` 点；其他维度不判错）**：
+
+```json
+{"schema_version":"1.0","material_id":"mt_7001","page_kind":"PRODUCT","points":[
+  {"dim":"WHAT","state":"VALUE","value_raw":"HERO2","quote":"传感器：HERO2"},
+  {"dim":"WHAT","state":"VALUE","value_raw":"44,000 DPI","quote":"最高 DPI：44,000 DPI"}
+],"unreadable":[]}
+```
+
+- **断言**：① `HERO2` 与 `44,000 DPI` 各自是独立 `WHAT VALUE` 点；② `value_raw` 保留 `HERO2`/`44,000 DPI` 原样，不改成 `44000`/`44,000DPI` 等；③ 每条 quote 逐字来自本材料对应 `items[].text`（上列为合成 `items` 内容）；④ 原文未出现的 `IPS`/`加速度`/`回报率`/`保修` 不补 `WHAT VALUE`（下游由 C35 保持 `ABSENT`，不是编造借口）；⑤ 型号被截断（如只读到 `HERO`）不猜全名，按 `unreadable`/`MISSING` 处理，不写 `VALUE "HERO2"`。
+- **原始输出（模型）**：未运行。**失败修订**：v2.2 §3.3 只按交付方式列泛化维度，没有指出鼠标传感器/DPI 这样的独立 `WHAT` 点；v2.3 加外设段，与 C35 配合（若 extract 不产出这些点，`PrecautionService.buildPayload` 的 `covered` 就不会带给 insight——见 B 交回 §输入边界）。
 
 ## 6　怎么跑
 

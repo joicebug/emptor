@@ -59,3 +59,22 @@
   按产品约定 §5 的「场景—操作—依据」，所有实测指标留空，未预填假设数字。
 - **验证边界**：`check_contracts.py` 通过（1006 项）只证明契约自洽；新期望 quote 为对应合成页严格子串、
   示例 JSON 可解析；**真实模型尚未实跑，待封板后统一在线验证**。设备/真机/盲测未在本轮执行。
+
+## 2026-12-25 真机整改（1225）
+
+按 [`docs/plan/device-review-20261225.md`](../../docs/plan/device-review-20261225.md) 的 B 分工，仅改
+`prompts/` 与 `docs/plan/` 之外的本组交回记录（不改引擎/采集/前端/契约）：
+
+- **P1-04（主责）**：`insight.md` v0.13 明确每条 `dimensions[]` 与 `extra_checks[]` 必带合法 `source`
+  （`COMMON` 或真实 `SEARCHED`）；无法支持的 extra 整条省略，不省 `source` 键；不编 URL、不跨报价借来源。
+- **P1-07（主责）**：`insight.md` v0.13 要求一个维度一个可独立判断的参数、`ABSENT` 前逐条核对本组
+  `covered`、`HERO2`/`44,000 DPI` 有原文必须 `PRESENT`、缺字/不确定用 `UNVERIFIABLE` 待核、
+  无依据的 IPS/加速度保持未见；`extract.md` v2.3 §3.3 将鼠标传感器型号/最高DPI/速度/加速度逐项抽 `WHAT`。
+- **P0-02（配合）**：`extract.md` v2.3 新增 §6.1.1：价格引文不得补小数点、改写数字或换框；
+  `*84546 政府补贴价`、`*34546 政府补贴价】¥949`、`¥121212政府补贴价¥1554` 只可照录/省略/
+  记 `unreadable`，不产生猜测金额；清晰「券后价」只能按原文类型引用。
+- **P1-05（配合）**：`extract.md` v2.3 §7.1.1 + `insight.md` v0.13 §3.0.2：补贴价/原价/券后价/
+  以旧换新预估/PLUS 立减各自保留类型与条件，不合并、不取最低、不默认资格、不算应付。
+- **用例/交回**：`prompts/tests/cases.md` v1.8 新增 C33—C37；逐项输入/预期/实际/来源/失败修订与
+  输入字段边界见 [`prompts/tests/device-review-20261225-B交回.md`](../../prompts/tests/device-review-20261225-B交回.md)。
+  分支 `feat/b-device-review-20261225` 提 PR 到 `v3.0`；**真实模型与设备未实跑**，待凭据/统一版本后复验。
