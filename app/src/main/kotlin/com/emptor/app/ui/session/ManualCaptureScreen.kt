@@ -68,11 +68,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.stateDescription
 import com.emptor.app.ui.dialogue.glass
 import com.emptor.app.ui.theme.Mono
+import com.emptor.app.ui.components.GlassCircleIcon
 import com.emptor.app.ui.components.LineIcon
 import com.emptor.app.ui.components.Mark
 import com.emptor.app.ui.components.EvidenceMotif
 import com.emptor.app.ui.components.MetricStrip
 import com.emptor.app.ui.components.ArtActionCard
+import com.emptor.app.ui.components.pressBounce
 import com.emptor.collect.capture.SystemScreenshotObserver
 
 /**
@@ -110,39 +112,74 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
         else Toast.makeText(context,"需要完整照片权限，也可以直接导入截图。",Toast.LENGTH_LONG).show()
     }
     Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 12.dp),
+        Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        val mist = if (Mono.night) Color(0xFF29483E) else Color(0xFFDCEFE7)
         val hasService = app.captureService != null
         val recoveryPending = capture.recovering || capture.recoveryNeedsSettings
         val ready = systemEnabled && hasService && !recoveryPending
         val hasMaterials = capture.pages.isNotEmpty() || capture.shots.isNotEmpty()
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).glass(24).clickable(role = Role.Button, onClick = onBack)
-                .semantics { contentDescription = "返回交易" }, contentAlignment = Alignment.Center) {
-                LineIcon(Mark.Back, iconSize = 22.dp)
-            }
-            EditHeadline("读取页面", Modifier.padding(start = 14.dp))
+        val statusBg = if (ready || capture.reading) Mono.StatusOkBg else Mono.ClayTint
+        val statusFg = if (ready || capture.reading) Mono.StatusOkFg else Mono.Clay
+        val statusPillLabel = when {
+            capture.reading -> "读取中"
+            capture.recovering -> "恢复中"
+            capture.recoveryNeedsSettings || !systemEnabled -> "待授权"
+            !hasService -> "未连接"
+            hasMaterials -> "待保存"
+            else -> "已就绪"
         }
-        Column(Modifier.fillMaxWidth().glass().padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(48.dp).background(mist, CircleShape),
-                    contentAlignment = Alignment.Center) {
-                    LineIcon(if (ready) Mark.Scan else Mark.Lock, iconSize = 24.dp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlassCircleIcon(Mark.Back, "返回交易", Mono.Black, size = 44.dp, click = onBack)
+            EditHeadline("读取页面")
+        }
+        Column(
+            Modifier.fillMaxWidth().glass(24).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(statusBg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LineIcon(if (ready || capture.reading) Mark.Scan else Mark.Lock, statusFg, iconSize = 20.dp)
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    CalmSection(when {
-                        capture.recovering -> "正在恢复连接"
-                        capture.recoveryNeedsSettings -> "请重新授权"
-                        capture.reading -> "正在读取页面"
-                        !systemEnabled -> "先开启无障碍服务"
-                        !hasService -> "读屏服务未连接"
-                        hasMaterials -> "已暂停，材料待保存"
-                        else -> "可以开始读取了"
-                    })
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            when {
+                                capture.recovering -> "正在恢复连接"
+                                capture.recoveryNeedsSettings -> "请重新授权"
+                                capture.reading -> "正在读取页面"
+                                !systemEnabled -> "先开启无障碍服务"
+                                !hasService -> "读屏服务未连接"
+                                hasMaterials -> "已暂停，材料待保存"
+                                else -> "可以开始读取了"
+                            },
+                            Modifier.weight(1f),
+                            color = Mono.Black,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Row(
+                            Modifier
+                                .clip(CircleShape)
+                                .background(statusBg)
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            LineIcon(if (ready || capture.reading) Mark.Check else Mark.Warn, statusFg, iconSize = 11.dp)
+                            Text(statusPillLabel, color = statusFg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                     CalmMeta(when {
                         recoveryPending -> "恢复后将继续读取同一笔交易。"
                         capture.reading -> "浏览商品详情后，回到这里保存。"
@@ -188,42 +225,60 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
             val canChoose = !recoveryPending && !capture.busy
             var expanded by remember(canChoose) { mutableStateOf(false) }
             BackHandler(enabled = expanded) { expanded = false }
-            val angle by animateFloatAsState(if (expanded) 180f else 0f, tween(300), label = "应用列表箭头")
+            val angle by animateFloatAsState(if (expanded) 180f else 0f, tween(260), label = "应用列表箭头")
             val currentLabel = if (customTarget) "其他" else targets.find { it.second == target }?.first ?: "请选择"
-            Column(Modifier.fillMaxWidth().glass(20).animateContentSize(tween(320))) {
+            Column(Modifier.fillMaxWidth().glass(24).animateContentSize(tween(280))) {
                 Row(
                     Modifier.fillMaxWidth()
                         .clickable(enabled = canChoose, role = Role.Button,
                             onClickLabel = if (expanded) "收起应用列表" else "选择购物应用") { expanded = !expanded }
                         .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
-                        .padding(16.dp),
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    LineIcon(Mark.Folder, iconSize = 21.dp)
-                    Text("购物应用", Modifier.weight(1f), color = Mono.Black, fontSize = 16.sp,
+                    Box(
+                        Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Mono.Slot),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        LineIcon(Mark.Folder, Mono.Black, iconSize = 17.dp)
+                    }
+                    Text("购物应用", Modifier.weight(1f), color = Mono.Black, fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold)
-                    Text(currentLabel, color = Mono.Pine, fontSize = 15.sp)
-                    LineIcon(Mark.Down, Mono.Muted, Modifier.graphicsLayer { rotationZ = angle })
+                    Box(
+                        Modifier.clip(CircleShape).background(Mono.Slot).padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(currentLabel, color = Mono.Black, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                    LineIcon(Mark.Down, Mono.Muted, Modifier.graphicsLayer { rotationZ = angle }, iconSize = 16.dp)
                 }
                 if (expanded) {
-                    Column(Modifier.selectableGroup().padding(start = 10.dp, end = 10.dp, bottom = 10.dp)) {
+                    Column(
+                        Modifier.selectableGroup().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         (targets + ("其他" to "")).forEach { (label, pkg) ->
                             val active = if (pkg.isEmpty()) customTarget else !customTarget && target == pkg
                             Row(
-                                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp))
-                                    .background(if (active) mist else Color.Transparent)
+                                Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp))
+                                    .background(if (active) Mono.StatusOkBg else Color.Transparent)
                                     .selectable(selected = active, enabled = canChoose, role = Role.RadioButton) {
                                         if (!active) {
                                             customTarget = pkg.isEmpty()
                                             capture.selectTarget(pkg)
                                         }
                                         expanded = false
-                                    }.padding(horizontal = 16.dp),
+                                    }.padding(horizontal = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(label, Modifier.weight(1f), color = Mono.Black, fontSize = 15.sp)
-                                if (active) Text("✓", color = Mono.Pine, fontWeight = FontWeight.Bold)
+                                Text(
+                                    label,
+                                    Modifier.weight(1f),
+                                    color = if (active) Mono.StatusOkFg else Mono.Black,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                                if (active) LineIcon(Mark.Check, Mono.StatusOkFg, iconSize = 16.dp)
                             }
                         }
                     }
@@ -235,9 +290,9 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
                     )
                 }
             }
-            Row(Modifier.fillMaxWidth().glass(20).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("自动读取购物页面", fontSize = 15.sp, color = EditPalette.Ink)
+            Row(Modifier.fillMaxWidth().glass(24).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("自动读取购物页面", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = EditPalette.Ink)
                     CalmMeta("切到购物应用时自动读取，关闭即停。")
                 }
                 Switch(
@@ -256,12 +311,18 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
                     enabled = sessionId != null && !capture.busy && !recoveryPending,
                 )
             }
-            if (ready) EditAction("开始监听", {
-                val id = sessionId ?: return@EditAction
-                if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-                    notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                else capture.start(id, target.trim())
-            }, Modifier.fillMaxWidth(), enabled = sessionId != null && !capture.busy && !recoveryPending && target.isNotBlank())
+            if (ready) EditAction(
+                "开始监听",
+                {
+                    val id = sessionId ?: return@EditAction
+                    if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                        notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    else capture.start(id, target.trim())
+                },
+                Modifier.fillMaxWidth(),
+                enabled = sessionId != null && !capture.busy && !recoveryPending && target.isNotBlank(),
+                secondary = hasMaterials,
+            )
             if (ready || app.autoCapture.enabled) CalmMeta("仅限本次会话。锁屏、切换交易或闲置 10 分钟后停止。")
         } else {
             CalmMeta("收到截图 ${capture.shots.size} 张 · 尚未确认提交")
@@ -293,7 +354,7 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
             if (capture.shots.isNotEmpty()) {
                 CalmNote("已收到 ${capture.shots.size} 张截图", "截图先攒着不提交，一起核对才有对照。点下面的按钮一次性入库。")
                 EditAction("提交这 ${capture.shots.size} 张截图", { capture.submitShots(onSaved) },
-                    Modifier.fillMaxWidth(), enabled = !capture.busy)
+                    Modifier.fillMaxWidth(), enabled = !capture.busy, secondary = true)
                 EditAction("清空截图", capture::cancelShots, Modifier.fillMaxWidth(), enabled = !capture.busy, secondary = true)
             } else {
                 EditAction(
@@ -307,7 +368,7 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
                             else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
                         })
                     },
-                    Modifier.fillMaxWidth(), enabled = !capture.busy,
+                    Modifier.fillMaxWidth(), enabled = !capture.busy, secondary = true,
                 )
                 CalmMeta(if (capture.watching) "正在收图：截几张都行，回来点「停止收集截图」再提交。" else "读不到结构时用这个：截图会先攒起来，等你回来一起提交。")
             }

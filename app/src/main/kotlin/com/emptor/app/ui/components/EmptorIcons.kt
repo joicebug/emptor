@@ -34,7 +34,7 @@ internal enum class Mark {
     Menu, Plus, Search, Gear, Mic, Stop, Send, Back, Next, Down,
     Folder, FolderFill, Order, Shield, Scan, More,
     User, UserFill, Globe, Warn, Link, Copy, Out, Doc, Sliders, Lock,
-    Chat, ChatFill, Moon, Sun, Book, Box,
+    Chat, ChatFill, Moon, Sun, Book, Box, Check,
 }
 
 /** 苹果级全局物理按压弹簧回弹：按下轻微下沉 0.965x，松手弹性复位，与样板手感一致。 */
@@ -65,54 +65,53 @@ internal fun Modifier.pressBounce(
         )
 }
 
-/** 瓷釉微浮次级胶囊修饰器（1:1 参考图一：纯白底 + 0.8dp 精准银灰描边 + 轻盈微影）。 */
+/** 瓷釉微浮次级胶囊修饰器（纯白底 + 0.85dp 语义银灰描边 + 轻盈微影）。 */
 internal fun Modifier.ceramicPill(radius: Int = 50): Modifier {
     val shape = RoundedCornerShape(radius.dp)
     val dark = Mono.night
     return shadow(
-        elevation = if (dark) 6.dp else 4.dp,
+        elevation = if (dark) 4.dp else 3.dp,
         shape = shape,
-        ambientColor = Color.Black.copy(if (dark) 0.35f else 0.03f),
-        spotColor = Color.Black.copy(if (dark) 0.45f else 0.055f),
+        ambientColor = Color.Black.copy(if (dark) 0.28f else 0.025f),
+        spotColor = Color.Black.copy(if (dark) 0.36f else 0.045f),
     )
         .clip(shape)
         .background(Mono.White)
         .border(
-            width = 0.8.dp,
-            color = if (dark) Color.White.copy(alpha = 0.11f) else Color(0xFFE6E8E7),
+            width = 0.85.dp,
+            color = Mono.Border,
             shape = shape,
         )
 }
 
-/** 瓷釉微浮主操作炭黑实心胶囊修饰器（1:1 参考图一：记录已购 / 保存经验 / 复制问法主推）。 */
+/** 瓷釉微浮主操作炭黑实心胶囊修饰器（记录已购 / 保存经验 / 复制问法主推）。 */
 internal fun Modifier.ceramicCta(radius: Int = 50): Modifier {
     val shape = RoundedCornerShape(radius.dp)
     val dark = Mono.night
     return shadow(
-        elevation = if (dark) 8.dp else 7.dp,
+        elevation = if (dark) 6.dp else 5.dp,
         shape = shape,
-        ambientColor = Color.Black.copy(if (dark) 0.45f else 0.12f),
-        spotColor = Color.Black.copy(if (dark) 0.60f else 0.22f),
+        ambientColor = Color.Black.copy(if (dark) 0.38f else 0.10f),
+        spotColor = Color.Black.copy(if (dark) 0.50f else 0.18f),
     )
         .clip(shape)
         .background(Mono.Pine)
 }
 
-/** L2 瓷釉内嵌子卡（1:1 参考图一：商品对比双列子卡、预算/回放独立框，纯白细银边）。 */
-internal fun Modifier.ceramicSubcard(radius: Int = 16): Modifier {
+/** L2 瓷釉内嵌子卡（商品对比双列子卡、预算/回放独立框，遵循外圆角 = 内圆角 + padding）。 */
+internal fun Modifier.ceramicSubcard(radius: Int = 12): Modifier {
     val shape = RoundedCornerShape(radius.dp)
-    val dark = Mono.night
     return clip(shape)
-        .background(if (dark) Color(0xFF1A221F) else Color.White)
+        .background(Mono.SubcardBg)
         .border(
-            width = 0.8.dp,
-            color = if (dark) Color.White.copy(alpha = 0.09f) else Color(0xFFE8EAE9),
+            width = 0.85.dp,
+            color = Mono.SubcardBorder,
             shape = shape,
         )
 }
 
 /** L2 主卡内部嵌入式浅雾气泡/槽位。 */
-internal fun Modifier.insetSlot(radius: Int = 16): Modifier =
+internal fun Modifier.insetSlot(radius: Int = 12): Modifier =
     clip(RoundedCornerShape(radius.dp)).background(Mono.Slot)
 
 @Composable
@@ -122,7 +121,7 @@ internal fun ToolIcon(mark: Mark, label: String, click: () -> Unit) {
     }
 }
 
-/** 瓷釉悬浮圆形图标按钮（1:1 参考图：纯白 + 0.8dp 细银边 + 轻柔微影 + 按压弹簧回弹）。 */
+/** 瓷釉悬浮圆形图标按钮（纯白 + 0.85dp 语义银边 + 轻柔微影 + 按压弹簧回弹）。 */
 @Composable
 internal fun GlassCircleIcon(
     mark: Mark,
@@ -137,16 +136,16 @@ internal fun GlassCircleIcon(
         Modifier
             .size(size)
             .shadow(
-                elevation = if (dark) 12.dp else 8.dp,
+                elevation = if (dark) 8.dp else 6.dp,
                 shape = CircleShape,
-                ambientColor = Color.Black.copy(if (dark) 0.45f else 0.04f),
-                spotColor = Color.Black.copy(if (dark) 0.55f else 0.065f),
+                ambientColor = Color.Black.copy(if (dark) 0.34f else 0.03f),
+                spotColor = Color.Black.copy(if (dark) 0.44f else 0.055f),
             )
             .clip(CircleShape)
             .background(containerColor)
             .border(
-                width = 0.8.dp,
-                color = if (dark) Color.White.copy(alpha = 0.12f) else Color(0xFFE6E8E7),
+                width = 0.85.dp,
+                color = Mono.Border,
                 shape = CircleShape,
             )
             .semantics { contentDescription = label }
@@ -354,6 +353,13 @@ internal fun LineIcon(
                         lineTo(12f, 20.5f); lineTo(4.5f, 16.2f); lineTo(4.5f, 7.8f); close()
                     }, color, style = stroke)
                     line(4.5f, 7.8f, 12f, 12f); line(19.5f, 7.8f, 12f, 12f); line(12f, 12f, 12f, 20.5f)
+                }
+                Mark.Check -> {
+                    drawPath(Path().apply {
+                        moveTo(5.2f, 12.6f)
+                        lineTo(9.8f, 17.2f)
+                        lineTo(18.8f, 7.4f)
+                    }, color, style = stroke)
                 }
             }
         }

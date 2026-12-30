@@ -43,39 +43,42 @@ import com.emptor.engine.api.MaterialInfo
 import com.emptor.engine.api.SpecPatchEvent
 import kotlinx.coroutines.*
 
-/** 保留瓷白与深墨底色，用斜向柔光和内侧明暗边模拟磨砂玻璃厚度。 */
+/**
+ * 极净瓷白 / 三层黑曜石锐边微浮容器（遵循 design-studio 场景 A 规范）：
+ * - 去除绿灰多段渐变与斜向高光带，保持干净可读的语义表面；
+ * - 日间以纯白瓷釉 + 0.85dp 精准细银边 + 柔和贴地投影呈现轻盈浮感；
+ * - 夜间以烟熏深墨表面 + 极轻顶缘银边 + 10% 柔白细边拉开层级，不靠黑影堆厚。
+ */
 internal fun Modifier.glass(radius: Int = 24, focus: Boolean = false): Modifier {
     val shape = RoundedCornerShape(radius.dp)
     val dark = Mono.night
-    val rim = Color.White.copy(if (dark) .36f else .98f)
-    val edge = if (focus) Mono.Pine.copy(.44f) else Mono.Black.copy(if (dark) .12f else .17f)
-    val base = Mono.White
-    val shade = if (dark) Color(0xFF304039) else Color(0xFFD1DFDA)
+    val surface = Mono.White
+    val topRim = Mono.SurfaceTopRim
+    val borderBrush = if (focus) {
+        Brush.verticalGradient(listOf(Mono.Pine.copy(alpha = 0.55f), Mono.Pine.copy(alpha = 0.32f)))
+    } else {
+        Brush.verticalGradient(listOf(topRim, Mono.Border))
+    }
     return shadow(
-        elevation = if (focus) 14.dp else 10.dp,
+        elevation = if (focus) 11.dp else if (dark) 8.dp else 7.dp,
         shape = shape,
-        ambientColor = Color.Black.copy(if (dark) .5f else .055f),
-        spotColor = Color.Black.copy(if (dark) .65f else .09f),
-    ).clip(shape).drawWithCache {
-        val frost = Brush.linearGradient(
-            0f to base.copy(.93f), .25f to shade.copy(.52f), .38f to base.copy(.92f),
-            .68f to base.copy(.58f), .94f to shade.copy(.50f), 1f to base.copy(.86f))
-        val sheen = Brush.linearGradient(
-            0f to Color.Transparent, .45f to rim.copy(if (dark) .095f else .62f),
-            .54f to Color.Transparent, 1f to Color.Transparent,
-            start = Offset(size.width * .48f, 0f),
-            end = Offset(size.width * .87f, size.width * .22f))
-        val depth = (6.dp.toPx() / size.height.coerceAtLeast(1f)).coerceAtMost(.2f)
-        val bevel = Brush.verticalGradient(
-            0f to rim, depth to Color.Transparent, 1f - depth to Color.Transparent,
-            1f to Color.Black.copy(if (dark) .23f else .06f))
-        onDrawBehind {
-            drawRect(frost)
-            drawRect(sheen)
-            drawRect(bevel)
+        ambientColor = Color.Black.copy(if (dark) 0.34f else 0.035f),
+        spotColor = Color.Black.copy(if (dark) 0.46f else 0.065f),
+    )
+        .clip(shape)
+        .background(surface)
+        .drawWithCache {
+            val hairlinePx = 1.dp.toPx()
+            onDrawBehind {
+                drawLine(
+                    color = topRim,
+                    start = Offset(0f, hairlinePx * 0.5f),
+                    end = Offset(size.width, hairlinePx * 0.5f),
+                    strokeWidth = hairlinePx,
+                )
+            }
         }
-    }.border(if (focus) 1.4.dp else 1.dp, Brush.linearGradient(
-        0f to edge, .13f to rim, .42f to edge, .73f to rim, 1f to edge), shape)
+        .border(if (focus) 1.2.dp else 0.85.dp, borderBrush, shape)
 }
 
 @Composable
@@ -273,19 +276,19 @@ internal fun ChatPluginSheet(
         Modifier
             .fillMaxWidth()
             .padding(bottom = 10.dp)
-            .glass(26)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .glass(24)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         androidx.activity.compose.BackHandler(onBack = onDismiss)
         actions.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { (icon, labels, click) ->
                     Column(
                         Modifier
                             .weight(1f)
-                            .height(86.dp)
-                            .insetSlot(18)
+                            .height(84.dp)
+                            .insetSlot(12)
                             .pressBounce(onClick = click)
                             .padding(12.dp),
                         verticalArrangement = Arrangement.SpaceBetween,

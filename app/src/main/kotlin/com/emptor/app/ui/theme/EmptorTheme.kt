@@ -42,6 +42,11 @@ object Mono {
     val Slot get() = tone(0xFFF5F6F5, 0xFF1B221F)
     /** L2 内部小图标底座 / 徽章底色。 */
     val BadgeBg get() = tone(0xFFFFFFFF, 0xFF232C28)
+    /** L2 瓷釉内嵌子卡底色与细银边。 */
+    val SubcardBg get() = tone(0xFFFFFFFF, 0xFF1A221F)
+    val SubcardBorder get() = tone(0xFFE8EAE9, 0x17FFFFFF)
+    /** 卡片顶缘 1px 极轻高光描边（日间近纯白 / 夜间微亮银边）。 */
+    val SurfaceTopRim get() = tone(0xF5FFFFFF, 0x24FFFFFF)
     /** 底部抽屉与弹窗底色。 */
     val SheetBg get() = tone(0xFFFFFFFF, 0xFF141A18)
     /** Switch 关闭态轨道色，确保日夜均清晰可见。 */
@@ -61,8 +66,10 @@ object Mono {
     val PineDeep get() = tone(0xFF141716, 0xFFEEF2F0)
     /** 主操作按钮上的高对比文字色（日间纯白 / 夜间深炭黑）。 */
     val OnPine get() = tone(0xFFFFFFFF, 0xFF111514)
-    /** 极克制品牌状态点色（仅用于模型在线点等小锚点）。 */
+    /** 极克制品牌状态色（用于模型在线点、读屏就绪/运行态徽章与图标底色）。 */
     val StatusDot get() = tone(0xFF1E4D40, 0xFF73B8A0)
+    val StatusOkBg get() = tone(0xFFE8F3EE, 0xFF182C25)
+    val StatusOkFg get() = tone(0xFF1E4D40, 0xFF73B8A0)
     /** Hero 渐变两端。 */
     val HeroTop get() = tone(0xFF202523, 0xFF212926)
     val HeroBottom get() = tone(0xFF111413, 0xFF121715)
@@ -216,8 +223,11 @@ private val type = Typography(
 
 @Composable
 fun EmptorTheme(content: @Composable () -> Unit) {
-    val settings = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("appearance",0)
+    val context = androidx.compose.ui.platform.LocalContext.current
     val system = androidx.compose.foundation.isSystemInDarkTheme()
-    androidx.compose.runtime.SideEffect { Mono.night = settings.getBoolean("night", system) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val settings = context.getSharedPreferences("appearance", 0)
+        Mono.night = settings.getBoolean("night", system)
+    }
     MaterialTheme(colorScheme = activeScheme, typography = type, content = content)
 }

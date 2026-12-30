@@ -112,7 +112,7 @@ private fun Pill(label: String, active: Boolean = false, click: () -> Unit) {
 @Composable
 private fun ParameterCard(content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().glass(24).padding(18.dp),
+        Modifier.fillMaxWidth().glass(24).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content,
     )
@@ -170,7 +170,7 @@ internal fun ParameterPanel(group: String? = null, comparing: Boolean = false, h
                 }
                 if (focus.isEmpty()) Text("还没有关注项，点右上角「编辑参数」即可添加。", color = Mono.Muted, fontSize = 12.sp)
                 if (comparing && products.isNotEmpty()) {
-                    Column(Modifier.fillMaxWidth().insetSlot(16)) {
+                    Column(Modifier.fillMaxWidth().insetSlot(12)) {
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
                             Column(Modifier.width(84.dp)) {
                                 Box(

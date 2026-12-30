@@ -394,3 +394,7 @@
 - [x] **6 大专属白名单会话组件 + 缩略图待发队列**：`CeramicCards.kt` 实现需求摘要、商品对比、待确认、结算核对、交付核验、记忆提醒 6 套专属卡片布局，并落地 `AutoCapturePendingStrip`（自动采集开关 + `待发送 N 张` + 右上角 `×` 可删截图缩略图横排）。
 - [x] **物理动效与底栏统一**：卡片、瓷釉胶囊与参数按钮统一接入 `Modifier.pressBounce` 弹簧回弹；瓷釉浮岛底栏带极简双字标签（`聊天 / 材料 / 我的`）与弹性滑块；`+` 2×2 功能表平滑展开；`SpatialPage` 淡入弹簧阻尼切屏。
 - [x] **原 Logo 与专属图标收口**：恢复原手提袋放大镜 `emptor_logo.webp`；「我的」页补齐 `Mark.Moon/Sun`（深色黑曜 Switch）与 `Mark.Book`（新手指南），无图标撞车；新手引导弹窗统一瓷白炭黑日夜配色。
+- [x] **`design-studio` 场景 A 精修复检（基于 `7b3f313` 叠加落地）**：
+  - 去除 `GlassChat.kt` 多段绿灰斜光与 `BottomDock.kt` 径向白光斑，保留 `snap/spring` 拖拽跟手物理动效，并修复切换夜间模式瞬间底栏激活色闪黑；
+  - 新增语义状态 Token（`StatusOkBg` / `StatusOkFg` / `SurfaceTopRim` / `SubcardBg` / `SubcardBorder`）与 `Mark.Check`，消除 `ManualCaptureScreen.kt` 及通用修饰器裸色硬编码；
+  - 严格统一同心圆角（主卡 `24dp = 12dp + 12dp`、底栏 `30dp = 24dp + 6dp`）与数值 `tnum` 对齐，读屏页补齐图标+文字状态徽章及一屏单炭黑主按钮层次。

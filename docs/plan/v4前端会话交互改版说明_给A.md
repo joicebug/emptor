@@ -150,3 +150,7 @@ suspend fun sendSessionChat(
    - 修复加载态与空态重叠提示；操作按钮整理为轻盈水平滚动瓷釉胶囊条；下半屏「依据材料逐项核对」归纳项统一装入 L1 瓷釉主卡 + L2 嵌入式槽位。
 4. **「我的」页、底栏与新手指南极简瓷白炭黑化（`MyScreen.kt` / `BottomDock.kt` / `UserGuideDialog.kt`）**：
    - 底部瓷釉浮岛 3 Tab 补充极简双字标签（`聊天 / 材料 / 我的`）；「我的」页配置 `Mark.Moon` / `Mark.Sun` / `Mark.Book` / `Mark.Box` 专属矢量图标，将深色黑曜模式统一为行内 Switch，新手使用指南全面适配瓷白炭黑日夜双色并沿用原手提袋放大镜 Logo。
+5. **精简入口、折叠读屏页与 `design-studio` 几何/Token 收口（`GlobalPage.kt` / `ManualCaptureScreen.kt` / `GlassChat.kt` / `BottomDock.kt`）**：
+   - 全局页「进入会话 ›」入口收束为单行同心圆角卡（`24dp = 12dp + 12dp`），附按压回弹；
+   - 读屏页（`ManualCaptureScreen`）保留可折叠「购物应用」手风琴与空统计隐藏，顶部状态卡新增「图标 + 语义文字」徽章（待授权 / 已就绪 / 读取中），全页收束为一屏单炭黑主按钮与语义 `Mono` Token（零裸色）；
+   - `Modifier.glass()` 去除多段绿灰斜光，底栏去除径向白光斑，保留 `snap/spring` 拖拽跟手与释放回弹，切夜间模式时底栏激活项瞬间同步月白无闪黑。

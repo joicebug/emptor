@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -122,7 +123,7 @@ internal fun AutoCapturePendingStrip(
     )
 
     Column(
-        Modifier.fillMaxWidth().glass(22).padding(14.dp),
+        Modifier.fillMaxWidth().glass(24).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
@@ -153,6 +154,7 @@ internal fun AutoCapturePendingStrip(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = Mono.Muted,
+                style = TextStyle(fontFeatureSettings = "tnum"),
             )
             if (pageCount > 1) {
                 TextButton(enabled = pageIndex > 0, onClick = onPrevPage, contentPadding = PaddingValues(horizontal = 6.dp)) {
@@ -191,7 +193,7 @@ internal fun AutoCapturePendingStrip(
                         Modifier
                             .matchParentSize()
                             .padding(top = 5.dp, end = 5.dp)
-                            .ceramicSubcard(14)
+                            .ceramicSubcard(12)
                             .pressBounce { onToggleExclude(row.materialId) }
                             .padding(if (thumb != null) 0.dp else 8.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
@@ -336,10 +338,14 @@ private fun RequirementSummaryCard(
     onAction: (CardKind) -> Unit,
 ) {
     Column(
-        Modifier.fillMaxWidth().glass(24).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        Modifier.fillMaxWidth().glass(24).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
             Text("需求摘要", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Mono.Black)
             CeramicPillButton(if (buyerTarget == BuyerTarget.OTHER) "替他人买" else "本人", icon = Mark.User) {
                 onAction(CardKind.requirement_bar)
@@ -348,15 +354,24 @@ private fun RequirementSummaryCard(
         if (card.facts.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 card.facts.chunked(2).forEach { pair ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         pair.forEach { fact ->
                             Row(
-                                Modifier.weight(1f).ceramicSubcard(13).padding(horizontal = 12.dp, vertical = 10.dp),
+                                Modifier.weight(1f).ceramicSubcard(12).padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(fact.label, fontSize = 12.sp, color = Mono.Muted, maxLines = 1)
-                                Text(fact.quote, Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Mono.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    fact.quote,
+                                    Modifier.weight(1f),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Mono.Black,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -378,22 +393,26 @@ private fun ProductComparisonCard(
     onAction: (CardKind) -> Unit,
 ) {
     Column(
-        Modifier.fillMaxWidth().glass(24).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        Modifier.fillMaxWidth().glass(24).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
             Text("商品对比", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Mono.Black)
             Text("本页实采", fontSize = 11.sp, color = Mono.Muted)
         }
         card.facts.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { fact ->
                     Column(
                         Modifier
                             .weight(1f)
-                            .ceramicSubcard(16)
+                            .ceramicSubcard(12)
                             .pressBounce { info[fact.materialId]?.let { onOpenCitation(it, fact.box, fact.quote) } }
-                            .padding(14.dp),
+                            .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(fact.label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Mono.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -402,6 +421,7 @@ private fun ProductComparisonCard(
                             fontSize = 19.sp,
                             fontWeight = FontWeight.Bold,
                             color = Mono.Black,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -500,7 +520,7 @@ private fun CheckoutVerifyCard(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(first.label, fontSize = 12.sp, color = Mono.Muted)
-                    Text(first.quote, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Mono.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(first.quote, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Mono.Black, style = TextStyle(fontFeatureSettings = "tnum"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (second != null) {
@@ -510,7 +530,7 @@ private fun CheckoutVerifyCard(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(second.label, fontSize = 12.sp, color = Mono.Muted)
-                    Text(second.quote, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Mono.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(second.quote, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Mono.Black, style = TextStyle(fontFeatureSettings = "tnum"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -548,14 +568,14 @@ private fun DeliveryVerifyCard(
             if (promised != null) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(promised.label.ifBlank { "下单承诺" }, fontSize = 12.sp, color = Mono.Muted)
-                    Text(promised.quote, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Mono.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(promised.quote, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Mono.Black, style = TextStyle(fontFeatureSettings = "tnum"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (actual != null) {
                 Box(Modifier.width(1.dp).height(32.dp).background(Mono.Border))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(actual.label.ifBlank { "实际交付" }, fontSize = 12.sp, color = Mono.Muted)
-                    Text(actual.quote, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Mono.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(actual.quote, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Mono.Black, style = TextStyle(fontFeatureSettings = "tnum"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

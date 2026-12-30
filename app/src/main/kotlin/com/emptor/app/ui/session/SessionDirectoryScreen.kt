@@ -313,11 +313,11 @@ private fun SessionMaterialGroupCard(
             .fillMaxWidth()
             .glass(24)
             .pressBounce(onClick = onOpen)
-            .padding(18.dp),
+            .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -370,7 +370,7 @@ private fun SessionMaterialGroupCard(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(13.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(toneBg)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -405,7 +405,7 @@ private fun SessionMaterialGroupCard(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .ceramicSubcard(15)
+                                .ceramicSubcard(12)
                                 .pressBounce(enabled = !changing) { onProduct(key) }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -447,7 +447,7 @@ private fun SessionMaterialGroupCard(
                         Modifier
                             .weight(1f)
                             .height(90.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(if (highlight) Mono.PineTint else Mono.Slot)
                             .padding(10.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
@@ -518,7 +518,7 @@ private fun SessionMaterialGroupCard(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .insetSlot(14)
+                    .insetSlot(12)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

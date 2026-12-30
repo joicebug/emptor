@@ -319,27 +319,45 @@ internal fun GlobalPage(
                                 Text(a.text, fontSize=17.sp, lineHeight=27.sp)
                             a.createdSession?.let { card ->
                                 Row(
-                                    Modifier.fillMaxWidth().glass(20)
-                                        .clickable(role = Role.Button, onClickLabel = "进入会话") { openChat(card.sessionId) }
-                                        .padding(16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .glass(24)
+                                        .pressBounce(role = Role.Button, onClick = { openChat(card.sessionId) })
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    LineIcon(Mark.Chat, iconSize = 22.dp)
-                                    Text(card.title, Modifier.weight(1f), color = Mono.Black,
-                                        fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
-                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Row(Modifier.background(Mono.Pine, CircleShape)
-                                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                                        verticalAlignment = Alignment.CenterVertically) {
-                                        Text("进入会话", color = Mono.OnPine, fontSize = 14.sp)
-                                        LineIcon(Mark.Next, Mono.OnPine, iconSize = 16.dp)
+                                    Box(
+                                        Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Mono.Slot),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        LineIcon(Mark.Chat, Mono.Black, iconSize = 18.dp)
+                                    }
+                                    Text(
+                                        card.title,
+                                        Modifier.weight(1f),
+                                        color = Mono.Black,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 16.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Row(
+                                        Modifier
+                                            .clip(CircleShape)
+                                            .background(Mono.Pine)
+                                            .padding(horizontal = 13.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text("进入会话", color = Mono.OnPine, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        LineIcon(Mark.Next, Mono.OnPine, iconSize = 14.dp)
                                     }
                                 }
                             }
                             if (a.createdSession == null) a.suggestedPlan?.let { plan ->
                                 Column(
-                                    Modifier.fillMaxWidth().glass(20).padding(16.dp),
+                                    Modifier.fillMaxWidth().glass(24).padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Text("新建购物计划 · ${plan.title}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -362,7 +380,10 @@ internal fun GlobalPage(
                                     ) {
                                         Button(
                                             onClick = { createPlan(plan, false) },
-                                            colors = ButtonDefaults.buttonColors(containerColor = Mono.Pine),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = Mono.Pine,
+                                                contentColor = Mono.OnPine,
+                                            ),
                                         ) {
                                             Text("建立「${plan.title}」会话")
                                         }

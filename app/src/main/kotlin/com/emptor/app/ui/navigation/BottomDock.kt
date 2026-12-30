@@ -6,13 +6,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import com.emptor.app.ui.dialogue.glass
 import androidx.compose.animation.core.snap
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -27,10 +23,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,7 +59,7 @@ enum class MainTab(val label: String) {
 fun dockTabForPosition(position: Float): MainTab =
     MainTab.entries[position.roundToInt().coerceIn(0, MainTab.entries.lastIndex)]
 
-/** 孤岛式悬浮白玻璃 3 图标底栏：纯图标、雾松青弹性滑动指示胶囊，保留水平拖拽与无障碍语义。 */
+/** 孤岛式悬浮瓷釉 3 图标底栏：保留拖拽实时跟手与弹簧回弹，遵循 30dp = 24dp + 6dp 同心圆角，无多余光斑。 */
 @Composable
 fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifier = Modifier) {
     var dragging by remember { mutableStateOf(false) }
@@ -72,6 +69,7 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
     val preview = if (dragging) dockTabForPosition(position) else selected
     val tabWidth = 74.dp
     val tabGap = 6.dp
+    val pillShape = RoundedCornerShape(24.dp)
     val stepPx = with(LocalDensity.current) { (tabWidth + tabGap).toPx() }
     val indicatorOffset by animateDpAsState(
         targetValue = (tabWidth + tabGap) * (if (dragging) position else selected.ordinal.toFloat()),
@@ -88,19 +86,6 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
     ) {
         Box(
             Modifier.glass(30)
-                .drawWithCache {
-                    // 反光与指示器共用位置，仅刷新绘制层。
-                    val radius = tabWidth.toPx() * .88f
-                    val glow = Brush.radialGradient(
-                        listOf(Color.White.copy(if (Mono.night) .21f else .94f), Color.Transparent),
-                        center = Offset.Zero, radius = radius)
-                    onDrawBehind {
-                        val x = 6.dp.toPx() + indicatorOffset.toPx() + tabWidth.toPx() / 2
-                        translate(x, 0f) {
-                            drawCircle(glow, radius, Offset.Zero)
-                        }
-                    }
-                }
                 .padding(6.dp)
                 .pointerInput(stepPx) {
                     detectHorizontalDragGestures(
@@ -121,14 +106,15 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
                     )
                 },
         ) {
-            // 弹性滑动瓷釉浅雾指示胶囊
+            // 同心圆角弹性指示胶囊（30dp 外壳 - 6dp 内边距 = 24dp 胶囊）
             Box(
                 Modifier
                     .graphicsLayer { translationX = indicatorOffset.toPx() }
                     .width(tabWidth)
                     .height(48.dp)
-                    .clip(CircleShape)
-                    .background(Brush.verticalGradient(listOf(Mono.Mint, Mono.PineTint, Mono.Mint))),
+                    .clip(pillShape)
+                    .background(Mono.Slot)
+                    .border(0.75.dp, Mono.Border, pillShape),
             )
             Row(
                 Modifier.selectableGroup(),
@@ -139,15 +125,18 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
                     val active = tab == preview
                     val source = remember { MutableInteractionSource() }
                     val pressed by source.collectIsPressedAsState()
-                    val tint by animateColorAsState(
-                        targetValue = if (active) Mono.Pine else Mono.Muted,
-                        animationSpec = tween(310),
-                        label = "dock tint",
-                    )
+                    val tint = key(Mono.night) {
+                        val animated by animateColorAsState(
+                            targetValue = if (active) Mono.Pine else Mono.Muted,
+                            animationSpec = tween(220),
+                            label = "dock tint",
+                        )
+                        animated
+                    }
                     val scale by animateFloatAsState(
                         targetValue = when {
                             pressed -> 0.90f
-                            active -> 1.04f
+                            active -> 1.03f
                             else -> 1f
                         },
                         animationSpec = spring(dampingRatio = 0.78f, stiffness = if (pressed) 600f else 290f),
@@ -172,7 +161,7 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
                         Modifier
                             .width(tabWidth)
                             .height(48.dp)
-                            .clip(CircleShape)
+                            .clip(pillShape)
                             .semantics { contentDescription = tab.label }
                             .selectable(active, source, null, true, Role.Tab) { onSelect(tab) },
                         horizontalAlignment = Alignment.CenterHorizontally,
