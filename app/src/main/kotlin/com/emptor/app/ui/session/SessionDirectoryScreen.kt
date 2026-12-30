@@ -312,9 +312,9 @@ private fun SessionMaterialGroupCard(
         Modifier
             .fillMaxWidth()
             .glass(24)
-            .clickable(onClick = onOpen)
+            .pressBounce(onClick = onOpen)
             .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
             Modifier.fillMaxWidth(),
@@ -336,7 +336,7 @@ private fun SessionMaterialGroupCard(
                             Modifier
                                 .clip(CircleShape)
                                 .background(Mono.ClayTint)
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
                         ) {
                             Text("${session.pendingCount} 待问", fontSize = 11.sp, color = Mono.Clay, fontWeight = FontWeight.Medium)
                         }
@@ -348,9 +348,9 @@ private fun SessionMaterialGroupCard(
                     Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .background(Mono.Canvas)
+                        .background(Mono.Slot)
                         .semantics { contentDescription = "会话操作" }
-                        .clickable(enabled = !changing) { menuOpen = true },
+                        .pressBounce(enabled = !changing, pressedScale = 0.90f) { menuOpen = true },
                     contentAlignment = Alignment.Center,
                 ) {
                     LineIcon(Mark.More, Mono.Muted, iconSize = 15.dp)
@@ -363,18 +363,77 @@ private fun SessionMaterialGroupCard(
         }
         if (session.endedAt == null) {
             summary?.issue?.let { issue ->
-                Text((if (summary.severity >= 3) "重要 · " else "待确认 · ") + issue,
-                    color=Mono.PineDeep,fontSize=14.sp,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
-                val remaining=session.pendingCount+summary.missing-1
-                if(remaining>0)Text("另有 $remaining 项待确认",color=Mono.Muted,fontSize=12.sp)
-            }
-            summary?.groups?.take(2)?.forEach { (key,name) ->
-                Row(Modifier.fillMaxWidth().glass(16).clickable(enabled=!changing){ onProduct(key) }.padding(12.dp)) {
-                    Text(name,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.Medium)
-                    Text("查看参数 ›",color=Mono.Pine)
+                val remaining = session.pendingCount + summary.missing - 1
+                val severe = summary.severity >= 3
+                val toneBg = if (severe) Mono.ClayTint else Mono.PineTint
+                val toneFg = if (severe) Mono.Clay else Mono.PineDeep
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(toneBg)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    LineIcon(Mark.Warn, toneFg, iconSize = 14.dp)
+                    Text(
+                        issue,
+                        Modifier.weight(1f),
+                        color = toneFg,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (remaining > 0) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(Mono.BadgeBg)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            Text("+$remaining", color = toneFg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
             }
-            if ((summary?.groups?.size ?: 0)>2) Text("查看全部 ${summary?.groups?.size} 件商品 ›",color=Mono.Pine)
+            val shownGroups = summary?.groups?.take(2).orEmpty()
+            if (shownGroups.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    shownGroups.forEachIndexed { idx, (key, name) ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .insetSlot(16)
+                                .pressBounce(enabled = !changing) { onProduct(key) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(28.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(Mono.BadgeBg),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                LineIcon(if (idx == 0) Mark.Sliders else Mark.Doc, Mono.Pine, iconSize = 14.dp)
+                            }
+                            Text(
+                                name,
+                                Modifier.weight(1f),
+                                fontSize = 13.sp,
+                                color = Mono.Black,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text("查看参数 ›", color = Mono.Pine, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
         }
         if (materials.isNotEmpty() && summary?.groups.isNullOrEmpty() && session.endedAt == null) {
             // 严格等高（90dp）、等宽（3列）的 Bento 带清晰小图标材料格，对齐网页样板质感
@@ -389,7 +448,7 @@ private fun SessionMaterialGroupCard(
                             .weight(1f)
                             .height(90.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (highlight) Mono.PineTint else Mono.Canvas)
+                            .background(if (highlight) Mono.PineTint else Mono.Slot)
                             .padding(10.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
@@ -397,7 +456,7 @@ private fun SessionMaterialGroupCard(
                             Modifier
                                 .size(26.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (highlight) Mono.White.copy(alpha = 0.85f) else Mono.White),
+                                .background(Mono.BadgeBg),
                             contentAlignment = Alignment.Center,
                         ) {
                             LineIcon(
@@ -411,14 +470,14 @@ private fun SessionMaterialGroupCard(
                                 badge.tag,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (highlight) Mono.Pine else Mono.Black,
+                                color = if (highlight) Mono.PineDeep else Mono.Black,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 cleanSummary,
                                 fontSize = 11.sp,
-                                color = if (highlight) Mono.Pine.copy(alpha = 0.78f) else Mono.Muted,
+                                color = if (highlight) Mono.PineDeep.copy(alpha = 0.78f) else Mono.Muted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -430,16 +489,36 @@ private fun SessionMaterialGroupCard(
                 }
             }
         } else if (session.endedAt != null || !summary?.groups.isNullOrEmpty()) {
-            Text(if (session.endedAt != null) "查看历史材料 ›" else "进入会话与对比 ›",
-                color=Mono.Pine,fontSize=13.sp,fontWeight=FontWeight.Medium)
+            HorizontalDivider(thickness = 0.5.dp, color = Mono.Border)
+            Row(
+                Modifier.fillMaxWidth().padding(top = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val totalGroups = summary?.groups?.size ?: 0
+                Text(
+                    when {
+                        session.endedAt != null -> "已归档会话"
+                        totalGroups > 2 -> "全部 $totalGroups 件商品"
+                        else -> "$totalGroups 件已归类"
+                    },
+                    fontSize = 12.sp,
+                    color = Mono.Muted,
+                )
+                Text(
+                    if (session.endedAt != null) "查看历史材料 ›" else "进入会话与对比 ›",
+                    color = Mono.Pine,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         } else if (!materialsLoaded) {
             Text("正在整理本会话材料…", fontSize = 12.sp, color = Mono.Hint)
         } else {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Mono.Canvas)
+                    .insetSlot(14)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

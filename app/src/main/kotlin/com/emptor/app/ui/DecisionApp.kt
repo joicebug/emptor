@@ -800,19 +800,26 @@ private suspend fun refreshJourney(journey: JourneyViewModel, page: AppPage): Re
     }
 }
 
-/** A single live destination eases into place; no duplicated routes or business callbacks. */
+/** A single live destination eases into place with subtle spring scale & fade; no duplicated routes. */
 @Composable
 private fun SpatialPage(destination: Any, content: @Composable () -> Unit) {
     val entrance = remember(destination) { Animatable(0f) }
     LaunchedEffect(entrance) {
-        entrance.animateTo(1f, tween(180, easing = FastOutSlowInEasing))
+        entrance.animateTo(
+            targetValue = 1f,
+            animationSpec = androidx.compose.animation.core.spring(
+                dampingRatio = 0.86f,
+                stiffness = 440f,
+            ),
+        )
     }
     Box(Modifier.fillMaxSize().graphicsLayer {
-        val remaining = 1f - entrance.value
-        // Opaque, short slide: no full-screen translucent offscreen surface.
-        translationX = size.width * .025f * remaining
-        scaleX = 1f - .012f * remaining
+        val progress = entrance.value.coerceIn(0f, 1f)
+        val remaining = 1f - progress
+        alpha = 0.72f + 0.28f * progress
+        translationY = size.height * 0.012f * remaining
+        scaleX = 1f - 0.012f * remaining
         scaleY = scaleX
-        transformOrigin = TransformOrigin(.5f, .5f)
+        transformOrigin = TransformOrigin(0.5f, 0.5f)
     }) { content() }
 }

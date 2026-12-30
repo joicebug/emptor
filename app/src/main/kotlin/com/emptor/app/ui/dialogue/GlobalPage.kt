@@ -403,7 +403,17 @@ internal fun GlobalPage(
             }
             var plugins by remember { mutableStateOf(false) }
             Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                if (plugins) {
+                AnimatedVisibility(
+                    visible = plugins,
+                    enter = fadeIn(androidx.compose.animation.core.tween(180)) +
+                        androidx.compose.animation.expandVertically(
+                            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 420f),
+                        ),
+                    exit = fadeOut(androidx.compose.animation.core.tween(140)) +
+                        androidx.compose.animation.shrinkVertically(
+                            animationSpec = androidx.compose.animation.core.tween(160),
+                        ),
+                ) {
                     ChatPluginSheet(
                         onSearchHint = {
                             plugins = false

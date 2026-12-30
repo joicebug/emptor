@@ -24,6 +24,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.emptor.app.ui.components.BrandMark
 import com.emptor.app.ui.components.LineIcon
 import com.emptor.app.ui.components.Mark
+import com.emptor.app.ui.components.insetSlot
+import com.emptor.app.ui.theme.Mono
 import kotlinx.coroutines.launch
 
 private data class GuideStep(
@@ -57,8 +59,8 @@ internal fun UserGuideDialog(onDone: () -> Unit) {
     val pager = rememberPagerState(pageCount = { guideSteps.size })
     val scope = rememberCoroutineScope()
     val index = pager.currentPage
-    val ink = Color(0xFF102746)
-    val blue = Color(0xFF165BC4)
+    val ink = Mono.Black
+    val accent = Mono.Pine
     fun move(to: Int) {
         scope.launch { pager.animateScrollToPage(to) }
     }
@@ -68,13 +70,21 @@ internal fun UserGuideDialog(onDone: () -> Unit) {
     ) {
         Surface(
             modifier = Modifier.padding(18.dp).widthIn(max = 420.dp).fillMaxWidth(),
-            shape = RoundedCornerShape(30.dp),
-            color = Color(0xFFF3F8FF),
+            shape = RoundedCornerShape(28.dp),
+            color = Mono.SheetBg,
             contentColor = ink,
+            tonalElevation = 0.dp,
+            shadowElevation = 20.dp,
         ) {
             Column(
-                Modifier.background(Brush.verticalGradient(listOf(Color(0xFFDCEBFF), Color(0xFFF8FBFF))))
-                    .padding(vertical = 18.dp),
+                Modifier
+                    .background(
+                        Brush.verticalGradient(
+                            if (Mono.night) listOf(Color(0xFF1A2521), Mono.SheetBg)
+                            else listOf(Color(0xFFEBF2EE), Mono.SheetBg),
+                        ),
+                    )
+                    .padding(vertical = 20.dp),
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 20.dp),
@@ -82,8 +92,8 @@ internal fun UserGuideDialog(onDone: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     BrandMark(Modifier.size(38.dp))
-                    Text("新手使用指南", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    TextButton(onClick = onDone) { Text("跳过", color = blue) }
+                    Text("新手使用指南", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = ink)
+                    TextButton(onClick = onDone) { Text("跳过", color = accent, fontWeight = FontWeight.Medium) }
                 }
                 Row(
                     Modifier.padding(horizontal = 22.dp, vertical = 14.dp),
@@ -91,14 +101,14 @@ internal fun UserGuideDialog(onDone: () -> Unit) {
                 ) {
                     guideSteps.indices.forEach { step ->
                         val color by animateColorAsState(
-                            if (step <= index) blue else Color(0xFFC4D6EF), label = "Guide progress",
+                            if (step <= index) accent else Mono.Border, label = "Guide progress",
                         )
                         Box(Modifier.weight(1f).height(4.dp).background(color, RoundedCornerShape(4.dp)))
                     }
                 }
                 HorizontalPager(
                     state = pager,
-                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 268.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 264.dp),
                     verticalAlignment = Alignment.Top,
                 ) { page ->
                     val step = guideSteps[page]
@@ -106,20 +116,19 @@ internal fun UserGuideDialog(onDone: () -> Unit) {
                         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text("第 ${page + 1} 步 / 共 ${guideSteps.size} 步", fontSize = 13.sp, color = blue)
-                        Text(step.title, Modifier.semantics { heading() }, fontSize = 23.sp,
-                            lineHeight = 31.sp, fontWeight = FontWeight.Bold)
-                        Text(step.instruction, fontSize = 15.sp, lineHeight = 24.sp, color = Color(0xFF365372))
+                        Text("第 ${page + 1} 步 / 共 ${guideSteps.size} 步", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = accent)
+                        Text(step.title, Modifier.semantics { heading() }, fontSize = 22.sp,
+                            lineHeight = 30.sp, fontWeight = FontWeight.Bold, color = ink)
+                        Text(step.instruction, fontSize = 14.sp, lineHeight = 22.sp, color = Mono.Muted)
                         Column(
-                            Modifier.fillMaxWidth().background(Color.White.copy(alpha = .78f), RoundedCornerShape(20.dp))
-                                .padding(16.dp),
+                            Modifier.fillMaxWidth().insetSlot(18).padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                LineIcon(step.mark, blue, iconSize = 19.dp)
-                                Text(step.label, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                                LineIcon(step.mark, accent, iconSize = 18.dp)
+                                Text(step.label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Mono.PineDeep)
                             }
-                            Text(step.example, fontSize = 14.sp, lineHeight = 22.sp, color = Color(0xFF365372))
+                            Text(step.example, fontSize = 13.sp, lineHeight = 21.sp, color = Mono.BlackSoft)
                         }
                         Spacer(Modifier.height(4.dp))
                     }
@@ -130,7 +139,7 @@ internal fun UserGuideDialog(onDone: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (index > 0) {
-                        TextButton(onClick = { move(index - 1) }) { Text("上一步", color = blue) }
+                        TextButton(onClick = { move(index - 1) }) { Text("上一步", color = accent) }
                     }
                     Button(
                         onClick = {
@@ -138,10 +147,11 @@ internal fun UserGuideDialog(onDone: () -> Unit) {
                                 if (index == guideSteps.lastIndex) onDone() else move(index + 1)
                             }
                         },
-                        modifier = Modifier.weight(1f).heightIn(min = 50.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = blue, contentColor = Color.White),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Mono.OnPine),
                     ) {
-                        Text(if (index == guideSteps.lastIndex) "完成" else "下一步", fontSize = 16.sp)
+                        Text(if (index == guideSteps.lastIndex) "完成" else "下一步", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

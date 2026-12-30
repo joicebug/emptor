@@ -42,20 +42,37 @@ import com.emptor.engine.api.MaterialInfo
 import com.emptor.engine.api.SpecPatchEvent
 import kotlinx.coroutines.*
 
+/** L1 悬浮液态玻璃主卡：日间高明度透白大环境影 + 仅顶部镜面高光；夜间深墨烟熏实感表面 + 柔和顶光，告别线框图。 */
 internal fun Modifier.glass(radius: Int = 24, focus: Boolean = false): Modifier {
     val shape = RoundedCornerShape(radius.dp)
+    val dark = Mono.night
     return shadow(
-        elevation = if (focus) 16.dp else 13.dp,
+        elevation = if (focus) 18.dp else if (dark) 16.dp else 14.dp,
         shape = shape,
-        ambientColor = Mono.Black.copy(0.055f),
-        spotColor = Mono.Black.copy(0.085f),
+        ambientColor = Color.Black.copy(if (dark) 0.50f else 0.055f),
+        spotColor = Color.Black.copy(if (dark) 0.68f else 0.095f),
     )
         .clip(shape)
-        .background(Brush.linearGradient(listOf(Mono.White.copy(alpha = 0.74f), Mono.White.copy(alpha = 0.38f), Mono.White.copy(alpha = 0.56f))))
+        .background(
+            Brush.verticalGradient(
+                if (dark) listOf(
+                    Color(0xFF1E2724).copy(alpha = 0.94f),
+                    Color(0xFF161D1A).copy(alpha = 0.90f),
+                ) else listOf(
+                    Color.White.copy(alpha = 0.95f),
+                    Color.White.copy(alpha = 0.86f),
+                ),
+            ),
+        )
         .border(
-            width = if (focus) 1.dp else 0.5.dp,
-            brush = if (focus) Brush.verticalGradient(listOf(Mono.Pine.copy(0.35f), Mono.Pine.copy(0.18f)))
-            else Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.White.copy(if (Mono.night) 0.30f else 0.91f), androidx.compose.ui.graphics.Color.White.copy(0.21f))),
+            width = if (focus) 1.dp else 0.6.dp,
+            brush = if (focus) {
+                Brush.verticalGradient(listOf(Mono.Pine.copy(0.45f), Mono.Pine.copy(0.18f)))
+            } else if (dark) {
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.02f)))
+            } else {
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.98f), Color(0xFF151917).copy(alpha = 0.045f)))
+            },
             shape = shape,
         )
 }
@@ -267,9 +284,8 @@ internal fun ChatPluginSheet(
                         Modifier
                             .weight(1f)
                             .height(86.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Mono.Canvas)
-                            .clickable(onClick = click)
+                            .insetSlot(18)
+                            .pressBounce(onClick = click)
                             .padding(12.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {

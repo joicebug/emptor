@@ -2,15 +2,21 @@ package com.emptor.app.ui.products
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.emptor.app.ui.components.LineIcon
+import com.emptor.app.ui.components.Mark
+import com.emptor.app.ui.components.insetSlot
+import com.emptor.app.ui.components.pressBounce
 import com.emptor.app.ui.dialogue.glass
 import com.emptor.app.ui.theme.Mono
 import com.emptor.engine.api.Anchor
@@ -87,15 +93,29 @@ private fun reason(key: String): String = when (key) {
 
 @Composable
 private fun Pill(label: String, active: Boolean = false, click: () -> Unit) {
-    Box(Modifier.background(if (active) Mono.Pine else Mono.PineTint, RoundedCornerShape(22.dp))
-        .clickable(onClick = click).padding(horizontal=13.dp, vertical=10.dp)) {
-        Text(label, color=if (active) Mono.White else Mono.Pine, fontSize=13.sp, fontWeight=FontWeight.Medium)
+    Box(
+        Modifier
+            .clip(CircleShape)
+            .background(if (active) Mono.Pine else Mono.PineTint)
+            .pressBounce(pressedScale = 0.94f, onClick = click)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            label,
+            color = if (active) Mono.OnPine else Mono.PineDeep,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 
 @Composable
 private fun ParameterCard(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().glass(22).padding(16.dp), verticalArrangement=Arrangement.spacedBy(10.dp), content=content)
+    Column(
+        Modifier.fillMaxWidth().glass(24).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        content = content,
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -127,42 +147,80 @@ internal fun ParameterPanel(group: String? = null, comparing: Boolean = false, h
                 Text(heading, color=Mono.Black, fontWeight=FontWeight.Bold, fontSize=17.sp)
                 if (!historical) Pill("编辑参数") { editing = true }
             }
-            if (!b.ready) Text(if (b.problem) "参数读取失败，请刷新" else "正在读取本次材料…", color=Mono.Muted)
-            if (b.data.incomplete) Text("部分原文尚不可读，核对完成后请刷新。", color=Mono.Muted, fontSize=12.sp)
-            if (comparing) {
-                FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                    b.data.products.forEach { p -> Pill((if (p in products) "✓ " else "＋ ")+p.title, p in products) { include(p) } }
-                }
-                if (products.size < 2) Text("请选中至少两件有材料的商品。",color=Mono.Muted)
-            } else if (chat) {
-                FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                    focus.forEach { key -> Pill(if (key in b.choices.required) "★ $key" else key) { editing=true } }
-                }
-                if (products.isEmpty() && b.ready) Text("添加材料并确认商品归属后，可在这里查看对应原文。",color=Mono.Muted,fontSize=13.sp)
-            }
-            if (focus.isEmpty()) Text("还没有关注项，可在编辑参数中添加。",color=Mono.Muted)
-            if (comparing && products.isNotEmpty()) {
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    Column(Modifier.width(85.dp)) {
-                        Text("参数",Modifier.height(52.dp),color=Mono.Muted)
-                        shown.forEach { Text(it,Modifier.height(68.dp),maxLines=3,overflow=TextOverflow.Ellipsis,fontSize=13.sp) }
+            if (!b.ready) {
+                Text(
+                    if (b.problem) "参数读取失败，请刷新" else "正在整理本次关注参数…",
+                    color = Mono.Muted,
+                    fontSize = 13.sp,
+                )
+            } else {
+                if (b.data.incomplete) Text("部分原文尚不可读，核对完成后请刷新。", color = Mono.Muted, fontSize = 12.sp)
+                if (comparing) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        b.data.products.forEach { p -> Pill((if (p in products) "✓ " else "＋ ") + p.title, p in products) { include(p) } }
                     }
-                    products.forEach { p ->
-                        Column(Modifier.width(122.dp).padding(end=8.dp)) {
-                            Text(p.title,Modifier.height(52.dp).clickable { b.openProduct(p.key) },maxLines=2,color=Mono.Pine,fontWeight=FontWeight.Bold)
-                            shown.forEach { k -> ParameterValue(p,k,Modifier.fillMaxWidth().height(68.dp)) { inspect=p.key to k } }
+                    if (products.size < 2) Text("请选中至少两件有材料的商品。", color = Mono.Muted, fontSize = 12.sp)
+                } else if (chat) {
+                    if (focus.isNotEmpty()) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            focus.forEach { key -> Pill(if (key in b.choices.required) "★ $key" else key, key in b.choices.required) { editing = true } }
+                        }
+                    }
+                    if (products.isEmpty()) Text("添加材料并确认商品归属后，可在这里查看对应原文。", color = Mono.Muted, fontSize = 12.sp)
+                }
+                if (focus.isEmpty()) Text("还没有关注项，点右上角「编辑参数」即可添加。", color = Mono.Muted, fontSize = 12.sp)
+                if (comparing && products.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth().insetSlot(16)) {
+                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                            Column(Modifier.width(84.dp)) {
+                                Box(
+                                    Modifier.fillMaxWidth().height(42.dp).background(Mono.PineTint).padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) { Text("参数", color = Mono.PineDeep, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                                shown.forEachIndexed { idx, k ->
+                                    if (idx > 0) HorizontalDivider(thickness = 0.5.dp, color = Mono.Border)
+                                    Box(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
+                                        Text(k, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = Mono.Muted, fontWeight = FontWeight.Medium)
+                                    }
+                                }
+                            }
+                            products.forEach { p ->
+                                Column(Modifier.width(126.dp)) {
+                                    Box(
+                                        Modifier.fillMaxWidth().height(42.dp).background(Mono.PineTint).pressBounce { b.openProduct(p.key) }.padding(horizontal = 8.dp),
+                                        contentAlignment = Alignment.CenterStart,
+                                    ) {
+                                        Text(p.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Mono.PineDeep, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                    shown.forEachIndexed { idx, k ->
+                                        if (idx > 0) HorizontalDivider(thickness = 0.5.dp, color = Mono.Border)
+                                        Box(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
+                                            ParameterValue(p, k, Modifier.fillMaxWidth()) { inspect = p.key to k }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (!historical && products.size >= 2 && focus.isNotEmpty()) {
+                        Pill("让 AI 基于原文解释差异 ›", true) { b.ask(b.explanation()) }
+                        Text("原文摘录会带入聊天，检查后再发送。", fontSize = 11.sp, color = Mono.Muted)
+                    }
+                }
+                if (!chat && !comparing) products.forEach { p ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(p.title, Modifier.weight(1f), color = Mono.Black, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("有材料线索 ${focus.count { p.sources(it).isNotEmpty() }}/${focus.size}", color = Mono.Muted, fontSize = 11.sp)
+                    }
+                    if (shown.isNotEmpty()) {
+                        Column(Modifier.fillMaxWidth().insetSlot(16)) {
+                            shown.forEachIndexed { idx, k ->
+                                if (idx > 0) HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 0.5.dp, color = Mono.Border)
+                                ParameterRow(p, k) { inspect = p.key to k }
+                            }
                         }
                     }
                 }
-                if (!historical && products.size>=2 && focus.isNotEmpty()) {
-                    Pill("让 AI 解释差异 ›",true) { b.ask(b.explanation()) }
-                    Text("原文摘录会带入聊天，检查后再发送。",fontSize=12.sp,color=Mono.Muted)
-                }
-            }
-            if (!chat && !comparing) products.forEach { p ->
-                Text(p.title,color=Mono.Pine,fontWeight=FontWeight.SemiBold)
-                Text("有材料线索 "+focus.count { p.sources(it).isNotEmpty() }+"/"+focus.size, color=Mono.Muted,fontSize=12.sp)
-                shown.forEach { k -> ParameterRow(p,k) { inspect=p.key to k } }
             }
             if (!historical && !comparing && products.isNotEmpty()) {
                 FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -199,56 +257,82 @@ internal fun ParameterPanel(group: String? = null, comparing: Boolean = false, h
         }
         if (chat) products.forEach { p ->
             ParameterCard {
-                Row(verticalAlignment=Alignment.CenterVertically) {
-                    Text(p.title,Modifier.weight(1f),fontWeight=FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(Mono.PineTint),
+                        contentAlignment = Alignment.Center,
+                    ) { LineIcon(Mark.Box, Mono.Pine, iconSize = 14.dp) }
+                    Text(p.title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Mono.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Pill("查看参数 ›") { b.openProduct(p.key) }
                 }
-                shown.forEach { k -> ParameterRow(p,k) { inspect=p.key to k } }
-                if (!historical) Pill(if (p in b.selected) "✓ 已加入对比" else "＋ 加入对比") { include(p) }
+                if (shown.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth().insetSlot(16)) {
+                        shown.forEachIndexed { idx, k ->
+                            if (idx > 0) HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 0.5.dp, color = Mono.Border)
+                            ParameterRow(p, k) { inspect = p.key to k }
+                        }
+                    }
+                }
+                if (!historical) Pill(if (p in b.selected) "✓ 已加入对比" else "＋ 加入对比", p in b.selected) { include(p) }
             }
         }
     }
-    if (editing && !historical) ModalBottomSheet(onDismissRequest={editing=false},containerColor=Mono.White,
-        sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
-        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                Text("编辑关注参数",Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=19.sp)
-                Pill("完成",true) { editing=false }
+    if (editing && !historical) ModalBottomSheet(
+        onDismissRequest = { editing = false },
+        containerColor = Mono.SheetBg,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("编辑关注参数", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Mono.Black)
+                Pill("完成", true) { editing = false }
             }
-            Text("同一会话内共享。必需项缺少原文时，材料页会提醒。",color=Mono.Muted,fontSize=13.sp)
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                OutlinedTextField(custom,{custom=it.take(24)},Modifier.weight(1f),singleLine=true,placeholder={Text("自定义参数")})
-                TextButton(onClick={val k=custom.trim();if(k.isNotEmpty()&&k !in focus)select(k);custom=""}) { Text("添加") }
+            Text("同一会话内共享。必需项缺少原文时，材料页会提醒。", color = Mono.Muted, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(custom, { custom = it.take(24) }, Modifier.weight(1f), singleLine = true, placeholder = { Text("自定义参数") })
+                TextButton(onClick = { val k = custom.trim(); if (k.isNotEmpty() && k !in focus) select(k); custom = "" }) { Text("添加") }
             }
-            (focus+suggested).distinct().forEach { k ->
-                Row(verticalAlignment=Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).clickable { select(k) }) {
-                        Text((if(k in focus)"✓  " else "＋  ")+k,color=Mono.Pine,fontWeight=FontWeight.SemiBold)
-                        Text(b.data.reasons[k].orEmpty().ifBlank { reason(k) },color=Mono.Muted,fontSize=12.sp)
+            (focus + suggested).distinct().forEach { k ->
+                Row(
+                    Modifier.fillMaxWidth().insetSlot(14).padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(Modifier.weight(1f).pressBounce { select(k) }) {
+                        Text((if (k in focus) "✓  " else "＋  ") + k, color = if (k in focus) Mono.PineDeep else Mono.Black, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(b.data.reasons[k].orEmpty().ifBlank { reason(k) }, color = Mono.Muted, fontSize = 11.sp)
                     }
-                    Pill(if(k in b.choices.required)"★ 必需" else "设为必需",k in b.choices.required) { b.change(b.current.requireKey(k)) }
+                    Pill(if (k in b.choices.required) "★ 必需" else "设为必需", k in b.choices.required) { b.change(b.current.requireKey(k)) }
                 }
             }
         }
     }
-    inspect?.let { (id,k) ->
-        val p=b.data.products.find { it.key==id } ?: return@let
-        val refs=p.sources(k)
-        ModalBottomSheet(onDismissRequest={inspect=null},containerColor=Mono.White) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                Text(p.title+" · "+k,fontSize=18.sp,fontWeight=FontWeight.Bold)
-                Text(b.data.reasons[k].orEmpty().ifBlank { reason(k) },color=Mono.Muted)
-                if(refs.isEmpty())Text("暂未找到相关原文，可向商家询问这一档的「$k」。")
+    inspect?.let { (id, k) ->
+        val p = b.data.products.find { it.key == id } ?: return@let
+        val refs = p.sources(k)
+        ModalBottomSheet(onDismissRequest = { inspect = null }, containerColor = Mono.SheetBg) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(p.title + " · " + k, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Mono.Black)
+                Text(b.data.reasons[k].orEmpty().ifBlank { reason(k) }, color = Mono.Muted, fontSize = 12.sp)
+                if (refs.isEmpty()) {
+                    Box(Modifier.fillMaxWidth().insetSlot(14).padding(14.dp)) {
+                        Text("暂未找到相关原文，可向商家询问这一档的「$k」。", color = Mono.BlackSoft, fontSize = 13.sp)
+                    }
+                }
                 refs.forEach { a ->
-                    Text(a.quote)
-                    Pill("查看原文 ›") { inspect=null;b.evidence(a) }
+                    Column(Modifier.fillMaxWidth().insetSlot(14).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(a.quote, color = Mono.BlackSoft, fontSize = 13.sp, lineHeight = 20.sp)
+                        Pill("查看原文 ›") { inspect = null; b.evidence(a) }
+                    }
                 }
-                if(!historical) {
-                    Pill(if(k in focus)"取消关注" else "＋ 加入关注") { select(k);inspect=null }
-                    Pill("继续追问",true) {
-                        inspect=null
-                        val evidence=refs.firstOrNull()?.quote?.take(120)
-                        b.ask("「"+p.title+"」的"+k+"怎么样？"+(evidence?.let { "材料写着「$it」，请解释并说明还需核实什么。" } ?: "材料尚未找到，请帮我整理问商家的话。"))
+                if (!historical) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill(if (k in focus) "取消关注" else "＋ 加入关注") { select(k); inspect = null }
+                        Pill("继续追问", true) {
+                            inspect = null
+                            val evidence = refs.firstOrNull()?.quote?.take(120)
+                            b.ask("「" + p.title + "」的" + k + "怎么样？" + (evidence?.let { "材料写着「$it」，请解释并说明还需核实什么。" } ?: "材料尚未找到，请帮我整理问商家的话。"))
+                        }
                     }
                 }
             }
@@ -257,19 +341,34 @@ internal fun ParameterPanel(group: String? = null, comparing: Boolean = false, h
 }
 
 @Composable
-private fun ParameterRow(p: ParameterProduct, key: String, click: ()->Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick=click),verticalAlignment=Alignment.CenterVertically) {
-        Text(key,Modifier.weight(0.4f),fontSize=14.sp)
-        ParameterValue(p,key,Modifier.weight(0.6f),click)
+private fun ParameterRow(p: ParameterProduct, key: String, click: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().pressBounce(onClick = click).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(key, Modifier.weight(0.36f), fontSize = 13.sp, color = Mono.Muted, fontWeight = FontWeight.Medium)
+        ParameterValue(p, key, Modifier.weight(0.64f), click)
     }
 }
 
 @Composable
-private fun ParameterValue(p: ParameterProduct, key: String, modifier: Modifier, click: ()->Unit) {
-    val hits=remember(p,key) { p.sources(key) }
-    Column(modifier.clickable(onClick=click)) {
-        Text(hits.firstOrNull()?.quote ?: "暂未找到 ›",color=if(hits.isEmpty()) Mono.Muted else Mono.Pine,
-            fontSize=13.sp,lineHeight=17.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
-        if(hits.isNotEmpty())Text(if(key in p.values)"材料原文 ›" else "原文匹配 · "+hits.size+" 条 ›",fontSize=11.sp,color=Mono.Muted)
+private fun ParameterValue(p: ParameterProduct, key: String, modifier: Modifier, click: () -> Unit) {
+    val hits = remember(p, key) { p.sources(key) }
+    Column(modifier.pressBounce(onClick = click)) {
+        Text(
+            hits.firstOrNull()?.quote ?: "待核实 ›",
+            color = if (hits.isEmpty()) Mono.Clay else Mono.PineDeep,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            lineHeight = 17.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (hits.isNotEmpty()) Text(
+            if (key in p.values) "材料原文 ›" else "原文匹配 · ${hits.size} 条 ›",
+            fontSize = 11.sp,
+            color = Mono.Muted,
+        )
     }
 }

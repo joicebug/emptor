@@ -81,17 +81,33 @@ fun BottomDock(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
         Box(
             Modifier
                 .shadow(
-                    elevation = 16.dp,
+                    elevation = if (Mono.night) 20.dp else 18.dp,
                     shape = CircleShape,
-                    ambientColor = Mono.Black.copy(0.08f),
-                    spotColor = Mono.Black.copy(0.11f),
+                    ambientColor = androidx.compose.ui.graphics.Color.Black.copy(if (Mono.night) 0.55f else 0.08f),
+                    spotColor = androidx.compose.ui.graphics.Color.Black.copy(if (Mono.night) 0.70f else 0.13f),
                 )
                 .clip(CircleShape)
-                .background(Mono.White.copy(alpha = 0.94f))
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        if (Mono.night) listOf(
+                            androidx.compose.ui.graphics.Color(0xFF1E2724).copy(alpha = 0.94f),
+                            androidx.compose.ui.graphics.Color(0xFF151C19).copy(alpha = 0.92f),
+                        ) else listOf(
+                            androidx.compose.ui.graphics.Color.White.copy(alpha = 0.95f),
+                            androidx.compose.ui.graphics.Color.White.copy(alpha = 0.88f),
+                        ),
+                    ),
+                )
                 .border(
-                    width = 0.5.dp,
+                    width = 0.6.dp,
                     brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(Mono.White, Mono.Black.copy(alpha = 0.05f)),
+                        if (Mono.night) listOf(
+                            androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f),
+                            androidx.compose.ui.graphics.Color.White.copy(alpha = 0.02f),
+                        ) else listOf(
+                            androidx.compose.ui.graphics.Color.White.copy(alpha = 0.98f),
+                            androidx.compose.ui.graphics.Color(0xFF151917).copy(alpha = 0.05f),
+                        ),
                     ),
                     shape = CircleShape,
                 )

@@ -123,7 +123,7 @@ internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: (
                 Modifier
                     .fillMaxWidth()
                     .glass(24)
-                    .clickable(onClick = onPreferences)
+                    .pressBounce(onClick = onPreferences)
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -158,10 +158,10 @@ internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: (
                             Box(
                                 Modifier
                                     .clip(CircleShape)
-                                    .background(Mono.Canvas)
+                                    .background(Mono.Slot)
                                     .padding(horizontal = 11.dp, vertical = 5.dp),
                             ) {
-                                Text(tag, fontSize = 11.sp, color = Mono.Pine, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(tag, fontSize = 11.sp, color = Mono.PineDeep, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -180,19 +180,26 @@ internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: (
                 ProfileRow(Mark.Folder, "全部材料归档", null, onArchive, tint = Mono.Pine, iconBg = Mono.PineTint)
             }
         }
-        // 分组 2：模型与采集设置
+        // 分组 2：模型、采集、黑曜深色开关与新手指南（专属矢量图标，彻底去撞车）
         item {
+            val switchColors = SwitchDefaults.colors(
+                checkedThumbColor = Mono.OnPine,
+                checkedTrackColor = Mono.Pine,
+                uncheckedThumbColor = Mono.SwitchKnob,
+                uncheckedTrackColor = Mono.SwitchOff,
+                uncheckedBorderColor = Mono.SwitchOff,
+            )
             Column(Modifier.fillMaxWidth().glass(24).padding(vertical = 4.dp)) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable(onClick = onModel)
+                        .pressBounce(onClick = onModel)
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Box(
-                        Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Mono.Canvas),
+                        Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Mono.Slot),
                         contentAlignment = Alignment.Center,
                     ) { LineIcon(Mark.Sliders, Mono.Black, iconSize = 16.dp) }
                     Text("模型配置", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Mono.Black)
@@ -210,13 +217,13 @@ internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: (
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable(onClick = onCapture)
+                        .pressBounce(onClick = onCapture)
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Box(
-                        Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Mono.Canvas),
+                        Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Mono.Slot),
                         contentAlignment = Alignment.Center,
                     ) { LineIcon(Mark.Scan, Mono.Black, iconSize = 16.dp) }
                     Text("自动读屏采集", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Mono.Black)
@@ -224,27 +231,42 @@ internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: (
                         checked = app?.autoCapture?.enabled == true,
                         enabled = app != null,
                         onCheckedChange = { app?.setAutoRead(it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Mono.White,
-                            checkedTrackColor = Mono.Pine,
-                            uncheckedThumbColor = Mono.White,
-                            uncheckedTrackColor = Mono.Subtle,
-                            uncheckedBorderColor = Mono.Subtle,
-                        ),
+                        colors = switchColors,
                     )
                 }
                 HorizontalDivider(Modifier.padding(start = 64.dp, end = 18.dp), thickness = 0.5.dp, color = Mono.Border)
-                ProfileRow(Mark.Order, if (Mono.night) "切换到日间模式" else "切换到夜间模式", null, {
-                    val dark = !Mono.night
-                    context.getSharedPreferences("appearance",0).edit().putBoolean("night",dark).apply()
-                    Mono.night = dark
-                }, tint = Mono.Pine, iconBg = Mono.PineTint)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .pressBounce {
+                            val dark = !Mono.night
+                            context.getSharedPreferences("appearance", 0).edit().putBoolean("night", dark).apply()
+                            Mono.night = dark
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Mono.PineTint),
+                        contentAlignment = Alignment.Center,
+                    ) { LineIcon(if (Mono.night) Mark.Sun else Mark.Moon, Mono.Pine, iconSize = 16.dp) }
+                    Text("深色黑曜模式", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Mono.Black)
+                    Switch(
+                        checked = Mono.night,
+                        onCheckedChange = { dark ->
+                            context.getSharedPreferences("appearance", 0).edit().putBoolean("night", dark).apply()
+                            Mono.night = dark
+                        },
+                        colors = switchColors,
+                    )
+                }
                 HorizontalDivider(Modifier.padding(start = 64.dp, end = 18.dp), thickness = 0.5.dp, color = Mono.Border)
-                ProfileRow(Mark.Order, "新手使用指南", null, onShowGuide, tint = Mono.Black, iconBg = Mono.Canvas)
+                ProfileRow(Mark.Book, "新手使用指南", null, onShowGuide, tint = Mono.Black, iconBg = Mono.Slot)
                 HorizontalDivider(Modifier.padding(start = 64.dp, end = 18.dp), thickness = 0.5.dp, color = Mono.Border)
-                ProfileRow(Mark.Lock, "数据与隐私", null, onPrivacy, tint = Mono.Black, iconBg = Mono.Canvas)
+                ProfileRow(Mark.Lock, "数据与隐私", null, onPrivacy, tint = Mono.Black, iconBg = Mono.Slot)
                 HorizontalDivider(Modifier.padding(start = 64.dp, end = 18.dp), thickness = 0.5.dp, color = Mono.Border)
-                ProfileRow(Mark.Doc, "关于交易有据", null, onAbout, tint = Mono.Black, iconBg = Mono.Canvas)
+                ProfileRow(Mark.Doc, "关于交易有据", null, onAbout, tint = Mono.Black, iconBg = Mono.Slot)
             }
         }
     }
@@ -257,12 +279,12 @@ private fun ProfileRow(
     badge: String?,
     onClick: () -> Unit,
     tint: androidx.compose.ui.graphics.Color,
-    iconBg: androidx.compose.ui.graphics.Color = Mono.Canvas,
+    iconBg: androidx.compose.ui.graphics.Color = Mono.Slot,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .pressBounce(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),

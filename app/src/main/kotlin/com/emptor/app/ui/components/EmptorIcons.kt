@@ -1,16 +1,24 @@
 package com.emptor.app.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.*
@@ -26,8 +34,40 @@ internal enum class Mark {
     Menu, Plus, Search, Gear, Mic, Stop, Send, Back, Next, Down,
     Folder, FolderFill, Order, Shield, Scan, More,
     User, UserFill, Globe, Warn, Link, Copy, Out, Doc, Sliders, Lock,
-    Chat, ChatFill,
+    Chat, ChatFill, Moon, Sun, Book, Box,
 }
+
+/** 苹果级全局物理按压弹簧回弹：按下轻微下沉 0.965x，松手弹性复位，与样板手感一致。 */
+internal fun Modifier.pressBounce(
+    enabled: Boolean = true,
+    pressedScale: Float = 0.965f,
+    role: Role? = null,
+    onClick: () -> Unit,
+): Modifier = composed {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) pressedScale else 1f,
+        animationSpec = spring(dampingRatio = 0.70f, stiffness = 460f),
+        label = "press-bounce",
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(
+            interactionSource = source,
+            indication = null,
+            enabled = enabled,
+            role = role,
+            onClick = onClick,
+        )
+}
+
+/** L2 主卡内部嵌入式哑光子槽：无外影、无边框套娃，与 L1 悬浮玻璃主卡拉开清晰三层景深。 */
+internal fun Modifier.insetSlot(radius: Int = 16): Modifier =
+    clip(RoundedCornerShape(radius.dp)).background(Mono.Slot)
 
 @Composable
 internal fun ToolIcon(mark: Mark, label: String, click: () -> Unit) {
@@ -36,29 +76,37 @@ internal fun ToolIcon(mark: Mark, label: String, click: () -> Unit) {
     }
 }
 
-/** 雾松青悬浮玻璃圆形图标按钮：去生硬灰边框，靠柔和扩散环境影与顶部极淡高光浮起。 */
+/** 雾松青悬浮玻璃圆形图标按钮：日夜通透、仅顶部柔和微光、带按压物理回弹。 */
 @Composable
 internal fun GlassCircleIcon(
     mark: Mark,
     label: String,
     color: Color = Mono.Black,
-    containerColor: Color = Mono.White.copy(alpha = 0.94f),
+    containerColor: Color = Mono.White.copy(alpha = if (Mono.night) 0.92f else 0.94f),
     size: Dp = 40.dp,
     click: () -> Unit,
 ) {
     Box(
         Modifier
             .size(size)
-            .shadow(12.dp, CircleShape, ambientColor = Mono.Black.copy(0.07f), spotColor = Mono.Black.copy(0.09f))
+            .shadow(
+                elevation = if (Mono.night) 14.dp else 12.dp,
+                shape = CircleShape,
+                ambientColor = Color.Black.copy(if (Mono.night) 0.45f else 0.06f),
+                spotColor = Color.Black.copy(if (Mono.night) 0.60f else 0.09f),
+            )
             .clip(CircleShape)
             .background(containerColor)
             .border(
-                width = 0.5.dp,
-                brush = Brush.verticalGradient(listOf(Mono.White, Mono.Black.copy(alpha = 0.05f))),
+                width = 0.6.dp,
+                brush = Brush.verticalGradient(
+                    if (Mono.night) listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.02f))
+                    else listOf(Color.White.copy(alpha = 0.96f), Color(0xFF151917).copy(alpha = 0.05f)),
+                ),
                 shape = CircleShape,
             )
             .semantics { contentDescription = label }
-            .clickable(role = Role.Button, onClick = click),
+            .pressBounce(pressedScale = 0.91f, role = Role.Button, onClick = click),
         contentAlignment = Alignment.Center,
     ) {
         LineIcon(mark, color, iconSize = 17.dp)
@@ -218,6 +266,50 @@ internal fun LineIcon(
                         close()
                     }
                     drawPath(p, color, style = style)
+                }
+                Mark.Moon -> {
+                    val p = Path().apply {
+                        moveTo(19.5f, 14.6f)
+                        cubicTo(18.2f, 17.8f, 15.0f, 19.8f, 11.4f, 19.6f)
+                        cubicTo(7.1f, 19.3f, 4.0f, 15.7f, 4.3f, 11.4f)
+                        cubicTo(4.6f, 7.6f, 7.4f, 4.7f, 11.0f, 4.3f)
+                        cubicTo(9.4f, 7.3f, 10.2f, 11.0f, 12.8f, 13.1f)
+                        cubicTo(14.8f, 14.7f, 17.4f, 15.2f, 19.5f, 14.6f)
+                        close()
+                    }
+                    drawPath(p, color, style = stroke)
+                }
+                Mark.Sun -> {
+                    drawCircle(color, 4.2f, Offset(12f, 12f), style = stroke)
+                    line(12f, 3.2f, 12f, 5.4f); line(12f, 18.6f, 12f, 20.8f)
+                    line(3.2f, 12f, 5.4f, 12f); line(18.6f, 12f, 20.8f, 12f)
+                    line(5.8f, 5.8f, 7.4f, 7.4f); line(16.6f, 16.6f, 18.2f, 18.2f)
+                    line(16.6f, 7.4f, 18.2f, 5.8f); line(5.8f, 18.2f, 7.4f, 16.6f)
+                }
+                Mark.Book -> {
+                    drawPath(Path().apply {
+                        moveTo(5f, 5.5f)
+                        quadraticTo(5f, 3.8f, 6.8f, 3.8f)
+                        lineTo(18.5f, 3.8f)
+                        lineTo(18.5f, 17.2f)
+                        lineTo(6.8f, 17.2f)
+                        quadraticTo(5f, 17.2f, 5f, 19f)
+                        close()
+                    }, color, style = stroke)
+                    drawPath(Path().apply {
+                        moveTo(5f, 18.8f)
+                        quadraticTo(5f, 20.2f, 6.8f, 20.2f)
+                        lineTo(18.5f, 20.2f)
+                    }, color, style = stroke)
+                    line(8.8f, 8.2f, 15.2f, 8.2f)
+                    line(8.8f, 11.8f, 13.4f, 11.8f)
+                }
+                Mark.Box -> {
+                    drawPath(Path().apply {
+                        moveTo(12f, 3.5f); lineTo(19.5f, 7.8f); lineTo(19.5f, 16.2f)
+                        lineTo(12f, 20.5f); lineTo(4.5f, 16.2f); lineTo(4.5f, 7.8f); close()
+                    }, color, style = stroke)
+                    line(4.5f, 7.8f, 12f, 12f); line(19.5f, 7.8f, 12f, 12f); line(12f, 12f, 12f, 20.5f)
                 }
             }
         }

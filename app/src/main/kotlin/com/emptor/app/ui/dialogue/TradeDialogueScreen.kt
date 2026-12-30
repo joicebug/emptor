@@ -365,36 +365,55 @@ internal fun TradeDialogueScreen(
                 }
             }
         }
-        // 两阶段滑块：① 起手参考 vs ② 有据终审
-        Row(
+        // 两阶段液态弹性滑块：① 聊天与参数 ↔ ② 有据终审（对齐样板弹簧滑块与雾松青胶囊）
+        val stageLabels = listOf(
+            "① 聊天与参数",
+            if (rows.isNotEmpty() || pending.isNotEmpty()) "② 有据终审 · ${rows.size}" else "② 有据终审",
+        )
+        BoxWithConstraints(
             Modifier
-                .padding(horizontal = 16.dp, vertical = 2.dp)
+                .padding(horizontal = 16.dp, vertical = 4.dp)
                 .fillMaxWidth()
-                .clip(CircleShape)
-                .background(Mono.Subtle)
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .glass(50)
+                .padding(4.dp),
         ) {
-            listOf(
-                0 to "① 聊天与参数",
-                1 to if (rows.isNotEmpty() || pending.isNotEmpty()) "② 有据终审 · ${rows.size}" else "② 有据终审",
-            ).forEach { (idx, label) ->
-                val selected = stageTab == idx
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .clip(CircleShape)
-                        .then(if (selected) Modifier.glass(50) else Modifier)
-                        .clickable { stageTab = idx }
-                        .padding(vertical = 7.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        label,
-                        fontSize = 12.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) Mono.Pine else Mono.Muted,
+            val halfWidth = maxWidth / 2
+            val slideX by androidx.compose.animation.core.animateDpAsState(
+                targetValue = if (stageTab == 0) 0.dp else halfWidth,
+                animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 420f),
+                label = "stage-slide",
+            )
+            Box(
+                Modifier
+                    .offset(x = slideX)
+                    .width(halfWidth)
+                    .height(34.dp)
+                    .clip(CircleShape)
+                    .background(Mono.Pine),
+            )
+            Row(Modifier.fillMaxWidth()) {
+                stageLabels.forEachIndexed { idx, label ->
+                    val selected = stageTab == idx
+                    val textColor by androidx.compose.animation.animateColorAsState(
+                        targetValue = if (selected) Mono.OnPine else Mono.Muted,
+                        animationSpec = androidx.compose.animation.core.tween(200),
+                        label = "stage-color-$idx",
                     )
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .clip(CircleShape)
+                            .pressBounce(pressedScale = 0.96f) { stageTab = idx },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            label,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = textColor,
+                        )
+                    }
                 }
             }
         }

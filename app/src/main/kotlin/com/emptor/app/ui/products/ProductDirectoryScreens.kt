@@ -3,10 +3,15 @@ package com.emptor.app.ui.products
 import com.emptor.app.ui.components.displayMaterialText
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -18,9 +23,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.emptor.app.ui.DataState
 import com.emptor.app.ui.analysisHeadline
+import com.emptor.app.ui.dialogue.glass
+import com.emptor.app.ui.theme.Mono
 import com.emptor.engine.api.JobStatus
 import com.emptor.app.ui.UiStatus
 import com.emptor.app.ui.components.*
@@ -272,52 +282,134 @@ internal fun ProductDetail(
             }
             if (historical) CalmMeta("历史交易 · 只读")
             else if (!group.ungrouped) {
-                Row {
-                    TextButton(onClick = onCaptureOne, enabled = !processing && !captureInProgress,
-                        modifier = Modifier.heightIn(min = 48.dp)) { Text("抓一张当前页面") }
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     val action = onCancelCapture ?: onCaptureSettings
-                    TextButton(onClick = action, enabled = onCancelCapture != null || !captureInProgress,
-                        modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(if (onCancelCapture != null) "取消抓屏" else "读取设置")
+                    @Composable
+                    fun GlassChip(label: String, accent: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+                        Box(
+                            Modifier
+                                .glass(50)
+                                .pressBounce(enabled = enabled, pressedScale = 0.95f, onClick = onClick)
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                        ) {
+                            Text(
+                                label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (!enabled) Mono.Hint else if (accent) Mono.Pine else Mono.BlackSoft,
+                            )
+                        }
                     }
-                    TextButton(onClick = { supplementing = true }, enabled = !processing,
-                        modifier = Modifier.heightIn(min = 48.dp)) { Text("补充材料") }
+                    GlassChip("抓一张当前页面", accent = true, enabled = !processing && !captureInProgress, onClick = onCaptureOne)
+                    GlassChip("补充材料", enabled = !processing, onClick = { supplementing = true })
+                    if (!processing && onRecheck != null) {
+                        GlassChip("重新核对交易材料", onClick = onRecheck)
+                    }
+                    GlassChip(if (onCancelCapture != null) "取消抓屏" else "读取设置", enabled = onCancelCapture != null || !captureInProgress, onClick = action)
                 }
                 captureNotice?.let { CalmMeta(it) }
                 CalmMeta("其他材料请在交易目录导入，导入后可在这里调整归属。")
             }
-            if (!group.ungrouped) CalmMeta(analysisHeadline(analysisPhase,analysisJob))
+            if (!group.ungrouped) CalmMeta(analysisHeadline(analysisPhase, analysisJob))
             notice?.let { CalmMeta(it) }
-            if(!historical && !processing && onRecheck!=null) TextButton(onClick=onRecheck) { Text("重新核对交易材料") }
         }
         if (!group.ungrouped) {
             item {
                 CalmSection("商品信息归纳")
-                VisualBanner("依据材料逐项核对","只列材料里写到的，未见的信息会标出来。",EvidenceMotif.PACKAGE)
-            }
-            when(groupSummary.status) {
-                UiStatus.LOADING -> item { CalmMeta("正在读取商品归纳…") }
-                UiStatus.ERROR -> item { CalmNote("归纳暂不可用",groupSummary.message ?: "请重新读取"); TextButton(onClick=onRetrySummary){Text("重试")} }
-                UiStatus.EMPTY -> item { CalmMeta("尚无商品归纳") }
-                UiStatus.READY -> {
-                    val summary=groupSummary.value
-                    items(ComparisonDimension.entries,key={"summary-"+it.name}){dim->
-                        val cell=summary?.cells?.get(dim)
-                        val source=cell?.materialId?.let { id -> materials.firstOrNull { it.materialId==id } }
-                        val anchor=if(source!=null) comparisonAnchor(cell) else null
-                        if(anchor!=null) CalmRow(dim.title,comparisonText(cell)+" · 查看原文",{onAnchor(anchor)},leading="▧")
-                        else Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                            CalmMeta(dim.title)
-                            Text(if(cell?.status==com.emptor.engine.api.CellStatus.PRESENT) "原文依据尚未核实" else comparisonText(cell),color=EditPalette.Subtext)
-                            if (cell?.status == com.emptor.engine.api.CellStatus.ABSENT) {
-                                CalmMeta(when (dim) {
-                                    ComparisonDimension.PRICE -> "可能没截到价格区域，可补一张商品首屏截图或直接问卖家。"
-                                    ComparisonDimension.WARRANTY -> "材料未见保修说明，不代表该商品需要保修或没有保修。"
-                                    else -> "可能没有截到相关说明，可补充材料或直接问卖家。"
-                                })
-                                if (!historical && dim == ComparisonDimension.PRICE) TextButton(
-                                    onClick = onCaptureOne, enabled = !processing && !captureInProgress,
-                                ) { Text("补充价格截图") }
+                Column(
+                    Modifier.fillMaxWidth().glass(24).padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("依据材料逐项核对", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Mono.Black)
+                            Text("只列材料里写到的，未见项自动标出。", fontSize = 12.sp, color = Mono.Muted)
+                        }
+                        Box(
+                            Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(Mono.PineTint),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            LineIcon(Mark.Box, Mono.Pine, iconSize = 18.dp)
+                        }
+                    }
+                    when (groupSummary.status) {
+                        UiStatus.LOADING -> Text("正在读取商品归纳…", fontSize = 12.sp, color = Mono.Muted)
+                        UiStatus.ERROR -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            CalmNote("归纳暂不可用", groupSummary.message ?: "请重新读取")
+                            TextButton(onClick = onRetrySummary) { Text("重试") }
+                        }
+                        UiStatus.EMPTY -> Text("尚无商品归纳", fontSize = 12.sp, color = Mono.Muted)
+                        UiStatus.READY -> {
+                            val summary = groupSummary.value
+                            Column(Modifier.fillMaxWidth().insetSlot(16)) {
+                                ComparisonDimension.entries.forEachIndexed { idx, dim ->
+                                    if (idx > 0) HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 0.5.dp, color = Mono.Border)
+                                    val cell = summary?.cells?.get(dim)
+                                    val source = cell?.materialId?.let { id -> materials.firstOrNull { it.materialId == id } }
+                                    val anchor = if (source != null) comparisonAnchor(cell) else null
+                                    if (anchor != null) {
+                                        Row(
+                                            Modifier.fillMaxWidth().pressBounce { onAnchor(anchor) }.padding(horizontal = 12.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Box(
+                                                Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(Mono.BadgeBg),
+                                                contentAlignment = Alignment.Center,
+                                            ) { LineIcon(Mark.Doc, Mono.Pine, iconSize = 15.dp) }
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(dim.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Mono.Black)
+                                                Text("${comparisonText(cell)} · 查看原文", fontSize = 12.sp, color = Mono.PineDeep)
+                                            }
+                                            LineIcon(Mark.Next, Mono.Hint, iconSize = 14.dp)
+                                        }
+                                    } else {
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.Top,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Box(
+                                                Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(Mono.ClayTint),
+                                                contentAlignment = Alignment.Center,
+                                            ) { LineIcon(Mark.Warn, Mono.Clay, iconSize = 15.dp) }
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Text(
+                                                    "${dim.title} · ${if (cell?.status == com.emptor.engine.api.CellStatus.PRESENT) "原文依据尚未核实" else comparisonText(cell)}",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = Mono.Black,
+                                                )
+                                                if (cell?.status == com.emptor.engine.api.CellStatus.ABSENT) {
+                                                    Text(
+                                                        when (dim) {
+                                                            ComparisonDimension.PRICE -> "可能没截到价格区域，可补一张商品首屏截图或直接问卖家。"
+                                                            ComparisonDimension.WARRANTY -> "材料未见保修说明，不代表该商品需要保修或没有保修。"
+                                                            else -> "可能没有截到相关说明，可补充材料或直接问卖家。"
+                                                        },
+                                                        fontSize = 11.sp,
+                                                        color = Mono.Muted,
+                                                        lineHeight = 16.sp,
+                                                    )
+                                                    if (!historical && dim == ComparisonDimension.PRICE) {
+                                                        TextButton(
+                                                            onClick = onCaptureOne,
+                                                            enabled = !processing && !captureInProgress,
+                                                            contentPadding = PaddingValues(0.dp),
+                                                        ) { Text("补充价格截图", fontSize = 12.sp) }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
