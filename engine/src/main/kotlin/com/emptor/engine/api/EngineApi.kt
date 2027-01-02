@@ -645,7 +645,7 @@ interface StructuredCompareApi {
     ): EngineResult<StructuredCompareSnapshot>
 }
 
-/** AI 结构化提纯后的整场会话商品对比快照。 */
+/** AI 结构化提纯后的整场会话商品对比快照（支持增量合并追踪已处理材料 ID）。 */
 data class StructuredCompareSnapshot(
     val sessionId: String,
     val materialFingerprint: String,
@@ -657,6 +657,7 @@ data class StructuredCompareSnapshot(
     val summaryNote: String = "",
     val generatedAt: Long = 0L,
     val stale: Boolean = false,
+    val processedMaterialIds: List<String> = emptyList(),
 )
 
 /** AI 归并去噪后的单个标准候选商品及其干净结构化参数。 */

@@ -409,3 +409,6 @@
 - [x] **2027-01-02 深夜纯 AI 结构化提纯收口验收**：
   - 彻底废除 `ParameterData.sources()` 前端关键词暴力硬抠与乱码分组展示，接入引擎侧 `StructuredCompareApi` / `AiStructuredExtractor`（一次喂给 AI 去噪、同款合并、干净数值与待问清单提取 + 真实 `material_id` 引用防幻觉 + 指纹 0ms 缓存）；
   - `② 有据终审` 统一消费单一 AI 结构化结果，点击任意价格/参数直达本机原图/原文依据，消除新旧双轨卡片重复堆叠，并补齐 `AiStructuredExtractorTest` 与 `ParameterLinkTest` 回归单测。
+- [x] **2027-01-03 台账增量合并与统一 RAG 双路 Meta 路由验收**：
+  - `StructuredCompareSnapshot` 追踪 `processedMaterialIds`，新增材料仅将既有台账 `existing_products` + 本次新增材料 `new_materials` 送入 AI 增量合并，代码层保底保留存活既有商品（防漏丢、省 token）；
+  - 提纯同步将有效原材幂等写入统一 RAG 库；`RagKnowledgeStore.search` 支持跨会话个性化（`excludePlanId`）与本会话冷门细节回查（`onlyPlanId`）双路 Meta 路由，`sendSessionChat` 同步挂载 `session_products` 台账与 `session_rag_details`。

@@ -82,6 +82,7 @@ internal class ChatOrchestrator(
     private val pointsOf: (String) -> List<ConfirmPoint> = { emptyList() },
     private val imageEncoder: (File) -> ByteArray? = ImagePrep::encodeForBatch,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val structuredCompareOf: (String) -> com.emptor.engine.api.StructuredCompareSnapshot? = { null },
 ) {
     internal val ragStore = RagKnowledgeStore(rootDir, clock)
     internal val specCache = SpecCacheStore(rootDir, clock)
@@ -434,18 +435,37 @@ internal class ChatOrchestrator(
             !item.text.startsWith(PARAMETER_PREFIX) && !(item.role == SessionChatRole.ASSISTANT &&
                 history.getOrNull(index-1)?.text?.startsWith(PARAMETER_PREFIX) == true)
         }.takeLast(16)
+        // ① 精确直取当前会话已提纯的商品台账（0 漏召回，避免模糊搜索丢失旧商品）
+        val sessionLedger = structuredCompareOf(sessionId)
+        // ② Meta 路由 A：跨会话个人记忆（排除当前会话、按授权与购买对象隔离，防串价）
         val recalled = ragStore.search(
             query = "${session.title} $clean",
             buyerTarget = target,
             excludePlanId = sessionId,
             topK = 3,
         )
+        // ③ Meta 路由 B：当前会话原文细节回查（不受 buyerTarget 隔离影响，补足冷门细节）
+        val sessionDetails = ragStore.search(
+            query = clean,
+            onlyPlanId = sessionId,
+            allowedChunkTypes = setOf(RagChunkType.MATERIAL_RAW, RagChunkType.TURN_SUMMARY),
+            topK = 4,
+        )
 
         val client = clientProvider()
         var failureHint: String? = null
         val parsed = if (client != null) {
             try {
-                callSessionChatModel(client, session.title, requirementHistory, currentIntent, recalled, target)
+                callSessionChatModel(
+                    client = client,
+                    sessionTitle = session.title,
+                    history = requirementHistory,
+                    currentIntent = currentIntent,
+                    recalled = recalled,
+                    buyerTarget = target,
+                    sessionLedger = sessionLedger,
+                    sessionDetails = sessionDetails,
+                )
                     .also { if (it == null) failureHint = "模型返回格式异常，请稍后重试。" }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -1005,6 +1025,8 @@ internal class ChatOrchestrator(
         recalled: List<RagSearchHit>,
         buyerTarget: String,
         parameterQuestion: Boolean = false,
+        sessionLedger: com.emptor.engine.api.StructuredCompareSnapshot? = null,
+        sessionDetails: List<RagSearchHit> = emptyList(),
     ): ParsedSessionChat? {
         val msgArr = JSONArray()
         history.forEach { m ->
@@ -1027,6 +1049,40 @@ internal class ChatOrchestrator(
             .put("buyer_target", buyerTarget)
             .put("messages", msgArr)
             .put("rag_memories", memArr)
+        if (sessionLedger != null && sessionLedger.products.isNotEmpty()) {
+            val prodArr = JSONArray()
+            sessionLedger.products.forEach { p ->
+                val specsObj = JSONObject()
+                val missingArr = JSONArray()
+                p.specs.forEach { (k, v) ->
+                    if (!v.value.isNullOrBlank() && v.status == "CAPTURED") {
+                        specsObj.put(k, v.value)
+                    } else {
+                        missingArr.put(k)
+                    }
+                }
+                prodArr.put(
+                    JSONObject()
+                        .put("name", p.name)
+                        .put("price_label", p.priceLabel ?: "待确认")
+                        .put("specs", specsObj)
+                        .put("missing_specs", missingArr),
+                )
+            }
+            payload.put("session_products", prodArr)
+        }
+        if (sessionDetails.isNotEmpty()) {
+            val detailArr = JSONArray()
+            sessionDetails.forEach { hit ->
+                detailArr.put(
+                    JSONObject()
+                        .put("material_id", hit.chunk.materialId.orEmpty())
+                        .put("title", hit.chunk.title)
+                        .put("content", (if (maskingEnabled) Redactor.redact(hit.chunk.content) else hit.chunk.content).take(320)),
+                )
+            }
+            payload.put("session_rag_details", detailArr)
+        }
         currentIntent?.let { i ->
             payload.put(
                 "current_intent",
@@ -1516,9 +1572,11 @@ internal class ChatOrchestrator(
 不把商品报价当用户预算。称述具体参数时标明商品和材料原句，材料不足就明确说待核实。只返回 JSON 对象，reply 字段为中文纯文本。"""
 
         private const val SESSION_CHAT_PROMPT = """你是「交易有据」某个具体购物会话里的需求明确助手。
-输入 JSON 包含 `session_title`（当前要买的商品）、`messages`（本会话完整多轮对话）、`current_intent`（当前已保存的需求摘要）以及 `rag_memories`（本地 RAG 召回的个人历史参考，仅作避坑提醒，严禁编造商家实时报价）。
+输入 JSON 包含 `session_title`（当前要买的商品）、`messages`（本会话完整多轮对话）、`current_intent`（当前已保存的需求摘要）、`rag_memories`（跨会话个人历史参考，仅作避坑提醒，严禁串用旧商品实时报价），以及可选的：
+- `session_products`（本会话已提纯的全部候选商品台账，100% 完整不漏：含名称、价格、已核实参数与缺失项）；
+- `session_rag_details`（从当前会话原始材料中按问题检索出的细节片段，含 `material_id`）。
 你的职责：
-1. 承接用户刚回答的内容，确认已记下的预算与硬条件；
+1. 承接用户刚回答的内容，确认已记下的预算与硬条件；当用户提及已有商品、追问冷门细节（如赠品/以旧换新/售后细节）或新增第 N 款机型时，直接结合 `session_products` 与 `session_rag_details` 客观对比回答，不遗忘已有商品，未写清的细节诚实提示待问商家；
 2. 若仍缺影响选择的关键条件（如预算上限、使用场景、尺寸/规格硬要求），继续温和追问 1-2 个最关键问题（绝不一次甩一大堆问题、不要求用户新建会话）；
 3. 始终提炼 1-3 个可直接复制到电商搜索的精准筛选词放入 `search_keywords`；
 4. 若预算与核心硬条件已基本明确（或用户主动询问有哪些型号可看），设 `ready_for_capture=true`，并在 `reference_models` 中提供 2-3 款同档位主流参考起点：

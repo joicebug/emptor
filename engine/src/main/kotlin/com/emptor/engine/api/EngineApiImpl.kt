@@ -94,7 +94,7 @@ class EngineApiImpl(
     }
 
     /** v4.0 会话式多模态整理、端侧 RAG 与异步公开参数补查编排器。 */
-    private val chatOrchestrator by lazy {
+    private val chatOrchestrator: com.emptor.engine.chat.ChatOrchestrator by lazy {
         com.emptor.engine.chat.ChatOrchestrator(
             rootDir = rootDir,
             sessions = sessions,
@@ -121,11 +121,12 @@ class EngineApiImpl(
             outcomesOf = { pid -> (listOutcomes(pid) as? EngineResult.Ok)?.data.orEmpty() },
             preferencesOf = { inc -> (listPreferences(inc) as? EngineResult.Ok)?.data.orEmpty() },
             pointsOf = { sid -> (listPoints(sid) as? EngineResult.Ok)?.data.orEmpty() },
+            structuredCompareOf = { sid -> structuredExtractor.loadCached(sid) },
         )
     }
 
     /** 极简 AI 结构化商品参数与待问提纯器（替代前端正则硬抠与旧双轨规则）。 */
-    private val structuredExtractor by lazy {
+    private val structuredExtractor: com.emptor.engine.chat.AiStructuredExtractor by lazy {
         com.emptor.engine.chat.AiStructuredExtractor(
             rootDir = rootDir,
             sessions = sessions,
@@ -135,6 +136,11 @@ class EngineApiImpl(
             materialTextOf = { id -> (getMaterialText(id) as? EngineResult.Ok)?.data },
             materialLinesOf = { id -> (getMaterialLines(id) as? EngineResult.Ok)?.data },
             intentOf = journey::getSessionIntent,
+            ragStoreProvider = { chatOrchestrator.ragStore },
+            buyerTargetOf = { sid ->
+                val intent = journey.getSessionIntent(sid)
+                if (intent?.usePersonalHistory == false) BuyerTarget.OTHER else BuyerTarget.SELF
+            },
         )
     }
 

@@ -4,8 +4,10 @@ import com.emptor.engine.analyze.ModelClient
 import com.emptor.engine.api.AiAskQuestion
 import com.emptor.engine.api.AiComparedProduct
 import com.emptor.engine.api.AiSpecEntry
+import com.emptor.engine.api.BuyerTarget
 import com.emptor.engine.api.Intent
 import com.emptor.engine.api.MaterialLines
+import com.emptor.engine.api.RagChunkType
 import com.emptor.engine.api.StructuredCompareSnapshot
 import com.emptor.engine.privacy.Redactor
 import com.emptor.engine.store.EngineFailure
@@ -38,6 +40,8 @@ internal class AiStructuredExtractor(
     private val materialTextOf: (String) -> String? = { null },
     private val materialLinesOf: (String) -> MaterialLines? = { null },
     private val intentOf: (String) -> Intent? = { null },
+    private val ragStoreProvider: () -> RagKnowledgeStore? = { null },
+    private val buyerTargetOf: (String) -> String = { BuyerTarget.SELF },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
 
@@ -61,12 +65,10 @@ internal class AiStructuredExtractor(
         val rows = activeMaterials(sessionId)
         val intent = intentOf(sessionId)
         val fp = computeFingerprint(sessionId, rows, intent)
+        val cached = loadCached(sessionId)
 
-        if (!forceRefresh) {
-            val cached = loadCached(sessionId)
-            if (cached != null && !cached.stale && cached.materialFingerprint == fp) {
-                return@withContext cached
-            }
+        if (!forceRefresh && cached != null && !cached.stale && cached.materialFingerprint == fp) {
+            return@withContext cached
         }
 
         if (rows.isEmpty()) {
@@ -81,42 +83,123 @@ internal class AiStructuredExtractor(
                 summaryNote = "当前会话暂无材料，先浏览采集或发图后再提取对比。",
                 generatedAt = clock(),
                 stale = false,
+                processedMaterialIds = emptyList(),
             )
             saveCache(sessionId, empty)
             return@withContext empty
         }
 
+        val validIds = rows.map { it.materialId }.toSet()
+        val sessionTitle = sessions.get(sessionId)?.title.orEmpty()
+        val buyerTarget = buyerTargetOf(sessionId)
+
+        // 增量合并路径：仅把「已有商品台账 + 本次新增材料」送给 AI，旧商品绝不因截断被挤丢
+        val canTryIncremental = !forceRefresh &&
+            cached != null &&
+            cached.products.isNotEmpty() &&
+            cached.processedMaterialIds.isNotEmpty()
+        if (canTryIncremental) {
+            val prev = cached!!
+            val processedSet = prev.processedMaterialIds.toSet()
+            val newRows = rows.filter { it.materialId !in processedSet }
+            val survivingExisting = filterSurvivingProducts(prev.products, validIds)
+
+            if (newRows.isNotEmpty() && survivingExisting.isNotEmpty()) {
+                val (newMaterialsJson, newCleanedPairs, newPreNoise) = buildMaterialsPayload(newRows)
+                if (newCleanedPairs.isNotEmpty()) {
+                    syncMaterialsToRag(sessionId, sessionTitle, buyerTarget, newCleanedPairs)
+                }
+
+                // 新增材料全是壳子噪音：无需调用模型，直接推进指纹与已处理集合
+                if (newMaterialsJson.length() == 0) {
+                    val updated = prev.copy(
+                        materialFingerprint = fp,
+                        totalMaterials = rows.size,
+                        ignoredNoiseCount = (prev.ignoredNoiseCount + newRows.size).coerceAtMost(rows.size),
+                        products = survivingExisting,
+                        generatedAt = clock(),
+                        stale = false,
+                        processedMaterialIds = (prev.processedMaterialIds + newRows.map { it.materialId })
+                            .filter { it in validIds }
+                            .distinct(),
+                    )
+                    saveCache(sessionId, updated)
+                    return@withContext updated
+                }
+
+                val client = clientProvider()
+                    ?: throw EngineFailure(ErrorCode.INVALID_ACTION, "尚未配置模型，请先在「我的 → 模型配置」中填写接口参数")
+
+                val requestJson = JSONObject()
+                    .put("session_title", sessionTitle)
+                    .put("user_intent", encodeIntent(intent))
+                    .put("existing_dimensions", JSONArray(prev.dimensions))
+                    .put("existing_products", encodeProductsArray(survivingExisting))
+                    .put("existing_ask_questions", encodeAskQuestionsArray(prev.askQuestions))
+                    .put("new_materials_count", newRows.size)
+                    .put("new_materials", newMaterialsJson)
+
+                val rawResponse = client.insight(requestJson.toString(), INCREMENTAL_MERGE_PROMPT)
+                val parsed = parseAndValidate(
+                    raw = rawResponse,
+                    sessionId = sessionId,
+                    fingerprint = fp,
+                    totalMaterials = rows.size,
+                    preFilteredNoise = newPreNoise,
+                    validMaterialIds = validIds,
+                )
+
+                // 确定性防丢失保底：确保原有 survivingExisting 中每款商品都被完整保留
+                val mergedProducts = LinkedHashMap<String, AiComparedProduct>()
+                parsed.products.forEach { p ->
+                    mergedProducts[normalizeModelKey(p.name)] = p
+                }
+                survivingExisting.forEach { existing ->
+                    val k = normalizeModelKey(existing.name)
+                    if (!mergedProducts.containsKey(k)) {
+                        mergedProducts[k] = existing
+                    }
+                }
+                val finalProducts = mergedProducts.values.toList()
+                    .mapIndexed { idx, p -> p.copy(productId = "ai_prod_${idx + 1}") }
+
+                val newUsedIds = parsed.products.flatMap { it.materialIds }.toSet()
+                val newIgnored = newRows.count { it.materialId !in newUsedIds }.coerceAtLeast(newPreNoise)
+                val totalIgnored = (prev.ignoredNoiseCount + newIgnored).coerceAtMost(rows.size)
+                val processedIds = (prev.processedMaterialIds + newRows.map { it.materialId })
+                    .filter { it in validIds }
+                    .distinct()
+
+                val finalSummary = parsed.summaryNote.ifBlank {
+                    buildString {
+                        append("已增量合并 ${finalProducts.size} 款候选商品")
+                        if (totalIgnored > 0) append("，累计过滤 $totalIgnored 份噪音")
+                    }
+                }
+                val finalDims = if (parsed.dimensions.isNotEmpty()) parsed.dimensions else prev.dimensions
+                val finalAsks = if (parsed.askQuestions.isNotEmpty()) parsed.askQuestions else prev.askQuestions
+
+                val mergedSnapshot = parsed.copy(
+                    dimensions = finalDims,
+                    products = finalProducts,
+                    askQuestions = finalAsks,
+                    ignoredNoiseCount = totalIgnored,
+                    summaryNote = finalSummary,
+                    processedMaterialIds = processedIds,
+                    stale = false,
+                )
+                saveCache(sessionId, mergedSnapshot)
+                return@withContext mergedSnapshot
+            }
+        }
+
+        // 全量提纯路径（首次提取 / 手动强制刷新 / 无有效旧台账）
         val client = clientProvider()
             ?: throw EngineFailure(ErrorCode.INVALID_ACTION, "尚未配置模型，请先在「我的 → 模型配置」中填写接口参数")
 
-        val validIds = rows.map { it.materialId }.toSet()
-        val payloadMaterials = JSONArray()
-        var totalChars = 0
-        var preFilteredNoise = 0
-
-        // 优先取最新的有效材料，兼顾较早的关键材料，控制总上下文在预算内
-        val ordered = rows.sortedByDescending { it.seq }
-        for (mat in ordered) {
-            if (payloadMaterials.length() >= MAX_MATERIALS_PER_CALL) break
-            if (totalChars >= MAX_TOTAL_PAYLOAD_CHARS) break
-
-            val readable = buildReadableMaterialBody(mat)
-            if (readable.isBlank()) {
-                preFilteredNoise++
-                continue
-            }
-            val safeBody = (if (maskingEnabled) Redactor.redact(readable) else readable)
-                .take(MAX_CHARS_PER_MATERIAL)
-            totalChars += safeBody.length
-
-            val title = MaterialTextSanitizer.sanitizeContent(materials.titleOf(mat).orEmpty()).take(48)
-            payloadMaterials.put(
-                JSONObject()
-                    .put("material_id", mat.materialId)
-                    .put("kind", mat.sourceKind)
-                    .put("title", title)
-                    .put("content", safeBody),
-            )
+        val (payloadMaterials, cleanedPairs, preFilteredNoise) = buildMaterialsPayload(rows)
+        if (cleanedPairs.isNotEmpty()) {
+            syncMaterialsToRag(sessionId, sessionTitle, buyerTarget, cleanedPairs)
         }
 
         if (payloadMaterials.length() == 0) {
@@ -131,22 +214,15 @@ internal class AiStructuredExtractor(
                 summaryNote = "当前 ${rows.size} 份材料均为系统壳子或无有效商品文本，请补充商品详情页截图或文字。",
                 generatedAt = clock(),
                 stale = false,
+                processedMaterialIds = rows.map { it.materialId },
             )
             saveCache(sessionId, empty)
             return@withContext empty
         }
 
-        val sessionTitle = sessions.get(sessionId)?.title.orEmpty()
         val requestJson = JSONObject()
             .put("session_title", sessionTitle)
-            .put(
-                "user_intent",
-                JSONObject().apply {
-                    put("purpose", intent?.purpose.orEmpty())
-                    put("budget_yuan", intent?.budgetMinor?.let { it / 100.0 } ?: JSONObject.NULL)
-                    put("required_conditions", JSONArray(intent?.requiredConditions.orEmpty()))
-                },
-            )
+            .put("user_intent", encodeIntent(intent))
             .put("total_materials_count", rows.size)
             .put("materials", payloadMaterials)
 
@@ -158,9 +234,108 @@ internal class AiStructuredExtractor(
             totalMaterials = rows.size,
             preFilteredNoise = preFilteredNoise,
             validMaterialIds = validIds,
-        )
+        ).copy(processedMaterialIds = rows.map { it.materialId })
         saveCache(sessionId, snapshot)
         snapshot
+    }
+
+    private data class PayloadBatch(
+        val materialsJson: JSONArray,
+        val cleanedPairs: List<Pair<Material, String>>,
+        val preFilteredNoise: Int,
+    )
+
+    private fun buildMaterialsPayload(targetRows: List<Material>): PayloadBatch {
+        val payloadMaterials = JSONArray()
+        val cleanedPairs = ArrayList<Pair<Material, String>>()
+        var totalChars = 0
+        var preFilteredNoise = 0
+
+        // 优先取最新的有效材料，兼顾较早的关键材料，控制总上下文在预算内
+        val ordered = targetRows.sortedByDescending { it.seq }
+        for (mat in ordered) {
+            val readable = buildReadableMaterialBody(mat)
+            if (readable.isBlank()) {
+                preFilteredNoise++
+                continue
+            }
+            val safeBody = (if (maskingEnabled) Redactor.redact(readable) else readable)
+                .take(MAX_CHARS_PER_MATERIAL)
+            cleanedPairs.add(mat to safeBody)
+
+            if (payloadMaterials.length() >= MAX_MATERIALS_PER_CALL || totalChars >= MAX_TOTAL_PAYLOAD_CHARS) {
+                continue
+            }
+            totalChars += safeBody.length
+
+            val title = MaterialTextSanitizer.sanitizeContent(materials.titleOf(mat).orEmpty()).take(48)
+            payloadMaterials.put(
+                JSONObject()
+                    .put("material_id", mat.materialId)
+                    .put("kind", mat.sourceKind)
+                    .put("title", title)
+                    .put("content", safeBody),
+            )
+        }
+        return PayloadBatch(payloadMaterials, cleanedPairs, preFilteredNoise)
+    }
+
+    private fun syncMaterialsToRag(
+        sessionId: String,
+        sessionTitle: String,
+        buyerTarget: String,
+        cleanedMaterials: List<Pair<Material, String>>,
+    ) {
+        val rag = ragStoreProvider() ?: return
+        val chunks = cleanedMaterials.mapNotNull { (mat, safeBody) ->
+            if (safeBody.length < 8) return@mapNotNull null
+            val rawTitle = materials.titleOf(mat).orEmpty().ifBlank { sessionTitle }
+            val cleanTitle = MaterialTextSanitizer.normalizeSessionTitle(rawTitle, safeBody, mat.capturedAt)
+            StoredRagChunk(
+                chunkId = "mat_${sessionId}_${mat.materialId}",
+                planId = sessionId,
+                materialId = mat.materialId,
+                buyerTarget = buyerTarget,
+                chunkType = RagChunkType.MATERIAL_RAW,
+                title = cleanTitle,
+                content = safeBody.take(500),
+                createdAt = mat.capturedAt.takeIf { it > 0L } ?: clock(),
+            )
+        }
+        if (chunks.isEmpty()) return
+        runCatching { rag.upsertAll(chunks) }
+    }
+
+    private fun filterSurvivingProducts(
+        existing: List<AiComparedProduct>,
+        validIds: Set<String>,
+    ): List<AiComparedProduct> = existing.mapNotNull { prod ->
+        val validMids = prod.materialIds.filter { it in validIds }
+        if (validMids.isEmpty()) return@mapNotNull null
+        val priceValid = prod.priceMaterialId != null && prod.priceMaterialId in validIds
+        val survivingSpecs = LinkedHashMap<String, AiSpecEntry>()
+        prod.specs.forEach { (k, v) ->
+            val midOk = v.materialId == null || v.materialId in validIds
+            if (midOk) {
+                survivingSpecs[k] = v
+            } else {
+                survivingSpecs[k] = AiSpecEntry(null, "MISSING")
+            }
+        }
+        prod.copy(
+            priceYuan = if (priceValid) prod.priceYuan else null,
+            priceLabel = if (priceValid) prod.priceLabel else null,
+            priceMaterialId = if (priceValid) prod.priceMaterialId else null,
+            priceQuote = if (priceValid) prod.priceQuote else null,
+            specs = survivingSpecs,
+            materialIds = validMids,
+        )
+    }
+
+    private fun encodeIntent(intent: Intent?): JSONObject = JSONObject().apply {
+        put("purpose", intent?.purpose.orEmpty())
+        put("budget_yuan", intent?.budgetMinor?.let { it / 100.0 } ?: JSONObject.NULL)
+        put("required_conditions", JSONArray(intent?.requiredConditions.orEmpty()))
     }
 
     private fun activeMaterials(sessionId: String): List<Material> =
@@ -407,8 +582,57 @@ internal class AiStructuredExtractor(
     private fun cacheFile(sessionId: String): File =
         File(File(File(rootDir, "sessions"), sessionId), "ai_compare_specs.json")
 
+    private fun encodeProductsArray(products: List<AiComparedProduct>): JSONArray = JSONArray().apply {
+        products.forEach { p ->
+            put(
+                JSONObject().apply {
+                    put("product_id", p.productId)
+                    put("name", p.name)
+                    put("price_yuan", p.priceYuan ?: JSONObject.NULL)
+                    put("price_label", p.priceLabel ?: JSONObject.NULL)
+                    put("price_material_id", p.priceMaterialId ?: JSONObject.NULL)
+                    put("price_quote", p.priceQuote ?: JSONObject.NULL)
+                    put("unit_basis_qty", p.unitBasisQty ?: JSONObject.NULL)
+                    put("unit_basis_unit", p.unitBasisUnit ?: JSONObject.NULL)
+                    put("material_ids", JSONArray(p.materialIds))
+                    put(
+                        "specs",
+                        JSONObject().apply {
+                            p.specs.forEach { (k, v) ->
+                                put(
+                                    k,
+                                    JSONObject().apply {
+                                        put("value", v.value ?: JSONObject.NULL)
+                                        put("status", v.status)
+                                        put("material_id", v.materialId ?: JSONObject.NULL)
+                                        put("quote", v.quote ?: JSONObject.NULL)
+                                        put("source_url", v.sourceUrl ?: JSONObject.NULL)
+                                        put("source_title", v.sourceTitle ?: JSONObject.NULL)
+                                    },
+                                )
+                            }
+                        },
+                    )
+                },
+            )
+        }
+    }
+
+    private fun encodeAskQuestionsArray(questions: List<AiAskQuestion>): JSONArray = JSONArray().apply {
+        questions.forEach { q ->
+            put(
+                JSONObject().apply {
+                    put("product_name", q.productName)
+                    put("question", q.question)
+                    put("why", q.why)
+                    put("material_id", q.materialId ?: JSONObject.NULL)
+                },
+            )
+        }
+    }
+
     private fun encodeSnapshot(s: StructuredCompareSnapshot): JSONObject = JSONObject().apply {
-        put("schema_version", 1)
+        put("schema_version", 2)
         put("session_id", s.sessionId)
         put("material_fingerprint", s.materialFingerprint)
         put("total_materials", s.totalMaterials)
@@ -416,59 +640,9 @@ internal class AiStructuredExtractor(
         put("dimensions", JSONArray(s.dimensions))
         put("summary_note", s.summaryNote)
         put("generated_at", s.generatedAt)
-        put(
-            "products",
-            JSONArray().apply {
-                s.products.forEach { p ->
-                    put(
-                        JSONObject().apply {
-                            put("product_id", p.productId)
-                            put("name", p.name)
-                            put("price_yuan", p.priceYuan ?: JSONObject.NULL)
-                            put("price_label", p.priceLabel ?: JSONObject.NULL)
-                            put("price_material_id", p.priceMaterialId ?: JSONObject.NULL)
-                            put("price_quote", p.priceQuote ?: JSONObject.NULL)
-                            put("unit_basis_qty", p.unitBasisQty ?: JSONObject.NULL)
-                            put("unit_basis_unit", p.unitBasisUnit ?: JSONObject.NULL)
-                            put("material_ids", JSONArray(p.materialIds))
-                            put(
-                                "specs",
-                                JSONObject().apply {
-                                    p.specs.forEach { (k, v) ->
-                                        put(
-                                            k,
-                                            JSONObject().apply {
-                                                put("value", v.value ?: JSONObject.NULL)
-                                                put("status", v.status)
-                                                put("material_id", v.materialId ?: JSONObject.NULL)
-                                                put("quote", v.quote ?: JSONObject.NULL)
-                                                put("source_url", v.sourceUrl ?: JSONObject.NULL)
-                                                put("source_title", v.sourceTitle ?: JSONObject.NULL)
-                                            },
-                                        )
-                                    }
-                                },
-                            )
-                        },
-                    )
-                }
-            },
-        )
-        put(
-            "ask_questions",
-            JSONArray().apply {
-                s.askQuestions.forEach { q ->
-                    put(
-                        JSONObject().apply {
-                            put("product_name", q.productName)
-                            put("question", q.question)
-                            put("why", q.why)
-                            put("material_id", q.materialId ?: JSONObject.NULL)
-                        },
-                    )
-                }
-            },
-        )
+        put("processed_material_ids", JSONArray(s.processedMaterialIds))
+        put("products", encodeProductsArray(s.products))
+        put("ask_questions", encodeAskQuestionsArray(s.askQuestions))
     }
 
     private fun decodeSnapshot(o: JSONObject): StructuredCompareSnapshot {
@@ -530,6 +704,13 @@ internal class AiStructuredExtractor(
                 )
             }
         }
+        val processedIds = ArrayList<String>()
+        o.optJSONArray("processed_material_ids")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val id = arr.optString(i).trim()
+                if (id.isNotBlank()) processedIds.add(id)
+            }
+        }
         return StructuredCompareSnapshot(
             sessionId = o.optString("session_id"),
             materialFingerprint = o.optString("material_fingerprint"),
@@ -541,6 +722,7 @@ internal class AiStructuredExtractor(
             summaryNote = o.optString("summary_note"),
             generatedAt = o.optLong("generated_at", 0L),
             stale = false,
+            processedMaterialIds = processedIds,
         )
     }
 
@@ -694,5 +876,22 @@ internal class AiStructuredExtractor(
     }
   ]
 }"""
+
+        private const val INCREMENTAL_MERGE_PROMPT = """你是「交易有据」的结构化商品台账增量合并引擎。
+输入 JSON 中：
+- `existing_products`：当前会话**已经核实并提纯好的全部既有候选商品**（绝对不能无故丢弃！）；
+- `existing_dimensions`：已有核心对比维度；
+- `existing_ask_questions`：已有待问清单；
+- `new_materials`：用户刚刚补充的**新材料**。
+
+【硬性合并纪律——必须 100% 遵守】
+1. 完整保留既有商品：必须保留 `existing_products` 中的每一款既有商品及其已有有效参数和原始 `material_id`。
+2. 增量识别与合并：
+   - 如果 `new_materials` 里出现某款既有商品的新信息（不同写法如 Redmi / 红米 视作同款），则并入该商品：补全它原本为 null/"MISSING" 的参数，或在有更明确最新报价时更新价格；
+   - 如果 `new_materials` 里是全新型号（且确为目标品类商品），则在 `products` 中追加为新商品；
+   - 如果 `new_materials` 里是资讯新闻、跑分爆料、乱码短链、二手闲置推荐流或无关广告，彻底忽略并计入 `ignored_noise_count`。
+3. 真实引用防幻觉：所有新增或修改的字段必须填写 `new_materials` 中真实存在的 `material_id` 和简短依据 `quote`；原有字段必须原样保留其原来的 `material_id`。绝不编造 `material_id`。
+4. 参数值保持干净精炼（如 "8GB+256GB"、"9000mAh"），不写口水话；`ask_questions` 在既有基础上更新去重，最多 5 条。
+5. 只输出一个合法 JSON 对象（不要 Markdown 代码块或任何多余解释），格式与全量提取完全一致：`{"dimensions":[...],"ignored_noise_count":0,"summary_note":"...","products":[...],"ask_questions":[...]}`。"""
     }
 }

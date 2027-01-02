@@ -174,4 +174,280 @@ class AiStructuredExtractorTest {
             tmp.deleteRecursively()
         }
     }
+
+    @Test
+    fun `incremental merge preserves existing 3 products and appends 4th product using only new materials`() = runBlocking {
+        val tmp = Files.createTempDirectory("ai-incremental-merge").toFile()
+        try {
+            val sessions = SessionStore(tmp)
+            val materials = MaterialStore(tmp, sessions::exists)
+            val sid = sessions.create("换新手机").sessionId
+            val m1 = materials.stageText(sid, "com.test", "Redmi Note 17 Pro ¥1784 8GB+512GB", "USER_PASTE")
+            val m2 = materials.stageText(sid, "com.test", "荣耀 X70 ¥2498 12GB+512GB", "USER_PASTE")
+            val m3 = materials.stageText(sid, "com.test", "iQOO Z10 Turbo ¥1999 12GB+256GB", "USER_PASTE")
+            val textMap = mutableMapOf(
+                m1.materialId to "Redmi Note 17 Pro ¥1784 8GB+512GB",
+                m2.materialId to "荣耀 X70 ¥2498 12GB+512GB",
+                m3.materialId to "iQOO Z10 Turbo ¥1999 12GB+256GB",
+            )
+
+            var capturedIncrementalPayload = ""
+            var capturedIncrementalPrompt = ""
+            var callCount = 0
+            val fakeClient = object : ModelClient {
+                override suspend fun extractPoints(viewJson: String, prompt: String): String {
+                    callCount++
+                    return if (callCount == 1) {
+                        """
+                        {
+                          "dimensions": ["容量"],
+                          "ignored_noise_count": 0,
+                          "products": [
+                            {"name": "Redmi Note 17 Pro", "price_yuan": 1784, "price_material_id": "${m1.materialId}", "material_ids": ["${m1.materialId}"], "specs": {"容量": {"value": "8GB+512GB", "status": "CAPTURED", "material_id": "${m1.materialId}", "quote": "8GB+512GB"}}},
+                            {"name": "荣耀 X70", "price_yuan": 2498, "price_material_id": "${m2.materialId}", "material_ids": ["${m2.materialId}"], "specs": {"容量": {"value": "12GB+512GB", "status": "CAPTURED", "material_id": "${m2.materialId}", "quote": "12GB+512GB"}}},
+                            {"name": "iQOO Z10 Turbo", "price_yuan": 1999, "price_material_id": "${m3.materialId}", "material_ids": ["${m3.materialId}"], "specs": {"容量": {"value": "12GB+256GB", "status": "CAPTURED", "material_id": "${m3.materialId}", "quote": "12GB+256GB"}}}
+                          ],
+                          "ask_questions": []
+                        }
+                        """.trimIndent()
+                    } else {
+                        capturedIncrementalPayload = viewJson
+                        capturedIncrementalPrompt = prompt
+                        val obj = org.json.JSONObject(viewJson)
+                        val newMatId = obj.getJSONArray("new_materials").let { arr ->
+                            (0 until arr.length()).map { arr.getJSONObject(it) }
+                                .first { it.getString("content").contains("一加 Ace") }
+                                .getString("material_id")
+                        }
+                        """
+                        {
+                          "dimensions": ["容量"],
+                          "ignored_noise_count": 1,
+                          "products": [
+                            {"name": "Redmi Note 17 Pro", "price_yuan": 1784, "price_material_id": "${m1.materialId}", "material_ids": ["${m1.materialId}"], "specs": {"容量": {"value": "8GB+512GB", "status": "CAPTURED", "material_id": "${m1.materialId}", "quote": "8GB+512GB"}}},
+                            {"name": "荣耀 X70", "price_yuan": 2498, "price_material_id": "${m2.materialId}", "material_ids": ["${m2.materialId}"], "specs": {"容量": {"value": "12GB+512GB", "status": "CAPTURED", "material_id": "${m2.materialId}", "quote": "12GB+512GB"}}},
+                            {"name": "iQOO Z10 Turbo", "price_yuan": 1999, "price_material_id": "${m3.materialId}", "material_ids": ["${m3.materialId}"], "specs": {"容量": {"value": "12GB+256GB", "status": "CAPTURED", "material_id": "${m3.materialId}", "quote": "12GB+256GB"}}},
+                            {"name": "一加 Ace 5", "price_yuan": 2299, "price_material_id": "$newMatId", "material_ids": ["$newMatId"], "specs": {"容量": {"value": "16GB+512GB", "status": "CAPTURED", "material_id": "$newMatId", "quote": "16GB+512GB"}}}
+                          ],
+                          "ask_questions": []
+                        }
+                        """.trimIndent()
+                    }
+                }
+
+                override suspend fun verify(pointsJson: String, sourcesJson: String, prompt: String): String = "{}"
+            }
+
+            val extractor = AiStructuredExtractor(
+                rootDir = tmp,
+                sessions = sessions,
+                materials = materials,
+                clientProvider = { fakeClient },
+                materialTextOf = { id -> textMap[id] },
+            )
+
+            val first = extractor.extract(sid)
+            assertEquals(3, first.products.size)
+            assertEquals(3, first.processedMaterialIds.size)
+
+            val m4 = materials.stageText(sid, "com.test", "一加 Ace 5 到手价 ¥2299 16GB+512GB", "USER_PASTE")
+            val mNoise = materials.stageText(sid, "com.test", "百度一下 搜索精选", "USER_PASTE")
+            textMap[m4.materialId] = "一加 Ace 5 到手价 ¥2299 16GB+512GB"
+            textMap[mNoise.materialId] = "百度一下 搜索精选"
+
+            val merged = extractor.extract(sid)
+            assertEquals(2, callCount)
+            assertTrue(capturedIncrementalPrompt.contains("增量合并"))
+
+            val reqObj = org.json.JSONObject(capturedIncrementalPayload)
+            assertEquals(3, reqObj.getJSONArray("existing_products").length())
+            val newMatArr = reqObj.getJSONArray("new_materials")
+            val newMatIds = (0 until newMatArr.length()).map { newMatArr.getJSONObject(it).getString("material_id") }
+            // 仅传新增材料，绝不重复发送前 3 款旧材料全文
+            assertTrue(newMatIds.contains(m4.materialId))
+            assertFalse(newMatIds.contains(m1.materialId))
+            assertFalse(newMatIds.contains(m2.materialId))
+            assertFalse(newMatIds.contains(m3.materialId))
+
+            assertEquals(4, merged.products.size)
+            assertEquals(setOf("Redmi Note 17 Pro", "荣耀 X70", "iQOO Z10 Turbo", "一加 Ace 5"), merged.products.map { it.name }.toSet())
+            assertFalse(merged.stale)
+            assertEquals(5, merged.processedMaterialIds.size)
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `incremental merge deterministically preserves surviving existing products even if model omits one`() = runBlocking {
+        val tmp = Files.createTempDirectory("ai-incremental-fallback").toFile()
+        try {
+            val sessions = SessionStore(tmp)
+            val materials = MaterialStore(tmp, sessions::exists)
+            val sid = sessions.create("手机对比").sessionId
+            val m1 = materials.stageText(sid, "com.test", "Redmi Note 17 Pro ¥1784", "USER_PASTE")
+            val m2 = materials.stageText(sid, "com.test", "荣耀 X70 ¥2498", "USER_PASTE")
+            val textMap = mutableMapOf(
+                m1.materialId to "Redmi Note 17 Pro ¥1784",
+                m2.materialId to "荣耀 X70 ¥2498",
+            )
+
+            var callCount = 0
+            val fakeClient = object : ModelClient {
+                override suspend fun extractPoints(viewJson: String, prompt: String): String {
+                    callCount++
+                    return if (callCount == 1) {
+                        """
+                        {
+                          "dimensions": ["容量"],
+                          "products": [
+                            {"name": "Redmi Note 17 Pro", "price_yuan": 1784, "price_material_id": "${m1.materialId}", "material_ids": ["${m1.materialId}"], "specs": {}},
+                            {"name": "荣耀 X70", "price_yuan": 2498, "price_material_id": "${m2.materialId}", "material_ids": ["${m2.materialId}"], "specs": {}}
+                          ],
+                          "ask_questions": []
+                        }
+                        """.trimIndent()
+                    } else {
+                        val newMatId = org.json.JSONObject(viewJson).getJSONArray("new_materials").getJSONObject(0).getString("material_id")
+                        // 模拟模型意外漏掉了“荣耀 X70”
+                        """
+                        {
+                          "dimensions": ["容量"],
+                          "products": [
+                            {"name": "Redmi Note 17 Pro", "price_yuan": 1784, "price_material_id": "${m1.materialId}", "material_ids": ["${m1.materialId}"], "specs": {}},
+                            {"name": "vivo Y300 Pro", "price_yuan": 1699, "price_material_id": "$newMatId", "material_ids": ["$newMatId"], "specs": {}}
+                          ],
+                          "ask_questions": []
+                        }
+                        """.trimIndent()
+                    }
+                }
+
+                override suspend fun verify(pointsJson: String, sourcesJson: String, prompt: String): String = "{}"
+            }
+
+            val extractor = AiStructuredExtractor(
+                rootDir = tmp,
+                sessions = sessions,
+                materials = materials,
+                clientProvider = { fakeClient },
+                materialTextOf = { id -> textMap[id] },
+            )
+
+            extractor.extract(sid)
+            val m3 = materials.stageText(sid, "com.test", "vivo Y300 Pro ¥1699", "USER_PASTE")
+            textMap[m3.materialId] = "vivo Y300 Pro ¥1699"
+
+            val merged = extractor.extract(sid)
+            assertEquals(3, merged.products.size)
+            assertEquals(setOf("Redmi Note 17 Pro", "vivo Y300 Pro", "荣耀 X70"), merged.products.map { it.name }.toSet())
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `dual-route meta rag isolates cross-session preferences while recalling current-session material details`() = runBlocking {
+        val tmp = Files.createTempDirectory("ai-dual-meta-rag").toFile()
+        try {
+            val sessions = SessionStore(tmp)
+            val materials = MaterialStore(tmp, sessions::exists)
+            val sid = sessions.create("买手机").sessionId
+            val oldSid = sessions.create("旧耳机订单").sessionId
+            val detailText = "荣耀 X70 京东自营店 赠送原装耳机 且 以旧换新补贴 300 元 价格 ¥2498"
+            val m1 = materials.stageText(sid, "com.test", detailText, "USER_PASTE")
+
+            var chatPayload = ""
+            lateinit var orchestrator: ChatOrchestrator
+            lateinit var extractor: AiStructuredExtractor
+
+            val fakeClient = object : ModelClient {
+                override suspend fun extractPoints(viewJson: String, prompt: String): String {
+                    return if (prompt.contains("结构化商品参数提纯引擎")) {
+                        """
+                        {
+                          "dimensions": ["容量"],
+                          "products": [
+                            {"name": "荣耀 X70", "price_yuan": 2498, "price_material_id": "${m1.materialId}", "material_ids": ["${m1.materialId}"], "specs": {"容量": {"value": "12GB+512GB", "status": "CAPTURED", "material_id": "${m1.materialId}", "quote": "12GB+512GB"}}}
+                          ],
+                          "ask_questions": []
+                        }
+                        """.trimIndent()
+                    } else {
+                        chatPayload = viewJson
+                        """{"reply":"当前已记录荣耀 X70，支持以旧换新补贴 300 元并赠送原装耳机。","intent_patch":{},"ready_for_capture":false,"search_keywords":[],"reference_models":[]}"""
+                    }
+                }
+
+                override suspend fun verify(pointsJson: String, sourcesJson: String, prompt: String): String = "{}"
+            }
+
+            orchestrator = ChatOrchestrator(
+                rootDir = tmp,
+                sessions = sessions,
+                materials = materials,
+                clientProvider = { fakeClient },
+                prompts = null,
+                structuredCompareOf = { s -> extractor.loadCached(s) },
+            )
+            extractor = AiStructuredExtractor(
+                rootDir = tmp,
+                sessions = sessions,
+                materials = materials,
+                clientProvider = { fakeClient },
+                materialTextOf = { id -> if (id == m1.materialId) detailText else null },
+                ragStoreProvider = { orchestrator.ragStore },
+            )
+
+            // 跨会话历史偏好入库
+            orchestrator.ragStore.upsertAll(
+                listOf(
+                    StoredRagChunk(
+                        chunkId = "old_pref_1",
+                        planId = oldSid,
+                        materialId = null,
+                        buyerTarget = com.emptor.engine.api.BuyerTarget.SELF,
+                        chunkType = com.emptor.engine.api.RagChunkType.USER_MEMORY,
+                        title = "历史避坑",
+                        content = "买数码产品一定优先问清以旧换新补贴发放条件",
+                        createdAt = 1_700_000_000_000L,
+                    ),
+                ),
+            )
+
+            // 提纯后当前会话有效原材自动同步写入统一 RAG 库
+            extractor.extract(sid)
+
+            // Meta 路由 A：excludePlanId 必须排除当前会话原材，只召回跨会话历史偏好
+            val routeA = orchestrator.ragStore.search(
+                query = "以旧换新补贴 耳机",
+                buyerTarget = com.emptor.engine.api.BuyerTarget.SELF,
+                excludePlanId = sid,
+                topK = 5,
+            )
+            assertTrue(routeA.all { it.chunk.planId != sid })
+            assertTrue(routeA.any { it.chunk.chunkId == "old_pref_1" })
+
+            // Meta 路由 B：onlyPlanId 精准召回当前会话冷门细节
+            val routeB = orchestrator.ragStore.search(
+                query = "送什么耳机 以旧换新补贴",
+                onlyPlanId = sid,
+                allowedChunkTypes = setOf(com.emptor.engine.api.RagChunkType.MATERIAL_RAW),
+                topK = 4,
+            )
+            assertEquals(1, routeB.size)
+            assertEquals(m1.materialId, routeB.single().chunk.materialId)
+
+            // 会话聊天发给模型的 payload 同时包含 session_products 台账与 session_rag_details 原文细节
+            orchestrator.sendSessionChat(sid, "刚才那款手机送耳机和以旧换新补贴怎么说？")
+            val chatJson = org.json.JSONObject(chatPayload)
+            assertTrue(chatJson.has("session_products"))
+            assertEquals("荣耀 X70", chatJson.getJSONArray("session_products").getJSONObject(0).getString("name"))
+            assertTrue(chatJson.has("session_rag_details"))
+            assertTrue(chatJson.getJSONArray("session_rag_details").getJSONObject(0).getString("content").contains("以旧换新补贴"))
+            assertTrue(chatJson.getJSONArray("rag_memories").length() >= 1)
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
 }

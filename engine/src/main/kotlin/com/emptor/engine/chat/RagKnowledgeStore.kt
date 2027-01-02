@@ -170,7 +170,9 @@ internal class RagKnowledgeStore(
     }
 
     /**
-     * 先按授权状态、购买对象与排除计划做硬过滤，再执行 BM25 + 向量余弦 RRF 融合召回。
+     * 统一 RAG 双路 Meta 检索：
+     * - Meta 路由 A（跨会话个性化）：传 `excludePlanId = sessionId`，严格按 `authorized` 与 `buyerTarget` 隔离，防跨会话串价；
+     * - Meta 路由 B（当前会话细节回查）：传 `onlyPlanId = sessionId`，只检索当前会话的原文/摘要切片，不受本人/替他人隔离影响。
      */
     fun search(
         query: String,
@@ -178,13 +180,21 @@ internal class RagKnowledgeStore(
         excludePlanId: String? = null,
         topK: Int = 5,
         queryEmbedding: List<Float>? = null,
+        onlyPlanId: String? = null,
+        allowedChunkTypes: Set<String>? = null,
     ): List<RagSearchHit> = synchronized(lock) {
         if (topK <= 0) return@synchronized emptyList()
         val startNs = System.nanoTime()
         val eligible = loadChunksUnlocked().filter { chunk ->
-            chunk.authorized &&
-                (chunk.buyerTarget == BuyerTarget.ALL || chunk.buyerTarget == buyerTarget) &&
-                (excludePlanId == null || chunk.planId != excludePlanId)
+            val planOk = if (onlyPlanId != null) {
+                chunk.planId == onlyPlanId
+            } else {
+                chunk.authorized &&
+                    (chunk.buyerTarget == BuyerTarget.ALL || chunk.buyerTarget == buyerTarget) &&
+                    (excludePlanId == null || chunk.planId != excludePlanId)
+            }
+            val typeOk = allowedChunkTypes == null || chunk.chunkType in allowedChunkTypes
+            planOk && typeOk
         }
         if (eligible.isEmpty()) {
             recordSearchLatency(startNs)
