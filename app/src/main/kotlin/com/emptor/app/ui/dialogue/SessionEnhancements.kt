@@ -197,13 +197,14 @@ internal fun ElderCareVoiceBar(
 }
 
 /**
- * 顶栏预算滑块：0ms 本机 BigDecimal 实时重算（不发网络请求，拖动即更新对比卡达标态）。
+ * 顶栏预算滑块：0ms 本机 BigDecimal 实时重算（1:1 对齐样板极简紧凑卡）。
  */
 @Composable
 internal fun LocalBudgetRecalcCard(
     budgetMinor: Long,
     currency: String,
     onBudgetChange: (Long) -> Unit,
+    onEditConditions: (() -> Unit)? = null,
     onPersistBudget: (() -> Unit)? = null,
     dirty: Boolean = false,
 ) {
@@ -214,21 +215,18 @@ internal fun LocalBudgetRecalcCard(
     val maxYuan = remember(minYuan, yuan) { (yuan * 2L).coerceAtLeast(minYuan + 500L) }
     val symbol = if (currency == "CNY" || currency.isBlank()) "¥" else "$currency "
     Column(
-        Modifier.fillMaxWidth().glass(24).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier.fillMaxWidth().glass(24).padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("预算硬上限 · 0ms 本机复算", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Mono.Black)
-                Text("拖动不发网络请求，BigDecimal 实时标出超预算档位", fontSize = 11.sp, color = Mono.Muted)
-            }
+            Text("预算上限 · 0ms 本机复算", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Mono.Black)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(
-                    Modifier.clip(CircleShape).background(Mono.StatusOkBg).padding(horizontal = 10.dp, vertical = 4.dp),
+                    Modifier.clip(CircleShape).background(Mono.StatusOkBg).padding(horizontal = 9.dp, vertical = 3.dp),
                 ) {
                     Text(
                         "≤ $symbol$yuan",
@@ -244,9 +242,19 @@ internal fun LocalBudgetRecalcCard(
                             .clip(CircleShape)
                             .background(Mono.Pine)
                             .pressBounce(onClick = onPersistBudget)
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                            .padding(horizontal = 9.dp, vertical = 3.dp),
                     ) {
                         Text("保存", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Mono.OnPine)
+                    }
+                } else if (onEditConditions != null) {
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(Mono.Slot)
+                            .pressBounce(onClick = onEditConditions)
+                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                    ) {
+                        Text("条件", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Mono.BlackSoft)
                     }
                 }
             }
@@ -265,11 +273,6 @@ internal fun LocalBudgetRecalcCard(
                 inactiveTrackColor = Mono.SwitchOff,
             ),
         )
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("$symbol$minYuan", fontSize = 10.sp, color = Mono.Hint, style = TextStyle(fontFeatureSettings = "tnum"))
-            Text("确定性引擎本地直算", fontSize = 10.sp, color = Mono.Hint)
-            Text("$symbol$maxYuan", fontSize = 10.sp, color = Mono.Hint, style = TextStyle(fontFeatureSettings = "tnum"))
-        }
     }
 }
 
@@ -335,14 +338,18 @@ internal fun MergedAskCard(
     }
 }
 
-private val PRICE_YUAN_REGEX = Regex("""(?:¥|￥|RMB|CNY)?\s*(\d+(?:\.\d{1,2})?)\s*(?:元)?""")
+private val PRICE_YUAN_REGEX = Regex(
+    """(?:(?:¥|￥|RMB|CNY|起售价(?:为)?|售价(?:为)?|到手价(?:为)?|报价(?:为)?|标价(?:为)?)\s*(\d+(?:\.\d{1,2})?))|(?:(\d+(?:\.\d{1,2})?)\s*元)""",
+    RegexOption.IGNORE_CASE,
+)
 private val DURATION_DAYS_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(天|日|个月|月|年)""")
 private val WEIGHT_UNIT_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(kg|千克|公斤|g|克|ml|毫升|l|升)""", RegexOption.IGNORE_CASE)
 
-/** 从报价文案里提取精确金额（分，BigDecimal），不参与猜测只做确定性展示计算。 */
+/** 从报价文案里提取带货币/价格语境的精确金额（分，BigDecimal），避免把型号数字如 Note 17 误当价格。 */
 internal fun parsePriceMinorOrNull(text: String): Long? {
     val m = PRICE_YUAN_REGEX.find(text) ?: return null
-    val raw = m.groupValues.getOrNull(1) ?: return null
+    val raw = m.groupValues[1].ifBlank { m.groupValues[2] }
+    if (raw.isBlank()) return null
     return runCatching {
         BigDecimal(raw).movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact()
     }.getOrNull()?.takeIf { it > 0L }

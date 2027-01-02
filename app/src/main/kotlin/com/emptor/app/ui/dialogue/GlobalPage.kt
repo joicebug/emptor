@@ -259,24 +259,24 @@ internal fun GlobalPage(
             }
             if (chat.turns.isEmpty()) {
                 Column(
-                    Modifier.weight(1f).fillMaxWidth(),
+                    Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    BrandMark(Modifier.size(if (keyboard) 56.dp else 92.dp), "交易有据")
-                    Text("交易有据", fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 27.sp, color = Mono.Black, modifier = Modifier.padding(top = 12.dp))
+                    BrandMark(Modifier.size(if (keyboard) 54.dp else 88.dp), "交易有据")
+                    Text("交易有据", fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 28.sp, color = Mono.Black, modifier = Modifier.padding(top = 14.dp))
                     Text("今天想买什么？", fontSize = 14.sp, color = Mono.Muted, modifier = Modifier.padding(top = 6.dp))
                     if (!keyboard) {
-                        Row(Modifier.padding(top = 26.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.padding(top = 28.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Box(
                                 Modifier
                                     .ceramicPill(50)
                                     .pressBounce {
                                         chat.send(scope, app, onSessionsChanged, "我想买一个人体工学椅")
                                     }
-                                    .padding(horizontal = 15.dp, vertical = 9.dp),
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
                             ) {
-                                Text("人体工学椅 ›", fontSize = 13.sp, color = Mono.Black, fontWeight = FontWeight.Medium)
+                                Text("人体工学椅 ›", fontSize = 13.sp, color = Mono.Black, fontWeight = FontWeight.SemiBold)
                             }
                             Box(
                                 Modifier
@@ -284,13 +284,10 @@ internal fun GlobalPage(
                                     .pressBounce {
                                         chat.draft = "帮我查一下之前的报价"
                                     }
-                                    .padding(horizontal = 15.dp, vertical = 9.dp),
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
                             ) {
-                                Text("查历史报价", fontSize = 13.sp, color = Mono.Muted)
+                                Text("查历史报价", fontSize = 13.sp, color = Mono.Muted, fontWeight = FontWeight.Medium)
                             }
-                        }
-                        TextButton(onClick = { chat.draft = "我想买一台笔记本电脑，预算6000元，关注重量和内存" }) {
-                            Text("笔记本电脑 · 试试按参数提问 ›", color = Mono.Muted, fontSize = 12.sp)
                         }
                     }
                 }
@@ -395,10 +392,16 @@ internal fun GlobalPage(
                             }
                             if (a.createdSession == null) a.sources.forEach { source ->
                                 val canOpen = history.any { it.sessionId == source.sessionId }
-                                Row(Modifier.fillMaxWidth().glass(16)
-                                    .then(if (canOpen) Modifier.clickable(onClickLabel="进入该会话") { openChat(source.sessionId) } else Modifier)
-                                    .padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .glass(24)
+                                        .then(if (canOpen) Modifier.pressBounce(role = Role.Button) { openChat(source.sessionId) } else Modifier)
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                         val type = when (source.chunkType) {
                                             "MATERIAL_RAW" -> "商品材料"
                                             "PURCHASE_FACT" -> "购买记录"
@@ -406,11 +409,29 @@ internal fun GlobalPage(
                                             "USER_MEMORY" -> "个人记忆"
                                             else -> "会话摘要"
                                         }
-                                        Text(type,Modifier.background(Mono.PineTint,RoundedCornerShape(8.dp)).padding(6.dp,2.dp),color=Mono.Pine,fontSize=11.sp)
-                                        Text(displayMaterialText(source.title),fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                                        Text(displayMaterialText(source.detail),maxLines=2,overflow=TextOverflow.Ellipsis,color=Mono.Muted)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text(
+                                                cleanMaterialLabel(source.title, "商品记录"),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 15.sp,
+                                                color = Mono.Black,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Box(Modifier.clip(CircleShape).background(Mono.Slot).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                                                Text(type, color = Mono.Muted, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                                            }
+                                        }
+                                        Text(
+                                            displayMaterialText(source.detail),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            color = Mono.Muted,
+                                            fontSize = 12.sp,
+                                            lineHeight = 18.sp,
+                                        )
                                     }
-                                    if (canOpen) LineIcon(Mark.Next)
+                                    if (canOpen) LineIcon(Mark.Next, Mono.Muted, iconSize = 15.dp)
                                 }
                             }
                             Spacer(Modifier.height(8.dp))

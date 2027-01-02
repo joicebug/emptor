@@ -1,6 +1,8 @@
 package com.emptor.app.ui.products
 
 import android.content.Context
+import com.emptor.app.ui.components.displayMaterialText
+import com.emptor.app.ui.components.readableMaterialText
 import com.emptor.engine.api.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -62,12 +64,42 @@ internal val tradeKeys = ComparisonDimension.entries.map { it.title }
 private val byCategory = listOf(
     "电脑|笔记本|轻薄本|游戏本" to listOf("重量","内存","显卡","显卡功耗","屏幕","续航","处理器","硬盘"),
     "椅|腰托" to listOf("腰托","坐深","扶手","承重","椅背","头枕"),
-    "手机|iPhone" to listOf("容量","电池","屏幕","影像","处理器","重量"),
+    "手机|iPhone|Redmi|Note|小米|荣耀|华为|OPPO|vivo" to listOf("容量","电池","屏幕","影像","处理器","重量"),
     "相机|镜头" to listOf("型号","电池","快门次数","焦距","重量"),
     "耳机" to listOf("降噪","续航","延迟","编码"),
     "键盘" to listOf("轴体","键数","连接方式","配色"),
     "会员|订阅|课程|网课" to listOf("有效期","自动续费","课时","回放","设备限制"),
 )
+
+/** B 类商家私下承诺（严禁联网猜测，必须依本机实采或问客服）。 */
+private val merchantOnlyKeys = setOf("价格", "运费", "退换", "发货", "保修", "赠品", "发票", "优惠", "回放", "自动续费", "有效期")
+
+/** 判断该参数是否属于可联网查询的 A 类公开客观规格。 */
+internal fun isPublicSpecKey(key: String): Boolean {
+    val clean = key.trim()
+    if (clean.isEmpty()) return false
+    if (clean in merchantOnlyKeys) return false
+    return merchantOnlyKeys.none { clean.contains(it) }
+}
+
+/** 过滤技术壳子、断网页、推荐组件名与纯哈希截图文件名商品组。 */
+private val junkGroupTitle = Regex(
+    """(?i)^(?:web\s*view|webview|chrome|browser|android\.|com\.|未命名|未知商品|no\s+internet|err_|网页无法打开|网络未连接|lqzx_recommend|百度一下|搜索精选|[0-9a-f]{10,}(?:\.\w+)?).*$""",
+)
+
+/** 严格拦截原始 JSON 片段与坐标噪声，杜绝参数值出现 JSON 格式。 */
+private val jsonArtifactPattern = Regex("""(?i)(?:"(?:cls|vid|text|desc|box|click|children|root|truncated)"\s*:|^\s*[\{\[]|[\}\]]\s*$|android\.(?:widget|view|webkit)\.)""")
+
+internal fun sanitizeParamQuote(raw: String?): String {
+    if (raw.isNullOrBlank()) return ""
+    val expanded = if (raw.trimStart().startsWith("{")) readableMaterialText(raw) else raw
+    val lines = expanded.replace('\r', '\n').split('\n')
+        .map { displayMaterialText(it).trim(' ', '·', '|', '"', ',', ';', '；') }
+        .filter { it.length >= 2 && !jsonArtifactPattern.containsMatchIn(it) }
+        .distinct()
+    return lines.joinToString(" · ").take(120)
+}
+
 internal fun initialInterests(text: String): Interests {
     val keys = (tradeKeys + byCategory.flatMap { it.second }).distinct()
     val requested = Interests().fromMessage(text,keys)
@@ -75,8 +107,9 @@ internal fun initialInterests(text: String): Interests {
     return requested.copy(keys=(requested.keys + "价格").distinct())
 }
 
-private val aliases = mapOf("重量" to listOf("机身重","净重","整机重","机重"), "价格" to listOf("售价","到手价","报价","标价"),
-    "内存" to listOf("RAM"), "处理器" to listOf("CPU"), "显卡" to listOf("GPU"), "屏幕" to listOf("分辨率","刷新率"))
+private val aliases = mapOf("重量" to listOf("机身重","净重","整机重","机重"), "价格" to listOf("售价","到手价","报价","标价","起售价"),
+    "内存" to listOf("RAM","运存"), "容量" to listOf("存储","GB","TB"), "处理器" to listOf("CPU","芯片","骁龙","天玑"),
+    "显卡" to listOf("GPU"), "屏幕" to listOf("分辨率","刷新率","OLED","LCD"), "电池" to listOf("mAh","快充","续航"))
 internal fun mentioned(text: String, keys: List<String>) = keys.filter { k ->
     text.contains(k, true) || aliases[k].orEmpty().any { text.contains(it,true) }
 }
@@ -122,46 +155,58 @@ internal fun readParameters(engine: EngineApi, id: String, title: String): Param
         ?.second?.forEach { reasons.putIfAbsent(it, "") }
     tradeKeys.forEach { reasons.putIfAbsent(it,"") }
     var incomplete = groups == null || materials == null
-    val products = groups.orEmpty().filter { it.groupKey != "UNGROUPED" && it.materialCount > 0 }.map { group ->
-        val docs = groupMaterials(group.groupKey, materials.orEmpty()).sortedByDescending { it.seq }
-        val lines = mutableListOf<Anchor>()
-        val originals = mutableMapOf<String,List<String>>()
-        for (doc in docs) {
-            val text = engine.getMaterialText(doc.materialId).valueOrNull()
-            if (!text.isNullOrBlank()) {
-                originals[doc.materialId] = listOf(text)
-                text.split('\n','；','。',';','，').map { it.trim() }.filter { it.isNotEmpty() }
-                    .forEach { lines.add(Anchor(doc.materialId,null,it)) }
-            } else {
-                val cached = engine.getMaterialLines(doc.materialId).valueOrNull()
-                if (cached == null) incomplete = true
-                originals[doc.materialId] = cached?.lines.orEmpty().map { it.text }
-                cached?.lines?.filter { it.text.isNotBlank() }?.forEach { lines.add(Anchor(doc.materialId,it.box,it.text)) }
-            }
-        }
-        val values = mutableMapOf<String,Anchor>()
-        fun include(key: String, mid: String?, quote: String?, box: List<Double>?) {
-            if (mid != null && !quote.isNullOrBlank() && originals[mid].orEmpty().any { quote in it }) {
-                values[key] = Anchor(mid,box,quote)
-            }
-        }
-        columns.firstOrNull { it.groupKey == group.groupKey }?.cells?.forEach { (dim, cell) ->
-            comparisonAnchor(cell)?.let { include(dim.title,it.materialId,it.quote,it.box) }
-        }
-        hints?.groups?.firstOrNull { it.groupKey == group.groupKey }?.let { hint ->
-            hint.checks.filter { it.status == "PRESENT" }.forEach { check ->
-                hints.sessionDimensions.find { it.dimId == check.dimId }?.let {
-                    include(it.name,check.materialId,check.quote,check.box)
+    val products = groups.orEmpty()
+        .filter { it.groupKey != "UNGROUPED" && it.materialCount > 0 && !junkGroupTitle.matches(it.title.trim()) }
+        .map { group ->
+            val docs = groupMaterials(group.groupKey, materials.orEmpty()).sortedByDescending { it.seq }
+            val lines = mutableListOf<Anchor>()
+            val originals = mutableMapOf<String,List<String>>()
+            for (doc in docs) {
+                val rawText = engine.getMaterialText(doc.materialId).valueOrNull()
+                if (!rawText.isNullOrBlank()) {
+                    // 必须先将 A11Y_TREE JSON 展开为纯文本，彻底杜绝参数展示成 JSON 片段
+                    val readable = readableMaterialText(rawText)
+                    originals[doc.materialId] = listOf(rawText, readable)
+                    readable.split('\n','；','。',';','，')
+                        .map { sanitizeParamQuote(it) }
+                        .filter { it.length >= 2 }
+                        .distinct()
+                        .forEach { lines.add(Anchor(doc.materialId, null, it)) }
+                } else {
+                    val cached = engine.getMaterialLines(doc.materialId).valueOrNull()
+                    if (cached == null) incomplete = true
+                    val safeLines = cached?.lines.orEmpty().mapNotNull { l ->
+                        val cleaned = sanitizeParamQuote(l.text)
+                        if (cleaned.length >= 2) l to cleaned else null
+                    }
+                    originals[doc.materialId] = safeLines.map { it.first.text }
+                    safeLines.forEach { (orig, cleaned) -> lines.add(Anchor(doc.materialId, orig.box, cleaned)) }
                 }
             }
-            hint.extraChecks.forEach {
-                reasons.putIfAbsent(it.name, it.why.orEmpty())
-                if (it.status == "PRESENT") include(it.name,it.materialId,it.quote,it.box)
+            val values = mutableMapOf<String,Anchor>()
+            fun include(key: String, mid: String?, quote: String?, box: List<Double>?) {
+                val cleanQuote = sanitizeParamQuote(quote)
+                if (mid != null && cleanQuote.isNotBlank() && originals[mid].orEmpty().any { quote.orEmpty() in it || cleanQuote in it }) {
+                    values[key] = Anchor(mid, box, cleanQuote)
+                }
             }
+            columns.firstOrNull { it.groupKey == group.groupKey }?.cells?.forEach { (dim, cell) ->
+                comparisonAnchor(cell)?.let { include(dim.title, it.materialId, it.quote, it.box) }
+            }
+            hints?.groups?.firstOrNull { it.groupKey == group.groupKey }?.let { hint ->
+                hint.checks.filter { it.status == "PRESENT" }.forEach { check ->
+                    hints.sessionDimensions.find { it.dimId == check.dimId }?.let {
+                        include(it.name, check.materialId, check.quote, check.box)
+                    }
+                }
+                hint.extraChecks.forEach {
+                    reasons.putIfAbsent(it.name, it.why.orEmpty())
+                    if (it.status == "PRESENT") include(it.name, it.materialId, it.quote, it.box)
+                }
+            }
+            ParameterProduct(group.groupKey, displayMaterialText(group.title).ifBlank { group.title }, values, lines)
         }
-        ParameterProduct(group.groupKey,group.title,values,lines)
-    }
     val catalog = (reasons.keys + byCategory.flatMap { it.second }).distinct()
     val requested = mentioned(intent?.requiredConditions.orEmpty().joinToString("、") + intent?.purpose.orEmpty(),catalog)
-    return ParameterData(products,reasons,(requested + "价格" + reasons.keys.take(2)).distinct(),incomplete)
+    return ParameterData(products, reasons, (requested + "价格" + reasons.keys.take(2)).distinct(), incomplete)
 }

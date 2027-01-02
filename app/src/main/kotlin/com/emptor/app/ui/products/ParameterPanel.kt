@@ -1,5 +1,6 @@
 package com.emptor.app.ui.products
 
+import android.widget.Toast
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -8,18 +9,35 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.emptor.app.EmptorApplication
 import com.emptor.app.ui.components.LineIcon
 import com.emptor.app.ui.components.Mark
+import com.emptor.app.ui.components.ceramicSubcard
 import com.emptor.app.ui.components.insetSlot
 import com.emptor.app.ui.components.pressBounce
+import com.emptor.app.ui.dialogue.computeUnitPriceLabel
 import com.emptor.app.ui.dialogue.glass
+import com.emptor.app.ui.dialogue.parsePriceMinorOrNull
 import com.emptor.app.ui.theme.Mono
 import com.emptor.engine.api.Anchor
+import com.emptor.engine.api.EngineApi
+import com.emptor.engine.api.EngineResult
+import com.emptor.engine.api.FactOrigin
+import com.emptor.engine.api.SpecPatchEvent
+import com.emptor.engine.api.WebSpecLookupRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal val LocalParameters = compositionLocalOf<ParameterBoard?> { null }
 
@@ -37,10 +55,49 @@ internal class ParameterBoard(
     var question by mutableStateOf<String?>(null)
     var lookup by mutableStateOf<List<String>>(emptyList())
     var problem by mutableStateOf(false)
+    var webSpecs by mutableStateOf<Map<Pair<String, String>, SpecPatchEvent>>(emptyMap())
+    var webLookupBusy by mutableStateOf(false)
+    private var lastLookupSignature: String = ""
     val keys get() = if (choices.initialized) choices.keys else data.initial
     val catalog get() = (keys + data.catalog).distinct()
     val selected get() = data.products.filterNot { it.key in choices.excluded }
     val current get() = choices.copy(keys = keys, initialized = true)
+
+    fun webSpecFor(productKey: String, specName: String): SpecPatchEvent? =
+        webSpecs[productKey to specName]
+
+    /** 对缺项的 A 类公开客观规格异步联网查证，有明确引用出处的直接作为真实规格展示并保留出处证据。 */
+    suspend fun fetchMissingPublicSpecs(engine: EngineApi, force: Boolean = false) {
+        if (webLookupBusy || data.products.isEmpty()) return
+        val focusKeys = keys.filter(::isPublicSpecKey).take(5)
+        if (focusKeys.isEmpty()) return
+        val requests = data.products.mapNotNull { product ->
+            val missing = focusKeys.filter { k ->
+                product.sources(k).isEmpty() && (force || webSpecs[product.key to k] == null)
+            }
+            if (missing.isEmpty()) null else WebSpecLookupRequest(product.key, product.title, missing)
+        }
+        if (requests.isEmpty()) return
+        val signature = requests.joinToString("|") { "${it.offerKey}:${it.missingSpecs.joinToString(",")}" }
+        if (!force && signature == lastLookupSignature) return
+        lastLookupSignature = signature
+        webLookupBusy = true
+        try {
+            val res = withContext(Dispatchers.IO) { engine.lookupMissingSpecs(sessionId, requests) }
+            if (res is EngineResult.Ok && res.data.isNotEmpty()) {
+                val merged = webSpecs.toMutableMap()
+                res.data.forEach { patch ->
+                    // 只要联网拿到了具体数值且带出处（或验证通过），即入展示表并保留来源证据
+                    if (patch.value.isNotBlank()) {
+                        merged[patch.offerKey to patch.specName] = patch
+                    }
+                }
+                webSpecs = merged
+            }
+        } finally {
+            webLookupBusy = false
+        }
+    }
 
     fun change(next: Interests) {
         choices = next
@@ -354,21 +411,397 @@ private fun ParameterRow(p: ParameterProduct, key: String, click: () -> Unit) {
 
 @Composable
 private fun ParameterValue(p: ParameterProduct, key: String, modifier: Modifier, click: () -> Unit) {
+    val board = LocalParameters.current
     val hits = remember(p, key) { p.sources(key) }
+    val web = board?.webSpecFor(p.key, key)
+    val hasVerifiedWeb = web != null && (!web.sourceUrl.isNullOrBlank() || web.origin == FactOrigin.EXTERNAL_VERIFIED)
     Column(modifier.pressBounce(onClick = click)) {
         Text(
-            hits.firstOrNull()?.quote ?: "待核实 ›",
-            color = if (hits.isEmpty()) Mono.Clay else Mono.PineDeep,
+            when {
+                hits.isNotEmpty() -> hits.first().quote
+                web != null -> web.value
+                else -> "待确认 ›"
+            },
+            color = when {
+                hits.isNotEmpty() -> Mono.PineDeep
+                hasVerifiedWeb -> Mono.StatusOkFg
+                web != null -> Mono.BlackSoft
+                else -> Mono.Clay
+            },
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             lineHeight = 17.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        if (hits.isNotEmpty()) Text(
-            if (key in p.values) "材料原文 ›" else "原文匹配 · ${hits.size} 条 ›",
-            fontSize = 11.sp,
-            color = Mono.Muted,
-        )
+        when {
+            hits.isNotEmpty() -> Text(
+                if (key in p.values) "本机原文 ›" else "原文线索 · ${hits.size} 条 ›",
+                fontSize = 10.sp,
+                color = Mono.Muted,
+            )
+            hasVerifiedWeb -> Text("联网实证 · 查看出处 ›", fontSize = 10.sp, color = Mono.StatusOkFg)
+            web != null -> Text("公开参考 ›", fontSize = 10.sp, color = Mono.Muted)
+        }
+    }
+}
+
+/**
+ * ① 需求对话页专属极简关注条：仅占 1 行，避免把臃肿商品列表堆在对话屏上。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CompactFocusPillStrip(historical: Boolean = false) {
+    val b = LocalParameters.current ?: return
+    var editing by remember(b) { mutableStateOf(false) }
+    var custom by remember(b) { mutableStateOf("") }
+    val focus = b.keys
+    val suggested = b.data.reasons.keys.filterNot { it in focus }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .glass(20)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("关注项", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Mono.Muted)
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (focus.isEmpty()) {
+                Text("聊预算与用途会自动提取", fontSize = 12.sp, color = Mono.Hint)
+            } else {
+                focus.forEach { key ->
+                    val must = key in b.choices.required
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(if (must) Mono.Pine else Mono.Slot)
+                            .clickable(enabled = !historical) { editing = true }
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            if (must) "★ $key" else key,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (must) Mono.OnPine else Mono.Black,
+                        )
+                    }
+                }
+            }
+        }
+        if (!historical) {
+            Text(
+                "编辑",
+                Modifier.clickable { editing = true }.padding(horizontal = 4.dp, vertical = 2.dp),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Mono.Black,
+            )
+        }
+    }
+    if (editing && !historical) ModalBottomSheet(
+        onDismissRequest = { editing = false },
+        containerColor = Mono.SheetBg,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("关注参数", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Mono.Black)
+                Pill("完成", true) { editing = false }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(custom, { custom = it.take(24) }, Modifier.weight(1f), singleLine = true, placeholder = { Text("自定义参数") })
+                TextButton(onClick = { val k = custom.trim(); if (k.isNotEmpty() && k !in focus) b.change(b.current.toggle(k)); custom = "" }) { Text("添加") }
+            }
+            (focus + suggested).distinct().forEach { k ->
+                Row(
+                    Modifier.fillMaxWidth().insetSlot(12).padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        (if (k in focus) "✓  " else "＋  ") + k,
+                        Modifier.weight(1f).pressBounce { b.change(b.current.toggle(k)) },
+                        color = if (k in focus) Mono.Black else Mono.Muted,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                    )
+                    Pill(if (k in b.choices.required) "★ 必需" else "必需", k in b.choices.required) {
+                        b.change(b.current.requireKey(k))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * ② 有据终审专属：1:1 复刻网页样板屏 01 的 2 列并排瓷釉商品对比卡（少字、双列、0ms 预算联动、联网带出处实证）。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CeramicDualOfferComparisonCard(
+    liveBudgetMinor: Long?,
+    elderMode: Boolean,
+    historical: Boolean,
+) {
+    val b = LocalParameters.current ?: return
+    val context = LocalContext.current
+    val app = remember(context) { context.applicationContext as? EmptorApplication }
+    val clipboard = LocalClipboardManager.current
+    val lookupScope = rememberCoroutineScope()
+    val products = b.data.products
+    if (!b.ready || products.isEmpty()) return
+
+    var unitMode by remember { mutableStateOf(false) }
+    var showAllProducts by remember { mutableStateOf(false) }
+    var inspect by remember { mutableStateOf<Pair<ParameterProduct, String>?>(null) }
+
+    // 自动异步联网补齐缺项的 A 类公开客观规格（带明确出处，绝不查价格/运费等 B 类承诺）
+    LaunchedEffect(b.sessionId, products.size, b.keys) {
+        val eng = app?.engine ?: return@LaunchedEffect
+        b.fetchMissingPublicSpecs(eng)
+    }
+
+    val nonPriceKeys = remember(b.keys) { b.keys.filterNot { it == "价格" }.take(3) }
+    val hasWebEvidence = b.webSpecs.isNotEmpty()
+
+    Column(
+        Modifier.fillMaxWidth().glass(24).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("商品对比", fontSize = if (elderMode) 18.sp else 16.sp, fontWeight = FontWeight.Bold, color = Mono.Black)
+                if (b.webLookupBusy) {
+                    Box(Modifier.clip(CircleShape).background(Mono.Slot).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                        Text("补查公开规格…", fontSize = 10.sp, color = Mono.Muted)
+                    }
+                } else if (hasWebEvidence) {
+                    Box(Modifier.clip(CircleShape).background(Mono.StatusOkBg).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                        Text("含联网出处", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Mono.StatusOkFg)
+                    }
+                }
+            }
+            Row(
+                Modifier.clip(CircleShape).background(Mono.Slot).padding(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                listOf(false to "实付", true to "单价").forEach { (isUnit, label) ->
+                    val on = unitMode == isUnit
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(if (on) Mono.White else Mono.Slot)
+                            .clickable { unitMode = isUnit }
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            label,
+                            fontSize = 11.sp,
+                            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (on) Mono.Black else Mono.Muted,
+                        )
+                    }
+                }
+            }
+        }
+
+        val visibleProducts = if (showAllProducts) products else products.take(4)
+        visibleProducts.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { product ->
+                    val priceAnchor = product.sources("价格").firstOrNull()
+                    val priceText = priceAnchor?.quote ?: "待确认"
+                    val priceMinor = remember(priceText) { parsePriceMinorOrNull(priceText) }
+                    val overBudget = liveBudgetMinor != null && priceMinor != null && priceMinor > liveBudgetMinor
+                    val overYuan = if (overBudget) {
+                        java.math.BigDecimal.valueOf(priceMinor!! - liveBudgetMinor!!, 2).stripTrailingZeros().toPlainString()
+                    } else null
+                    val unitText = remember(priceMinor, product) {
+                        val ctx = product.values.values.joinToString(" ") { it.quote } + " " +
+                            product.lines.take(4).joinToString(" ") { it.quote }
+                        computeUnitPriceLabel(priceMinor, ctx)
+                    }
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .alpha(if (overBudget) 0.56f else 1f)
+                            .ceramicSubcard(12)
+                            .padding(11.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                product.title,
+                                Modifier.weight(1f).clickable { b.openProduct(product.key) },
+                                fontSize = if (elderMode) 15.sp else 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Mono.Black,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val (bg, fg, tag) = when {
+                                overBudget -> Triple(Mono.ClayTint, Mono.Clay, "! 超¥$overYuan")
+                                liveBudgetMinor != null && priceMinor != null -> Triple(Mono.StatusOkBg, Mono.StatusOkFg, "✓ 预算内")
+                                priceMinor != null -> Triple(Mono.StatusOkBg, Mono.StatusOkFg, "✓ 实采")
+                                else -> Triple(Mono.Slot, Mono.Muted, "待看价")
+                            }
+                            Box(Modifier.clip(CircleShape).background(bg).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                                Text(tag, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = fg, style = TextStyle(fontFeatureSettings = "tnum"))
+                            }
+                        }
+                        Text(
+                            text = if (unitMode && unitText != null) unitText else if (priceMinor != null) {
+                                "¥" + java.math.BigDecimal.valueOf(priceMinor, 2).stripTrailingZeros().toPlainString()
+                            } else priceText.take(16),
+                            modifier = Modifier.clickable {
+                                if (priceAnchor != null) b.evidence(priceAnchor) else inspect = product to "价格"
+                            },
+                            fontSize = if (elderMode) 21.sp else 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (overBudget) Mono.Muted else Mono.Black,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        nonPriceKeys.forEach { key ->
+                            HorizontalDivider(thickness = 0.5.dp, color = Mono.Border)
+                            val hit = product.sources(key).firstOrNull()
+                            val web = b.webSpecFor(product.key, key)
+                            val verifiedWeb = web != null && (!web.sourceUrl.isNullOrBlank() || web.origin == FactOrigin.EXTERNAL_VERIFIED)
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { inspect = product to key }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(key, fontSize = 11.sp, color = Mono.Muted, maxLines = 1)
+                                Text(
+                                    text = when {
+                                        hit != null -> "✓ " + hit.quote.take(10)
+                                        verifiedWeb -> "✓ " + web!!.value.take(10)
+                                        web != null -> web.value.take(10)
+                                        else -> "! 待问"
+                                    },
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = when {
+                                        hit != null || verifiedWeb -> Mono.StatusOkFg
+                                        web != null -> Mono.BlackSoft
+                                        else -> Mono.Clay
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+
+        if (!historical) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (products.size > 4) {
+                    Pill(if (showAllProducts) "收起" else "展开全部 ${products.size} 款", false) {
+                        showAllProducts = !showAllProducts
+                    }
+                }
+                if (products.size >= 2) Pill("完整参数表 ›", false) { b.compare() }
+                if (!b.webLookupBusy) {
+                    Pill("联网查公开规格", false) {
+                        val eng = app?.engine ?: return@Pill
+                        lookupScope.launch {
+                            b.fetchMissingPublicSpecs(eng, force = true)
+                            if (b.webSpecs.isEmpty()) {
+                                Toast.makeText(context, "暂无可补查的公开规格，请先配置模型或检查网络", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    inspect?.let { (product, key) ->
+        val refs = product.sources(key)
+        val web = b.webSpecFor(product.key, key)
+        ModalBottomSheet(onDismissRequest = { inspect = null }, containerColor = Mono.SheetBg) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("${product.title} · $key", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Mono.Black)
+                if (refs.isNotEmpty()) {
+                    refs.forEach { a ->
+                        Column(Modifier.fillMaxWidth().insetSlot(12).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.clip(CircleShape).background(Mono.StatusOkBg).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                                Text("本机实采原文", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Mono.StatusOkFg)
+                            }
+                            Text(a.quote, color = Mono.Black, fontSize = 14.sp, lineHeight = 20.sp)
+                            Pill("定位原图 ›", true) { inspect = null; b.evidence(a) }
+                        }
+                    }
+                }
+                if (web != null) {
+                    Column(Modifier.fillMaxWidth().insetSlot(12).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.clip(CircleShape).background(Mono.StatusOkBg).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                            Text(
+                                if (!web.sourceUrl.isNullOrBlank()) "联网核实 · 附明确出处" else "公开参数参考",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Mono.StatusOkFg,
+                            )
+                        }
+                        Text(web.value, color = Mono.Black, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        web.sourceUrl?.let { url ->
+                            Text("引用出处：$url", color = Mono.Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Pill("复制出处链接") {
+                                clipboard.setText(AnnotatedString(url))
+                                Toast.makeText(context, "已复制引用出处链接", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
+                if (refs.isEmpty() && web == null) {
+                    Box(Modifier.fillMaxWidth().insetSlot(12).padding(12.dp)) {
+                        Text(
+                            if (isPublicSpecKey(key)) "暂未采集到，可点「联网补查」获取带出处的公开参数。"
+                            else "该项属于商家店铺承诺，建议直接复制话术问客服确认。",
+                            color = Mono.BlackSoft,
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
+                if (!historical) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill("查看商品全参数") { inspect = null; b.openProduct(product.key) }
+                        Pill("让 AI 解读", true) {
+                            inspect = null
+                            val basis = refs.firstOrNull()?.quote ?: web?.value
+                            b.ask("请解读「${product.title}」的$key" + (basis?.let { "（依据：$it）" } ?: "，帮我写一句问客服的话。"))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
