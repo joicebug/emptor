@@ -70,6 +70,7 @@ class CaptureService : AccessibilityService() {
     private var round: ReadRound? = null
     private var armedSession: String? = null
     private var enteredTarget = false
+    private var enteredTargetAtMs = 0L
     private var armedAt = 0L
     private var startedAt = 0L
     private var lastInteraction = 0L
@@ -178,6 +179,7 @@ class CaptureService : AccessibilityService() {
         automatic = auto
         round = ReadRound(session, target, owner.autoCapture.takeIf { auto })
         enteredTarget = false
+        enteredTargetAtMs = 0L
         readToken = token
         startedAt = SystemClock.uptimeMillis()
         applyOptions()
@@ -199,6 +201,8 @@ class CaptureService : AccessibilityService() {
         singleCapture.cancel()
         target = null
         automatic = false
+        enteredTarget = false
+        enteredTargetAtMs = 0L
         lastDeliveredTreeSignature = null
         lastDeliveredAtMs = 0L
         deliveredPagesCount = 0
@@ -272,9 +276,12 @@ class CaptureService : AccessibilityService() {
                 if (activeWindowFor(pkg) == null) {
                     val activePkg = currentActivePackage()
                     if (isTransientOverlayPackage(activePkg)) return
+                    if (SystemClock.uptimeMillis() - enteredTargetAtMs < ENTER_TRANSITION_GRACE_MS) {
+                        android.util.Log.d("EmptorCap", "ignore transient windows change active=$activePkg")
+                        return
+                    }
                     if (activePkg == packageName) {
-                        checklistOverlay.hide()
-                        stop("已返回交易有据，读屏已暂停")
+                        scheduleLeaveStop("已返回交易有据，读屏已暂停")
                     } else {
                         scheduleLeaveStop("前台窗口已切换，读屏已停止")
                     }
@@ -306,6 +313,7 @@ class CaptureService : AccessibilityService() {
             // 忽略输入法、通知栏、系统弹窗与权限弹框等瞬态窗口，杜绝误自杀退出
             if (isTransientOverlayPackage(owner)) return
             if (owner == packageName && state && enteredTarget) {
+                if (SystemClock.uptimeMillis() - enteredTargetAtMs < ENTER_TRANSITION_GRACE_MS) return
                 checklistOverlay.hide()
                 stop("已返回交易有据，读屏已暂停")
                 return
@@ -327,6 +335,7 @@ class CaptureService : AccessibilityService() {
         val firstEnter = !enteredTarget
         enteredTarget = true
         if (firstEnter) {
+            enteredTargetAtMs = SystemClock.uptimeMillis()
             checklistOverlay.show(currentChecklistSummary, deliveredPagesCount)
         }
         if (state || event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
@@ -695,6 +704,7 @@ class CaptureService : AccessibilityService() {
         var live: CaptureService? = null
 
         private const val LEAVE_STOP_GRACE_MS = 3_500L
+        private const val ENTER_TRANSITION_GRACE_MS = 2_000L
         internal const val EXTRA_TOKEN = "com.emptor.collect.READ_TOKEN"
         internal const val EXTRA_PROMPT = "com.emptor.collect.CHECKLIST_PROMPT"
         private const val CHANNEL = "capture-session"

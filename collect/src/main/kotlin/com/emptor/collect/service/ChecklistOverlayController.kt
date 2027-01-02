@@ -145,6 +145,9 @@ internal class ChecklistOverlayController(private val service: AccessibilityServ
             wm.addView(pill, params)
             rootView = pill
             labelView = tv
+            android.util.Log.i("EmptorCap", "overlay shown: ${buildPillText()}")
+        }.onFailure { err ->
+            android.util.Log.w("EmptorCap", "overlay addView failed: ${err.javaClass.simpleName}: ${err.message}")
         }
     }
 
