@@ -226,7 +226,7 @@ class MaterialsViewModel(
 
     suspend fun readDialogueImage(sessionId: String, materialId: String): DataState<AnchorImage> {
         if (activeSession.id.value != sessionId || mutableUi.value.materials.value.orEmpty().none {
-            it.materialId == materialId && it.kind == "IMAGE" && it.state != "DELETED"
+            it.materialId == materialId && (it.kind == "IMAGE" || it.hasImage) && it.state != "DELETED"
         }) return DataState(UiStatus.EMPTY)
         val result = withContext(Dispatchers.IO) { engine.getAnchorImage(materialId, null) }
         if (activeSession.id.value != sessionId) return DataState(UiStatus.EMPTY)
