@@ -26,6 +26,9 @@ interface CaptureServiceHost {
 
     fun captureLabel(target: String): String = target
 
+    /** 跨应用「随身核对微胶囊」：返回当前会话待核摘要与一键可复制问法，无待问项返回 null。 */
+    fun captureChecklistPrompt(sessionId: String): Pair<String, String>? = null
+
     /** Legacy signature. A disconnect always ends the round. */
     fun onCaptureStopped(reason: String?, recover: Boolean = false)
     fun onManualFrame(frame: CaptureFrame?)

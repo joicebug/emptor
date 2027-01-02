@@ -366,11 +366,13 @@ internal fun LineIcon(
     }
 }
 
-private val screenshotName = Regex("""(?i)(?<![a-z0-9])[0-9a-f]{12,}\.(?:png|jpe?g|webp)(?![a-z0-9])""")
-private val noiseTokens = Regex("""(?i)(?:no internet connection|lqzx_recommend|tc\?ref=[^\s]+|https?://[^\s]+|【[^】]{0,24}】|\[(?:手机|二手[^]]{0,10})]|百度一下[^\s]*|用户头像|搜索精选)""")
+private val screenshotName = Regex("""(?i)(?<![a-z0-9])[0-9a-f]{12,}\.(?:png|jpe?g|webp|txt|json)(?![a-z0-9])""")
+private val noiseTokens = Regex("""(?i)(?:no internet connection|err_internet_disconnected|网页无法打开|网络未连接|lqzx_recommend|tc\?ref=[^\s]+|spm=[^\s&|]+|https?://[^\s]+|【(?:官方旗舰店|限时秒杀|直降|包邮|热卖|爆款|百亿补贴|大促)[^】]{0,16}】|\[(?:手机|二手[^]]{0,10})]|百度一下[,，、\s]*你就知道|百度一下[^\s]*|百度\s*综合|用户头像|搜索精选|猜你喜欢|大家都在搜)""")
 
 internal fun displayMaterialText(value: String): String =
-    screenshotName.replace(value, "截图材料")
+    noiseTokens.replace(screenshotName.replace(value, "截图材料"), " ")
+        .replace(Regex("""\s{2,}"""), " ")
+        .trim()
 
 /** 为材料卡片和自动命名提取干净、可读的商品/页面短标题，剔除网页爬虫与断网噪声。 */
 internal fun cleanMaterialLabel(raw: String?, fallback: String): String {

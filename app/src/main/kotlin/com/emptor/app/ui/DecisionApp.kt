@@ -392,7 +392,8 @@ internal fun DecisionApp(
                                 sessionUi, navigator::openNewProductSession,
                                 onOpen = { id ->
                                     app?.manualCapture?.stop()
-                                    if (sessions.selectSession(id)) navigator.openSession(id)
+                                    // 收口材料页入口：点进会话直接进入新版极净瓷白会话页，消除 v3/v4 割裂感
+                                    if (sessions.selectSession(id)) navigator.openSessionChat()
                                 },
                                 onOpenProduct = { id, key ->
                                     app?.manualCapture?.stop()

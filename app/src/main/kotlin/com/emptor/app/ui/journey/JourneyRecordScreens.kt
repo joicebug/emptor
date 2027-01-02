@@ -1,6 +1,9 @@
 package com.emptor.app.ui.journey
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.platform.LocalContext
+import com.emptor.app.ui.dialogue.ProofCardExporter
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -385,6 +388,27 @@ internal fun JourneyPurchaseDetailScreen(
                                     "查看依据",
                                     anchor.quote,
                                     onClick = { onAnchor(anchor) },
+                                )
+                            }
+                            if (outcome.actualResult.isNotBlank() || outcome.status == "DEVIATION" || outcome.status == "UNMET") {
+                                val ctx = LocalContext.current
+                                EditAction(
+                                    "导出脱敏核对单长图",
+                                    onClick = {
+                                        val res = ProofCardExporter.exportToGallery(
+                                            context = ctx,
+                                            title = purchase.offerSnapshot.title.orEmpty().ifBlank { purchase.offerSnapshot.selectedSpec },
+                                            promisedLabel = "下单前承诺",
+                                            promisedQuote = outcome.commitment,
+                                            actualLabel = "实际交付情况",
+                                            actualQuote = outcome.actualResult.ifBlank { outcomeStatusLabel(outcome.status) },
+                                            note = outcome.note.orEmpty(),
+                                        )
+                                        res.onSuccess { p -> Toast.makeText(ctx, "已保存脱敏核对单：$p", Toast.LENGTH_LONG).show() }
+                                            .onFailure { e -> Toast.makeText(ctx, "导出失败：${e.message ?: "请检查权限"}", Toast.LENGTH_SHORT).show() }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    secondary = true,
                                 )
                             }
                         }

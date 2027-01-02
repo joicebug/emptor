@@ -398,3 +398,7 @@
   - 去除 `GlassChat.kt` 多段绿灰斜光与 `BottomDock.kt` 径向白光斑，保留 `snap/spring` 拖拽跟手物理动效，并修复切换夜间模式瞬间底栏激活色闪黑；
   - 新增语义状态 Token（`StatusOkBg` / `StatusOkFg` / `SurfaceTopRim` / `SubcardBg` / `SubcardBorder`）与 `Mark.Check`，消除 `ManualCaptureScreen.kt` 及通用修饰器裸色硬编码；
   - 严格统一同心圆角（主卡 `24dp = 12dp + 12dp`、底栏 `30dp = 24dp + 6dp`）与数值 `tnum` 对齐，读屏页补齐图标+文字状态徽章及一屏单炭黑主按钮层次。
+- [x] **2027-01-02 省赛全套高端化与四层防脏文本门禁验收**：
+  - L1–L4 四层防脏文本管道落地并附回归单测（`MaterialTextSanitizerTest`），搜索栏词、追踪 URL、哈希文件名与未命名占位名永不污染 RAG 与首页；
+  - 材料页直进新版极净瓷白会话页，终结 v3/v4 割裂；
+  - 会话 0ms 预算滑块 + 单价切换 + 合并问法 + 3 步推理微进度 + 「替爸妈把关」大字与语音朗读 + 原图 `bbox` 自动缩放 + 脱敏核对单长图导出 + 跨应用随身待核通知 + 「数据与隐私透明仪 & 性能看板」全部按 `design-studio` 日夜双套规范实装验收。

@@ -103,6 +103,25 @@ class EmptorApplication : Application(), CaptureServiceHost {
 
     override fun onCaptureStopped(reason: String?, recover: Boolean) = manualCapture.onStopped(reason, recover)
 
+    override fun captureChecklistPrompt(sessionId: String): Pair<String, String>? {
+        val res = runCatching { engine.listPoints(sessionId) }.getOrNull() as? com.emptor.engine.api.EngineResult.Ok
+            ?: return null
+        val pending = res.data.filter { it.status == "PENDING" }.take(3)
+        if (pending.isEmpty()) return null
+        val summary = "待核 ${pending.size} 项：" + pending.joinToString(" · ") { it.title.take(18) }
+        val script = if (pending.size == 1) {
+            pending.first().suggestion.ifBlank { pending.first().title }
+        } else {
+            buildString {
+                append("你好，下单前想确认以下 ${pending.size} 个问题：\n")
+                pending.forEachIndexed { idx, p ->
+                    append("${idx + 1}. ${p.suggestion.ifBlank { p.title }}\n")
+                }
+            }.trim()
+        }
+        return summary to script
+    }
+
     override fun onAutomaticCapturePaused() = manualCapture.onAutoPaused()
 
     override fun onReadStarted(desired: DesiredRead) {

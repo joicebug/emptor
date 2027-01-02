@@ -283,8 +283,14 @@ internal fun TradeDialogueScreen(
     var details by rememberSaveable(sessionId) { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var showRefs by rememberSaveable(sessionId) { mutableStateOf(true) }
-    // 两阶段滑块：0 = ① 起手参考（需求对话 + 搜词 + 带出处与缺点的参考型号），1 = ② 有据终审（材料 + 核对卡 + 待确认）
-    var stageTab by rememberSaveable(sessionId) { mutableIntStateOf(0) }
+    var elderMode by rememberSaveable(sessionId) { mutableStateOf(false) }
+    var liveBudgetMinor by rememberSaveable(sessionId, initialIntent?.budgetMinor) {
+        mutableStateOf(initialIntent?.budgetMinor)
+    }
+    var budgetDirty by remember(sessionId, initialIntent?.budgetMinor) { mutableStateOf(false) }
+    // 两阶段滑块：0 = ① 聊天与参数，1 = ② 有据终审（若已有材料且尚无聊天记录则直落有据终审）
+    var stageTab by rememberSaveable(sessionId) { mutableIntStateOf(if (rows.isNotEmpty() && chatMessages.isEmpty()) 1 else 0) }
+    val effectiveBuyerTarget = if (elderMode) BuyerTarget.OTHER else buyerTarget
     val clipboard = LocalClipboardManager.current
     LaunchedEffect(parameters?.question) {
         val question = parameters?.question ?: return@LaunchedEffect
@@ -430,28 +436,60 @@ internal fun TradeDialogueScreen(
                             intent.purpose.takeIf { it.isNotBlank() && !it.startsWith("我想买") && !it.startsWith("想买") },
                         ).joinToString(" · ")
                     }.orEmpty()
-                    if (summary.isNotBlank() || isolated) Row(
+                    if (summary.isNotBlank() || isolated || elderMode) Row(
                         Modifier
                             .padding(horizontal = 16.dp, vertical = 6.dp)
                             .fillMaxWidth()
-                            .then(if (isolated) Modifier.clip(RoundedCornerShape(16.dp)).background(Mono.ClayTint) else Modifier.ceramicPill(16))
+                            .then(if (isolated || elderMode) Modifier.clip(RoundedCornerShape(16.dp)).background(Mono.ClayTint) else Modifier.ceramicPill(16))
                             .pressBounce(onClick = edit)
                             .padding(horizontal = 14.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        val prefix = if (isolated) "替他人 · 隔离" else "本人"
+                        val prefix = when {
+                            elderMode -> "替爸妈 · 隔离"
+                            isolated -> "替他人 · 隔离"
+                            else -> "本人"
+                        }
                         Text(
                             if (summary.isNotBlank()) "$prefix · $summary" else "$prefix · 点击设置预算与硬条件",
                             Modifier.weight(1f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            fontSize = 12.sp,
+                            fontSize = if (elderMode) 14.sp else 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = if (isolated) Mono.Clay else Mono.BlackSoft,
+                            color = if (isolated || elderMode) Mono.Clay else Mono.BlackSoft,
                         )
-                        Text("编辑", fontSize = 12.sp, color = if (isolated) Mono.Clay else Mono.Muted, fontWeight = FontWeight.Medium)
+                        Box(
+                            Modifier
+                                .clip(CircleShape)
+                                .background(if (elderMode) Mono.White else Mono.Slot)
+                                .clickable { elderMode = !elderMode }
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                if (elderMode) "长辈大字✓" else "替爸妈看",
+                                fontSize = 11.sp,
+                                color = if (elderMode) Mono.Clay else Mono.BlackSoft,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
+                    val spokenRisk = remember(pending, title) {
+                        if (pending.isEmpty()) "关于「${displayMaterialText(title)}」，当前没有必须追问的风险缺项，核对价格和规格无误即可。"
+                        else buildString {
+                            append("为您朗读「${displayMaterialText(title)}」的 ${pending.size} 条必问提醒：")
+                            pending.take(3).forEachIndexed { idx, p ->
+                                append("第 ${idx + 1} 条，${displayMaterialText(p.title)}。")
+                                if (p.suggestion.isNotBlank()) append("可以这样问客服：${displayMaterialText(p.suggestion)}。")
+                            }
+                        }
+                    }
+                    ElderCareVoiceBar(
+                        visible = elderMode,
+                        spokenSummary = spokenRisk,
+                        onExit = { elderMode = false },
+                    )
                 }
             }
         }
@@ -484,7 +522,10 @@ internal fun TradeDialogueScreen(
                     }
                 }
                 if (chatSending && pendingText != null) item(key = "chat-typing") {
-                    BusyLine("正在整理条件与参考起点…")
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        InferenceStageStrip(active = true, ragCount = 0, materialCount = rows.size)
+                        BusyLine("正在整理条件与参考起点…")
+                    }
                 }
                 chatError?.let { error -> item(key = "chat-error") { CalmNote("消息未完成", error) } }
 
@@ -622,7 +663,7 @@ internal fun TradeDialogueScreen(
                             if (!ended) {
                                 Button(
                                     onClick = onCapture,
-                                    colors = ButtonDefaults.buttonColors(containerColor = Mono.Pine),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Mono.Pine, contentColor = Mono.OnPine),
                                 ) { Text("去开启自动采集") }
                             }
                         }
@@ -667,29 +708,83 @@ internal fun TradeDialogueScreen(
                         }
                     }
                 }
+                if (!ended && sessionId != null && (liveBudgetMinor != null || rows.isNotEmpty())) item(key = "budget-slider") {
+                    val activeBudget = liveBudgetMinor ?: 100000L
+                    LocalBudgetRecalcCard(
+                        budgetMinor = activeBudget,
+                        currency = initialIntent?.currency ?: "CNY",
+                        dirty = budgetDirty,
+                        onBudgetChange = { next ->
+                            liveBudgetMinor = next
+                            budgetDirty = true
+                        },
+                        onPersistBudget = {
+                            val eng = app?.engine ?: return@LocalBudgetRecalcCard
+                            val base = initialIntent
+                            val draft = com.emptor.engine.api.IntentDraft(
+                                purpose = base?.purpose?.ifBlank { title } ?: title,
+                                budgetMinor = liveBudgetMinor,
+                                currency = base?.currency ?: "CNY",
+                                requiredConditions = base?.requiredConditions.orEmpty(),
+                                usePersonalHistory = !elderMode && (base?.usePersonalHistory ?: true),
+                            )
+                            chatScope.launch {
+                                val res = withContext(Dispatchers.IO) { eng.saveIntent(sessionId, draft) }
+                                if (res is EngineResult.Ok) {
+                                    budgetDirty = false
+                                    onIntentUpdated(res.data)
+                                    Toast.makeText(context, "新预算已保存至本会话", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                    )
+                }
                 if (intentReady && !ended && sessionId != null && rows.isNotEmpty()) item(key = "chat-cards") {
-                    OutputCards(sessionId, rows, onOpenCitation, onCopySuggestion, onCard, buyerTarget)
+                    OutputCards(
+                        session = sessionId,
+                        rows = rows,
+                        open = onOpenCitation,
+                        copy = onCopySuggestion,
+                        action = onCard,
+                        buyerTarget = effectiveBuyerTarget,
+                        liveBudgetMinor = liveBudgetMinor,
+                        sessionTitle = displayMaterialText(title),
+                    )
                 }
                 item { UnverifiedLeadsSection(sessionId, review.leads, onOpenLeadAnchor, onRefresh) }
                 if (review.points.status == UiStatus.ERROR) item { CalmNote("确认点读取失败", review.points.message ?: "请刷新") }
                 if (pending.isNotEmpty()) {
+                    item(key = "merged-ask") {
+                        MergedAskCard(
+                            questions = pending.map { p ->
+                                displayMaterialText(p.suggestion.ifBlank { p.title })
+                            },
+                            elderMode = elderMode,
+                            onCopyMerged = { merged ->
+                                clipboard.setText(AnnotatedString(merged))
+                                Toast.makeText(context, "已合并 ${pending.size} 条问法，直接粘贴给客服即可", Toast.LENGTH_SHORT).show()
+                            },
+                            onCaptureMore = onCapture,
+                        )
+                    }
                     item { CalmSection("待问清单", "${pending.size} 项") }
                     items(pending, key = { "point-" + it.pointId }) { point ->
                         var expanded by rememberSaveable(point.pointId) { mutableStateOf(false) }
-                        Column(Modifier.fillMaxWidth().glass(18).padding(14.dp),
+                        Column(Modifier.fillMaxWidth().glass(24).padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 val tint = severityColor(point.severity)
                                 Text(severityLabel(point.severity), Modifier.background(tint.copy(0.12f), RoundedCornerShape(8.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
                                     color = tint, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                                 Text(displayMaterialText(point.title), color = Mono.Black, fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    fontSize = if (elderMode) 16.sp else 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (point.scope == "UNGROUPED") CalmMeta("未归类，跨商品需复核")
                             if (point.suggestion.isNotBlank()) {
                                 Text(displayMaterialText(point.suggestion), Modifier.fillMaxWidth().clickable(
                                     onClickLabel = if (expanded) "收起建议" else "展开建议") { expanded = !expanded },
-                                    color = Mono.Muted, fontSize = 13.sp, maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                                    color = Mono.Muted, fontSize = if (elderMode) 15.sp else 13.sp, lineHeight = if (elderMode) 22.sp else 19.sp,
+                                    maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
                             }
                             // 右下角极简双图标圆钮：看原文依据 + 复制问法
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
@@ -712,7 +807,7 @@ internal fun TradeDialogueScreen(
                                             .semantics { contentDescription = "复制问法" }
                                             .clickable { onCopySuggestion(displayMaterialText(point.suggestion)) },
                                         contentAlignment = Alignment.Center,
-                                    ) { LineIcon(Mark.Copy, Mono.White, iconSize = 15.dp) }
+                                    ) { LineIcon(Mark.Copy, Mono.OnPine, iconSize = 15.dp) }
                                 }
                             }
                         }

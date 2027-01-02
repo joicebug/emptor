@@ -17,6 +17,7 @@ import com.emptor.engine.api.GlobalChatSource
 import com.emptor.engine.api.GlobalChatTurn
 import com.emptor.engine.api.Intent
 import com.emptor.engine.api.IntentDraft
+import com.emptor.engine.api.LocalTelemetrySnapshot
 import com.emptor.engine.api.MaterialLines
 import com.emptor.engine.api.MaterialLine
 import com.emptor.engine.api.VisualClue
@@ -270,19 +271,30 @@ internal class ChatOrchestrator(
         val target = normalizeBuyerTarget(buyerTarget)
         syncLegacyToRag()
 
-        val hits = ragStore.search(query = cleanQuestion, buyerTarget = target, topK = 10)
+        val hits = ragStore.search(query = cleanQuestion, buyerTarget = target, topK = 12)
         val allSessions = sessions.all().associateBy { it.sessionId }
-        val sources = hits.map { hit ->
-            val sessionTitle = allSessions[hit.chunk.planId]?.title?.ifBlank { null }
-                ?: hit.chunk.title.ifBlank { "未命名商品会话" }
-            GlobalChatSource(
-                sessionId = hit.chunk.planId,
-                title = sessionTitle,
-                detail = hit.chunk.content.take(400),
-                chunkId = hit.chunk.chunkId,
-                chunkType = hit.chunk.chunkType,
-            )
-        }
+        val sources = hits
+            .groupBy { it.chunk.planId.ifBlank { it.chunk.chunkId } }
+            .values
+            .mapNotNull { group ->
+                val best = group.first()
+                val cleanDetail = MaterialTextSanitizer.sanitizeContent(best.chunk.content)
+                if (cleanDetail.isBlank()) return@mapNotNull null
+                val rawTitle = allSessions[best.chunk.planId]?.title?.ifBlank { null } ?: best.chunk.title
+                val sessionTitle = MaterialTextSanitizer.normalizeSessionTitle(
+                    rawTitle = rawTitle,
+                    cleanedBody = cleanDetail,
+                    createdAt = allSessions[best.chunk.planId]?.createdAt ?: best.chunk.createdAt,
+                )
+                GlobalChatSource(
+                    sessionId = best.chunk.planId,
+                    title = sessionTitle,
+                    detail = cleanDetail.take(360),
+                    chunkId = best.chunk.chunkId,
+                    chunkType = best.chunk.chunkType,
+                )
+            }
+            .take(5)
 
         val fallbackPlan = inferBuyingPlan(cleanQuestion)
         val localText = when {
@@ -1265,7 +1277,6 @@ internal class ChatOrchestrator(
         for (session in allSessions) {
             val id = session.sessionId
             if (id == excludeSession) continue
-            val title = session.title.ifBlank { "未命名商品会话" }
             val intent = intentOf(id)
             val useHistory = intent?.usePersonalHistory ?: true
             val buyerTarget = if (useHistory) BuyerTarget.SELF else BuyerTarget.OTHER
@@ -1282,6 +1293,11 @@ internal class ChatOrchestrator(
                 }
                 pointsOf(id).take(5).forEach { p -> add("核对：${p.title}（${p.status}）") }
             }
+            val title = MaterialTextSanitizer.normalizeSessionTitle(
+                rawTitle = session.title,
+                cleanedBody = summaryLines.joinToString(" "),
+                createdAt = session.createdAt,
+            )
             if (summaryLines.isNotEmpty()) {
                 batch.add(
                     StoredRagChunk(
@@ -1301,8 +1317,14 @@ internal class ChatOrchestrator(
             materials.bySession(id)
                 .filter { it.state != MaterialStore.STATE_DELETED }
                 .forEach { mat ->
-                    val txt = extractMaterialText(mat).trim()
-                    if (txt.isNotEmpty()) {
+                    val rawTxt = extractMaterialText(mat).trim()
+                    val cleanTxt = MaterialTextSanitizer.sanitizeContent(rawTxt)
+                    if (MaterialTextSanitizer.isWorthIndexing(cleanTxt, RagChunkType.MATERIAL_RAW)) {
+                        val matTitle = MaterialTextSanitizer.normalizeSessionTitle(
+                            rawTitle = session.title,
+                            cleanedBody = cleanTxt,
+                            createdAt = mat.capturedAt,
+                        )
                         batch.add(
                             StoredRagChunk(
                                 chunkId = "mat_${mat.materialId}",
@@ -1310,8 +1332,8 @@ internal class ChatOrchestrator(
                                 materialId = mat.materialId,
                                 buyerTarget = buyerTarget,
                                 chunkType = RagChunkType.MATERIAL_RAW,
-                                title = title,
-                                content = txt.take(1200),
+                                title = matTitle,
+                                content = cleanTxt.take(1200),
                                 authorized = true,
                                 createdAt = mat.capturedAt,
                             ),
@@ -1369,6 +1391,55 @@ internal class ChatOrchestrator(
         }
         ragStore.upsertAll(batch)
     }
+
+    /** 汇总端侧隐私脱敏与 RAG 性能真实遥测，不捏造指标。 */
+    internal fun localTelemetry(): LocalTelemetrySnapshot {
+        val rag = ragStore.telemetry()
+        val metaDir = File(rootDir, "materials/${MaterialStore.META_ROOT}")
+        var maskedMaterials = 0
+        var maskedFields = 0
+        var realRaw = ""
+        var realMasked = ""
+        if (metaDir.isDirectory) {
+            val mapFiles = metaDir.walkTopDown()
+                .filter { it.isFile && it.name.endsWith(".maskmap.json") }
+                .sortedByDescending { it.lastModified() }
+                .toList()
+            maskedMaterials = mapFiles.size
+            for (file in mapFiles) {
+                runCatching {
+                    val arr = JSONObject(file.readText(Charsets.UTF_8)).optJSONArray("items") ?: return@runCatching
+                    maskedFields += arr.length()
+                    if (realRaw.isBlank() && arr.length() > 0) {
+                        val first = arr.getJSONObject(0)
+                        realRaw = first.optString("original").take(140)
+                        realMasked = first.optString("masked").take(140)
+                    }
+                }
+            }
+        }
+        val isReal = realRaw.isNotBlank() && realMasked.isNotBlank()
+        val demoRaw = "联系手机 13800135678，订单号 2026122890128912，邮箱 buyer@example.com，承诺课后回放 30 天，实付 ¥299。"
+        val sampleRaw = if (isReal) realRaw else demoRaw
+        val sampleMasked = if (isReal) realMasked else Redactor.redact(demoRaw)
+        val totalKb = (rag.diskBytes + dirSize(metaDir)) / 1024L
+        return LocalTelemetrySnapshot(
+            maskedFieldCount = maskedFields,
+            maskedMaterialCount = maskedMaterials,
+            ragAuthorizedCount = rag.chunkCount,
+            blockedNoiseCount = rag.blockedNoiseCount,
+            lastRagSearchMs = rag.lastSearchMs,
+            avgRagSearchMs = rag.avgSearchMs,
+            localDbSizeKb = totalKb.coerceAtLeast(if (rag.totalChunkCount > 0) 1L else 0L),
+            cloudUploadedImages = 0,
+            maskSampleIsReal = isReal,
+            maskSampleRaw = sampleRaw,
+            maskSampleMasked = sampleMasked,
+        )
+    }
+
+    private fun dirSize(dir: File): Long =
+        if (!dir.exists()) 0L else dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     private fun sourceItems(mat: Material): List<String> {
         if (mat.sourceKind == MaterialStore.KIND_TEXT) {

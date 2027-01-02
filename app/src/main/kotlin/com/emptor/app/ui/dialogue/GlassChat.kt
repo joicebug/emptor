@@ -398,6 +398,8 @@ internal fun OutputCards(
     copy: (String) -> Unit,
     action: (CardKind) -> Unit,
     buyerTarget: String = BuyerTarget.SELF,
+    liveBudgetMinor: Long? = null,
+    sessionTitle: String = "",
 ) {
     val app = LocalContext.current.applicationContext as EmptorApplication
     val visible = rows.filter { it.state != "DELETED" }
@@ -433,8 +435,16 @@ internal fun OutputCards(
                 onToggleExclude = { id -> excluded = if (id in excluded) excluded - id else excluded + id },
                 onSend = { model.load(app, session, ids, buyerTarget) },
             )
+            if (model.loading) {
+                InferenceStageStrip(active = true, ragCount = 0, materialCount = ids.size)
+            }
             if (error != null) Text(error, color = Mono.Clay, fontSize = 13.sp)
             reply?.let { result ->
+                InferenceStageStrip(
+                    active = false,
+                    ragCount = result.memoryHits.size,
+                    materialCount = ids.size,
+                )
                 Text(
                     if (result.multimodalUsed) "模型已直接读取图片 · 引文由本机核对"
                     else "已整理本轮文字材料",
@@ -484,6 +494,8 @@ internal fun OutputCards(
                         onOpenCitation = open,
                         onCopyQuestion = copy,
                         onAction = action,
+                        liveBudgetMinor = liveBudgetMinor,
+                        sessionTitle = sessionTitle,
                     )
                 }
             }

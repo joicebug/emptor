@@ -131,19 +131,30 @@ class CaptureService : AccessibilityService() {
             target == WECHAT -> "正在识别已选微信小程序"
             else -> "正在自动采集 " + (host?.captureLabel(target) ?: target)
         }
-        val details = if (auto) "原文保存到本机，允许时一并截图" else "返回交易有据预览原文，系统允许时一并截图"
+        val checklist = runCatching { host?.captureChecklistPrompt(session) }.getOrNull()
+        val details = checklist?.first ?: if (auto) "原文保存到本机，允许时一并截图" else "返回交易有据预览原文，系统允许时一并截图"
         val stopLabel = if (auto) "暂停自动采集" else "停止读屏"
-        notifications.notify(NOTIFICATION_ID, Notification.Builder(this, CHANNEL)
+        val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_reading)
-            .setContentTitle(title)
+            .setContentTitle(if (checklist != null) "$title · 随身待核" else title)
             .setContentText(details)
+            .setStyle(Notification.BigTextStyle().bigText(details))
             .setContentIntent(open)
             .setDeleteIntent(stop)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .addAction(Notification.Action.Builder(null, stopLabel, stop).build())
-            .build())
+        if (checklist != null && checklist.second.isNotBlank()) {
+            val copyPending = PendingIntent.getBroadcast(
+                this,
+                2,
+                Intent(this, CopyPromptReceiver::class.java).putExtra(EXTRA_PROMPT, checklist.second),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            builder.addAction(Notification.Action.Builder(null, "复制待问", copyPending).build())
+        }
+        builder.addAction(Notification.Action.Builder(null, stopLabel, stop).build())
+        notifications.notify(NOTIFICATION_ID, builder.build())
         resetSamples()
         this.target = target
         automatic = auto
@@ -574,6 +585,7 @@ class CaptureService : AccessibilityService() {
         var live: CaptureService? = null
 
         internal const val EXTRA_TOKEN = "com.emptor.collect.READ_TOKEN"
+        internal const val EXTRA_PROMPT = "com.emptor.collect.CHECKLIST_PROMPT"
         private const val CHANNEL = "capture-session"
         private const val NOTIFICATION_ID = 1
         private const val ACTIVE_EVENTS = AccessibilityEvent.TYPE_WINDOWS_CHANGED or
@@ -588,6 +600,17 @@ class StopReceiver : BroadcastReceiver() {
         (context.applicationContext as? CaptureServiceHost)?.captureService?.stopFromNotification(
             intent.getStringExtra(CaptureService.EXTRA_TOKEN),
         )
+    }
+}
+
+/** 跨应用随身核对通知按钮：一键把当前会话待确认问法复制到剪贴板，逛电商找客服直接粘贴。 */
+class CopyPromptReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val prompt = intent.getStringExtra(CaptureService.EXTRA_PROMPT)?.trim().orEmpty()
+        if (prompt.isEmpty()) return
+        val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+        cm?.setPrimaryClip(android.content.ClipData.newPlainText("交易有据待核问法", prompt))
+        android.widget.Toast.makeText(context, "已复制待核问法，可直接发客服", android.widget.Toast.LENGTH_SHORT).show()
     }
 }
 

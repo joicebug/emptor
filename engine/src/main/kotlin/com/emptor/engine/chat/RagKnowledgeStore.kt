@@ -52,6 +52,15 @@ internal data class RagSearchHit(
     val score: Double,
 )
 
+internal data class RagTelemetry(
+    val chunkCount: Int,
+    val totalChunkCount: Int,
+    val blockedNoiseCount: Int,
+    val lastSearchMs: Double,
+    val avgSearchMs: Double,
+    val diskBytes: Long,
+)
+
 /**
  * 端侧本地个人 RAG 知识库与全局对话持久化存储。
  *
@@ -68,20 +77,56 @@ internal class RagKnowledgeStore(
     private val historyFile = File(ragDir, "global_chat.json")
     private val sessionChatsDir = File(ragDir, "session_chats")
     private val lock = Any()
+    private var legacySanitized = false
+    @Volatile private var blockedNoiseTotal: Int = 0
+    @Volatile private var lastSearchMs: Double = 0.0
+    @Volatile private var totalSearchMs: Double = 0.0
+    @Volatile private var searchCount: Int = 0
 
     fun upsert(chunk: StoredRagChunk) = upsertAll(listOf(chunk))
 
     fun upsertAll(chunks: List<StoredRagChunk>) = synchronized(lock) {
         if (chunks.isEmpty()) return@synchronized
         val current = loadChunksUnlocked().associateBy { it.chunkId }.toMutableMap()
-        for (incoming in chunks) {
+        var changed = false
+        for (rawIncoming in chunks) {
+            // L3 准入门禁：先清洗再检验信息密度，纯噪声/导航垃圾片段直接拒写。
+            if (!MaterialTextSanitizer.isWorthIndexing(rawIncoming.content, rawIncoming.chunkType)) {
+                blockedNoiseTotal++
+                if (current.remove(rawIncoming.chunkId) != null) changed = true
+                continue
+            }
+            val cleanBody = MaterialTextSanitizer.sanitizeContent(rawIncoming.content)
+            val cleanTitle = MaterialTextSanitizer.normalizeSessionTitle(rawIncoming.title, cleanBody, rawIncoming.createdAt)
+            val incoming = rawIncoming.copy(title = cleanTitle, content = cleanBody)
             val prev = current[incoming.chunkId]
             // 若用户先前已主动撤销该条目的授权，同步刷新正文时不擅自恢复授权。
             val keepAuth = if (prev != null && !prev.authorized) false else incoming.authorized
             val mergedEmbedding = incoming.embedding ?: prev?.embedding
             current[incoming.chunkId] = incoming.copy(authorized = keepAuth, embedding = mergedEmbedding)
+            changed = true
         }
-        saveChunksUnlocked(current.values.sortedByDescending { it.createdAt })
+        if (changed) saveChunksUnlocked(current.values.sortedByDescending { it.createdAt })
+    }
+
+    /** 端侧 RAG 运行态遥测（真实测量，无伪造数据）。 */
+    fun telemetry(): RagTelemetry = synchronized(lock) {
+        val loaded = loadChunksUnlocked()
+        val diskBytes = dirSizeBytes(ragDir)
+        val avg = if (searchCount > 0) totalSearchMs / searchCount else lastSearchMs
+        RagTelemetry(
+            chunkCount = loaded.count { it.authorized },
+            totalChunkCount = loaded.size,
+            blockedNoiseCount = blockedNoiseTotal,
+            lastSearchMs = lastSearchMs,
+            avgSearchMs = avg,
+            diskBytes = diskBytes,
+        )
+    }
+
+    private fun dirSizeBytes(dir: File): Long {
+        if (!dir.exists()) return 0L
+        return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
 
     fun list(buyerTarget: String? = null, includeRevoked: Boolean = true): List<RagChunkRecord> = synchronized(lock) {
@@ -135,15 +180,20 @@ internal class RagKnowledgeStore(
         queryEmbedding: List<Float>? = null,
     ): List<RagSearchHit> = synchronized(lock) {
         if (topK <= 0) return@synchronized emptyList()
+        val startNs = System.nanoTime()
         val eligible = loadChunksUnlocked().filter { chunk ->
             chunk.authorized &&
                 (chunk.buyerTarget == BuyerTarget.ALL || chunk.buyerTarget == buyerTarget) &&
                 (excludePlanId == null || chunk.planId != excludePlanId)
         }
-        if (eligible.isEmpty()) return@synchronized emptyList()
+        if (eligible.isEmpty()) {
+            recordSearchLatency(startNs)
+            return@synchronized emptyList()
+        }
 
         val qTokens = tokenize(query)
         if (qTokens.isEmpty() && queryEmbedding == null) {
+            recordSearchLatency(startNs)
             return@synchronized eligible
                 .sortedWith(compareByDescending<StoredRagChunk> { typePriority(it.chunkType) }.thenByDescending { it.createdAt })
                 .take(topK)
@@ -211,10 +261,19 @@ internal class RagKnowledgeStore(
             eligible.indices.map { i -> RagSearchHit(eligible[i], bm25Scores[i]) }
         }
 
-        scored
+        val result = scored
             .filter { it.score > 0.0 }
             .sortedWith(compareByDescending<RagSearchHit> { it.score }.thenByDescending { it.chunk.createdAt })
             .take(topK)
+        recordSearchLatency(startNs)
+        result
+    }
+
+    private fun recordSearchLatency(startNs: Long) {
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
+        lastSearchMs = elapsedMs
+        totalSearchMs += elapsedMs
+        searchCount++
     }
 
     // ---- 全局聊天记录持久化 ----
@@ -230,16 +289,25 @@ internal class RagKnowledgeStore(
                 val obj = arr.getJSONObject(i)
                 val ansObj = obj.getJSONObject("answer")
                 val srcArr = ansObj.optJSONArray("sources") ?: JSONArray()
-                val sources = List(srcArr.length()) { j ->
+                val sources = (0 until srcArr.length()).mapNotNull { j ->
                     val s = srcArr.getJSONObject(j)
+                    val cleanDetail = MaterialTextSanitizer.sanitizeContent(s.optString("detail", ""))
+                    if (!MaterialTextSanitizer.isWorthIndexing(cleanDetail, s.optString("chunk_type", "MATERIAL_RAW"))) {
+                        return@mapNotNull null
+                    }
+                    val cleanTitle = MaterialTextSanitizer.normalizeSessionTitle(
+                        rawTitle = s.optString("title", ""),
+                        cleanedBody = cleanDetail,
+                        createdAt = obj.optLong("created_at", 0L),
+                    )
                     GlobalChatSource(
                         sessionId = s.getString("session_id"),
-                        title = s.optString("title", ""),
-                        detail = s.optString("detail", ""),
+                        title = cleanTitle,
+                        detail = cleanDetail.take(360),
                         chunkId = s.optString("chunk_id").ifBlank { null },
                         chunkType = s.optString("chunk_type").ifBlank { null },
                     )
-                }
+                }.distinctBy { it.sessionId.ifBlank { it.chunkId ?: it.title } }
                 val planObj = ansObj.optJSONObject("suggested_plan")
                 val suggestedPlan = planObj?.let { p ->
                     val condArr = p.optJSONArray("required_conditions")
@@ -443,7 +511,7 @@ internal class RagKnowledgeStore(
         if (!chunksFile.isFile) return emptyList()
         val raw = runCatching { chunksFile.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
         if (raw.isBlank()) return emptyList()
-        return runCatching {
+        val loaded = runCatching {
             val root = JSONObject(raw)
             val arr = root.optJSONArray("chunks") ?: return@runCatching emptyList()
             List(arr.length()) { i ->
@@ -468,6 +536,27 @@ internal class RagKnowledgeStore(
                 )
             }
         }.getOrDefault(emptyList())
+        if (legacySanitized) return loaded
+        legacySanitized = true
+        var mutated = false
+        val cleaned = ArrayList<StoredRagChunk>(loaded.size)
+        for (c in loaded) {
+            if (!MaterialTextSanitizer.isWorthIndexing(c.content, c.chunkType)) {
+                blockedNoiseTotal++
+                mutated = true
+                continue
+            }
+            val newBody = MaterialTextSanitizer.sanitizeContent(c.content)
+            val newTitle = MaterialTextSanitizer.normalizeSessionTitle(c.title, newBody, c.createdAt)
+            if (newBody != c.content || newTitle != c.title) {
+                mutated = true
+                cleaned.add(c.copy(title = newTitle, content = newBody))
+            } else {
+                cleaned.add(c)
+            }
+        }
+        if (mutated) saveChunksUnlocked(cleaned)
+        return cleaned
     }
 
     private fun saveChunksUnlocked(chunks: List<StoredRagChunk>) {

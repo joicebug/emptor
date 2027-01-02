@@ -76,7 +76,7 @@ class EngineApiImpl(
     private val modelNameProvider: (() -> String?)? = null,
     private val chatAllowRawImages: Boolean = true,
     private val chatMaskingEnabled: Boolean = false,
-) : EngineApi {
+) : EngineApi, LocalTelemetryApi {
 
     private val sessions = SessionStore(rootDir)
     private val materials = materialStore ?: MaterialStore(rootDir, sessions::exists)
@@ -807,6 +807,14 @@ class EngineApiImpl(
     override fun listSessionChatHistory(sessionId: String): EngineResult<List<SessionChatMessage>> = guard {
         requireSession(sessionId)
         chatOrchestrator.listSessionChatHistory(sessionId)
+    }
+
+    override fun getLocalTelemetry(): EngineResult<LocalTelemetrySnapshot> = guard {
+        chatOrchestrator.localTelemetry()
+    }
+
+    override fun previewOutboundMask(sample: String): EngineResult<String> = guard {
+        com.emptor.engine.privacy.Redactor.redact(sample)
     }
 
     override suspend fun sendSessionChat(

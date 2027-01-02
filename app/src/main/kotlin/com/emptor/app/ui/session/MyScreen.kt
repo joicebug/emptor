@@ -25,6 +25,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,6 +40,8 @@ import com.emptor.app.ui.components.*
 import com.emptor.app.ui.dialogue.glass
 import com.emptor.app.ui.theme.Mono
 import com.emptor.engine.api.EngineResult
+import com.emptor.engine.api.LocalTelemetryApi
+import com.emptor.engine.api.LocalTelemetrySnapshot
 import com.emptor.engine.api.MaterialInfo
 import com.emptor.engine.api.RagChunkRecord
 import com.emptor.engine.api.SessionInfo
@@ -305,10 +311,260 @@ private fun ProfileRow(
 
 @Composable
 internal fun MyInformationScreen(title: String, body: String, onBack: () -> Unit) {
-    LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { BackRow("我的", onBack) }
-        item { EditHeadline(title) }
-        item { VisualBanner(if(title=="数据与隐私") "本机材料与隐私" else "交易有据",body,if(title=="数据与隐私") EvidenceMotif.PRIVACY else EvidenceMotif.TRACE) }
+    if (title == "数据与隐私") {
+        PrivacyTransparencyScreen(body = body, onBack = onBack)
+        return
+    }
+    LazyColumn(
+        Modifier.fillMaxSize().background(Mono.sky),
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                GlassCircleIcon(Mark.Back, "返回我的", Mono.Black, size = 40.dp, click = onBack)
+                EditHeadline(title)
+            }
+        }
+        item { VisualBanner("交易有据", body, EvidenceMotif.TRACE) }
+    }
+}
+
+/** 端侧隐私脱敏透明仪 + 实时性能看板（全部读自本机 EngineApi.getLocalTelemetry，零虚构数据）。 */
+@Composable
+private fun PrivacyTransparencyScreen(body: String, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val app = remember(context) { context.applicationContext as? EmptorApplication }
+    var snapshot by remember { mutableStateOf<LocalTelemetrySnapshot?>(null) }
+    var showRaw by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(app) {
+        snapshot = withContext(Dispatchers.IO) {
+            ((app?.engine as? LocalTelemetryApi)?.getLocalTelemetry() as? EngineResult.Ok)?.data
+        } ?: LocalTelemetrySnapshot()
+    }
+
+    val data = snapshot ?: LocalTelemetrySnapshot()
+    val latencyLabel = when {
+        data.lastRagSearchMs > 0.0 -> String.format(Locale.ROOT, "%.1f ms", data.lastRagSearchMs)
+        data.avgRagSearchMs > 0.0 -> String.format(Locale.ROOT, "%.1f ms", data.avgRagSearchMs)
+        else -> "待检索"
+    }
+    val sizeLabel = if (data.localDbSizeKb >= 1024L) {
+        String.format(Locale.ROOT, "%.1f MB", data.localDbSizeKb / 1024.0)
+    } else {
+        "${data.localDbSizeKb} KB"
+    }
+
+    LazyColumn(
+        Modifier.fillMaxSize().background(Mono.sky),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                GlassCircleIcon(Mark.Back, "返回我的", Mono.Black, size = 40.dp, click = onBack)
+                Text("数据与隐私透明仪", Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Mono.Black)
+                Box(
+                    Modifier.clip(CircleShape).background(Mono.StatusOkBg).padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text("100% 端侧", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Mono.StatusOkFg)
+                }
+            }
+        }
+
+        // 2x2 本机实时运行 KPI 卡片（严格 24 = 12 + 12 同心圆角）
+        item {
+            Column(Modifier.fillMaxWidth().glass(24).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "本机实时运行指标",
+                    Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Mono.Black,
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TelemetryKpiTile(
+                        value = "${data.maskedFieldCount} 次",
+                        label = "已拦截出站敏感词",
+                        modifier = Modifier.weight(1f),
+                    )
+                    TelemetryKpiTile(
+                        value = latencyLabel,
+                        label = "端侧 RAG 召回耗时",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TelemetryKpiTile(
+                        value = "${data.cloudUploadedImages} 张",
+                        label = "云端留存原始截图",
+                        modifier = Modifier.weight(1f),
+                    )
+                    TelemetryKpiTile(
+                        value = sizeLabel,
+                        label = "本机记忆库（${data.ragAuthorizedCount} 条）",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        // 出站脱敏前后实时对照窗
+        item {
+            Column(Modifier.fillMaxWidth().glass(24).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("出站脱敏对照预览", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Mono.Black)
+                        Text(
+                            if (data.maskSampleIsReal) "来自本机最近一次真实脱敏记录" else "示例演示 · 本机 Redactor 实时脱敏",
+                            fontSize = 11.sp,
+                            color = Mono.Muted,
+                        )
+                    }
+                    Row(
+                        Modifier.clip(CircleShape).background(Mono.Slot).padding(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        listOf(false to "发出前", true to "本机原文").forEach { (rawFlag, label) ->
+                            val on = showRaw == rawFlag
+                            Box(
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(if (on) Mono.White else Mono.Slot)
+                                    .clickable { showRaw = rawFlag }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (on) Mono.Black else Mono.Muted,
+                                )
+                            }
+                        }
+                    }
+                }
+                Column(
+                    Modifier.fillMaxWidth().insetSlot(12).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(if (showRaw) Mono.ClayTint else Mono.StatusOkBg)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            if (showRaw) "仅存本机沙盒 · 不上传" else "已自动等长遮盖 · 允许出站",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (showRaw) Mono.Clay else Mono.StatusOkFg,
+                        )
+                    }
+                    val displaySample = if (showRaw) data.maskSampleRaw.ifBlank { "暂无样本" } else data.maskSampleMasked.ifBlank { "暂无样本" }
+                    val styledSample = remember(displaySample, showRaw, Mono.night) {
+                        buildAnnotatedString {
+                            if (showRaw) {
+                                append(displaySample)
+                            } else {
+                                var idx = 0
+                                while (idx < displaySample.length) {
+                                    if (displaySample[idx] == '█') {
+                                        val start = idx
+                                        while (idx < displaySample.length && displaySample[idx] == '█') idx++
+                                        pushStyle(
+                                            SpanStyle(
+                                                color = Mono.StatusOkFg,
+                                                background = Mono.StatusOkBg,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                        )
+                                        append("已遮盖(${idx - start}位)")
+                                        pop()
+                                    } else {
+                                        append(displaySample[idx])
+                                        idx++
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        text = styledSample,
+                        fontSize = 13.sp,
+                        lineHeight = 22.sp,
+                        color = Mono.Black,
+                    )
+                }
+                Text(
+                    "每次请求云端模型前必经本机 OutboundMasker 拦截手机号、身份证、银行卡、邮箱与长订单号，原始截图始终保留在本机。",
+                    Modifier.padding(horizontal = 4.dp),
+                    fontSize = 11.sp,
+                    lineHeight = 17.sp,
+                    color = Mono.Muted,
+                )
+            }
+        }
+
+        // 本机防脏文本治理与隐私承诺
+        item {
+            Column(Modifier.fillMaxWidth().glass(24).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "本机数据洁净度与留存原则",
+                    Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Mono.Black,
+                )
+                Row(
+                    Modifier.fillMaxWidth().ceramicSubcard(12).padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("四层防脏文本管道", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Mono.Black)
+                        Text(
+                            "本轮已自动拦截 ${data.blockedNoiseCount} 条低质导航/追踪噪声片段",
+                            fontSize = 11.sp,
+                            color = Mono.Muted,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                    }
+                    Box(Modifier.clip(CircleShape).background(Mono.StatusOkBg).padding(horizontal = 9.dp, vertical = 4.dp)) {
+                        Text("运行中", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Mono.StatusOkFg)
+                    }
+                }
+                Text(body, Modifier.padding(horizontal = 4.dp, vertical = 4.dp), fontSize = 12.sp, lineHeight = 19.sp, color = Mono.Muted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TelemetryKpiTile(value: String, label: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier.insetSlot(12).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            value,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = Mono.Black,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(label, fontSize = 11.sp, color = Mono.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

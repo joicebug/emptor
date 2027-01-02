@@ -16,5 +16,6 @@
                 android:resource="@xml/capture_service" />
         </service>
         <receiver android:name="com.emptor.collect.service.StopReceiver" android:exported="false" />
+        <receiver android:name="com.emptor.collect.service.CopyPromptReceiver" android:exported="false" />
     </application>
 </manifest>

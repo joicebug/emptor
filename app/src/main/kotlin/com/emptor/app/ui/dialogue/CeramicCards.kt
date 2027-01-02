@@ -1,6 +1,7 @@
 package com.emptor.app.ui.dialogue
 
 import android.graphics.BitmapFactory
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,9 +18,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -320,13 +323,15 @@ internal fun CeramicWhitelistCard(
     onOpenCitation: (MaterialInfo, List<Double>?, String?) -> Unit,
     onCopyQuestion: (String) -> Unit,
     onAction: (CardKind) -> Unit,
+    liveBudgetMinor: Long? = null,
+    sessionTitle: String = "",
 ) {
     when (card.kind) {
         CardKind.requirement_bar -> RequirementSummaryCard(card, buyerTarget, onAction)
-        CardKind.comparison_table -> ProductComparisonCard(card, info, specLoading, specPatches, onOpenCitation, onAction)
+        CardKind.comparison_table -> ProductComparisonCard(card, info, specLoading, specPatches, liveBudgetMinor, onOpenCitation, onAction)
         CardKind.confirmation_card -> ConfirmationActionCard(card, onCopyQuestion, onAction)
         CardKind.checkout_verify -> CheckoutVerifyCard(card, info, onOpenCitation, onAction)
-        CardKind.delivery_verify -> DeliveryVerifyCard(card, info, onOpenCitation, onAction)
+        CardKind.delivery_verify -> DeliveryVerifyCard(card, info, sessionTitle, onOpenCitation, onAction)
         CardKind.memory_hint_banner -> MemoryBannerCard(card, onAction)
     }
 }
@@ -389,9 +394,12 @@ private fun ProductComparisonCard(
     info: Map<String, MaterialInfo>,
     specLoading: Boolean,
     specPatches: List<SpecPatchEvent>,
+    liveBudgetMinor: Long?,
     onOpenCitation: (MaterialInfo, List<Double>?, String?) -> Unit,
     onAction: (CardKind) -> Unit,
 ) {
+    var unitMode by remember { mutableStateOf(false) }
+    val allContext = remember(card.facts) { card.facts.joinToString(" ") { "${it.label} ${it.quote}" } }
     Column(
         Modifier.fillMaxWidth().glass(24).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -402,29 +410,89 @@ private fun ProductComparisonCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text("商品对比", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Mono.Black)
-            Text("本页实采", fontSize = 11.sp, color = Mono.Muted)
+            // 实付总价 / 折合单价同口径胶囊切换
+            Row(
+                Modifier.clip(CircleShape).background(Mono.Slot).padding(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                listOf(false to "实付总价", true to "折合单价").forEach { (isUnit, label) ->
+                    val on = unitMode == isUnit
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(if (on) Mono.White else Mono.Slot)
+                            .clickable { unitMode = isUnit }
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            label,
+                            fontSize = 11.sp,
+                            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (on) Mono.Black else Mono.Muted,
+                        )
+                    }
+                }
+            }
         }
         card.facts.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { fact ->
+                    val priceMinor = remember(fact.quote) { parsePriceMinorOrNull(fact.quote) }
+                    val overBudget = liveBudgetMinor != null && priceMinor != null && priceMinor > liveBudgetMinor
+                    val overYuan = if (overBudget) {
+                        java.math.BigDecimal.valueOf(priceMinor!! - liveBudgetMinor!!, 2).stripTrailingZeros().toPlainString()
+                    } else null
+                    val unitText = remember(priceMinor, fact.label, fact.quote, allContext) {
+                        computeUnitPriceLabel(priceMinor, "${fact.label} ${fact.quote} $allContext")
+                    }
+                    val missingHint = fact.quote.contains("未写") || fact.quote.contains("待确认") || fact.quote.contains("未知")
                     Column(
                         Modifier
                             .weight(1f)
+                            .alpha(if (overBudget) 0.58f else 1f)
                             .ceramicSubcard(12)
                             .pressBounce { info[fact.materialId]?.let { onOpenCitation(it, fact.box, fact.quote) } }
                             .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(fact.label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Mono.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                fact.label,
+                                Modifier.weight(1f),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Mono.Black,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val (tagBg, tagFg, tagTxt) = when {
+                                overBudget -> Triple(Mono.ClayTint, Mono.Clay, "! 超¥$overYuan")
+                                missingHint -> Triple(Mono.ClayTint, Mono.Clay, "! 待确认")
+                                liveBudgetMinor != null && priceMinor != null -> Triple(Mono.StatusOkBg, Mono.StatusOkFg, "✓ 预算内")
+                                else -> Triple(Mono.StatusOkBg, Mono.StatusOkFg, "✓ 实采")
+                            }
+                            Box(
+                                Modifier.clip(CircleShape).background(tagBg).padding(horizontal = 7.dp, vertical = 2.dp),
+                            ) {
+                                Text(tagTxt, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = tagFg, style = TextStyle(fontFeatureSettings = "tnum"))
+                            }
+                        }
                         Text(
-                            fact.quote,
-                            fontSize = 19.sp,
+                            if (unitMode && unitText != null) unitText else fact.quote,
+                            fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Mono.Black,
+                            color = if (overBudget) Mono.Muted else Mono.Black,
                             style = TextStyle(fontFeatureSettings = "tnum"),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (unitMode && unitText == null && priceMinor != null) {
+                            Text("未提供规格量，按实付展示", fontSize = 10.sp, color = Mono.Hint)
+                        }
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -545,9 +613,11 @@ private fun CheckoutVerifyCard(
 private fun DeliveryVerifyCard(
     card: ChatCard,
     info: Map<String, MaterialInfo>,
+    sessionTitle: String,
     onOpenCitation: (MaterialInfo, List<Double>?, String?) -> Unit,
     onAction: (CardKind) -> Unit,
 ) {
+    val context = LocalContext.current
     val promised = card.facts.getOrNull(0)
     val actual = card.facts.getOrNull(1)
     Column(
@@ -579,13 +649,30 @@ private fun DeliveryVerifyCard(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CeramicPillButton("查看依据", Modifier.weight(1f), icon = Mark.Doc) {
                 val target = promised ?: actual
                 if (target != null) info[target.materialId]?.let { onOpenCitation(it, target.box, target.quote) }
                 else onAction(CardKind.delivery_verify)
             }
-            CeramicCtaButton("保存经验", Modifier.weight(1f), icon = Mark.Shield) { onAction(CardKind.delivery_verify) }
+            CeramicCtaButton("导出核对单", Modifier.weight(1f), icon = Mark.Out) {
+                val res = ProofCardExporter.exportToGallery(
+                    context = context,
+                    title = sessionTitle.ifBlank { "交易交付核验" },
+                    promisedLabel = promised?.label.orEmpty().ifBlank { "下单前承诺" },
+                    promisedQuote = promised?.quote.orEmpty().ifBlank { "见本会话已保存材料" },
+                    actualLabel = actual?.label.orEmpty().ifBlank { "实际交付结果" },
+                    actualQuote = actual?.quote.orEmpty().ifBlank { "存在待核对差异" },
+                )
+                res.onSuccess { path ->
+                    Toast.makeText(context, "已导出脱敏核对单长图：$path", Toast.LENGTH_LONG).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, "导出失败：${err.message ?: "请检查存储权限"}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        CeramicPillButton("保存经验进个人记忆", Modifier.fillMaxWidth(), icon = Mark.Shield) {
+            onAction(CardKind.delivery_verify)
         }
     }
 }

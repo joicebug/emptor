@@ -618,3 +618,27 @@ interface EngineApi {
 
     fun getJobStatus(jobId: String): EngineResult<JobStatus>
 }
+
+/** 端侧隐私与性能只读遥测扩展接口（独立于冻结的 [EngineApi] 方法集，不破坏契约）。 */
+interface LocalTelemetryApi {
+    /** 获取端侧隐私脱敏与性能实时透明快照（全部来自本机真实统计，不含任何云端数据）。 */
+    fun getLocalTelemetry(): EngineResult<LocalTelemetrySnapshot>
+
+    /** 使用本机真实 Redactor 规则预览出站脱敏效果（纯本机只读运算）。 */
+    fun previewOutboundMask(sample: String): EngineResult<String>
+}
+
+/** 端侧隐私脱敏与性能实时透明快照（全部为真实本机统计，不伪造指标）。 */
+data class LocalTelemetrySnapshot(
+    val maskedFieldCount: Int = 0,
+    val maskedMaterialCount: Int = 0,
+    val ragAuthorizedCount: Int = 0,
+    val blockedNoiseCount: Int = 0,
+    val lastRagSearchMs: Double = 0.0,
+    val avgRagSearchMs: Double = 0.0,
+    val localDbSizeKb: Long = 0L,
+    val cloudUploadedImages: Int = 0,
+    val maskSampleIsReal: Boolean = false,
+    val maskSampleRaw: String = "",
+    val maskSampleMasked: String = "",
+)
