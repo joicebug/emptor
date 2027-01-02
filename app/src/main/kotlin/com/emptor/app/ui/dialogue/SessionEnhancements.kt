@@ -43,6 +43,7 @@ internal fun InferenceStageStrip(
     active: Boolean,
     ragCount: Int = 0,
     materialCount: Int = 0,
+    ignoredNoiseCount: Int = 0,
 ) {
     var step by remember(active) { mutableIntStateOf(if (active) 1 else 3) }
     LaunchedEffect(active) {
@@ -58,8 +59,12 @@ internal fun InferenceStageStrip(
     }
     val labels = listOf(
         "本机脱敏",
-        if (ragCount > 0) "端侧 RAG 召回 $ragCount 条" else "端侧 RAG 检索",
-        if (materialCount > 0) "核对 $materialCount 份材料" else "核对报价与缺项",
+        if (ignoredNoiseCount > 0) "AI 去噪 $ignoredNoiseCount 份" else "AI 结构化提纯",
+        when {
+            ragCount > 0 -> "提纯 $ragCount 款 · 依 $materialCount 份原材"
+            materialCount > 0 -> "核对 $materialCount 份材料"
+            else -> "核对报价与缺项"
+        },
     )
     Row(
         Modifier

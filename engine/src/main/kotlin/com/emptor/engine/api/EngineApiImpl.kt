@@ -76,7 +76,7 @@ class EngineApiImpl(
     private val modelNameProvider: (() -> String?)? = null,
     private val chatAllowRawImages: Boolean = true,
     private val chatMaskingEnabled: Boolean = false,
-) : EngineApi, LocalTelemetryApi {
+) : EngineApi, LocalTelemetryApi, StructuredCompareApi {
 
     private val sessions = SessionStore(rootDir)
     private val materials = materialStore ?: MaterialStore(rootDir, sessions::exists)
@@ -121,6 +121,20 @@ class EngineApiImpl(
             outcomesOf = { pid -> (listOutcomes(pid) as? EngineResult.Ok)?.data.orEmpty() },
             preferencesOf = { inc -> (listPreferences(inc) as? EngineResult.Ok)?.data.orEmpty() },
             pointsOf = { sid -> (listPoints(sid) as? EngineResult.Ok)?.data.orEmpty() },
+        )
+    }
+
+    /** 极简 AI 结构化商品参数与待问提纯器（替代前端正则硬抠与旧双轨规则）。 */
+    private val structuredExtractor by lazy {
+        com.emptor.engine.chat.AiStructuredExtractor(
+            rootDir = rootDir,
+            sessions = sessions,
+            materials = materials,
+            clientProvider = { chatClientProvider?.invoke() },
+            maskingEnabled = chatMaskingEnabled,
+            materialTextOf = { id -> (getMaterialText(id) as? EngineResult.Ok)?.data },
+            materialLinesOf = { id -> (getMaterialLines(id) as? EngineResult.Ok)?.data },
+            intentOf = journey::getSessionIntent,
         )
     }
 
@@ -815,6 +829,26 @@ class EngineApiImpl(
 
     override fun previewOutboundMask(sample: String): EngineResult<String> = guard {
         com.emptor.engine.privacy.Redactor.redact(sample)
+    }
+
+    override fun getStructuredCompare(sessionId: String): EngineResult<StructuredCompareSnapshot?> = guard {
+        requireSession(sessionId)
+        structuredExtractor.loadCached(sessionId)
+    }
+
+    override suspend fun extractStructuredCompare(
+        sessionId: String,
+        forceRefresh: Boolean,
+    ): EngineResult<StructuredCompareSnapshot> = try {
+        requireSession(sessionId)
+        materials.ingestPending(sessionId)
+        EngineResult.Ok(structuredExtractor.extract(sessionId, forceRefresh))
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (failure: EngineFailure) {
+        EngineResult.Err(failure.code, failure.message.orEmpty())
+    } catch (throwable: Throwable) {
+        EngineResult.Err(ErrorCode.INVALID_ACTION, throwable.message ?: "AI 结构化参数提取失败")
     }
 
     override suspend fun sendSessionChat(

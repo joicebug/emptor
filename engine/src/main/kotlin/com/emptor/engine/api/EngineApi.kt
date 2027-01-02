@@ -628,6 +628,69 @@ interface LocalTelemetryApi {
     fun previewOutboundMask(sample: String): EngineResult<String>
 }
 
+/**
+ * AI 结构化商品参数与待问提纯扩展接口（独立于冻结的 [EngineApi] 方法集，不破坏契约）。
+ *
+ * 原则：不依赖端侧正则硬抠参数，统一将本会话脱敏清洗后的材料与用户需求一次性交给 AI 提取，
+ * 端侧仅做真实 `material_id` 引用校验与指纹缓存（材料未变时 0ms 秒开）。
+ */
+interface StructuredCompareApi {
+    /** 0ms 读取本机缓存的 AI 结构化对比快照（不调模型）；若当前会话新增材料则标记 stale=true。 */
+    fun getStructuredCompare(sessionId: String): EngineResult<StructuredCompareSnapshot?>
+
+    /** 将本会话有效材料与需求声明一次性交给 AI，提取标准机型、干净参数值、待问清单及真实材料引用。 */
+    suspend fun extractStructuredCompare(
+        sessionId: String,
+        forceRefresh: Boolean = false,
+    ): EngineResult<StructuredCompareSnapshot>
+}
+
+/** AI 结构化提纯后的整场会话商品对比快照。 */
+data class StructuredCompareSnapshot(
+    val sessionId: String,
+    val materialFingerprint: String,
+    val totalMaterials: Int = 0,
+    val ignoredNoiseCount: Int = 0,
+    val dimensions: List<String> = emptyList(),
+    val products: List<AiComparedProduct> = emptyList(),
+    val askQuestions: List<AiAskQuestion> = emptyList(),
+    val summaryNote: String = "",
+    val generatedAt: Long = 0L,
+    val stale: Boolean = false,
+)
+
+/** AI 归并去噪后的单个标准候选商品及其干净结构化参数。 */
+data class AiComparedProduct(
+    val productId: String,
+    val name: String,
+    val priceYuan: Double? = null,
+    val priceLabel: String? = null,
+    val priceMaterialId: String? = null,
+    val priceQuote: String? = null,
+    val unitBasisQty: Double? = null,
+    val unitBasisUnit: String? = null,
+    val specs: Map<String, AiSpecEntry> = emptyMap(),
+    val materialIds: List<String> = emptyList(),
+)
+
+/** 单个结构化参数条目，严格绑定本会话真实 `materialId` 或带出处的联网公开规格。 */
+data class AiSpecEntry(
+    val value: String? = null,
+    val status: String = "MISSING",
+    val materialId: String? = null,
+    val quote: String? = null,
+    val sourceUrl: String? = null,
+    val sourceTitle: String? = null,
+)
+
+/** AI 合并去重生成的待向商家核实问题。 */
+data class AiAskQuestion(
+    val productName: String = "",
+    val question: String,
+    val why: String = "",
+    val materialId: String? = null,
+)
+
 /** 端侧隐私脱敏与性能实时透明快照（全部为真实本机统计，不伪造指标）。 */
 data class LocalTelemetrySnapshot(
     val maskedFieldCount: Int = 0,

@@ -71,7 +71,12 @@ internal fun comparisonUnavailableText(rows: List<GroupDirectoryRow>): String {
 }
 
 internal fun groupRows(data: DataState<List<ProductGroup>>): DataState<List<GroupDirectoryRow>> =
-    DataState(data.status, data.value?.map { GroupDirectoryRow(it.groupKey,it.title,it.materialCount,it.pendingCount) }, data.message)
+    DataState(
+        data.status,
+        data.value?.filterNot { it.groupKey != "UNGROUPED" && isJunkProductTitle(it.title) }
+            ?.map { GroupDirectoryRow(it.groupKey, displayMaterialText(it.title).ifBlank { it.title }, it.materialCount, it.pendingCount) },
+        data.message,
+    )
 
 internal fun materialGroupKey(key: String?): String = key?.takeIf { it.isNotBlank() } ?: "UNGROUPED"
 internal fun groupMaterials(key: String, rows: List<MaterialInfo>) =

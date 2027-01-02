@@ -34,7 +34,10 @@ import com.emptor.engine.api.EngineApi
 import com.emptor.engine.api.EngineResult
 import com.emptor.engine.api.FactOrigin
 import com.emptor.engine.api.SpecPatchEvent
+import com.emptor.engine.api.StructuredCompareApi
 import com.emptor.engine.api.WebSpecLookupRequest
+import java.math.BigDecimal
+import java.math.RoundingMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,6 +60,8 @@ internal class ParameterBoard(
     var problem by mutableStateOf(false)
     var webSpecs by mutableStateOf<Map<Pair<String, String>, SpecPatchEvent>>(emptyMap())
     var webLookupBusy by mutableStateOf(false)
+    var aiExtracting by mutableStateOf(false)
+    var aiExtractError by mutableStateOf<String?>(null)
     private var lastLookupSignature: String = ""
     val keys get() = if (choices.initialized) choices.keys else data.initial
     val catalog get() = (keys + data.catalog).distinct()
@@ -65,6 +70,39 @@ internal class ParameterBoard(
 
     fun webSpecFor(productKey: String, specName: String): SpecPatchEvent? =
         webSpecs[productKey to specName]
+
+    /** 调用引擎侧 AI 一次性结构化提纯当前会话全部材料（去噪、归并同款、绑定真实 materialId）。 */
+    suspend fun runAiExtract(engine: EngineApi, sessionTitle: String = "", force: Boolean = false) {
+        if (aiExtracting) return
+        val extractor = engine as? StructuredCompareApi ?: return
+        aiExtracting = true
+        aiExtractError = null
+        try {
+            val res = withContext(Dispatchers.IO) {
+                extractor.extractStructuredCompare(sessionId, force)
+            }
+            when (res) {
+                is EngineResult.Ok -> {
+                    val intent = withContext(Dispatchers.IO) {
+                        (engine.getSessionSummary(sessionId) as? EngineResult.Ok)?.data?.intent
+                    }
+                    data = snapshotToParameterData(res.data, intent, sessionTitle)
+                    ready = true
+                    aiExtractError = null
+                    if (force) lastLookupSignature = ""
+                }
+                is EngineResult.Err -> {
+                    aiExtractError = res.message.ifBlank { "AI 提取失败，请检查模型配置或网络后重试" }
+                }
+            }
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (t: Throwable) {
+            aiExtractError = t.message ?: "AI 提取失败，请重试"
+        } finally {
+            aiExtracting = false
+        }
+    }
 
     /** 对缺项的 A 类公开客观规格异步联网查证，有明确引用出处的直接作为真实规格展示并保留出处证据。 */
     suspend fun fetchMissingPublicSpecs(engine: EngineApi, force: Boolean = false) {
@@ -542,7 +580,7 @@ internal fun CompactFocusPillStrip(historical: Boolean = false) {
 }
 
 /**
- * ② 有据终审专属：1:1 复刻网页样板屏 01 的 2 列并排瓷釉商品对比卡（少字、双列、0ms 预算联动、联网带出处实证）。
+ * ② 有据终审专属：1:1 复刻网页样板屏 01 的 2 列并排瓷釉商品对比卡（纯 AI 结构化提纯、0ms 预算联动、真实 materialId 引用防幻觉）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -550,27 +588,143 @@ internal fun CeramicDualOfferComparisonCard(
     liveBudgetMinor: Long?,
     elderMode: Boolean,
     historical: Boolean,
+    sessionTitle: String = "",
+    materialCount: Int = 0,
 ) {
     val b = LocalParameters.current ?: return
     val context = LocalContext.current
     val app = remember(context) { context.applicationContext as? EmptorApplication }
     val clipboard = LocalClipboardManager.current
     val lookupScope = rememberCoroutineScope()
+    val snapshot = b.data.aiSnapshot
     val products = b.data.products
-    if (!b.ready || products.isEmpty()) return
+    val hasAnyMaterial = b.data.hasMaterials || materialCount > 0
 
     var unitMode by remember { mutableStateOf(false) }
     var showAllProducts by remember { mutableStateOf(false) }
     var inspect by remember { mutableStateOf<Pair<ParameterProduct, String>?>(null) }
 
-    // 自动异步联网补齐缺项的 A 类公开客观规格（带明确出处，绝不查价格/运费等 B 类承诺）
-    LaunchedEffect(b.sessionId, products.size, b.keys) {
+    // 进入终审页且本会话有材料时：若无 AI 提纯缓存或有新材料进入（stale），自动触发一次 AI 结构化提纯
+    LaunchedEffect(b.sessionId, hasAnyMaterial, snapshot?.materialFingerprint) {
         val eng = app?.engine ?: return@LaunchedEffect
-        b.fetchMissingPublicSpecs(eng)
+        val cur = b.data.aiSnapshot
+        if (hasAnyMaterial && (cur == null || cur.stale) && !b.aiExtracting && b.aiExtractError == null) {
+            b.runAiExtract(eng, sessionTitle, force = false)
+        }
     }
 
-    val nonPriceKeys = remember(b.keys) { b.keys.filterNot { it == "价格" }.take(3) }
+    // AI 提纯完成后，对 AI 标为 MISSING 的 A 类公开客观规格异步联网查证（带明确出处，绝不查价格/运费等 B 类承诺）
+    LaunchedEffect(b.sessionId, snapshot?.generatedAt, products.size, b.keys) {
+        val eng = app?.engine ?: return@LaunchedEffect
+        if (products.isNotEmpty() && !b.aiExtracting) {
+            b.fetchMissingPublicSpecs(eng)
+        }
+    }
+
+    if (!hasAnyMaterial && products.isEmpty()) return
+
+    // 正在由 AI 一次性提纯时的瓷釉微浮等待卡
+    if (b.aiExtracting && products.isEmpty()) {
+        Column(
+            Modifier.fillMaxWidth().glass(24).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = Mono.Black,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "AI 正在结构化提纯参数…",
+                        fontSize = if (elderMode) 16.sp else 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Mono.Black,
+                    )
+                    Text(
+                        "自动过滤资讯、二手广告与乱码，合并同款并绑定原文依据",
+                        fontSize = 11.sp,
+                        color = Mono.Muted,
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    // AI 提取出错或未配置模型时的优雅降级（绝不退回前端正则乱抠）
+    if (b.aiExtractError != null && products.isEmpty()) {
+        val friendlyError = remember(b.aiExtractError) {
+            val raw = b.aiExtractError.orEmpty()
+            when {
+                raw.contains("overdue-payment", true) || raw.contains("good standing", true) ->
+                    "当前配置的模型账号余额不足或已欠费，请前往「我的 → 模型配置」更换可用密钥后重试。"
+                raw.contains("401") || raw.contains("invalid_api_key", true) || raw.contains("Unauthorized", true) ->
+                    "模型密钥无效或已过期，请前往「我的 → 模型配置」检查接口密钥。"
+                raw.contains("尚未配置模型") ->
+                    "尚未配置模型，请前往「我的 → 模型配置」填写接口地址与密钥。"
+                else -> raw.take(120)
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().glass(24).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("商品对比尚未提纯", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Mono.Black)
+            Text(friendlyError, fontSize = 12.sp, lineHeight = 18.sp, color = Mono.Clay)
+            if (!historical) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("重新由 AI 提取", true) {
+                        val eng = app?.engine ?: return@Pill
+                        lookupScope.launch { b.runAiExtract(eng, sessionTitle, force = true) }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    // AI 提纯后确认当前材料里暂无有效商品报价页
+    if (products.isEmpty()) {
+        Column(
+            Modifier.fillMaxWidth().glass(24).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("商品对比", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Mono.Black)
+                if ((snapshot?.ignoredNoiseCount ?: 0) > 0) {
+                    Box(Modifier.clip(CircleShape).background(Mono.Slot).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                        Text("已过滤 ${snapshot!!.ignoredNoiseCount} 份噪音", fontSize = 10.sp, color = Mono.Muted)
+                    }
+                }
+            }
+            Text(
+                snapshot?.summaryNote?.ifBlank { "暂未在材料中识别出明确商品参数，请补充商品详情页截图。" }
+                    ?: "点击下方按钮让 AI 从已采材料中提纯商品参数。",
+                fontSize = 12.sp,
+                color = Mono.Muted,
+            )
+            if (!historical) {
+                Pill(if (b.aiExtracting) "提纯中…" else "由 AI 提取参数对比", true) {
+                    val eng = app?.engine ?: return@Pill
+                    lookupScope.launch { b.runAiExtract(eng, sessionTitle, force = true) }
+                }
+            }
+        }
+        return
+    }
+
+    val nonPriceKeys = remember(snapshot?.dimensions, b.keys) {
+        val aiDims = snapshot?.dimensions.orEmpty().filterNot { it == "价格" }
+        (if (aiDims.isNotEmpty()) aiDims else b.keys.filterNot { it == "价格" }).take(3)
+    }
     val hasWebEvidence = b.webSpecs.isNotEmpty()
+    val ignoredCount = snapshot?.ignoredNoiseCount ?: 0
 
     Column(
         Modifier.fillMaxWidth().glass(24).padding(12.dp),
@@ -583,9 +737,17 @@ internal fun CeramicDualOfferComparisonCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("商品对比", fontSize = if (elderMode) 18.sp else 16.sp, fontWeight = FontWeight.Bold, color = Mono.Black)
-                if (b.webLookupBusy) {
+                if (b.aiExtracting) {
+                    Box(Modifier.clip(CircleShape).background(Mono.Slot).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                        Text("AI 刷新中…", fontSize = 10.sp, color = Mono.Muted)
+                    }
+                } else if (b.webLookupBusy) {
                     Box(Modifier.clip(CircleShape).background(Mono.Slot).padding(horizontal = 7.dp, vertical = 2.dp)) {
                         Text("补查公开规格…", fontSize = 10.sp, color = Mono.Muted)
+                    }
+                } else if (ignoredCount > 0) {
+                    Box(Modifier.clip(CircleShape).background(Mono.StatusOkBg).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                        Text("AI 去噪 $ignoredCount 份", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Mono.StatusOkFg)
                     }
                 } else if (hasWebEvidence) {
                     Box(Modifier.clip(CircleShape).background(Mono.StatusOkBg).padding(horizontal = 7.dp, vertical = 2.dp)) {
@@ -622,16 +784,29 @@ internal fun CeramicDualOfferComparisonCard(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { product ->
                     val priceAnchor = product.sources("价格").firstOrNull()
-                    val priceText = priceAnchor?.quote ?: "待确认"
-                    val priceMinor = remember(priceText) { parsePriceMinorOrNull(priceText) }
+                    val priceMinor = remember(product.priceYuan, priceAnchor?.quote) {
+                        product.priceYuan?.let {
+                            runCatching {
+                                BigDecimal.valueOf(it).movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact()
+                            }.getOrNull()?.takeIf { v -> v > 0L }
+                        } ?: priceAnchor?.quote?.let(::parsePriceMinorOrNull)
+                    }
                     val overBudget = liveBudgetMinor != null && priceMinor != null && priceMinor > liveBudgetMinor
                     val overYuan = if (overBudget) {
-                        java.math.BigDecimal.valueOf(priceMinor!! - liveBudgetMinor!!, 2).stripTrailingZeros().toPlainString()
+                        BigDecimal.valueOf(priceMinor!! - liveBudgetMinor!!, 2).stripTrailingZeros().toPlainString()
                     } else null
-                    val unitText = remember(priceMinor, product) {
-                        val ctx = product.values.values.joinToString(" ") { it.quote } + " " +
-                            product.lines.take(4).joinToString(" ") { it.quote }
-                        computeUnitPriceLabel(priceMinor, ctx)
+                    val unitText = remember(priceMinor, product.unitBasisQty, product.unitBasisUnit, product.values) {
+                        if (priceMinor != null && product.unitBasisQty != null && product.unitBasisQty > 0.0 && !product.unitBasisUnit.isNullOrBlank()) {
+                            runCatching {
+                                val per = BigDecimal.valueOf(priceMinor, 2)
+                                    .divide(BigDecimal.valueOf(product.unitBasisQty), 2, RoundingMode.HALF_UP)
+                                    .stripTrailingZeros()
+                                    .toPlainString()
+                                "¥$per/${product.unitBasisUnit}"
+                            }.getOrNull()
+                        } else {
+                            computeUnitPriceLabel(priceMinor, product.values.values.joinToString(" ") { it.quote })
+                        }
                     }
                     Column(
                         Modifier
@@ -648,7 +823,7 @@ internal fun CeramicDualOfferComparisonCard(
                         ) {
                             Text(
                                 product.title,
-                                Modifier.weight(1f).clickable { b.openProduct(product.key) },
+                                Modifier.weight(1f).clickable { inspect = product to "价格" },
                                 fontSize = if (elderMode) 15.sp else 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Mono.Black,
@@ -658,7 +833,7 @@ internal fun CeramicDualOfferComparisonCard(
                             val (bg, fg, tag) = when {
                                 overBudget -> Triple(Mono.ClayTint, Mono.Clay, "! 超¥$overYuan")
                                 liveBudgetMinor != null && priceMinor != null -> Triple(Mono.StatusOkBg, Mono.StatusOkFg, "✓ 预算内")
-                                priceMinor != null -> Triple(Mono.StatusOkBg, Mono.StatusOkFg, "✓ 实采")
+                                priceMinor != null -> Triple(Mono.StatusOkBg, Mono.StatusOkFg, "✓ 有据")
                                 else -> Triple(Mono.Slot, Mono.Muted, "待看价")
                             }
                             Box(Modifier.clip(CircleShape).background(bg).padding(horizontal = 6.dp, vertical = 2.dp)) {
@@ -667,11 +842,9 @@ internal fun CeramicDualOfferComparisonCard(
                         }
                         Text(
                             text = if (unitMode && unitText != null) unitText else if (priceMinor != null) {
-                                "¥" + java.math.BigDecimal.valueOf(priceMinor, 2).stripTrailingZeros().toPlainString()
-                            } else priceText.take(16),
-                            modifier = Modifier.clickable {
-                                if (priceAnchor != null) b.evidence(priceAnchor) else inspect = product to "价格"
-                            },
+                                "¥" + BigDecimal.valueOf(priceMinor, 2).stripTrailingZeros().toPlainString()
+                            } else "待确认",
+                            modifier = Modifier.clickable { inspect = product to "价格" },
                             fontSize = if (elderMode) 21.sp else 18.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = if (overBudget) Mono.Muted else Mono.Black,
@@ -695,9 +868,9 @@ internal fun CeramicDualOfferComparisonCard(
                                 Text(key, fontSize = 11.sp, color = Mono.Muted, maxLines = 1)
                                 Text(
                                     text = when {
-                                        hit != null -> "✓ " + hit.quote.take(10)
-                                        verifiedWeb -> "✓ " + web!!.value.take(10)
-                                        web != null -> web.value.take(10)
+                                        hit != null -> "✓ " + hit.quote.take(12)
+                                        verifiedWeb -> "✓ " + web!!.value.take(12)
+                                        web != null -> web.value.take(12)
                                         else -> "! 待问"
                                     },
                                     fontSize = 11.sp,
@@ -719,7 +892,10 @@ internal fun CeramicDualOfferComparisonCard(
         }
 
         if (!historical) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (products.size > 4) {
                     Pill(if (showAllProducts) "收起" else "展开全部 ${products.size} 款", false) {
                         showAllProducts = !showAllProducts
@@ -737,6 +913,12 @@ internal fun CeramicDualOfferComparisonCard(
                         }
                     }
                 }
+                if (!b.aiExtracting) {
+                    Pill("AI 重提", false) {
+                        val eng = app?.engine ?: return@Pill
+                        lookupScope.launch { b.runAiExtract(eng, sessionTitle, force = true) }
+                    }
+                }
             }
         }
     }
@@ -744,6 +926,9 @@ internal fun CeramicDualOfferComparisonCard(
     inspect?.let { (product, key) ->
         val refs = product.sources(key)
         val web = b.webSpecFor(product.key, key)
+        val aiProd = snapshot?.products?.firstOrNull { it.productId == product.key }
+        val aiEntry = aiProd?.specs?.get(key)
+        val rawQuote = if (key == "价格") aiProd?.priceQuote else aiEntry?.quote
         ModalBottomSheet(onDismissRequest = { inspect = null }, containerColor = Mono.SheetBg) {
             Column(
                 Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
@@ -753,11 +938,17 @@ internal fun CeramicDualOfferComparisonCard(
                 if (refs.isNotEmpty()) {
                     refs.forEach { a ->
                         Column(Modifier.fillMaxWidth().insetSlot(12).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(Modifier.clip(CircleShape).background(Mono.StatusOkBg).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                                Text("本机实采原文", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Mono.StatusOkFg)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.clip(CircleShape).background(Mono.StatusOkBg).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                                    Text("AI 提纯 · 真实原材依据", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Mono.StatusOkFg)
+                                }
+                                Text("来源 #${a.materialId}", fontSize = 11.sp, color = Mono.Muted)
                             }
-                            Text(a.quote, color = Mono.Black, fontSize = 14.sp, lineHeight = 20.sp)
-                            Pill("定位原图 ›", true) { inspect = null; b.evidence(a) }
+                            Text(a.quote, color = Mono.Black, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            if (!rawQuote.isNullOrBlank() && rawQuote != a.quote) {
+                                Text("原文摘录：$rawQuote", color = Mono.Muted, fontSize = 12.sp, lineHeight = 18.sp)
+                            }
+                            Pill("定位原图 / 原文 ›", true) { inspect = null; b.evidence(a) }
                         }
                     }
                 }
@@ -782,18 +973,24 @@ internal fun CeramicDualOfferComparisonCard(
                     }
                 }
                 if (refs.isEmpty() && web == null) {
-                    Box(Modifier.fillMaxWidth().insetSlot(12).padding(12.dp)) {
+                    Column(Modifier.fillMaxWidth().insetSlot(12).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            if (isPublicSpecKey(key)) "暂未采集到，可点「联网补查」获取带出处的公开参数。"
-                            else "该项属于商家店铺承诺，建议直接复制话术问客服确认。",
+                            if (isPublicSpecKey(key)) "材料中未写清此公开参数，可点「联网查公开规格」补齐并保留出处。"
+                            else "该项属于商家店铺承诺（材料中未写清），建议直接复制问法向客服确认。",
                             color = Mono.BlackSoft,
                             fontSize = 13.sp,
                         )
+                        val firstMid = product.materialIds.firstOrNull()
+                        if (firstMid != null) {
+                            Pill("查看该商品原材 ›") {
+                                inspect = null
+                                b.evidence(Anchor(firstMid, null, product.title))
+                            }
+                        }
                     }
                 }
                 if (!historical) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("查看商品全参数") { inspect = null; b.openProduct(product.key) }
                         Pill("让 AI 解读", true) {
                             inspect = null
                             val basis = refs.firstOrNull()?.quote ?: web?.value

@@ -82,10 +82,17 @@ internal fun isPublicSpecKey(key: String): Boolean {
     return merchantOnlyKeys.none { clean.contains(it) }
 }
 
-/** 过滤技术壳子、断网页、推荐组件名与纯哈希截图文件名商品组。 */
+/** 过滤技术壳子、断网页、推荐组件名、纯哈希截图文件名与随机短链乱码标题。 */
 private val junkGroupTitle = Regex(
     """(?i)^(?:web\s*view|webview|chrome|browser|android\.|com\.|未命名|未知商品|no\s+internet|err_|网页无法打开|网络未连接|lqzx_recommend|百度一下|搜索精选|[0-9a-f]{10,}(?:\.\w+)?).*$""",
 )
+private val randomSlugTitle = Regex("""^(?=[A-Za-z0-9_-]{8,}$)(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[A-Za-z0-9_-]+$""")
+
+internal fun isJunkProductTitle(raw: String?): Boolean {
+    val t = raw.orEmpty().trim()
+    if (t.length < 2) return true
+    return junkGroupTitle.matches(t) || randomSlugTitle.matches(t)
+}
 
 /** 严格拦截原始 JSON 片段与坐标噪声，杜绝参数值出现 JSON 格式。 */
 private val jsonArtifactPattern = Regex("""(?i)(?:"(?:cls|vid|text|desc|box|click|children|root|truncated)"\s*:|^\s*[\{\[]|[\}\]]\s*$|android\.(?:widget|view|webkit)\.)""")
@@ -115,17 +122,21 @@ internal fun mentioned(text: String, keys: List<String>) = keys.filter { k ->
 }
 
 internal data class ParameterProduct(
-    val key: String, val title: String,
+    val key: String,
+    val title: String,
     val values: Map<String, Anchor>,
-    val lines: List<Anchor>,
+    val lines: List<Anchor> = emptyList(),
+    val priceYuan: Double? = null,
+    val unitBasisQty: Double? = null,
+    val unitBasisUnit: String? = null,
+    val materialIds: List<String> = emptyList(),
+    val fromAi: Boolean = false,
 ) {
-    // Literal search results are never promoted to verified facts or confirmation points.
-    fun sources(name: String): List<Anchor> {
-        values[name]?.let { return listOf(it) }
-        return lines.asSequence().filter { line ->
-            line.quote.contains(name,true) || aliases[name].orEmpty().any { line.quote.contains(it,true) }
-        }.distinctBy { it.materialId to it.quote }.take(5).toList()
-    }
+    /**
+     * 严禁端侧暴力子串硬抠原始材料！
+     * 只返回由 AI 结构化提取并已校验真实 `materialId` 的干净参数值，宁缺毋滥，杜绝二手/新闻/乱码污染。
+     */
+    fun sources(name: String): List<Anchor> = values[name]?.let { listOf(it) } ?: emptyList()
 }
 
 internal data class ParameterData(
@@ -133,6 +144,9 @@ internal data class ParameterData(
     val reasons: Map<String,String> = emptyMap(),
     val initial: List<String> = emptyList(),
     val incomplete: Boolean = false,
+    val aiSnapshot: StructuredCompareSnapshot? = null,
+    val needsAiExtract: Boolean = false,
+    val hasMaterials: Boolean = false,
 ) {
     val catalog get() = (reasons.keys + tradeKeys + byCategory.flatMap { it.second }).distinct()
     fun missing(state: Interests) = products.flatMap { p ->
@@ -142,71 +156,91 @@ internal data class ParameterData(
 
 private fun <T> EngineResult<T>.valueOrNull(): T? = (this as? EngineResult.Ok)?.data
 
-internal fun readParameters(engine: EngineApi, id: String, title: String): ParameterData {
-    val groups = engine.listGroups(id).valueOrNull()
-    val materials = engine.getMaterials(id).valueOrNull()
-    val intent = engine.getSessionSummary(id).valueOrNull()?.intent
-    val hints = engine.listPrecautions(id).valueOrNull()?.takeIf { it.sessionId == id }
-    val columns = engine.getGroupTable(id).valueOrNull()?.let(::comparisonColumns).orEmpty()
-    val reasons = linkedMapOf<String,String>()
-    hints?.sessionDimensions?.forEach { reasons[it.name] = it.why }
-    val context = title + intent?.purpose.orEmpty() + groups.orEmpty().joinToString { it.title }
+/** 把引擎侧 AI 一次性提纯的 [StructuredCompareSnapshot] 映射为前端可直接渲染的干净 [ParameterData]。 */
+internal fun snapshotToParameterData(
+    snapshot: StructuredCompareSnapshot,
+    intent: Intent?,
+    title: String,
+): ParameterData {
+    val reasons = linkedMapOf<String, String>()
+    snapshot.dimensions.forEach { d -> reasons.putIfAbsent(d, "") }
+    val context = title + intent?.purpose.orEmpty() + snapshot.products.joinToString { it.name }
     byCategory.firstOrNull { Regex(it.first, RegexOption.IGNORE_CASE).containsMatchIn(context) }
         ?.second?.forEach { reasons.putIfAbsent(it, "") }
-    tradeKeys.forEach { reasons.putIfAbsent(it,"") }
-    var incomplete = groups == null || materials == null
-    val products = groups.orEmpty()
-        .filter { it.groupKey != "UNGROUPED" && it.materialCount > 0 && !junkGroupTitle.matches(it.title.trim()) }
-        .map { group ->
-            val docs = groupMaterials(group.groupKey, materials.orEmpty()).sortedByDescending { it.seq }
-            val lines = mutableListOf<Anchor>()
-            val originals = mutableMapOf<String,List<String>>()
-            for (doc in docs) {
-                val rawText = engine.getMaterialText(doc.materialId).valueOrNull()
-                if (!rawText.isNullOrBlank()) {
-                    // 必须先将 A11Y_TREE JSON 展开为纯文本，彻底杜绝参数展示成 JSON 片段
-                    val readable = readableMaterialText(rawText)
-                    originals[doc.materialId] = listOf(rawText, readable)
-                    readable.split('\n','；','。',';','，')
-                        .map { sanitizeParamQuote(it) }
-                        .filter { it.length >= 2 }
-                        .distinct()
-                        .forEach { lines.add(Anchor(doc.materialId, null, it)) }
-                } else {
-                    val cached = engine.getMaterialLines(doc.materialId).valueOrNull()
-                    if (cached == null) incomplete = true
-                    val safeLines = cached?.lines.orEmpty().mapNotNull { l ->
-                        val cleaned = sanitizeParamQuote(l.text)
-                        if (cleaned.length >= 2) l to cleaned else null
-                    }
-                    originals[doc.materialId] = safeLines.map { it.first.text }
-                    safeLines.forEach { (orig, cleaned) -> lines.add(Anchor(doc.materialId, orig.box, cleaned)) }
-                }
-            }
-            val values = mutableMapOf<String,Anchor>()
-            fun include(key: String, mid: String?, quote: String?, box: List<Double>?) {
-                val cleanQuote = sanitizeParamQuote(quote)
-                if (mid != null && cleanQuote.isNotBlank() && originals[mid].orEmpty().any { quote.orEmpty() in it || cleanQuote in it }) {
-                    values[key] = Anchor(mid, box, cleanQuote)
-                }
-            }
-            columns.firstOrNull { it.groupKey == group.groupKey }?.cells?.forEach { (dim, cell) ->
-                comparisonAnchor(cell)?.let { include(dim.title, it.materialId, it.quote, it.box) }
-            }
-            hints?.groups?.firstOrNull { it.groupKey == group.groupKey }?.let { hint ->
-                hint.checks.filter { it.status == "PRESENT" }.forEach { check ->
-                    hints.sessionDimensions.find { it.dimId == check.dimId }?.let {
-                        include(it.name, check.materialId, check.quote, check.box)
-                    }
-                }
-                hint.extraChecks.forEach {
-                    reasons.putIfAbsent(it.name, it.why.orEmpty())
-                    if (it.status == "PRESENT") include(it.name, it.materialId, it.quote, it.box)
-                }
-            }
-            ParameterProduct(group.groupKey, displayMaterialText(group.title).ifBlank { group.title }, values, lines)
+    tradeKeys.forEach { reasons.putIfAbsent(it, "") }
+
+    val products = snapshot.products.map { p ->
+        val values = linkedMapOf<String, Anchor>()
+        val priceLabel = p.priceLabel
+        val priceMid = p.priceMaterialId
+        if (!priceLabel.isNullOrBlank() && !priceMid.isNullOrBlank()) {
+            values["价格"] = Anchor(priceMid, null, priceLabel)
         }
+        p.specs.forEach { (dim, entry) ->
+            val v = entry.value?.trim()
+            val mid = entry.materialId?.trim()
+            if (!v.isNullOrBlank() && !mid.isNullOrBlank() && entry.status == "CAPTURED") {
+                values[dim] = Anchor(mid, null, v)
+            }
+        }
+        ParameterProduct(
+            key = p.productId,
+            title = p.name,
+            values = values,
+            lines = emptyList(),
+            priceYuan = p.priceYuan,
+            unitBasisQty = p.unitBasisQty,
+            unitBasisUnit = p.unitBasisUnit,
+            materialIds = p.materialIds,
+            fromAi = true,
+        )
+    }
+
+    val initialDims = buildList {
+        add("价格")
+        addAll(snapshot.dimensions)
+        val catalog = (reasons.keys + byCategory.flatMap { it.second }).distinct()
+        addAll(mentioned(intent?.requiredConditions.orEmpty().joinToString("、") + intent?.purpose.orEmpty(), catalog))
+    }.distinct()
+
+    return ParameterData(
+        products = products,
+        reasons = reasons,
+        initial = initialDims,
+        incomplete = false,
+        aiSnapshot = snapshot,
+        needsAiExtract = snapshot.stale,
+        hasMaterials = snapshot.totalMaterials > 0,
+    )
+}
+
+internal fun readParameters(engine: EngineApi, id: String, title: String): ParameterData {
+    val materials = engine.getMaterials(id).valueOrNull().orEmpty().filter { it.state != "DELETED" }
+    val intent = engine.getSessionSummary(id).valueOrNull()?.intent
+    val hasMaterials = materials.isNotEmpty()
+
+    // 主路径：直接读取 AI 结构化提纯缓存（0ms 秒开），完全不依赖前端正则硬抠和旧规则分组
+    val cachedSnapshot = (engine as? StructuredCompareApi)?.getStructuredCompare(id)?.valueOrNull()
+    if (cachedSnapshot != null) {
+        return snapshotToParameterData(cachedSnapshot, intent, title)
+            .copy(hasMaterials = hasMaterials)
+    }
+
+    // 尚未运行 AI 结构化提纯时：只返回关注维度预设，不把旧规则分组的乱码塞进界面；由界面自动触发一次 AI 提纯
+    val reasons = linkedMapOf<String, String>()
+    val context = title + intent?.purpose.orEmpty()
+    byCategory.firstOrNull { Regex(it.first, RegexOption.IGNORE_CASE).containsMatchIn(context) }
+        ?.second?.forEach { reasons.putIfAbsent(it, "") }
+    tradeKeys.forEach { reasons.putIfAbsent(it, "") }
     val catalog = (reasons.keys + byCategory.flatMap { it.second }).distinct()
-    val requested = mentioned(intent?.requiredConditions.orEmpty().joinToString("、") + intent?.purpose.orEmpty(),catalog)
-    return ParameterData(products, reasons, (requested + "价格" + reasons.keys.take(2)).distinct(), incomplete)
+    val requested = mentioned(intent?.requiredConditions.orEmpty().joinToString("、") + intent?.purpose.orEmpty(), catalog)
+    return ParameterData(
+        products = emptyList(),
+        reasons = reasons,
+        initial = (requested + "价格" + reasons.keys.take(2)).distinct(),
+        incomplete = false,
+        aiSnapshot = null,
+        needsAiExtract = hasMaterials,
+        hasMaterials = hasMaterials,
+    )
 }

@@ -406,3 +406,6 @@
   - 彻底清除 `ParameterData` JSON 参数裸露与 `Web View` 占位分组，A 类公开规格联网带明确出处直接作为真实信息展示并保留链接证据；
   - 彻底区分「① 需求对话」与「② 有据终审」两屏构图（切 Tab 自动回顶立见变化），② 屏 1:1 还原样板 2 列并排商品对比卡；
   - 重绘 `JourneyIntentScreen` 交易条件页并大幅砍减冗余解释文字，`GlobalPage` 对齐样板极简构图。
+- [x] **2027-01-02 深夜纯 AI 结构化提纯收口验收**：
+  - 彻底废除 `ParameterData.sources()` 前端关键词暴力硬抠与乱码分组展示，接入引擎侧 `StructuredCompareApi` / `AiStructuredExtractor`（一次喂给 AI 去噪、同款合并、干净数值与待问清单提取 + 真实 `material_id` 引用防幻觉 + 指纹 0ms 缓存）；
+  - `② 有据终审` 统一消费单一 AI 结构化结果，点击任意价格/参数直达本机原图/原文依据，消除新旧双轨卡片重复堆叠，并补齐 `AiStructuredExtractorTest` 与 `ParameterLinkTest` 回归单测。

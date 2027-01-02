@@ -636,11 +636,15 @@ internal fun TradeDialogueScreen(
                     }
                 }
                 if (rows.isNotEmpty()) {
+                    val aiSnap = parameters?.data?.aiSnapshot
                     item(key = "stage-micro-progress") {
                         InferenceStageStrip(
-                            active = phase == AnalysisPhase.PROCESSING || job?.state in listOf(JobState.QUEUED, JobState.RUNNING),
-                            ragCount = parameters?.data?.products?.size ?: 0,
+                            active = parameters?.aiExtracting == true ||
+                                phase == AnalysisPhase.PROCESSING ||
+                                job?.state in listOf(JobState.QUEUED, JobState.RUNNING),
+                            ragCount = aiSnap?.products?.size ?: 0,
                             materialCount = rows.size,
+                            ignoredNoiseCount = aiSnap?.ignoredNoiseCount ?: 0,
                         )
                     }
                 }
@@ -681,24 +685,34 @@ internal fun TradeDialogueScreen(
                         liveBudgetMinor = liveBudgetMinor,
                         elderMode = elderMode,
                         historical = ended,
+                        sessionTitle = cleanTitle,
+                        materialCount = rows.size,
                     )
                 }
-                if (pending.isNotEmpty()) {
+                val aiAskQuestions = parameters?.data?.aiSnapshot?.askQuestions.orEmpty()
+                val mergedQuestions = if (aiAskQuestions.isNotEmpty()) {
+                    aiAskQuestions.map { q ->
+                        if (q.productName.isNotBlank() && !q.question.contains(q.productName)) {
+                            "${q.productName}：${q.question}"
+                        } else q.question
+                    }
+                } else {
+                    pending.map { p -> displayMaterialText(p.suggestion.ifBlank { p.title }) }
+                }
+                if (mergedQuestions.isNotEmpty()) {
                     item(key = "merged-ask") {
                         MergedAskCard(
-                            questions = pending.map { p ->
-                                displayMaterialText(p.suggestion.ifBlank { p.title })
-                            },
+                            questions = mergedQuestions,
                             elderMode = elderMode,
                             onCopyMerged = { merged ->
                                 clipboard.setText(AnnotatedString(merged))
-                                Toast.makeText(context, "已合并 ${pending.size} 条问法，直接发客服即可", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "已合并 ${mergedQuestions.size} 条问法，直接发客服即可", Toast.LENGTH_SHORT).show()
                             },
                             onCaptureMore = onCapture,
                         )
                     }
                 }
-                if (intentReady && !ended && sessionId != null && rows.isNotEmpty()) item(key = "chat-cards") {
+                if (intentReady && !ended && sessionId != null && rows.isNotEmpty() && aiAskQuestions.isEmpty()) item(key = "chat-cards") {
                     OutputCards(
                         session = sessionId,
                         rows = rows,
@@ -712,7 +726,7 @@ internal fun TradeDialogueScreen(
                 }
                 item { UnverifiedLeadsSection(sessionId, review.leads, onOpenLeadAnchor, onRefresh) }
                 if (review.points.status == UiStatus.ERROR) item { CalmNote("确认点读取失败", review.points.message ?: "请刷新") }
-                if (pending.isNotEmpty()) {
+                if (pending.isNotEmpty() && aiAskQuestions.isEmpty()) {
                     item(key = "points-header") { CalmSection("逐项待问", "${pending.size} 项") }
                     items(pending.take(6), key = { "point-" + it.pointId }) { point ->
                         var expanded by rememberSaveable(point.pointId) { mutableStateOf(false) }

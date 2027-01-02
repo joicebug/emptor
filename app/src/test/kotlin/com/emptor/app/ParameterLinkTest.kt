@@ -1,7 +1,10 @@
 package com.emptor.app
 
 import com.emptor.app.ui.products.*
+import com.emptor.engine.api.AiComparedProduct
+import com.emptor.engine.api.AiSpecEntry
 import com.emptor.engine.api.Anchor
+import com.emptor.engine.api.StructuredCompareSnapshot
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -19,23 +22,49 @@ class ParameterLinkTest {
     }
 
     @Test fun reloadingOneGroupCannotFillAnotherGroupsMissingValue() {
-        val a = Anchor("a",null,"显卡 RTX 4060")
-        val b = Anchor("b",null,"显卡 RTX 4050")
-        val first = ParameterProduct("one","甲",emptyMap(),listOf(a))
-        val second = ParameterProduct("two","乙",emptyMap(),emptyList())
+        val a = Anchor("a",null,"RTX 4060")
+        val b = Anchor("b",null,"RTX 4050")
+        val first = ParameterProduct("one","甲",mapOf("显卡" to a),fromAi = true)
+        val second = ParameterProduct("two","乙",emptyMap(),fromAi = true)
         val focus = Interests().requireKey("显卡")
         val data = ParameterData(listOf(first,second))
         assertEquals(listOf("乙 · 显卡 待核实"),data.missing(focus))
         assertEquals(listOf(a),first.sources("显卡"))
-        val revised = data.copy(products=listOf(first,second.copy(lines=listOf(b))))
+        val revised = data.copy(products=listOf(first,second.copy(values = mapOf("显卡" to b))))
         assertTrue(revised.missing(focus).isEmpty())
         assertEquals(listOf(b),revised.products.last().sources("显卡"))
         assertTrue(first.sources("显卡功耗").isEmpty())
     }
 
-    @Test fun comparisonOnlyIncludesSelectedGroupsAndPreservesOriginalWords() {
-        val group = ParameterProduct("one","甲",emptyMap(),listOf(Anchor("a",null,"净重约 1.3 kg")))
-        assertEquals("净重约 1.3 kg",group.sources("重量").single().quote)
-        assertTrue(group.sources("内存").isEmpty())
+    @Test fun aiSnapshotMapsVerifiedSpecsAndNeverRegexScrapesRawNoise() {
+        val snap = StructuredCompareSnapshot(
+            sessionId = "s_1",
+            materialFingerprint = "fp",
+            totalMaterials = 5,
+            ignoredNoiseCount = 3,
+            dimensions = listOf("重量", "内存"),
+            products = listOf(
+                AiComparedProduct(
+                    productId = "ai_prod_1",
+                    name = "ThinkBook 14+",
+                    priceYuan = 4999.0,
+                    priceLabel = "¥4999",
+                    priceMaterialId = "mt_0001",
+                    specs = mapOf(
+                        "重量" to AiSpecEntry("1.3kg", "CAPTURED", "mt_0001", "净重约 1.3 kg"),
+                        "内存" to AiSpecEntry(null, "MISSING", null, null),
+                    ),
+                    materialIds = listOf("mt_0001"),
+                ),
+            ),
+        )
+        val data = snapshotToParameterData(snap, null, "轻薄本")
+        val prod = data.products.single()
+        assertEquals("1.3kg", prod.sources("重量").single().quote)
+        assertEquals("mt_0001", prod.sources("重量").single().materialId)
+        assertTrue(prod.sources("内存").isEmpty())
+        // 即使传入杂乱原始 lines，sources() 也绝不做关键词硬抠
+        val noisy = prod.copy(lines = listOf(Anchor("mt_9", null, "【二手95成新】16GB 内存 价格暴涨")))
+        assertTrue(noisy.sources("内存").isEmpty())
     }
 }
