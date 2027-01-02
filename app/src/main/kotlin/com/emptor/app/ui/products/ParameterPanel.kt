@@ -142,6 +142,14 @@ internal class ParameterBoard(
         store.save(sessionId,next)
     }
 
+    /** 将 AI 对话刚提取出的任意品类诉求（如牙膏：防蛀/抗敏感/含氟）自动同步进顶部关注项并持久化。 */
+    fun syncFromIntent(intent: com.emptor.engine.api.Intent?) {
+        val conds = intent?.requiredConditions.orEmpty()
+        if (conds.isEmpty()) return
+        val next = current.mergeIntentConditions(conds)
+        if (next != choices) change(next)
+    }
+
     fun receive(message: String) {
         if (message.startsWith("【参数核对】")) return
         val next = current.fromMessage(message,catalog)
@@ -780,7 +788,8 @@ internal fun CeramicDualOfferComparisonCard(
         }
 
         val visibleProducts = if (showAllProducts) products else products.take(4)
-        visibleProducts.chunked(2).forEach { pair ->
+        val chunkSize = if (visibleProducts.size == 1) 1 else 2
+        visibleProducts.chunked(chunkSize).forEach { pair ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { product ->
                     val priceAnchor = product.sources("价格").firstOrNull()
@@ -887,7 +896,7 @@ internal fun CeramicDualOfferComparisonCard(
                         }
                     }
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                if (chunkSize == 2 && pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
 

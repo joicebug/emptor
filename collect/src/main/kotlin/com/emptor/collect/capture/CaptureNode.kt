@@ -22,6 +22,10 @@ data class CaptureTree(val root: CaptureNode, val truncated: Boolean = false) {
     internal var round: ReadRound? = null
     internal var mayPublish: (() -> Boolean)? = null
     @Volatile internal var readScreenshot: ReadScreenshot? = null
+
+    /** 只读快照预览字节（供 UI 展示缩略图与区分“截图+文本”与“纯文本”，不改变落盘协议）。 */
+    val previewScreenshotPng: ByteArray?
+        get() = readScreenshot?.png
 }
 
 internal enum class ReadScreenshotStatus(val category: String, val retryable: Boolean = false) {

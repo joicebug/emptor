@@ -135,6 +135,14 @@ class EngineApiImpl(
             maskingEnabled = chatMaskingEnabled,
             materialTextOf = { id -> (getMaterialText(id) as? EngineResult.Ok)?.data },
             materialLinesOf = { id -> (getMaterialLines(id) as? EngineResult.Ok)?.data },
+            prepareLocalView = { material ->
+                sessionLocks.computeIfAbsent(material.sessionId) { Mutex() }.withLock {
+                    if (sessions.exists(material.sessionId) &&
+                        materials.material(material.materialId)?.state?.let { it != MaterialStore.STATE_DELETED } == true &&
+                        getMaterialLines(material.materialId) !is EngineResult.Ok
+                    ) pipeline?.prepareLocalView(material)
+                }
+            },
             intentOf = journey::getSessionIntent,
             ragStoreProvider = { chatOrchestrator.ragStore },
             buyerTargetOf = { sid ->

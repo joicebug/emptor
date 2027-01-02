@@ -412,3 +412,8 @@
 - [x] **2027-01-03 台账增量合并与统一 RAG 双路 Meta 路由验收**：
   - `StructuredCompareSnapshot` 追踪 `processedMaterialIds`，新增材料仅将既有台账 `existing_products` + 本次新增材料 `new_materials` 送入 AI 增量合并，代码层保底保留存活既有商品（防漏丢、省 token）；
   - 提纯同步将有效原材幂等写入统一 RAG 库；`RagKnowledgeStore.search` 支持跨会话个性化（`excludePlanId`）与本会话冷门细节回查（`onlyPlanId`）双路 Meta 路由，`sendSessionChat` 同步挂载 `session_products` 台账与 `session_rag_details`。
+- [x] **2027-01-03 平板真机实测 9 项整改验收**：
+  - 彻底重绘极净黑白 `ManualCaptureScreen`（去除旧大绿靶心与大块绿底，明确显示「截图 X 张 · 纯文本 Y 份」+ 横向缩略图/文本预览弹窗）；
+  - 升级「需求对话」自适应炭黑用户气泡 + 极净瓷白/黑曜 AI 卡片 + 搜词胶囊 + 平板宽屏限宽居中；
+  - 接入 `TYPE_ACCESSIBILITY_OVERLAY` 顶部随身核对微胶囊（零额外权限）、防系统瞬态弹窗误退出（3.5s 宽容防抖）、防静止连拍及 `svg+xml;base64` 源头清洗；
+  - AI 提取结果自动回查原图 `box` 坐标并在 `FullImageViewer` 绘制高对比双环「AI 提取位置」框；修复预算滑块拖动卡顿、对话自动同步任意品类关注项、单商品自适应铺宽及「我的」页 RAG 经验与原材切片区分展示。

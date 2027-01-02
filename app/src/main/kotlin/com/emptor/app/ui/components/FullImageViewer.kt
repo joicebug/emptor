@@ -180,15 +180,36 @@ internal fun FullImageViewer(image:AnchorImage,onClose:()->Unit) {
                                         val tile=bitmap
                                         if(tile!=null) Image(tile.asImageBitmap(),"原图第 ${index+1} 段",Modifier.fillMaxSize(),contentScale=ContentScale.FillBounds)
                                         else Text(if(complete) "此段无法读取" else "读取原图…", color = Mono.Muted)
-                                        if(tile!=null && anchor!=null) Canvas(Modifier.matchParentSize()) {
-                                            val y0=maxOf(anchor.top*height,slice.top.toFloat())
-                                            val y1=minOf((anchor.top+anchor.height)*height,slice.bottom.toFloat())
-                                            if(y1>y0) {
-                                                val pos=Offset(anchor.left*this.size.width,(y0-slice.top)/(slice.bottom-slice.top)*this.size.height)
-                                                val area=Size(anchor.width*this.size.width,(y1-y0)/(slice.bottom-slice.top)*this.size.height)
-                                                val cr = CornerRadius(6.dp.toPx(), 6.dp.toPx())
-                                                drawRoundRect(Mono.StatusOkFg.copy(alpha=.18f),pos,area,cr)
-                                                drawRoundRect(Mono.StatusOkFg,pos,area,cr,style=Stroke(2.2.dp.toPx()))
+                                        if(tile!=null && anchor!=null) {
+                                            val y0 = maxOf(anchor.top * height, slice.top.toFloat())
+                                            val y1 = minOf((anchor.top + anchor.height) * height, slice.bottom.toFloat())
+                                            if (y1 > y0) {
+                                                Canvas(Modifier.matchParentSize()) {
+                                                    val pos = Offset(anchor.left * this.size.width, (y0 - slice.top) / (slice.bottom - slice.top) * this.size.height)
+                                                    val area = Size(anchor.width * this.size.width, (y1 - y0) / (slice.bottom - slice.top) * this.size.height)
+                                                    val cr = CornerRadius(7.dp.toPx(), 7.dp.toPx())
+                                                    // 双环高对比高亮框（外白边 + 鲜明陶土橙红内框），深浅底色都能一眼看清
+                                                    drawRoundRect(Mono.Clay.copy(alpha = 0.16f), pos, area, cr)
+                                                    drawRoundRect(Mono.White.copy(alpha = 0.92f), pos, area, cr, style = Stroke(5.dp.toPx()))
+                                                    drawRoundRect(Mono.Clay, pos, area, cr, style = Stroke(2.6.dp.toPx()))
+                                                }
+                                                if (anchor.top * height >= slice.top && anchor.top * height <= slice.bottom) {
+                                                    val tagX = (anchor.left * canvasWidth.value).dp
+                                                    val localY = ((y0 - slice.top) / (slice.bottom - slice.top)) * tileHeight.value
+                                                    Box(
+                                                        Modifier
+                                                            .align(Alignment.TopStart)
+                                                            .offset(
+                                                                x = tagX.coerceAtLeast(4.dp),
+                                                                y = (localY - 22f).coerceAtLeast(4f).dp,
+                                                            )
+                                                            .clip(CircleShape)
+                                                            .background(Mono.Clay)
+                                                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                                                    ) {
+                                                        Text("AI 提取位置", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Mono.White)
+                                                    }
+                                                }
                                             }
                                         }
                                     }

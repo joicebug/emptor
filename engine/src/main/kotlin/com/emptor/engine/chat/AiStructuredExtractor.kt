@@ -39,6 +39,7 @@ internal class AiStructuredExtractor(
     private val maskingEnabled: Boolean = false,
     private val materialTextOf: (String) -> String? = { null },
     private val materialLinesOf: (String) -> MaterialLines? = { null },
+    private val prepareLocalView: suspend (Material) -> Unit = {},
     private val intentOf: (String) -> Intent? = { null },
     private val ragStoreProvider: () -> RagKnowledgeStore? = { null },
     private val buyerTargetOf: (String) -> String = { BuyerTarget.SELF },
@@ -179,14 +180,17 @@ internal class AiStructuredExtractor(
                 val finalDims = if (parsed.dimensions.isNotEmpty()) parsed.dimensions else prev.dimensions
                 val finalAsks = if (parsed.askQuestions.isNotEmpty()) parsed.askQuestions else prev.askQuestions
 
-                val mergedSnapshot = parsed.copy(
-                    dimensions = finalDims,
-                    products = finalProducts,
-                    askQuestions = finalAsks,
-                    ignoredNoiseCount = totalIgnored,
-                    summaryNote = finalSummary,
-                    processedMaterialIds = processedIds,
-                    stale = false,
+                val mergedSnapshot = attachBoxes(
+                    parsed.copy(
+                        dimensions = finalDims,
+                        products = finalProducts,
+                        askQuestions = finalAsks,
+                        ignoredNoiseCount = totalIgnored,
+                        summaryNote = finalSummary,
+                        processedMaterialIds = processedIds,
+                        stale = false,
+                    ),
+                    rows.associateBy { it.materialId },
                 )
                 saveCache(sessionId, mergedSnapshot)
                 return@withContext mergedSnapshot
@@ -227,16 +231,72 @@ internal class AiStructuredExtractor(
             .put("materials", payloadMaterials)
 
         val rawResponse = client.insight(requestJson.toString(), STRUCTURED_COMPARE_PROMPT)
-        val snapshot = parseAndValidate(
-            raw = rawResponse,
-            sessionId = sessionId,
-            fingerprint = fp,
-            totalMaterials = rows.size,
-            preFilteredNoise = preFilteredNoise,
-            validMaterialIds = validIds,
-        ).copy(processedMaterialIds = rows.map { it.materialId })
+        val snapshot = attachBoxes(
+            parseAndValidate(
+                raw = rawResponse,
+                sessionId = sessionId,
+                fingerprint = fp,
+                totalMaterials = rows.size,
+                preFilteredNoise = preFilteredNoise,
+                validMaterialIds = validIds,
+            ).copy(processedMaterialIds = rows.map { it.materialId }),
+            rows.associateBy { it.materialId },
+        )
         saveCache(sessionId, snapshot)
         snapshot
+    }
+
+    /** 为所有带真实 materialId 的价格与参数回查原图像素框 [x1, y1, x2, y2]，支撑原图自动高亮框选。 */
+    private suspend fun attachBoxes(
+        snapshot: StructuredCompareSnapshot,
+        byId: Map<String, Material>,
+    ): StructuredCompareSnapshot {
+        if (snapshot.products.isEmpty()) return snapshot
+        val updatedProducts = snapshot.products.map { prod ->
+            val priceMat = prod.priceMaterialId?.let(byId::get)
+            val resolvedPriceBox = prod.priceBox ?: priceMat?.let {
+                resolveQuoteBox(it, prod.priceQuote, prod.priceLabel)
+            }
+            val updatedSpecs = LinkedHashMap<String, AiSpecEntry>()
+            prod.specs.forEach { (k, entry) ->
+                val mat = entry.materialId?.let(byId::get)
+                val resolvedBox = if (entry.status == "CAPTURED" && entry.box == null && mat != null) {
+                    resolveQuoteBox(mat, entry.quote, entry.value)
+                } else {
+                    entry.box
+                }
+                updatedSpecs[k] = if (resolvedBox != entry.box) entry.copy(box = resolvedBox) else entry
+            }
+            prod.copy(priceBox = resolvedPriceBox, specs = updatedSpecs)
+        }
+        return snapshot.copy(products = updatedProducts)
+    }
+
+    internal suspend fun resolveQuoteBox(
+        material: Material,
+        quote: String?,
+        value: String?,
+    ): List<Double>? {
+        val targets = buildSearchTokens(quote, value)
+        if (targets.isEmpty()) return null
+        if (material.sourceKind == MaterialStore.KIND_A11Y_TREE) {
+            val rawJson = materialTextOf(material.materialId)
+            if (!rawJson.isNullOrBlank()) {
+                findBestBoxInA11yJson(rawJson, targets)?.let { return it }
+            }
+        }
+        if (material.sourceKind == MaterialStore.KIND_IMAGE || material.sourceKind == MaterialStore.KIND_A11Y_TREE) {
+            val lines = materialLinesOf(material.materialId) ?: run {
+                if (material.sourceKind == MaterialStore.KIND_IMAGE) {
+                    runCatching { prepareLocalView(material) }
+                    materialLinesOf(material.materialId)
+                } else null
+            }
+            if (lines != null) {
+                findBestBoxInLines(lines.lines, targets)?.let { return it }
+            }
+        }
+        return null
     }
 
     private data class PayloadBatch(
@@ -592,6 +652,7 @@ internal class AiStructuredExtractor(
                     put("price_label", p.priceLabel ?: JSONObject.NULL)
                     put("price_material_id", p.priceMaterialId ?: JSONObject.NULL)
                     put("price_quote", p.priceQuote ?: JSONObject.NULL)
+                    put("price_box", encodeBox(p.priceBox))
                     put("unit_basis_qty", p.unitBasisQty ?: JSONObject.NULL)
                     put("unit_basis_unit", p.unitBasisUnit ?: JSONObject.NULL)
                     put("material_ids", JSONArray(p.materialIds))
@@ -606,6 +667,7 @@ internal class AiStructuredExtractor(
                                         put("status", v.status)
                                         put("material_id", v.materialId ?: JSONObject.NULL)
                                         put("quote", v.quote ?: JSONObject.NULL)
+                                        put("box", encodeBox(v.box))
                                         put("source_url", v.sourceUrl ?: JSONObject.NULL)
                                         put("source_title", v.sourceTitle ?: JSONObject.NULL)
                                     },
@@ -665,6 +727,7 @@ internal class AiStructuredExtractor(
                             status = v.optString("status", "MISSING"),
                             materialId = v.optString("material_id").takeIf { it.isNotBlank() && it != "null" },
                             quote = v.optString("quote").takeIf { it.isNotBlank() && it != "null" },
+                            box = decodeBox(v.optJSONArray("box")),
                             sourceUrl = v.optString("source_url").takeIf { it.isNotBlank() && it != "null" },
                             sourceTitle = v.optString("source_title").takeIf { it.isNotBlank() && it != "null" },
                         )
@@ -682,6 +745,7 @@ internal class AiStructuredExtractor(
                         priceLabel = p.optString("price_label").takeIf { it.isNotBlank() && it != "null" },
                         priceMaterialId = p.optString("price_material_id").takeIf { it.isNotBlank() && it != "null" },
                         priceQuote = p.optString("price_quote").takeIf { it.isNotBlank() && it != "null" },
+                        priceBox = decodeBox(p.optJSONArray("price_box")),
                         unitBasisQty = if (p.isNull("unit_basis_qty")) null else p.optDouble("unit_basis_qty").takeIf { !it.isNaN() },
                         unitBasisUnit = p.optString("unit_basis_unit").takeIf { it.isNotBlank() && it != "null" },
                         specs = specs,
@@ -826,6 +890,123 @@ internal class AiStructuredExtractor(
             is String -> raw.trim().removePrefix("¥").removePrefix("￥").removeSuffix("元").trim()
                 .toDoubleOrNull()?.takeIf { !it.isNaN() && !it.isInfinite() && it > 0.0 }
             else -> null
+        }
+
+        private fun encodeBox(box: List<Double>?): Any =
+            if (box != null && box.size == 4 && box.all { it.isFinite() } && box[2] > box[0] && box[3] > box[1]) {
+                JSONArray(box)
+            } else {
+                JSONObject.NULL
+            }
+
+        private fun decodeBox(arr: JSONArray?): List<Double>? {
+            if (arr == null || arr.length() != 4) return null
+            val vals = List(4) { i -> arr.optDouble(i, Double.NaN) }
+            return if (vals.all { it.isFinite() } && vals[2] > vals[0] && vals[3] > vals[1] && vals[0] >= 0.0 && vals[1] >= 0.0) {
+                vals
+            } else {
+                null
+            }
+        }
+
+        private fun normalizeForMatch(raw: String): String =
+            raw.lowercase(Locale.ROOT)
+                .replace("￥", "¥")
+                .replace(Regex("""[\s·.,，。；;:：/|丨()（）\[\]【】!！?？"'`]+"""), "")
+
+        private fun buildSearchTokens(quote: String?, value: String?): List<String> {
+            val out = LinkedHashSet<String>()
+            listOfNotNull(value, quote).forEach { raw ->
+                val cleaned = raw.trim()
+                val norm = normalizeForMatch(cleaned)
+                if (norm.length >= 2) out.add(norm)
+                // 提取核心数字/规格词作为次级精确锚点（如 207.4 / 170° / 8GB+512GB / 9000mAh）
+                Regex("""(?i)(?:\d+(?:\.\d+)?\s*(?:gb|tb|mah|w|hz|英寸|°|度|天|年|元)|¥\d+(?:\.\d+)?|\d+(?:\.\d+))""")
+                    .findAll(cleaned)
+                    .forEach { m ->
+                        val t = normalizeForMatch(m.value)
+                        if (t.length >= 2) out.add(t)
+                    }
+            }
+            return out.toList()
+        }
+
+        internal fun findBestBoxInA11yJson(rawJson: String, targets: List<String>): List<Double>? {
+            val normTargets = targets.map(::normalizeForMatch).filter { it.length >= 2 }
+            if (normTargets.isEmpty()) return null
+            val root = runCatching { JSONObject(rawJson.trim()) }.getOrNull() ?: return null
+            var bestBox: List<Double>? = null
+            var bestScore = -1
+            var bestArea = Double.MAX_VALUE
+
+            fun evaluate(text: String, desc: String, box: List<Double>?) {
+                if (box == null) return
+                val combined = normalizeForMatch("$text $desc")
+                if (combined.length < 2) return
+                var score = 0
+                normTargets.forEachIndexed { idx, tok ->
+                    if (combined.contains(tok)) {
+                        score = maxOf(score, (100 - idx * 10).coerceAtLeast(10) + tok.length)
+                    }
+                }
+                if (score <= 0) return
+                val area = (box[2] - box[0]) * (box[3] - box[1])
+                if (score > bestScore || (score == bestScore && area < bestArea)) {
+                    bestScore = score
+                    bestArea = area
+                    bestBox = box
+                }
+            }
+
+            fun walk(node: Any?) {
+                when (node) {
+                    is JSONObject -> {
+                        val text = node.optString("text")
+                        val desc = node.optString("desc").ifBlank { node.optString("contentDescription") }
+                        val box = decodeBox(node.optJSONArray("box"))
+                        if (text.isNotBlank() || desc.isNotBlank()) evaluate(text, desc, box)
+                        node.optJSONObject("root")?.let(::walk)
+                        node.optJSONArray("children")?.let(::walk)
+                        node.optJSONArray("nodes")?.let(::walk)
+                    }
+                    is JSONArray -> {
+                        for (i in 0 until node.length()) walk(node.opt(i))
+                    }
+                }
+            }
+            walk(root)
+            return bestBox
+        }
+
+        internal fun findBestBoxInLines(
+            lines: List<com.emptor.engine.api.MaterialLine>,
+            targets: List<String>,
+        ): List<Double>? {
+            val normTargets = targets.map(::normalizeForMatch).filter { it.length >= 2 }
+            if (normTargets.isEmpty()) return null
+            var bestBox: List<Double>? = null
+            var bestScore = -1
+            var bestArea = Double.MAX_VALUE
+            for (line in lines) {
+                val box = line.box ?: continue
+                if (box.size != 4 || !box.all { it.isFinite() } || box[2] <= box[0] || box[3] <= box[1]) continue
+                val norm = normalizeForMatch(line.text)
+                if (norm.length < 2) continue
+                var score = 0
+                normTargets.forEachIndexed { idx, tok ->
+                    if (norm.contains(tok)) {
+                        score = maxOf(score, (100 - idx * 10).coerceAtLeast(10) + tok.length)
+                    }
+                }
+                if (score <= 0) continue
+                val area = (box[2] - box[0]) * (box[3] - box[1])
+                if (score > bestScore || (score == bestScore && area < bestArea)) {
+                    bestScore = score
+                    bestArea = area
+                    bestBox = box
+                }
+            }
+            return bestBox
         }
 
         private fun formatYuan(value: Double): String {

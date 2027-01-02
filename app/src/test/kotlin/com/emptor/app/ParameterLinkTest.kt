@@ -67,4 +67,14 @@ class ParameterLinkTest {
         val noisy = prod.copy(lines = listOf(Anchor("mt_9", null, "【二手95成新】16GB 内存 价格暴涨")))
         assertTrue(noisy.sources("内存").isEmpty())
     }
+
+    @Test fun mergesArbitraryCategoryIntentConditionsIntoFocusPills() {
+        val base = Interests()
+        val updated = base.mergeIntentConditions(listOf("防蛀", "抗敏感", "含氟", "预算50元以内"))
+        assertTrue(updated.initialized)
+        assertTrue(updated.keys.containsAll(listOf("防蛀", "抗敏感", "含氟")))
+        assertTrue(updated.required.containsAll(listOf("防蛀", "抗敏感", "含氟")))
+        // 纯预算短语由滑块承接，不重复堆进关注项胶囊
+        assertFalse(updated.keys.contains("预算50元以内"))
+    }
 }

@@ -14,12 +14,15 @@ class MaterialTextSanitizerTest {
     fun `strips search bar noise tracking urls and hash filenames while keeping product facts`() {
         val raw = """
             百度一下 用户头像 搜索精选
+            svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiI+PC9zdmc+
             Redmi Note 17 Pro 苏宁 - 百度 tc?ref=www_iphone&lid=10435475808484128909
             01530c80a020fe6e.png
             【官方旗舰店直降限时秒杀】12+256GB 展示价 ¥1599 支持 7 天无理由退换
         """.trimIndent()
         val clean = MaterialTextSanitizer.sanitizeContent(raw)
         assertFalse(clean.contains("百度一下"))
+        assertFalse(clean.contains("svg+xml;base64"))
+        assertFalse(clean.contains("PHN2Zy"))
         assertFalse(clean.contains("用户头像"))
         assertFalse(clean.contains("tc?ref="))
         assertFalse(clean.contains("01530c80a020fe6e.png"))

@@ -202,7 +202,7 @@ internal fun ElderCareVoiceBar(
 }
 
 /**
- * 顶栏预算滑块：0ms 本机 BigDecimal 实时重算（1:1 对齐样板极简紧凑卡）。
+ * 顶栏预算滑块：0ms 本机 BigDecimal 实时重算（固定上下限区间，彻底解决拖动时范围漂移卡顿）。
  */
 @Composable
 internal fun LocalBudgetRecalcCard(
@@ -212,12 +212,26 @@ internal fun LocalBudgetRecalcCard(
     onEditConditions: (() -> Unit)? = null,
     onPersistBudget: (() -> Unit)? = null,
     dirty: Boolean = false,
+    sessionKey: String = "",
 ) {
-    val yuan = remember(budgetMinor) {
+    val externalYuan = remember(budgetMinor) {
         BigDecimal.valueOf(budgetMinor, 2).setScale(0, RoundingMode.HALF_UP).toLong().coerceAtLeast(50L)
     }
-    val minYuan = remember(yuan) { ((yuan * 0.4).toLong() / 50L * 50L).coerceAtLeast(50L) }
-    val maxYuan = remember(minYuan, yuan) { (yuan * 2L).coerceAtLeast(minYuan + 500L) }
+    // 关键修复：上下限仅按会话初始预算锁定，绝不随拖动过程中的当前值重算，避免滑块卡死/跳动
+    val anchorYuan = remember(sessionKey) { externalYuan }
+    val minYuan = remember(anchorYuan) { if (anchorYuan <= 200L) 20L else 50L }
+    val maxYuan = remember(anchorYuan) { (anchorYuan * 2L).coerceAtLeast(2000L) }
+    val step = remember(maxYuan, minYuan) { if (maxYuan - minYuan >= 3000L) 50L else 10L }
+    var sliderVal by remember(sessionKey) { mutableFloatStateOf(externalYuan.toFloat().coerceIn(minYuan.toFloat(), maxYuan.toFloat())) }
+    var isDragging by remember(sessionKey) { mutableStateOf(false) }
+    LaunchedEffect(externalYuan, isDragging) {
+        if (!isDragging) {
+            sliderVal = externalYuan.toFloat().coerceIn(minYuan.toFloat(), maxYuan.toFloat())
+        }
+    }
+    val displayYuan = remember(sliderVal) {
+        ((sliderVal / step).roundToLong() * step).coerceIn(minYuan, maxYuan)
+    }
     val symbol = if (currency == "CNY" || currency.isBlank()) "¥" else "$currency "
     Column(
         Modifier.fillMaxWidth().glass(24).padding(horizontal = 14.dp, vertical = 11.dp),
@@ -231,15 +245,41 @@ internal fun LocalBudgetRecalcCard(
             Text("预算上限 · 0ms 本机复算", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Mono.Black)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(Mono.Slot)
+                        .clickable {
+                            val next = (displayYuan - step).coerceAtLeast(minYuan)
+                            sliderVal = next.toFloat()
+                            onBudgetChange(next * 100L)
+                        }
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                ) {
+                    Text("−", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Mono.Black)
+                }
+                Box(
                     Modifier.clip(CircleShape).background(Mono.StatusOkBg).padding(horizontal = 9.dp, vertical = 3.dp),
                 ) {
                     Text(
-                        "≤ $symbol$yuan",
+                        "≤ $symbol$displayYuan",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = Mono.StatusOkFg,
                         style = TextStyle(fontFeatureSettings = "tnum"),
                     )
+                }
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(Mono.Slot)
+                        .clickable {
+                            val next = (displayYuan + step).coerceAtMost(maxYuan)
+                            sliderVal = next.toFloat()
+                            onBudgetChange(next * 100L)
+                        }
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                ) {
+                    Text("+", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Mono.Black)
                 }
                 if (dirty && onPersistBudget != null) {
                     Box(
@@ -265,10 +305,17 @@ internal fun LocalBudgetRecalcCard(
             }
         }
         Slider(
-            value = yuan.toFloat().coerceIn(minYuan.toFloat(), maxYuan.toFloat()),
+            value = sliderVal.coerceIn(minYuan.toFloat(), maxYuan.toFloat()),
             onValueChange = { v ->
-                val step = if (maxYuan - minYuan >= 2000L) 50L else 10L
+                isDragging = true
+                sliderVal = v
                 val snapped = ((v / step).roundToLong() * step).coerceIn(minYuan, maxYuan)
+                onBudgetChange(snapped * 100L)
+            },
+            onValueChangeFinished = {
+                isDragging = false
+                val snapped = ((sliderVal / step).roundToLong() * step).coerceIn(minYuan, maxYuan)
+                sliderVal = snapped.toFloat()
                 onBudgetChange(snapped * 100L)
             },
             valueRange = minYuan.toFloat()..maxYuan.toFloat(),

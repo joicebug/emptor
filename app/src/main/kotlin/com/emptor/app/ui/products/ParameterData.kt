@@ -24,6 +24,20 @@ internal data class Interests(
         initialized = true,
     )
 
+    /** 将对话中 AI 提取的任意品类核心诉求（如牙膏的防蛀/抗敏感/含氟）自动写入关注项，不受固定词典限制。 */
+    fun mergeIntentConditions(conditions: List<String>): Interests {
+        val extras = conditions
+            .map { it.trim().trim('，', '。', '、', ';', '；', ' ') }
+            .filter { it.length in 2..14 && !it.matches(Regex("""^(?:预算|价格)?\s*[≤<]?\s*[¥￥]?\s*\d+(?:\.\d+)?\s*(?:元|块)?(?:以内|以下|内|左右)?$""")) }
+            .distinct()
+            .take(8)
+        if (extras.isEmpty()) return this
+        val nextKeys = (keys + extras).distinct()
+        val nextReq = required + extras
+        return if (nextKeys == keys && nextReq == required && initialized) this
+        else copy(keys = nextKeys, required = nextReq, initialized = true)
+    }
+
     fun fromMessage(message: String, catalog: List<String>): Interests {
         var next = this
         for (clause in message.split('，', '。', ',', '；', '\n')) {
@@ -174,13 +188,13 @@ internal fun snapshotToParameterData(
         val priceLabel = p.priceLabel
         val priceMid = p.priceMaterialId
         if (!priceLabel.isNullOrBlank() && !priceMid.isNullOrBlank()) {
-            values["价格"] = Anchor(priceMid, null, priceLabel)
+            values["价格"] = Anchor(priceMid, p.priceBox, priceLabel)
         }
         p.specs.forEach { (dim, entry) ->
             val v = entry.value?.trim()
             val mid = entry.materialId?.trim()
             if (!v.isNullOrBlank() && !mid.isNullOrBlank() && entry.status == "CAPTURED") {
-                values[dim] = Anchor(mid, null, v)
+                values[dim] = Anchor(mid, entry.box, v)
             }
         }
         ParameterProduct(
@@ -196,11 +210,16 @@ internal fun snapshotToParameterData(
         )
     }
 
+    val intentConds = intent?.requiredConditions.orEmpty()
+        .map { it.trim() }
+        .filter { it.length in 2..14 }
+    intentConds.forEach { c -> reasons.putIfAbsent(c, "来自你的需求对话") }
     val initialDims = buildList {
         add("价格")
+        addAll(intentConds)
         addAll(snapshot.dimensions)
         val catalog = (reasons.keys + byCategory.flatMap { it.second }).distinct()
-        addAll(mentioned(intent?.requiredConditions.orEmpty().joinToString("、") + intent?.purpose.orEmpty(), catalog))
+        addAll(mentioned(intentConds.joinToString("、") + intent?.purpose.orEmpty(), catalog))
     }.distinct()
 
     return ParameterData(
@@ -228,16 +247,20 @@ internal fun readParameters(engine: EngineApi, id: String, title: String): Param
 
     // 尚未运行 AI 结构化提纯时：只返回关注维度预设，不把旧规则分组的乱码塞进界面；由界面自动触发一次 AI 提纯
     val reasons = linkedMapOf<String, String>()
+    val intentConds = intent?.requiredConditions.orEmpty()
+        .map { it.trim() }
+        .filter { it.length in 2..14 }
+    intentConds.forEach { c -> reasons.putIfAbsent(c, "来自你的需求对话") }
     val context = title + intent?.purpose.orEmpty()
     byCategory.firstOrNull { Regex(it.first, RegexOption.IGNORE_CASE).containsMatchIn(context) }
         ?.second?.forEach { reasons.putIfAbsent(it, "") }
     tradeKeys.forEach { reasons.putIfAbsent(it, "") }
     val catalog = (reasons.keys + byCategory.flatMap { it.second }).distinct()
-    val requested = mentioned(intent?.requiredConditions.orEmpty().joinToString("、") + intent?.purpose.orEmpty(), catalog)
+    val requested = mentioned(intentConds.joinToString("、") + intent?.purpose.orEmpty(), catalog)
     return ParameterData(
         products = emptyList(),
         reasons = reasons,
-        initial = (requested + "价格" + reasons.keys.take(2)).distinct(),
+        initial = (intentConds + requested + "价格" + reasons.keys.take(2)).distinct(),
         incomplete = false,
         aiSnapshot = null,
         needsAiExtract = hasMaterials,

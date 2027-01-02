@@ -31,7 +31,9 @@ internal fun filterBrowserTree(sourceApp: String, root: CaptureNode): CaptureNod
             child.children.isNotEmpty() || (child.text.isEmpty() && child.desc.isEmpty()) ||
                 seen.add(Triple(child.text, child.desc, child.box))
         }
-        return node.copy(children = children)
+        val cleanedText = stripEmbeddedDataUri(node.text)
+        val cleanedDesc = stripEmbeddedDataUri(node.desc)
+        return node.copy(text = cleanedText, desc = cleanedDesc, children = children)
     }
     return clean(web)
 }
@@ -43,12 +45,17 @@ private val NOISE_LEAF_EXACT = setOf(
 )
 
 private val NOISE_TRACKING_URL = Regex("""(?i)^(?:https?://\S+|tc\?ref=\S+|spm=\S+)$""")
+private val NOISE_BASE64_SVG = Regex("""(?i)(?:data:image/[^;\s]+;base64,|svg\+xml;base64,)[A-Za-z0-9+/=]{16,}""")
+
+private fun stripEmbeddedDataUri(raw: String): String =
+    if (NOISE_BASE64_SVG.containsMatchIn(raw)) NOISE_BASE64_SVG.replace(raw, "").trim() else raw
 
 private fun isNoiseLeaf(node: CaptureNode): Boolean {
     val combined = listOf(node.text, node.desc).map { it.trim() }.filter { it.isNotEmpty() }
     if (combined.isEmpty()) return false
     return combined.all { s ->
         val low = s.lowercase()
-        low in NOISE_LEAF_EXACT || NOISE_TRACKING_URL.matches(s)
+        low in NOISE_LEAF_EXACT || NOISE_TRACKING_URL.matches(s) ||
+            (NOISE_BASE64_SVG.containsMatchIn(s) && stripEmbeddedDataUri(s).length < 2)
     }
 }

@@ -41,8 +41,18 @@ class CaptureService : AccessibilityService() {
     private val worker = Executors.newSingleThreadExecutor()
     private val singleCapture by lazy { SingleScreenCapture(this, worker) }
     private val pageScreenshot = ReadPageScreenshot(this, worker, handler)
+    private val checklistOverlay by lazy { ChecklistOverlayController(this) }
     private val timeout = Runnable {
         stop("10 分钟未操作，读屏已关闭。会话仍可继续使用。")
+    }
+    private var pendingLeaveReason: String? = null
+    private val leaveStop = Runnable {
+        val reason = pendingLeaveReason ?: "已离开目标应用，读屏已停止"
+        pendingLeaveReason = null
+        val pkg = target
+        if (readToken != null && (pkg == null || activeWindowFor(pkg) == null)) {
+            stop(reason)
+        }
     }
     private val sample = Runnable(::sampleWindow)
     private val screenOff = object : BroadcastReceiver() {
@@ -67,6 +77,10 @@ class CaptureService : AccessibilityService() {
     private var sampleInProgress = false
     private var pendingScreenshotRetry: Long? = null
     private var receiverRegistered = false
+    private var currentChecklistSummary: String = ""
+    private var deliveredPagesCount: Int = 0
+    private var lastDeliveredTreeSignature: String? = null
+    private var lastDeliveredAtMs: Long = 0L
 
     /** A connected service can be idle. This is true only while a read is active. */
     val isReading: Boolean get() = readToken != null
@@ -155,6 +169,10 @@ class CaptureService : AccessibilityService() {
         }
         builder.addAction(Notification.Action.Builder(null, stopLabel, stop).build())
         notifications.notify(NOTIFICATION_ID, builder.build())
+        currentChecklistSummary = checklist?.first ?: "正在核对商品参数与商家承诺"
+        deliveredPagesCount = 0
+        checklistOverlay.resetRound()
+        checklistOverlay.hide()
         resetSamples()
         this.target = target
         automatic = auto
@@ -169,6 +187,9 @@ class CaptureService : AccessibilityService() {
     }
 
     fun stop(reason: String? = null) {
+        handler.removeCallbacks(leaveStop)
+        pendingLeaveReason = null
+        checklistOverlay.hide()
         round?.invalidate()
         round = null
         armedSession = null
@@ -178,6 +199,9 @@ class CaptureService : AccessibilityService() {
         singleCapture.cancel()
         target = null
         automatic = false
+        lastDeliveredTreeSignature = null
+        lastDeliveredAtMs = 0L
+        deliveredPagesCount = 0
         resetSamples()
         handler.removeCallbacks(timeout)
         host?.onReadCleared()
@@ -245,7 +269,19 @@ class CaptureService : AccessibilityService() {
             val focusChanges = AccessibilityEvent.WINDOWS_CHANGE_ACTIVE or AccessibilityEvent.WINDOWS_CHANGE_FOCUSED
             if (enteredTarget && isReading && event.windowChanges and focusChanges != 0) {
                 val pkg = target ?: return
-                if (activeWindowFor(pkg) == null) stop("前台窗口已切换，读屏已停止")
+                if (activeWindowFor(pkg) == null) {
+                    val activePkg = currentActivePackage()
+                    if (isTransientOverlayPackage(activePkg)) return
+                    if (activePkg == packageName) {
+                        checklistOverlay.hide()
+                        stop("已返回交易有据，读屏已暂停")
+                    } else {
+                        scheduleLeaveStop("前台窗口已切换，读屏已停止")
+                    }
+                } else {
+                    handler.removeCallbacks(leaveStop)
+                    pendingLeaveReason = null
+                }
             }
             return
         }
@@ -267,10 +303,19 @@ class CaptureService : AccessibilityService() {
             return
         }
         if (owner != target) {
+            // 忽略输入法、通知栏、系统弹窗与权限弹框等瞬态窗口，杜绝误自杀退出
+            if (isTransientOverlayPackage(owner)) return
+            if (owner == packageName && state && enteredTarget) {
+                checklistOverlay.hide()
+                stop("已返回交易有据，读屏已暂停")
+                return
+            }
             // Allow the user to navigate to the chosen app before its first window appears.
-            if (state && enteredTarget) stop("已离开目标应用，读屏已停止")
+            if (state && enteredTarget) scheduleLeaveStop("已离开目标应用，读屏已停止")
             return
         }
+        handler.removeCallbacks(leaveStop)
+        pendingLeaveReason = null
         if (owner == WECHAT && !enteredTarget && !state) return
         if (event.isPassword || privateClass(cls) || (state && event.text.any(::privateText)) ||
             (state && owner == WECHAT && !isMiniProgramWindow(cls))
@@ -279,7 +324,11 @@ class CaptureService : AccessibilityService() {
             return
         }
         if (!enteredTarget && !state && activeWindowFor(owner) == null) return
+        val firstEnter = !enteredTarget
         enteredTarget = true
+        if (firstEnter) {
+            checklistOverlay.show(currentChecklistSummary, deliveredPagesCount)
+        }
         if (state || event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
             event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
         ) {
@@ -463,11 +512,23 @@ class CaptureService : AccessibilityService() {
                             if (captured == null || stamp == null) {
                                 if (!auto) host?.onManualFrame(null)
                             } else if (currentRound.distinct(stamp, screenshot.png != null)) {
-                                captured.tree.readScreenshot = screenshot
-                                captured.tree.round = currentRound
-                                captured.tree.mayPublish = { samePage() && isUnlocked() && canNotify() }
-                                if (!auto) host?.onManualFrame(captured)
-                                else if (resolved != null) host?.onAutomaticFrame(resolved, captured, "$stamp:${screenshot.png != null}", samePage)
+                                // 连续静止/弹窗浮层去重：忽略纯数字倒计时抖动，8 秒内同内容不重复落盘连拍
+                                val sig = treeContentSignature(captured.tree.root)
+                                val nowMs = SystemClock.uptimeMillis()
+                                val duplicateStatic = sig.isNotEmpty() &&
+                                    sig == lastDeliveredTreeSignature &&
+                                    (nowMs - lastDeliveredAtMs) < 8_000L
+                                if (!duplicateStatic) {
+                                    lastDeliveredTreeSignature = sig
+                                    lastDeliveredAtMs = nowMs
+                                    deliveredPagesCount++
+                                    checklistOverlay.updateCount(deliveredPagesCount)
+                                    captured.tree.readScreenshot = screenshot
+                                    captured.tree.round = currentRound
+                                    captured.tree.mayPublish = { samePage() && isUnlocked() && canNotify() }
+                                    if (!auto) host?.onManualFrame(captured)
+                                    else if (resolved != null) host?.onAutomaticFrame(resolved, captured, "$stamp:${screenshot.png != null}", samePage)
+                                }
                             }
                         }
                         if (token == readToken) postSample()
@@ -579,11 +640,61 @@ class CaptureService : AccessibilityService() {
         }
     }
 
+    private fun scheduleLeaveStop(reason: String) {
+        pendingLeaveReason = reason
+        handler.removeCallbacks(leaveStop)
+        handler.postDelayed(leaveStop, LEAVE_STOP_GRACE_MS)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun currentActivePackage(): String = runCatching {
+        val root = rootInActiveWindow ?: return@runCatching ""
+        try {
+            root.packageName?.toString().orEmpty()
+        } finally {
+            root.recycle()
+        }
+    }.getOrDefault("")
+
+    private fun isTransientOverlayPackage(pkg: String): Boolean {
+        if (pkg.isBlank()) return true
+        val low = pkg.lowercase()
+        return low == "android" ||
+            low == "com.android.systemui" ||
+            low.contains("inputmethod") ||
+            low.contains(".ime") ||
+            low.contains("sogou") ||
+            low.contains("gboard") ||
+            low.contains("iflytek") ||
+            low.contains("miui.freeform") ||
+            low.contains("miui.notification") ||
+            low.contains("securitycenter") ||
+            low.contains("permissioncontroller")
+    }
+
+    private fun treeContentSignature(root: CaptureNode): String {
+        val collected = LinkedHashSet<String>()
+        fun walk(node: CaptureNode) {
+            if (collected.size >= 30) return
+            val raw = node.text.ifBlank { node.desc }.trim()
+            if (raw.length >= 2) {
+                val normalized = raw.replace(Regex("""\d{1,2}:\d{2}(?::\d{2})?"""), "")
+                    .replace(Regex("""\s+"""), " ")
+                    .trim()
+                if (normalized.length >= 2) collected.add(normalized)
+            }
+            for (c in node.children) walk(c)
+        }
+        walk(root)
+        return collected.joinToString("|")
+    }
+
     companion object {
         /** Process-wide handle; survives the case where the service binds before Application.onCreate. */
         @Volatile
         var live: CaptureService? = null
 
+        private const val LEAVE_STOP_GRACE_MS = 3_500L
         internal const val EXTRA_TOKEN = "com.emptor.collect.READ_TOKEN"
         internal const val EXTRA_PROMPT = "com.emptor.collect.CHECKLIST_PROMPT"
         private const val CHANNEL = "capture-session"

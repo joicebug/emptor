@@ -84,9 +84,14 @@ internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: (
         ragChunks = loaded
     }
 
-    val authorizedCount = remember(ragChunks) { ragChunks.count { it.authorized } }
+    val authorizedCount = remember(ragChunks) {
+        ragChunks.count { it.authorized && it.chunkType != com.emptor.engine.api.RagChunkType.MATERIAL_RAW }
+    }
+    val rawMaterialChunkCount = remember(ragChunks) {
+        ragChunks.count { it.authorized && it.chunkType == com.emptor.engine.api.RagChunkType.MATERIAL_RAW }
+    }
     val memoryTags = remember(ragChunks) {
-        ragChunks.filter { it.authorized }
+        ragChunks.filter { it.authorized && it.chunkType != com.emptor.engine.api.RagChunkType.MATERIAL_RAW }
             .sortedByDescending { it.createdAt }
             .map { cleanMaterialLabel(it.title, "") }
             .filter {
@@ -150,8 +155,13 @@ internal fun MyScreen(state: SessionUiState, onArchive: () -> Unit, onPrivacy: (
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("个人记忆 RAG", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Mono.Black)
                         Text(
-                            if (authorizedCount > 0) "$authorizedCount 条端侧已授权 · 随时可撤权"
-                            else "${state.history.value.orEmpty().size} 笔本机记录 · 点击管理偏好",
+                            when {
+                                authorizedCount > 0 && rawMaterialChunkCount > 0 ->
+                                    "$authorizedCount 条个人经验 · 另 $rawMaterialChunkCount 份会话原材"
+                                authorizedCount > 0 -> "$authorizedCount 条端侧已授权 · 随时可撤权"
+                                rawMaterialChunkCount > 0 -> "已收录 $rawMaterialChunkCount 份会话原材 · 经验可沉淀"
+                                else -> "${state.history.value.orEmpty().size} 笔本机记录 · 点击管理偏好"
+                            },
                             fontSize = 12.sp,
                             color = Mono.Muted,
                         )

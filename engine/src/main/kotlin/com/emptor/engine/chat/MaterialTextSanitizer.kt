@@ -13,6 +13,7 @@ import java.time.format.DateTimeFormatter
 object MaterialTextSanitizer {
 
     private val urlPattern = Regex("""(?i)https?://\S+|(?:^|\s)(?:tc|s|search)\?[a-z0-9_=&.%+-]{4,}""")
+    private val dataUriBase64Pattern = Regex("""(?i)(?:data:image/[^;\s]+;base64,|svg\+xml;base64,)[A-Za-z0-9+/=]{16,}""")
     private val trackingParamPattern = Regex("""(?i)\b(?:spm|ref|lid|scm|utparam|clickid|pvid|wfr|from|wd)=[^\s&|]+""")
     private val hashFilenamePattern = Regex("""(?i)(?<![a-z0-9])[0-9a-f]{12,}\.(?:png|jpe?g|webp|txt|json)(?![a-z0-9])""")
     private val noisePhrasePattern = Regex(
@@ -34,6 +35,7 @@ object MaterialTextSanitizer {
         val seen = LinkedHashSet<String>()
         for (line in lines) {
             var s = line
+            s = dataUriBase64Pattern.replace(s, " ")
             s = urlPattern.replace(s, " ")
             s = trackingParamPattern.replace(s, " ")
             s = hashFilenamePattern.replace(s, " ")

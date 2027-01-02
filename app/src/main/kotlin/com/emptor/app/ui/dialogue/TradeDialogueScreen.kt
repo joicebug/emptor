@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.emptor.app.ui.dialogue
 
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -245,7 +247,10 @@ internal fun TradeDialogueScreen(
                     is EngineResult.Ok -> {
                         pendingText = null
                         chatMessages.add(result.data.message)
-                        result.data.updatedIntent?.let(onIntentUpdated)
+                        result.data.updatedIntent?.let {
+                            onIntentUpdated(it)
+                            parameters?.syncFromIntent(it)
+                        }
                         readyForCapture = result.data.readyForCapture
                     }
                     is EngineResult.Err -> chatError = result.userFacingMessage()
@@ -289,6 +294,9 @@ internal fun TradeDialogueScreen(
         mutableStateOf(initialIntent?.budgetMinor)
     }
     var budgetDirty by remember(sessionId, initialIntent?.budgetMinor) { mutableStateOf(false) }
+    LaunchedEffect(sessionId, initialIntent?.requiredConditions, parameters) {
+        if (initialIntent != null) parameters?.syncFromIntent(initialIntent)
+    }
     // 两阶段滑块：0 = ① 需求对话，1 = ② 有据终审（有实采材料且无聊天时默认落在有据终审）
     var stageTab by rememberSaveable(sessionId) { mutableIntStateOf(if (rows.isNotEmpty() && chatMessages.isEmpty()) 1 else 0) }
     LaunchedEffect(stageTab) {
@@ -461,11 +469,15 @@ internal fun TradeDialogueScreen(
                 Text("需求读取失败，点击重试", fontSize = 12.sp)
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-        LazyColumn(Modifier.fillMaxSize(), state = listState,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            Modifier.fillMaxHeight().fillMaxWidth().widthIn(max = 820.dp),
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             if (stageTab == 0) {
-                // ① 需求对话：仅展示 1 行极简关注胶囊 + 纯净聊天流 + 搜词，绝不堆叠臃肿商品表
+                // ① 需求对话：仅展示 1 行极简关注胶囊 + 极净瓷白/炭黑气泡聊天流 + 搜词
                 if (parameters != null) item(key = "compact-focus") {
                     com.emptor.app.ui.products.CompactFocusPillStrip(historical = ended)
                 }
@@ -474,23 +486,76 @@ internal fun TradeDialogueScreen(
                 }
                 items(chatMessages, key = { "chat-${it.msgId}" }) { message ->
                     val fromUser = message.role == SessionChatRole.USER
-                    Box(
-                        Modifier.fillMaxWidth(),
-                        contentAlignment = if (fromUser) Alignment.CenterEnd else Alignment.CenterStart,
-                    ) {
-                        Text(
-                            message.text,
-                            Modifier
-                                .fillMaxWidth(if (fromUser) 0.86f else 1f)
-                                .background(
-                                    if (fromUser) Mono.Slot else Color.Transparent,
-                                    RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp),
+                    if (fromUser) {
+                        Box(Modifier.fillMaxWidth().padding(start = 48.dp), contentAlignment = Alignment.CenterEnd) {
+                            Box(
+                                Modifier
+                                    .widthIn(max = 520.dp)
+                                    .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
+                                    .background(Mono.Pine)
+                                    .padding(horizontal = 15.dp, vertical = 10.dp),
+                            ) {
+                                Text(
+                                    message.text,
+                                    color = Mono.OnPine,
+                                    fontSize = if (elderMode) 16.sp else 14.5.sp,
+                                    lineHeight = if (elderMode) 24.sp else 21.sp,
                                 )
-                                .padding(horizontal = if (fromUser) 14.dp else 2.dp, vertical = 10.dp),
-                            color = Mono.Black,
-                            fontSize = if (elderMode) 17.sp else 15.sp,
-                            lineHeight = if (elderMode) 26.sp else 23.sp,
-                        )
+                            }
+                        }
+                    } else {
+                        Box(Modifier.fillMaxWidth().padding(end = 36.dp), contentAlignment = Alignment.CenterStart) {
+                            Column(
+                                Modifier
+                                    .widthIn(max = 620.dp)
+                                    .glass(20)
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Box(Modifier.size(6.dp).clip(CircleShape).background(Mono.StatusOkFg))
+                                    Text(
+                                        "交易有据 · 需求整理",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Mono.Muted,
+                                    )
+                                }
+                                Text(
+                                    message.text,
+                                    color = Mono.Black,
+                                    fontSize = if (elderMode) 16.sp else 14.5.sp,
+                                    lineHeight = if (elderMode) 25.sp else 22.sp,
+                                )
+                                if (message.searchKeywords.isNotEmpty() && !ended) {
+                                    androidx.compose.foundation.layout.FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        message.searchKeywords.take(3).forEach { kw ->
+                                            Row(
+                                                Modifier
+                                                    .clip(CircleShape)
+                                                    .background(Mono.Slot)
+                                                    .clickable {
+                                                        clipboard.setText(AnnotatedString(kw))
+                                                        Toast.makeText(context, "已复制搜索词：$kw", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                LineIcon(Mark.Search, Mono.BlackSoft, iconSize = 11.dp)
+                                                Text(kw, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Mono.Black)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 if (chatSending && pendingText != null) item(key = "chat-typing") {
@@ -654,6 +719,7 @@ internal fun TradeDialogueScreen(
                         budgetMinor = activeBudget,
                         currency = initialIntent?.currency ?: "CNY",
                         dirty = budgetDirty,
+                        sessionKey = sessionId,
                         onBudgetChange = { next ->
                             liveBudgetMinor = next
                             budgetDirty = true
@@ -788,18 +854,84 @@ internal fun TradeDialogueScreen(
                     }
                 }
                 if (rows.isNotEmpty()) {
+                    val shotCount = rows.count { it.hasImage || it.kind == "IMAGE" }
+                    val textOnlyCount = (rows.size - shotCount).coerceAtLeast(0)
                     item(key = "raw-materials-toggle") {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .glass(20)
-                                .clickable { showRawMaterials = !showRawMaterials }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                        Column(
+                            Modifier.fillMaxWidth().glass(20).padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text("本会话原始材料（${rows.size} 份）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Mono.Black)
-                            Text(if (showRawMaterials) "收起 ▴" else "展开 ▾", fontSize = 12.sp, color = Mono.Muted)
+                            Row(
+                                Modifier.fillMaxWidth().clickable { showRawMaterials = !showRawMaterials },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        "本会话材料（${rows.size} 份）",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Mono.Black,
+                                    )
+                                    Box(Modifier.clip(CircleShape).background(Mono.Slot).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                                        Text(
+                                            when {
+                                                shotCount > 0 && textOnlyCount > 0 -> "含截图 $shotCount 张 · 文本 $textOnlyCount 份"
+                                                shotCount > 0 -> "截图 $shotCount 张"
+                                                else -> "纯文本 $textOnlyCount 份"
+                                            },
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Mono.BlackSoft,
+                                        )
+                                    }
+                                }
+                                Text(if (showRawMaterials) "收起列表 ▴" else "展开详情 ▾", fontSize = 12.sp, color = Mono.Muted)
+                            }
+                            if (!showRawMaterials) {
+                                androidx.compose.foundation.lazy.LazyRow(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    items(rows.take(12), key = { "thumb-" + it.materialId }) { mat ->
+                                        val label = displayMaterialText(mat.title.orEmpty()).ifBlank { "材料 #${mat.seq}" }
+                                        val badge = when {
+                                            mat.kind == "IMAGE" -> "纯截图"
+                                            mat.hasImage -> "截图+文本"
+                                            else -> "纯文本"
+                                        }
+                                        Column(
+                                            Modifier
+                                                .width(126.dp)
+                                                .ceramicSubcard(12)
+                                                .clickable { onOpenMaterial(mat) }
+                                                .padding(9.dp),
+                                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                LineIcon(
+                                                    if (mat.hasImage || mat.kind == "IMAGE") Mark.Scan else Mark.Doc,
+                                                    Mono.Black,
+                                                    iconSize = 12.dp,
+                                                )
+                                                Text(badge, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = Mono.Muted)
+                                            }
+                                            Text(
+                                                label,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = Mono.Black,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                lineHeight = 15.sp,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     if (showRawMaterials) {

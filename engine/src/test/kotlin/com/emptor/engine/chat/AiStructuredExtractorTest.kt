@@ -450,4 +450,32 @@ class AiStructuredExtractorTest {
             tmp.deleteRecursively()
         }
     }
+
+    @Test
+    fun `resolves pixel bounding boxes from a11y tree and image ocr lines for auto framing`() {
+        val a11yJson = """
+            {
+              "root": {
+                "text": "",
+                "box": [0, 0, 3200, 2136],
+                "children": [
+                  {"text": "秒杀价￥207.4起", "box": [1650, 320, 2240, 410]},
+                  {"text": "170°:后仰角度", "box": [2380, 990, 2600, 1080]}
+                ]
+              }
+            }
+        """.trimIndent()
+        val angleBox = AiStructuredExtractor.findBestBoxInA11yJson(a11yJson, listOf("170°", "170°后仰角度"))
+        assertEquals(listOf(2380.0, 990.0, 2600.0, 1080.0), angleBox)
+
+        val priceBox = AiStructuredExtractor.findBestBoxInA11yJson(a11yJson, listOf("¥207.4", "秒杀价¥207.4起"))
+        assertEquals(listOf(1650.0, 320.0, 2240.0, 410.0), priceBox)
+
+        val lines = listOf(
+            com.emptor.engine.api.MaterialLine("机身净重 1.35kg", listOf(100.0, 200.0, 500.0, 260.0), "LEFT", 0),
+            com.emptor.engine.api.MaterialLine("售价 ¥4999", listOf(100.0, 320.0, 420.0, 380.0), "LEFT", 1),
+        )
+        val weightBox = AiStructuredExtractor.findBestBoxInLines(lines, listOf("1.35kg"))
+        assertEquals(listOf(100.0, 200.0, 500.0, 260.0), weightBox)
+    }
 }

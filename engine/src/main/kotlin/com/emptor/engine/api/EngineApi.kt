@@ -668,6 +668,7 @@ data class AiComparedProduct(
     val priceLabel: String? = null,
     val priceMaterialId: String? = null,
     val priceQuote: String? = null,
+    val priceBox: List<Double>? = null,
     val unitBasisQty: Double? = null,
     val unitBasisUnit: String? = null,
     val specs: Map<String, AiSpecEntry> = emptyMap(),
@@ -680,6 +681,7 @@ data class AiSpecEntry(
     val status: String = "MISSING",
     val materialId: String? = null,
     val quote: String? = null,
+    val box: List<Double>? = null,
     val sourceUrl: String? = null,
     val sourceTitle: String? = null,
 )

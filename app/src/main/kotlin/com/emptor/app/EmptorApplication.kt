@@ -104,22 +104,50 @@ class EmptorApplication : Application(), CaptureServiceHost {
     override fun onCaptureStopped(reason: String?, recover: Boolean) = manualCapture.onStopped(reason, recover)
 
     override fun captureChecklistPrompt(sessionId: String): Pair<String, String>? {
-        val res = runCatching { engine.listPoints(sessionId) }.getOrNull() as? com.emptor.engine.api.EngineResult.Ok
-            ?: return null
-        val pending = res.data.filter { it.status == "PENDING" }.take(3)
-        if (pending.isEmpty()) return null
-        val summary = "待核 ${pending.size} 项：" + pending.joinToString(" · ") { it.title.take(18) }
-        val script = if (pending.size == 1) {
-            pending.first().suggestion.ifBlank { pending.first().title }
-        } else {
-            buildString {
-                append("你好，下单前想确认以下 ${pending.size} 个问题：\n")
-                pending.forEachIndexed { idx, p ->
-                    append("${idx + 1}. ${p.suggestion.ifBlank { p.title }}\n")
-                }
+        val structured = (engine as? com.emptor.engine.api.StructuredCompareApi)
+            ?.getStructuredCompare(sessionId)
+            ?.let { (it as? com.emptor.engine.api.EngineResult.Ok)?.data }
+        val asks = structured?.askQuestions.orEmpty()
+        if (asks.isNotEmpty()) {
+            val summary = "待核 ${asks.size} 项：" + asks.take(2).joinToString(" · ") { it.question.take(16) }
+            val script = buildString {
+                append("你好，下单前想确认以下 ${asks.size} 个问题：\n")
+                asks.forEachIndexed { idx, q -> append("${idx + 1}. ${q.question}\n") }
             }.trim()
+            return summary to script
         }
-        return summary to script
+        val summaryRes = runCatching { engine.getSessionSummary(sessionId) }.getOrNull()
+            as? com.emptor.engine.api.EngineResult.Ok
+        val intent = summaryRes?.data?.intent
+        if (intent != null && (intent.budgetMinor != null || intent.requiredConditions.isNotEmpty())) {
+            val parts = buildList {
+                intent.budgetMinor?.let { add("预算 ≤ ¥${it / 100}") }
+                if (intent.requiredConditions.isNotEmpty()) {
+                    add(intent.requiredConditions.take(3).joinToString("/"))
+                }
+            }
+            val text = parts.joinToString(" · ")
+            if (text.isNotBlank()) return text to ""
+        }
+        val res = runCatching { engine.listPoints(sessionId) }.getOrNull() as? com.emptor.engine.api.EngineResult.Ok
+        val pending = res?.data.orEmpty().filter { it.status == "PENDING" }.take(3)
+        if (pending.isNotEmpty()) {
+            val summary = "待核 ${pending.size} 项：" + pending.joinToString(" · ") { it.title.take(18) }
+            val script = if (pending.size == 1) {
+                pending.first().suggestion.ifBlank { pending.first().title }
+            } else {
+                buildString {
+                    append("你好，下单前想确认以下 ${pending.size} 个问题：\n")
+                    pending.forEachIndexed { idx, p ->
+                        append("${idx + 1}. ${p.suggestion.ifBlank { p.title }}\n")
+                    }
+                }.trim()
+            }
+            return summary to script
+        }
+        val sessionsRes = runCatching { engine.listSessions() }.getOrNull() as? com.emptor.engine.api.EngineResult.Ok
+        val sessionTitle = sessionsRes?.data?.firstOrNull { it.sessionId == sessionId }?.title?.takeIf { it.isNotBlank() }
+        return if (sessionTitle != null) "关注「${sessionTitle.take(14)}」关键参数与报价" to "" else "关注商品价格、规格与售后承诺" to ""
     }
 
     override fun onAutomaticCapturePaused() = manualCapture.onAutoPaused()
