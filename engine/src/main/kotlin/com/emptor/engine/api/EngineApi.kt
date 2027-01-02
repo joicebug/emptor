@@ -675,7 +675,8 @@ data class AiComparedProduct(
     val materialIds: List<String> = emptyList(),
 )
 
-/** 单个结构化参数条目，严格绑定本会话真实 `materialId` 或带出处的联网公开规格。 */
+/** 单个结构化参数条目，严格绑定本会话真实 `materialId` 或带出处的联网公开规格。
+ *  `status` 取值：`"CAPTURED"`（明确可溯源）/ `"AMBIGUOUS"`（表述偏泛待核实）/ `"MISSING"`（未提及）。 */
 data class AiSpecEntry(
     val value: String? = null,
     val status: String = "MISSING",
@@ -684,6 +685,7 @@ data class AiSpecEntry(
     val box: List<Double>? = null,
     val sourceUrl: String? = null,
     val sourceTitle: String? = null,
+    val riskNote: String? = null,
 )
 
 /** AI 合并去重生成的待向商家核实问题。 */

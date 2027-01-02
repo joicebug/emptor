@@ -102,6 +102,7 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
     }
     var customTarget by rememberSaveable { mutableStateOf(target !in AutoReadPrefs.apps) }
     var previewBytes by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
+    var previewFilePath by remember { mutableStateOf<Pair<String, String>?>(null) }
     var previewText by remember { mutableStateOf<Pair<String, String>?>(null) }
     var previewUri by remember { mutableStateOf<Pair<String, Uri>?>(null) }
 
@@ -116,8 +117,11 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
     }
 
     val pages = capture.pages
+    val pageShotPaths = capture.pageScreenshots
     val shots = capture.shots
-    val pagesWithShot = remember(pages) { pages.count { it.tree.previewScreenshotPng != null } }
+    val pagesWithShot = remember(pages, pageShotPaths) {
+        pages.count { pageShotPaths[it.capturedAt] != null || it.tree.previewScreenshotPng != null }
+    }
     val pagesTextOnly = remember(pages, pagesWithShot) { (pages.size - pagesWithShot).coerceAtLeast(0) }
     val totalShots = pagesWithShot + shots.size
     val totalMaterials = pages.size + shots.size
@@ -293,13 +297,19 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
                         ) {
                             itemsIndexed(pages, key = { i, p -> "p_${p.capturedAt}_$i" }) { idx, page ->
                                 val png = page.tree.previewScreenshotPng
+                                val shotPath = pageShotPaths[page.capturedAt]
+                                val hasShot = shotPath != null || png != null
                                 CapturedPageThumbCard(
                                     index = idx + 1,
                                     page = page,
                                     pngBytes = png,
+                                    pngFilePath = shotPath,
                                     onClick = {
-                                        if (png != null) previewBytes = "第 ${idx + 1} 份 · 截图+文本" to png
-                                        else previewText = "第 ${idx + 1} 份 · 纯文本" to page.summary
+                                        when {
+                                            shotPath != null -> previewFilePath = "第 ${idx + 1} 份 · 截图+文本" to shotPath
+                                            png != null -> previewBytes = "第 ${idx + 1} 份 · 截图+文本" to png
+                                            else -> previewText = "第 ${idx + 1} 份 · 纯文本" to cleanCaptureSummary(page.summary, maxLines = 40)
+                                        }
                                     },
                                 )
                             }
@@ -570,6 +580,33 @@ fun ManualCaptureScreen(app: EmptorApplication, sessionId: String?, onSaved: (St
         }
     }
 
+    // 预览弹窗：落盘截图文件
+    previewFilePath?.let { (label, path) ->
+        var fullBitmap by remember(path) { mutableStateOf<Bitmap?>(null) }
+        LaunchedEffect(path) {
+            fullBitmap = withContext(Dispatchers.IO) {
+                runCatching {
+                    val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                    BitmapFactory.decodeFile(path, opts)
+                }.getOrNull()
+            }
+        }
+        Dialog(onDismissRequest = { previewFilePath = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Column(Modifier.fillMaxSize().background(Mono.Paper).systemBarsPadding().padding(16.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassCircleIcon(Mark.Back, "关闭预览", Mono.Black, size = 38.dp) { previewFilePath = null }
+                    Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Mono.Black)
+                }
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Mono.Slot), contentAlignment = Alignment.Center) {
+                    fullBitmap?.let {
+                        Image(it.asImageBitmap(), label, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    } ?: Text("读取截图…", fontSize = 13.sp, color = Mono.Muted)
+                }
+            }
+        }
+    }
+
     // 预览弹窗：截图字节
     previewBytes?.let { (label, bytes) ->
         var fullBitmap by remember(bytes) { mutableStateOf<Bitmap?>(null) }
@@ -660,21 +697,29 @@ private fun CapturedPageThumbCard(
     index: Int,
     page: CaptureFrame,
     pngBytes: ByteArray?,
+    pngFilePath: String?,
     onClick: () -> Unit,
 ) {
-    var thumb by remember(page.capturedAt, pngBytes?.size) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(page.capturedAt, pngBytes?.size) {
-        if (pngBytes == null) return@LaunchedEffect
+    val hasShot = pngFilePath != null || pngBytes != null
+    val cleanTitle = remember(page.summary) { cleanCaptureSummary(page.summary, maxLines = 1) }
+    val cleanBody = remember(page.summary) { cleanCaptureSummary(page.summary, maxLines = 6) }
+    var thumb by remember(page.capturedAt, pngFilePath, pngBytes?.size) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(page.capturedAt, pngFilePath, pngBytes?.size) {
+        if (!hasShot) return@LaunchedEffect
         thumb = withContext(Dispatchers.IO) {
             runCatching {
                 val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-                BitmapFactory.decodeByteArray(pngBytes, 0, pngBytes.size, opts)
+                when {
+                    pngFilePath != null -> BitmapFactory.decodeFile(pngFilePath, opts)
+                    pngBytes != null -> BitmapFactory.decodeByteArray(pngBytes, 0, pngBytes.size, opts)
+                    else -> null
+                }
             }.getOrNull()
         }
     }
     Column(
         Modifier
-            .width(if (pngBytes != null) 114.dp else 142.dp)
+            .width(if (hasShot) 114.dp else 142.dp)
             .height(148.dp)
             .ceramicSubcard(14)
             .clip(RoundedCornerShape(14.dp))
@@ -686,11 +731,11 @@ private fun CapturedPageThumbCard(
         ) {
             if (thumb != null) {
                 Image(thumb!!.asImageBitmap(), "截图 $index", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            } else if (pngBytes != null) {
+            } else if (hasShot) {
                 LineIcon(Mark.Scan, Mono.Muted, iconSize = 20.dp)
             } else {
                 Text(
-                    page.summary.take(64),
+                    cleanBody.ifBlank { "商品页面文本" }.take(64),
                     Modifier.padding(10.dp),
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
@@ -704,14 +749,14 @@ private fun CapturedPageThumbCard(
                     .align(Alignment.TopStart)
                     .padding(6.dp)
                     .clip(CircleShape)
-                    .background(if (pngBytes != null) Mono.Black.copy(alpha = 0.72f) else Mono.White.copy(alpha = 0.9f))
+                    .background(if (hasShot) Mono.Black.copy(alpha = 0.72f) else Mono.White.copy(alpha = 0.9f))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {
                 Text(
-                    if (pngBytes != null) "截图+文本" else "纯文本",
+                    if (hasShot) "截图+文本" else "纯文本",
                     fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (pngBytes != null) Mono.White else Mono.Black,
+                    color = if (hasShot) Mono.White else Mono.Black,
                 )
             }
         }
@@ -721,7 +766,7 @@ private fun CapturedPageThumbCard(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                "#$index " + page.summary.lineSequence().firstOrNull().orEmpty().take(12),
+                "#$index " + cleanTitle.ifBlank { if (hasShot) "商品截图" else "页面文本" }.take(12),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
                 color = Mono.Black,
@@ -730,6 +775,23 @@ private fun CapturedPageThumbCard(
             )
         }
     }
+}
+
+private val NOISE_NAV_LINE = Regex("""^(?:返回|分享|搜索|关闭|取消|确认|更多\s*\d*|购物车\s*\d*)[，,\s]*(?:按钮|图标)?$|^\d+(?:\s+\d+)*$""")
+
+/** 清洗无障碍原文中的图标字体私有区符号（PUA）与导航壳短行，生成干净可读的预览标题与摘要。 */
+internal fun cleanCaptureSummary(raw: String, maxLines: Int = 6): String {
+    val lines = raw.lineSequence()
+        .map { line ->
+            line.replace(Regex("""[\uE000-\uF8FF\u200B-\u200D\uFEFF]"""), "")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+        }
+        .filter { it.length >= 2 && !NOISE_NAV_LINE.matches(it) }
+        .distinct()
+        .take(maxLines)
+        .toList()
+    return lines.joinToString("\n")
 }
 
 @Composable

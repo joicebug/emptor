@@ -260,7 +260,7 @@ internal class AiStructuredExtractor(
             val updatedSpecs = LinkedHashMap<String, AiSpecEntry>()
             prod.specs.forEach { (k, entry) ->
                 val mat = entry.materialId?.let(byId::get)
-                val resolvedBox = if (entry.status == "CAPTURED" && entry.box == null && mat != null) {
+                val resolvedBox = if ((entry.status == "CAPTURED" || entry.status == "AMBIGUOUS") && entry.box == null && mat != null) {
                     resolveQuoteBox(mat, entry.quote, entry.value)
                 } else {
                     entry.box
@@ -524,11 +524,13 @@ internal class AiStructuredExtractor(
                 if (existing == null) {
                     productsByKey[normKey] = candidate
                 } else {
-                    // 同款二次归并：保留有价格与更多已核对规格的版本
+                    // 同款二次归并：优先级 CAPTURED > AMBIGUOUS > MISSING
                     val mergedSpecs = LinkedHashMap(existing.specs)
                     candidate.specs.forEach { (k, v) ->
                         val cur = mergedSpecs[k]
-                        if (cur == null || (cur.value.isNullOrBlank() && !v.value.isNullOrBlank())) {
+                        val curRank = specStatusRank(cur)
+                        val newRank = specStatusRank(v)
+                        if (cur == null || newRank > curRank || (newRank == curRank && cur.riskNote.isNullOrBlank() && !v.riskNote.isNullOrBlank())) {
                             mergedSpecs[k] = v
                         }
                     }
@@ -609,22 +611,38 @@ internal class AiStructuredExtractor(
         val mid = obj.optString("material_id").trim().takeIf { it in validMaterialIds }
         val quote = cleanShortLabel(obj.optString("quote"), 64).takeIf { it.isNotBlank() }
         val statusRaw = obj.optString("status").trim().uppercase(Locale.ROOT)
-        // 强约束：CAPTURED 必须绑定真实 material_id，否则降级为 MISSING
-        return if (!rawValue.isNullOrBlank() && mid != null && statusRaw != "MISSING") {
-            AiSpecEntry(
+        val riskNote = cleanShortLabel(obj.optString("risk_note"), 56).takeIf { it.isNotBlank() }
+        // 强约束：CAPTURED / AMBIGUOUS 必须绑定真实 material_id，否则降级为 MISSING
+        return when {
+            !rawValue.isNullOrBlank() && mid != null && statusRaw == "AMBIGUOUS" -> AiSpecEntry(
+                value = rawValue,
+                status = "AMBIGUOUS",
+                materialId = mid,
+                quote = quote ?: rawValue,
+                riskNote = riskNote,
+            )
+            !rawValue.isNullOrBlank() && mid != null && statusRaw != "MISSING" -> AiSpecEntry(
                 value = rawValue,
                 status = "CAPTURED",
                 materialId = mid,
                 quote = quote ?: rawValue,
+                riskNote = null,
             )
-        } else {
-            AiSpecEntry(
+            else -> AiSpecEntry(
                 value = null,
                 status = "MISSING",
                 materialId = mid,
                 quote = null,
+                riskNote = riskNote,
             )
         }
+    }
+
+    private fun specStatusRank(entry: AiSpecEntry?): Int = when {
+        entry == null -> -1
+        entry.status == "CAPTURED" && !entry.value.isNullOrBlank() -> 2
+        entry.status == "AMBIGUOUS" && !entry.value.isNullOrBlank() -> 1
+        else -> 0
     }
 
     private fun saveCache(sessionId: String, snapshot: StructuredCompareSnapshot) {
@@ -670,6 +688,7 @@ internal class AiStructuredExtractor(
                                         put("box", encodeBox(v.box))
                                         put("source_url", v.sourceUrl ?: JSONObject.NULL)
                                         put("source_title", v.sourceTitle ?: JSONObject.NULL)
+                                        put("risk_note", v.riskNote ?: JSONObject.NULL)
                                     },
                                 )
                             }
@@ -730,6 +749,7 @@ internal class AiStructuredExtractor(
                             box = decodeBox(v.optJSONArray("box")),
                             sourceUrl = v.optString("source_url").takeIf { it.isNotBlank() && it != "null" },
                             sourceTitle = v.optString("source_title").takeIf { it.isNotBlank() && it != "null" },
+                            riskNote = v.optString("risk_note").takeIf { it.isNotBlank() && it != "null" },
                         )
                     }
                 }
@@ -1021,38 +1041,42 @@ internal class AiStructuredExtractor(
 1. 严格去噪：彻底忽略资讯新闻、跑分爆料、标题党文章（如“XX价格暴涨”“XX跑分成绩曝光”）、乱码短链/随机字母数字串（如 A1nMGss8SdGe）、二手闲置推荐流（如“二手95成新”）、与用户目标品类无关的推荐广告。不要把它们建成商品，也不要从它们里抠参数！
 2. 同款合并：把同一款机型的不同写法（例如 “Note17Pro” 与 “红米 Note 17 Pro”）合并为一个标准、简洁的商品名称（不超过 22 字），通常保留 1～6 款真正有对比价值的候选商品。
 3. 参数值必须干净精炼：只写标准数值或简短规格词（如 “8GB+256GB”、“9000mAh”、“6.78英寸 OLED”、“5年质保”），绝不照抄一整句评测口水话（如“塞进了9000mAh”）。材料里没写清楚的参数，value 填 null，status 填 "MISSING"，绝不瞎猜！
-4. 真实引用防幻觉：每一条价格和每一个 status="CAPTURED" 的参数，都必须填写真实出现在输入 materials 里的 material_id 和对应的简短原文依据 quote。找不到真实 material_id 就必须填 null + "MISSING"。
-5. price_yuan 必须是纯数字（人民币元），仅认明确的商品售价/到手价/券后价，绝不把型号数字或新闻里的涨幅当成价格。
-6. dimensions 给出 2～4 个最贴合用户需求与品类的核心对比维度（不包含“价格”，例如手机用 ["容量","电池","屏幕"]，椅子用 ["腰托","坐深","承重"]）。
-7. ask_questions 汇总 1～5 条最值得直接发给商家客服核实的问题（如价格/保修/发货/退换/缺失的关键承诺），语句简短自然、可直接复制发送。
-8. 只输出一个合法 JSON 对象，不要包含任何多余说明文字。
+4. 真实引用防幻觉：每一条价格和每一个 status="CAPTURED"/"AMBIGUOUS" 的参数，都必须填写真实出现在输入 materials 里的 material_id 和对应的简短原文依据 quote。找不到真实 material_id 就必须填 null + "MISSING"。
+5. 表述模糊与价位带风险体检（极其关键）：
+   - 当商详只写了宽泛营销形容词、缺少可验证硬指标时（例如：椅子的“加厚防爆气压杆”未写 SGS/TUV 等级、“高弹透气网布/高密度海绵”未写尼龙/涤纶或原生定型棉、“精钢脚”未写厚度；日化未写核心成分浓度；数码未写全新国行/质保年限），**严禁标为 "CAPTURED"**，必须标为 `"status": "AMBIGUOUS"`，`value` 保留简短原文词（≤14字），并在 `"risk_note"` 中写 1 句 ≤36 字的客观核查提醒（结合当前实付价位与品类常识，说明原文缺了什么指标及建议核实什么）。
+   - **措辞红线**：`risk_note` 和 `ask_questions` 严禁对商家或商品定性为“劣质/假货/骗局/偷工减料/有质量缺陷”，只用客观句式（如“未注明SGS气压杆等级，该价位常见二级或无标杆，建议核实钢印”）。
+   - 明确写清了具体数值、材质成分或认证等级的参数（如“1450ppm高氟”、“8GB+256GB”、“SGS四级气杆”）正常标为 `"CAPTURED"`，`risk_note` 填 null。
+6. price_yuan 必须是纯数字（人民币元），仅认明确的商品售价/到手价/券后价，绝不把型号数字或新闻里的涨幅当成价格。
+7. dimensions 给出 2～4 个最贴合用户需求与品类的核心对比维度（不包含“价格”，例如手机用 ["容量","电池","屏幕"]，椅子用 ["气压杆","面料/坐垫","腰托/承重"]）。
+8. ask_questions 汇总 1～5 条最值得直接发给商家客服核实的问题，**优先把 AMBIGUOUS 高风险项和关键安全/售后 MISSING 项排在最前**，写成只能回答“有/无”或具体数值的是非/数字题，封死模糊敷衍空间。
+9. 只输出一个合法 JSON 对象，不要包含任何多余说明文字。
 
 【输出 JSON 格式】
 {
-  "dimensions": ["容量", "电池", "屏幕"],
-  "ignored_noise_count": 12,
-  "summary_note": "已提纯 2 款候选商品，自动过滤 12 份资讯与推荐噪音",
+  "dimensions": ["气压杆", "面料/坐垫", "质保"],
+  "ignored_noise_count": 3,
+  "summary_note": "已提纯 1 款候选商品，识别 2 项表述偏泛待核实",
   "products": [
     {
-      "name": "Redmi Note 17 Pro",
-      "price_yuan": 1599,
+      "name": "示例人体工学椅",
+      "price_yuan": 278,
       "price_material_id": "mt_0003",
-      "price_quote": "到手价 ¥1599",
-      "unit_basis_qty": 256,
-      "unit_basis_unit": "GB",
+      "price_quote": "到手价 ¥278",
+      "unit_basis_qty": null,
+      "unit_basis_unit": null,
       "material_ids": ["mt_0003", "mt_0005"],
       "specs": {
-        "容量": {"value": "8GB+256GB", "status": "CAPTURED", "material_id": "mt_0003", "quote": "8GB+256GB"},
-        "电池": {"value": "9000mAh", "status": "CAPTURED", "material_id": "mt_0005", "quote": "电池容量 9000mAh"},
-        "屏幕": {"value": null, "status": "MISSING", "material_id": null, "quote": null}
+        "气压杆": {"value": "加厚防爆气压杆", "status": "AMBIGUOUS", "material_id": "mt_0003", "quote": "升级加厚防爆气压杆", "risk_note": "未注明SGS/TUV等级，该价位常见二级或无标杆，建议核实钢印"},
+        "面料/坐垫": {"value": "高弹透气网布", "status": "AMBIGUOUS", "material_id": "mt_0005", "quote": "高弹透气网布坐垫", "risk_note": "未写明尼龙或涤纶材质及海绵类型，久坐回弹存在不确定性"},
+        "质保": {"value": null, "status": "MISSING", "material_id": null, "quote": null, "risk_note": "未写明整椅与配件质保年限"}
       }
     }
   ],
   "ask_questions": [
     {
-      "product_name": "Redmi Note 17 Pro",
-      "question": "请问这款是否全新未拆封国行、支持7天无理由退换且含1年官方质保？",
-      "why": "当前材料未明确售后与全新保障",
+      "product_name": "示例人体工学椅",
+      "question": "气压杆是否有 SGS 三级或四级钢印认证？",
+      "why": "商详仅写加厚防爆未注明认证等级",
       "material_id": "mt_0003"
     }
   ]
@@ -1068,11 +1092,11 @@ internal class AiStructuredExtractor(
 【硬性合并纪律——必须 100% 遵守】
 1. 完整保留既有商品：必须保留 `existing_products` 中的每一款既有商品及其已有有效参数和原始 `material_id`。
 2. 增量识别与合并：
-   - 如果 `new_materials` 里出现某款既有商品的新信息（不同写法如 Redmi / 红米 视作同款），则并入该商品：补全它原本为 null/"MISSING" 的参数，或在有更明确最新报价时更新价格；
+   - 如果 `new_materials` 里出现某款既有商品的新信息（不同写法如 Redmi / 红米 视作同款），则并入该商品：补全它原本为 null/"MISSING" 的参数，或在新材料明确回答了原 `"AMBIGUOUS"` 项的具体等级/材质/数值时将其升级为 `"CAPTURED"` 并清空 `risk_note`，或在有更明确最新报价时更新价格；
    - 如果 `new_materials` 里是全新型号（且确为目标品类商品），则在 `products` 中追加为新商品；
    - 如果 `new_materials` 里是资讯新闻、跑分爆料、乱码短链、二手闲置推荐流或无关广告，彻底忽略并计入 `ignored_noise_count`。
-3. 真实引用防幻觉：所有新增或修改的字段必须填写 `new_materials` 中真实存在的 `material_id` 和简短依据 `quote`；原有字段必须原样保留其原来的 `material_id`。绝不编造 `material_id`。
-4. 参数值保持干净精炼（如 "8GB+256GB"、"9000mAh"），不写口水话；`ask_questions` 在既有基础上更新去重，最多 5 条。
+3. 真实引用与风险体检：所有新增或修改的字段必须填写 `new_materials` 中真实存在的 `material_id` 和简短依据 `quote`；原有字段必须原样保留其原来的 `material_id`。宽泛营销词（如“防爆气压杆”未注明等级、“高弹网布”未注明材质）继续标 `"AMBIGUOUS"` 并附客观 `risk_note`（不对商家定性为劣质/假货）。绝不编造 `material_id`。
+4. 参数值保持干净精炼（如 "8GB+256GB"、"9000mAh"），不写口水话；`ask_questions` 优先保留尚未核实的 `AMBIGUOUS` 和安全/售后 `MISSING` 项，在既有基础上更新去重，最多 5 条。
 5. 只输出一个合法 JSON 对象（不要 Markdown 代码块或任何多余解释），格式与全量提取完全一致：`{"dimensions":[...],"ignored_noise_count":0,"summary_note":"...","products":[...],"ask_questions":[...]}`。"""
     }
 }

@@ -145,6 +145,8 @@ internal data class ParameterProduct(
     val unitBasisUnit: String? = null,
     val materialIds: List<String> = emptyList(),
     val fromAi: Boolean = false,
+    val specStatuses: Map<String, String> = emptyMap(),
+    val specRiskNotes: Map<String, String> = emptyMap(),
 ) {
     /**
      * 严禁端侧暴力子串硬抠原始材料！
@@ -185,16 +187,25 @@ internal fun snapshotToParameterData(
 
     val products = snapshot.products.map { p ->
         val values = linkedMapOf<String, Anchor>()
+        val specStatuses = linkedMapOf<String, String>()
+        val specRiskNotes = linkedMapOf<String, String>()
         val priceLabel = p.priceLabel
         val priceMid = p.priceMaterialId
         if (!priceLabel.isNullOrBlank() && !priceMid.isNullOrBlank()) {
             values["价格"] = Anchor(priceMid, p.priceBox, priceLabel)
+            specStatuses["价格"] = "CAPTURED"
         }
         p.specs.forEach { (dim, entry) ->
             val v = entry.value?.trim()
             val mid = entry.materialId?.trim()
-            if (!v.isNullOrBlank() && !mid.isNullOrBlank() && entry.status == "CAPTURED") {
+            if (!v.isNullOrBlank() && !mid.isNullOrBlank() && (entry.status == "CAPTURED" || entry.status == "AMBIGUOUS")) {
                 values[dim] = Anchor(mid, entry.box, v)
+                specStatuses[dim] = entry.status
+            } else {
+                specStatuses[dim] = entry.status
+            }
+            entry.riskNote?.trim()?.takeIf { it.isNotBlank() }?.let { note ->
+                specRiskNotes[dim] = note
             }
         }
         ParameterProduct(
@@ -207,6 +218,8 @@ internal fun snapshotToParameterData(
             unitBasisUnit = p.unitBasisUnit,
             materialIds = p.materialIds,
             fromAi = true,
+            specStatuses = specStatuses,
+            specRiskNotes = specRiskNotes,
         )
     }
 

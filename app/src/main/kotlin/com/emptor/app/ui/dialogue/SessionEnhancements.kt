@@ -378,14 +378,15 @@ internal fun MergedAskCard(
                 )
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             CeramicCtaButton(
                 label = "合并 ${cleanList.size} 问 · 一键复制",
                 modifier = Modifier.weight(1f),
                 icon = Mark.Copy,
                 onClick = { onCopyMerged(mergedScript) },
             )
-            CeramicPillButton("补材料", icon = Mark.Scan, onClick = onCaptureMore)
+            CeramicPillButton("去采集", icon = Mark.Scan, onClick = onCaptureMore)
+            Spacer(Modifier.width(4.dp))
         }
     }
 }

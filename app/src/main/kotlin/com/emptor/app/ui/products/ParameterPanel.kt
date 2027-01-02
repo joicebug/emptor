@@ -865,6 +865,8 @@ internal fun CeramicDualOfferComparisonCard(
                             HorizontalDivider(thickness = 0.5.dp, color = Mono.Border)
                             val hit = product.sources(key).firstOrNull()
                             val web = b.webSpecFor(product.key, key)
+                            val specStatus = product.specStatuses[key]
+                            val isAmbiguous = hit != null && specStatus == "AMBIGUOUS"
                             val verifiedWeb = web != null && (!web.sourceUrl.isNullOrBlank() || web.origin == FactOrigin.EXTERNAL_VERIFIED)
                             Row(
                                 Modifier
@@ -877,6 +879,7 @@ internal fun CeramicDualOfferComparisonCard(
                                 Text(key, fontSize = 11.sp, color = Mono.Muted, maxLines = 1)
                                 Text(
                                     text = when {
+                                        isAmbiguous -> "⚠ " + hit!!.quote.take(11)
                                         hit != null -> "✓ " + hit.quote.take(12)
                                         verifiedWeb -> "✓ " + web!!.value.take(12)
                                         web != null -> web.value.take(12)
@@ -885,6 +888,7 @@ internal fun CeramicDualOfferComparisonCard(
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = when {
+                                        isAmbiguous -> Mono.Clay
                                         hit != null || verifiedWeb -> Mono.StatusOkFg
                                         web != null -> Mono.BlackSoft
                                         else -> Mono.Clay
@@ -938,6 +942,12 @@ internal fun CeramicDualOfferComparisonCard(
         val aiProd = snapshot?.products?.firstOrNull { it.productId == product.key }
         val aiEntry = aiProd?.specs?.get(key)
         val rawQuote = if (key == "价格") aiProd?.priceQuote else aiEntry?.quote
+        val isAmbiguous = aiEntry?.status == "AMBIGUOUS" || product.specStatuses[key] == "AMBIGUOUS"
+        val riskNote = aiEntry?.riskNote?.takeIf { it.isNotBlank() } ?: product.specRiskNotes[key]?.takeIf { it.isNotBlank() }
+        val matchedAsk = snapshot?.askQuestions?.firstOrNull { q ->
+            (q.productName.isBlank() || q.productName.contains(product.title.take(4)) || product.title.contains(q.productName.take(4))) &&
+                (q.question.contains(key) || q.why.contains(key) || (!rawQuote.isNullOrBlank() && q.why.contains(rawQuote.take(4))))
+        }?.question
         ModalBottomSheet(onDismissRequest = { inspect = null }, containerColor = Mono.SheetBg) {
             Column(
                 Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
@@ -948,8 +958,18 @@ internal fun CeramicDualOfferComparisonCard(
                     refs.forEach { a ->
                         Column(Modifier.fillMaxWidth().insetSlot(12).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.clip(CircleShape).background(Mono.StatusOkBg).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                                    Text("AI 提纯 · 真实原材依据", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Mono.StatusOkFg)
+                                Box(
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .background(if (isAmbiguous) Mono.ClayTint else Mono.StatusOkBg)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        if (isAmbiguous) "⚠ 表述偏泛 · 建议向客服核实" else "AI 提纯 · 真实原材依据",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isAmbiguous) Mono.Clay else Mono.StatusOkFg,
+                                    )
                                 }
                                 Text("来源 #${a.materialId}", fontSize = 11.sp, color = Mono.Muted)
                             }
@@ -958,6 +978,39 @@ internal fun CeramicDualOfferComparisonCard(
                                 Text("原文摘录：$rawQuote", color = Mono.Muted, fontSize = 12.sp, lineHeight = 18.sp)
                             }
                             Pill("定位原图 / 原文 ›", true) { inspect = null; b.evidence(a) }
+                        }
+                    }
+                }
+                if (isAmbiguous || !riskNote.isNullOrBlank()) {
+                    val followUp = matchedAsk ?: buildString {
+                        append("你好，关于「${product.title}」的$key")
+                        val excerpt = rawQuote ?: refs.firstOrNull()?.quote
+                        if (!excerpt.isNullOrBlank()) append("，商详写了「$excerpt」")
+                        append("，请问具体材质成分、认证等级或质保标准是怎样的？")
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Mono.ClayTint)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            "核查提醒（结合当前价位与品类常识）",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Mono.Clay,
+                        )
+                        Text(
+                            riskNote ?: "商详表述较宽泛，建议向客服确认具体材质、等级或质保标准。",
+                            fontSize = 12.5.sp,
+                            lineHeight = 19.sp,
+                            color = Mono.BlackSoft,
+                        )
+                        Pill("复制针对性追问") {
+                            clipboard.setText(AnnotatedString(followUp))
+                            Toast.makeText(context, "已复制客服追问话术", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }

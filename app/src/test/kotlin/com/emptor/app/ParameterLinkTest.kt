@@ -77,4 +77,37 @@ class ParameterLinkTest {
         // 纯预算短语由滑块承接，不重复堆进关注项胶囊
         assertFalse(updated.keys.contains("预算50元以内"))
     }
+
+    @Test fun mapsAmbiguousSpecsWithRiskNoteAndBox() {
+        val snap = StructuredCompareSnapshot(
+            sessionId = "ses_20270103_chair",
+            materialFingerprint = "fp_chair",
+            dimensions = listOf("气压杆", "面料/坐垫"),
+            products = listOf(
+                AiComparedProduct(
+                    productId = "ai_prod_1",
+                    name = "轻舟工学椅",
+                    priceYuan = 278.0,
+                    priceLabel = "¥278",
+                    priceMaterialId = "mt_0001",
+                    specs = mapOf(
+                        "气压杆" to AiSpecEntry(
+                            value = "加厚防爆气压杆",
+                            status = "AMBIGUOUS",
+                            materialId = "mt_0001",
+                            quote = "升级加厚防爆气压杆",
+                            box = listOf(60.0, 500.0, 520.0, 560.0),
+                            riskNote = "未注明SGS等级，建议核实钢印",
+                        ),
+                    ),
+                    materialIds = listOf("mt_0001"),
+                ),
+            ),
+        )
+        val prod = snapshotToParameterData(snap, null, "人体工学椅").products.single()
+        assertEquals("AMBIGUOUS", prod.specStatuses["气压杆"])
+        assertEquals("未注明SGS等级，建议核实钢印", prod.specRiskNotes["气压杆"])
+        assertEquals(listOf(60.0, 500.0, 520.0, 560.0), prod.sources("气压杆").single().box)
+        assertEquals("加厚防爆气压杆", prod.sources("气压杆").single().quote)
+    }
 }

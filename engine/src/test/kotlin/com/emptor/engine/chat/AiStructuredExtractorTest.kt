@@ -4,6 +4,7 @@ import com.emptor.engine.analyze.ModelClient
 import com.emptor.engine.store.MaterialStore
 import com.emptor.engine.store.SessionStore
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -478,4 +479,155 @@ class AiStructuredExtractorTest {
         val weightBox = AiStructuredExtractor.findBestBoxInLines(lines, listOf("1.35kg"))
         assertEquals(listOf(100.0, 200.0, 500.0, 260.0), weightBox)
     }
+
+    @Test
+    fun `parses ambiguous specs with riskNote, resolves bbox, persists cache and upgrades on incremental reply`() = runBlocking {
+        val tmp = Files.createTempDirectory("emptor-ambiguous-test").toFile()
+        try {
+            val sessionStore = SessionStore(tmp)
+            val materialStore = MaterialStore(tmp, sessionStore::exists)
+            val session = sessionStore.create("270元人体工学椅")
+            val m1 = materialStore.stageImage(
+                sessionId = session.sessionId,
+                sourceApp = "com.taobao.taobao",
+                bytes = byteArrayOf(1, 2, 3, 4),
+                trigger = "USER_CAPTURE",
+            )
+            val line1 = com.emptor.engine.api.MaterialLines(
+                materialId = m1.materialId,
+                kind = "IMAGE",
+                width = 1080,
+                height = 2400,
+                extractorVersion = "test",
+                lines = listOf(
+                    com.emptor.engine.api.MaterialLine("到手价¥278", listOf(60.0, 200.0, 360.0, 260.0), "LEFT", 0),
+                    com.emptor.engine.api.MaterialLine("升级加厚防爆气压杆", listOf(60.0, 500.0, 520.0, 560.0), "LEFT", 1),
+                    com.emptor.engine.api.MaterialLine("高弹透气网布坐垫", listOf(60.0, 620.0, 480.0, 680.0), "LEFT", 2),
+                ),
+            )
+            val textMap = mutableMapOf(m1.materialId to "到手价¥278 升级加厚防爆气压杆 高弹透气网布坐垫")
+
+            var callCount = 0
+            val fakeClient = object : ModelClient {
+                override suspend fun extractPoints(viewJson: String, prompt: String): String {
+                    callCount++
+                    return if (callCount == 1) {
+                        """
+                        {
+                          "dimensions": ["气压杆", "面料/坐垫"],
+                          "ignored_noise_count": 0,
+                          "summary_note": "识别 2 项表述偏泛待核实",
+                          "products": [{
+                            "name": "轻舟工学椅",
+                            "price_yuan": 278,
+                            "price_material_id": "${m1.materialId}",
+                            "price_quote": "到手价¥278",
+                            "material_ids": ["${m1.materialId}"],
+                            "specs": {
+                              "气压杆": {
+                                "value": "加厚防爆气压杆",
+                                "status": "AMBIGUOUS",
+                                "material_id": "${m1.materialId}",
+                                "quote": "升级加厚防爆气压杆",
+                                "risk_note": "未注明SGS/TUV等级，该价位常见二级或无标杆，建议核实钢印"
+                              },
+                              "面料/坐垫": {
+                                "value": "高弹透气网布",
+                                "status": "AMBIGUOUS",
+                                "material_id": "${m1.materialId}",
+                                "quote": "高弹透气网布坐垫",
+                                "risk_note": "未写明尼龙或涤纶材质，久坐回弹存在不确定性"
+                              }
+                            }
+                          }],
+                          "ask_questions": [{
+                            "product_name": "轻舟工学椅",
+                            "question": "气压杆是否有SGS三级或四级钢印认证？",
+                            "why": "商详仅写加厚防爆未注明认证等级",
+                            "material_id": "${m1.materialId}"
+                          }]
+                        }
+                        """.trimIndent()
+                    } else {
+                        val m2Id = JSONObject(viewJson).getJSONArray("new_materials").getJSONObject(0).getString("material_id")
+                        """
+                        {
+                          "dimensions": ["气压杆", "面料/坐垫"],
+                          "ignored_noise_count": 0,
+                          "summary_note": "已由客服回复升级确认气压杆",
+                          "products": [{
+                            "name": "轻舟工学椅",
+                            "price_yuan": 278,
+                            "price_material_id": "${m1.materialId}",
+                            "price_quote": "到手价¥278",
+                            "material_ids": ["${m1.materialId}", "$m2Id"],
+                            "specs": {
+                              "气压杆": {
+                                "value": "SGS四级气压杆",
+                                "status": "CAPTURED",
+                                "material_id": "$m2Id",
+                                "quote": "SGS四级气压杆钢印",
+                                "risk_note": null
+                              },
+                              "面料/坐垫": {
+                                "value": "高弹透气网布",
+                                "status": "AMBIGUOUS",
+                                "material_id": "${m1.materialId}",
+                                "quote": "高弹透气网布坐垫",
+                                "risk_note": "未写明尼龙或涤纶材质，久坐回弹存在不确定性"
+                              }
+                            }
+                          }],
+                          "ask_questions": []
+                        }
+                        """.trimIndent()
+                    }
+                }
+
+                override suspend fun verify(pointsJson: String, sourcesJson: String, prompt: String): String = "{}"
+            }
+
+            val extractor = AiStructuredExtractor(
+                rootDir = tmp,
+                sessions = sessionsOr(sessionStore),
+                materials = materialStore,
+                clientProvider = { fakeClient },
+                materialTextOf = { textMap[it] },
+                materialLinesOf = { id -> if (id == m1.materialId) line1 else null },
+                clock = { 1000L + callCount },
+            )
+
+            val first = extractor.extract(session.sessionId, forceRefresh = false)
+            val rod = first.products.single().specs["气压杆"]!!
+            assertEquals("AMBIGUOUS", rod.status)
+            assertEquals("加厚防爆气压杆", rod.value)
+            assertTrue(rod.riskNote!!.contains("SGS"))
+            assertEquals(listOf(60.0, 500.0, 520.0, 560.0), rod.box)
+
+            // 磁盘缓存重读保留 AMBIGUOUS 与 riskNote
+            val cached = extractor.loadCached(session.sessionId)!!
+            assertEquals("AMBIGUOUS", cached.products.single().specs["气压杆"]!!.status)
+            assertEquals(rod.riskNote, cached.products.single().specs["气压杆"]!!.riskNote)
+
+            // 新增客服回复材料后增量合并，AMBIGUOUS 升级为 CAPTURED 且清空 riskNote
+            val m2 = materialStore.stageText(
+                sessionId = session.sessionId,
+                sourceApp = "com.taobao.taobao",
+                text = "客服回复：亲，这款是SGS四级气压杆钢印认证的",
+                trigger = "USER_PASTE",
+            )
+            textMap[m2.materialId] = "客服回复：亲，这款是SGS四级气压杆钢印认证的"
+            val second = extractor.extract(session.sessionId, forceRefresh = false)
+            val upgradedRod = second.products.single().specs["气压杆"]!!
+            assertEquals("CAPTURED", upgradedRod.status)
+            assertEquals("SGS四级气压杆", upgradedRod.value)
+            assertNull(upgradedRod.riskNote)
+            assertEquals(m2.materialId, upgradedRod.materialId)
+            assertEquals("AMBIGUOUS", second.products.single().specs["面料/坐垫"]!!.status)
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    private fun sessionsOr(s: SessionStore): SessionStore = s
 }

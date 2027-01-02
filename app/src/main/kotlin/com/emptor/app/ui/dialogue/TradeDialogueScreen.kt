@@ -62,6 +62,11 @@ import com.emptor.engine.api.Intent
 import com.emptor.engine.api.SessionChatMessage
 import com.emptor.engine.api.SessionChatRole
 import com.emptor.engine.api.BuyerTarget
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
@@ -894,41 +899,12 @@ internal fun TradeDialogueScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     items(rows.take(12), key = { "thumb-" + it.materialId }) { mat ->
-                                        val label = displayMaterialText(mat.title.orEmpty()).ifBlank { "材料 #${mat.seq}" }
-                                        val badge = when {
-                                            mat.kind == "IMAGE" -> "纯截图"
-                                            mat.hasImage -> "截图+文本"
-                                            else -> "纯文本"
-                                        }
-                                        Column(
-                                            Modifier
-                                                .width(126.dp)
-                                                .ceramicSubcard(12)
-                                                .clickable { onOpenMaterial(mat) }
-                                                .padding(9.dp),
-                                            verticalArrangement = Arrangement.spacedBy(5.dp),
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            ) {
-                                                LineIcon(
-                                                    if (mat.hasImage || mat.kind == "IMAGE") Mark.Scan else Mark.Doc,
-                                                    Mono.Black,
-                                                    iconSize = 12.dp,
-                                                )
-                                                Text(badge, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = Mono.Muted)
-                                            }
-                                            Text(
-                                                label,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = Mono.Black,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                lineHeight = 15.sp,
-                                            )
-                                        }
+                                        SessionMaterialThumbCard(
+                                            mat = mat,
+                                            sessionId = sessionId,
+                                            readImage = readImage,
+                                            onClick = { onOpenMaterial(mat) },
+                                        )
                                     }
                                 }
                             }
@@ -1112,5 +1088,86 @@ private fun ReferenceModelCard(
                 ) { LineIcon(Mark.Out, Mono.White, iconSize = 14.dp) }
             }
         }
+    }
+}
+
+@Composable
+private fun SessionMaterialThumbCard(
+    mat: MaterialInfo,
+    sessionId: String?,
+    readImage: suspend (String, String) -> DataState<AnchorImage>,
+    onClick: () -> Unit,
+) {
+    val isVisual = mat.hasImage || mat.kind == "IMAGE"
+    val label = displayMaterialText(mat.title.orEmpty()).ifBlank { "材料 #${mat.seq}" }
+    val badge = when {
+        mat.kind == "IMAGE" -> "纯截图"
+        mat.hasImage -> "截图+文本"
+        else -> "纯文本"
+    }
+    var thumb by remember(sessionId, mat.materialId, isVisual) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(sessionId, mat.materialId, isVisual) {
+        if (!isVisual || sessionId.isNullOrBlank()) return@LaunchedEffect
+        val state = readImage(sessionId, mat.materialId)
+        val path = state.value?.imagePath ?: return@LaunchedEffect
+        thumb = withContext(Dispatchers.IO) {
+            runCatching {
+                val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                BitmapFactory.decodeFile(path, opts)
+            }.getOrNull()
+        }
+    }
+    Column(
+        Modifier
+            .width(116.dp)
+            .height(126.dp)
+            .ceramicSubcard(12)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Box(
+            Modifier.weight(1f).fillMaxWidth().background(Mono.Slot),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (thumb != null) {
+                Image(thumb!!.asImageBitmap(), label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else if (isVisual) {
+                LineIcon(Mark.Scan, Mono.Muted, iconSize = 18.dp)
+            } else {
+                Text(
+                    label.take(36),
+                    Modifier.padding(8.dp),
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp,
+                    color = Mono.BlackSoft,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(5.dp)
+                    .clip(CircleShape)
+                    .background(if (isVisual) Mono.Black.copy(alpha = 0.72f) else Mono.White.copy(alpha = 0.9f))
+                    .padding(horizontal = 5.dp, vertical = 1.5.dp),
+            ) {
+                Text(
+                    badge,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isVisual) Mono.White else Mono.Black,
+                )
+            }
+        }
+        Text(
+            label,
+            Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 5.dp),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            color = Mono.Black,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

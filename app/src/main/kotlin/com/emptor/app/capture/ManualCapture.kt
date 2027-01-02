@@ -119,6 +119,7 @@ class ManualCapture(private val app: EmptorApplication) {
         target = null
         frame = null
         pages = emptyList()
+        pageScreenshots = emptyMap()
         shots = emptyList()
         persisted.clear()
         writeJobs.clear()
@@ -179,6 +180,7 @@ class ManualCapture(private val app: EmptorApplication) {
                     window = gate.start(id)
                     frame = null
                     pages = emptyList()
+                    pageScreenshots = emptyMap()
                     persisted.clear()
                     writeJobs.clear()
                     savedPages = 0
@@ -211,6 +213,9 @@ class ManualCapture(private val app: EmptorApplication) {
             } finally { busy = false }
         }
     }
+
+    var pageScreenshots by mutableStateOf<Map<Long, String>>(emptyMap())
+        private set
 
     /** 本次监听读到的页面；去重后攒着，用户点「保存本次所有材料」才一起入库并停止。 */
     var pages by mutableStateOf<List<CaptureFrame>>(emptyList())
@@ -251,14 +256,27 @@ class ManualCapture(private val app: EmptorApplication) {
         val pkg = target ?: return
         if (!persisted.add(page.capturedAt)) return
         writeJobs += writeQueue.submit<Boolean> {
-            val saved = try {
-                gate.onTreeCaptured(active, pkg, page.capturedAt, page.tree) != null
+            val bundle = try {
+                gate.onTreeCaptured(active, pkg, page.capturedAt, page.tree)
             } catch (_: Exception) {
-                false
+                null
+            }
+            val saved = bundle != null
+            val screenshotPath = bundle?.file?.let { metaFile ->
+                runCatching {
+                    val rel = org.json.JSONObject(metaFile.readText(Charsets.UTF_8)).optString("screenshot_path")
+                    if (rel.isNotBlank()) {
+                        val file = File(File(app.filesDir, "engine"), rel)
+                        file.takeIf { it.exists() && it.length() > 0L }?.absolutePath
+                    } else null
+                }.getOrNull()
             }
             scope.launch {
                 if (window === active) {
                     if (saved) savedPages += 1 else failedPages += 1
+                    if (screenshotPath != null) {
+                        pageScreenshots = pageScreenshots + (page.capturedAt to screenshotPath)
+                    }
                 }
             }
             saved
@@ -408,6 +426,7 @@ class ManualCapture(private val app: EmptorApplication) {
                 shots = emptyList()
                 stop()
                 pages = emptyList()
+                pageScreenshots = emptyMap()
                 frame = null
                 persisted.clear()
                 writeJobs.clear()
